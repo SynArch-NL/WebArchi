@@ -1,0 +1,128 @@
+# webarchi-preview: handmatige GUI-beoordeling en demo's, met persistente data.
+# Start en update altijd via `pnpm stack:preview:update` (scripts/stack.mjs): dat zet
+# HealthyData eerst op origin/main en behoudt het PostgreSQL-volume.
+# Previewdata verwijderen kan alleen expliciet: `pnpm stack:preview:destroy -- --confirm`.
+name: webarchi-preview
+
+x-healthydata-db-env: &healthydata-db-env
+  DB_HOST: healthydata-postgres
+  DB_PORT: 5432
+  DB_NAME: onedb
+  DB_USER: onedb
+  DB_PASSWORD: webarchi-preview
+
+services:
+  healthydata-postgres:
+    # PostgreSQL-majors volgen niet automatisch HealthyData-main: een major-upgrade
+    # vraagt een expliciete datamigratie.
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: onedb
+      POSTGRES_USER: onedb
+      POSTGRES_PASSWORD: webarchi-preview
+    ports:
+      - '127.0.0.1:5442:5432'
+    volumes:
+      - healthydata_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U onedb -d onedb']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # Past bij iedere start het idempotente OneDB-schema van HealthyData-main toe,
+  # zodat schemawijzigingen meekomen zonder de previewdata te resetten.
+  healthydata-schema:
+    image: postgres:16-alpine
+    depends_on:
+      healthydata-postgres:
+        condition: service_healthy
+    environment:
+      PGHOST: healthydata-postgres
+      PGUSER: onedb
+      PGPASSWORD: webarchi-preview
+      PGDATABASE: onedb
+    volumes:
+      - ../../.cache/healthydata/sql:/healthydata-sql:ro
+    command: ['psql', '-v', 'ON_ERROR_STOP=1', '-q', '-f', '/healthydata-sql/OneDB Postgres.sql']
+    restart: 'no'
+
+  healthydata-api:
+    image: webarchi-healthydata:${HEALTHYDATA_REVISION:?start via pnpm stack:preview:update}
+    build:
+      context: ../../.cache/healthydata
+      dockerfile: ../../infra/docker/healthydata.Dockerfile
+      args:
+        NODE_IMAGE: ${HEALTHYDATA_NODE_IMAGE:?start via pnpm stack:preview:update}
+      labels:
+        org.opencontainers.image.revision: ${HEALTHYDATA_REVISION}
+        org.opencontainers.image.source: https://github.com/SynArch-NL/HealthyData
+    depends_on:
+      healthydata-schema:
+        condition: service_completed_successfully
+    environment:
+      <<: *healthydata-db-env
+      HOST: 0.0.0.0
+      PORT: 3000
+      TRIPLE_MUTATION_TOKEN: ${WEBARCHI_MUTATION_TOKEN:?start via pnpm stack:preview:update}
+    ports:
+      - '127.0.0.1:3010:3000'
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  app-api:
+    build:
+      context: ../..
+      dockerfile: apps/app-api/Dockerfile
+    depends_on:
+      healthydata-api:
+        condition: service_healthy
+    environment:
+      HOST: 0.0.0.0
+      PORT: 3200
+      HEALTHYDATA_API_BASE_URL: http://healthydata-api:3000
+      WEBARCHI_REVISION: ${WEBARCHI_REVISION:-unknown}
+    ports:
+      - '127.0.0.1:3200:3200'
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3200/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  web:
+    build:
+      context: ../..
+      dockerfile: apps/web/Dockerfile
+    depends_on:
+      app-api:
+        condition: service_healthy
+    ports:
+      - '127.0.0.1:5273:80'
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1/']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  healthydata_postgres_data:

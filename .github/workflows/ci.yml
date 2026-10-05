@@ -1,0 +1,92 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, 'iteration*']
+  schedule:
+    # Dagelijks tegen de nieuwste HealthyData-main (docs/ontwikkelafspraken.md §10).
+    - cron: '0 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Typecheck, lint, format, architecture, unit tests and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm depcruise
+      - run: pnpm test
+      - run: pnpm build
+
+  integration-smoke:
+    name: Docker smoke suite against HealthyData main
+    runs-on: ubuntu-latest
+    needs: checks
+    env:
+      HEALTHYDATA_REPO_TOKEN: ${{ secrets.HEALTHYDATA_REPO_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Validate HealthyData checkout token
+        run: |
+          if [ -z "$HEALTHYDATA_REPO_TOKEN" ]; then
+            echo "::error::Configure repository secret HEALTHYDATA_REPO_TOKEN with read access to SynArch-NL/HealthyData."
+            exit 1
+          fi
+
+      # scripts/stack.mjs zet deze clone daarna (opnieuw) op origin/main.
+      - name: Check out HealthyData main
+        uses: actions/checkout@v7
+        with:
+          repository: SynArch-NL/HealthyData
+          ref: main
+          path: .cache/healthydata
+          token: ${{ secrets.HEALTHYDATA_REPO_TOKEN }}
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Start smoke stack
+        run: node scripts/stack.mjs test up
+
+      - name: Run smoke suite
+        run: node tests/integration/smoke-suite.mjs
+
+      - name: Collect container logs
+        if: failure()
+        run: |
+          mkdir -p test-results
+          docker compose --project-name webarchi-smoke --file infra/docker/docker-compose.test.yml logs --no-color > test-results/stack.log 2>&1 || true
+
+      - name: Keep smoke evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-evidence
+          path: test-results/
+          if-no-files-found: ignore
+
+      - name: Stop smoke stack
+        if: always()
+        run: node scripts/stack.mjs test down

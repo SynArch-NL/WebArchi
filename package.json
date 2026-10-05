@@ -1,0 +1,44 @@
+{
+  "name": "webarchi",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Webversie van de ArchiMate-modelleertool Archi, met HealthyData OneDB als opslag.",
+  "packageManager": "pnpm@12.9.1",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter \"./apps/*\" dev",
+    "build": "pnpm -r --if-present build",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "depcruise": "depcruise --config .dependency-cruiser.cjs apps scripts tests",
+    "test": "vitest run",
+    "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm depcruise && pnpm test",
+    "healthydata:sync": "node scripts/healthydata-sync.mjs",
+    "healthydata:check": "node scripts/healthydata-check.mjs",
+    "stack:preview:up": "node scripts/stack.mjs preview up",
+    "stack:preview:update": "node scripts/stack.mjs preview update",
+    "stack:preview:stop": "node scripts/stack.mjs preview stop",
+    "stack:preview:down": "node scripts/stack.mjs preview down",
+    "stack:preview:destroy": "node scripts/stack.mjs preview destroy",
+    "stack:preview:reset": "node scripts/stack.mjs preview reset",
+    "stack:test:up": "node scripts/stack.mjs test up",
+    "stack:test:down": "node scripts/stack.mjs test down",
+    "smoke:integration": "node tests/integration/smoke-suite.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "dependency-cruiser": "^18.0.0",
+    "eslint": "^10.0.0",
+    "eslint-plugin-react-hooks": "^7.0.0",
+    "globals": "^17.0.0",
+    "prettier": "^3.6.0",
+    "typescript": "~6.0.2",
+    "typescript-eslint": "^8.60.0",
+    "vitest": "^5.0.0"
+  }
+}

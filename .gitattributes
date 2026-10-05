@@ -1,0 +1,7 @@
+# Repo-inhoud altijd met LF, zodat hashes en diffs op Windows en Linux gelijk zijn.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.ico binary
+*.jar binary

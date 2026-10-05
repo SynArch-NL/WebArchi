@@ -1,0 +1,8 @@
+archi-master/
+.cache/
+dist/
+coverage/
+test-results/
+pnpm-lock.yaml
+# Documentatie wordt handmatig opgemaakt (tabellen blijven leesbaar in de bron).
+*.md
