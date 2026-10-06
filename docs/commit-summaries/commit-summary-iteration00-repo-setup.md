@@ -13,8 +13,8 @@ The technical foundation of WebArchi: repository and documentation, a monorepo w
 - `AGENTS.md`, `docs/development-agreements.md`, and `docs/technology-choices.md`: the agreements drawn up earlier. Supplemented with what was built: idempotent schema application, local development servers on the smoke HealthyData, ports on `127.0.0.1`, `--confirm` for deleting preview data, and decisions J and L.
 - `docs/testing.md`: test layers, commands, stacks, the HealthyData follow mechanism, smoke suite, visual check, and CI.
 - `docs/adr/`: index and template, plus two decisions.
-  - [ADR-0001](adr/0001-archi-source-as-submodule.md): `archi-master/` is now a shallow git submodule at upstream commit `fbfa447` of `archimatetool/archi`. The delivered zip copy turned out to be identical to that commit file by file (2,857 files, compared by blob hash).
-  - [ADR-0002](adr/0002-pnpm-workspaces.md): pnpm 12 through corepack.
+  - [ADR-0001](../adr/0001-archi-source-as-submodule.md): `archi-master/` is now a shallow git submodule at upstream commit `fbfa447` of `archimatetool/archi`. The delivered zip copy turned out to be identical to that commit file by file (2,857 files, compared by blob hash).
+  - [ADR-0002](../adr/0002-pnpm-workspaces.md): pnpm 12 through corepack.
 
 ### Tooling
 

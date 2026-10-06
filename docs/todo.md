@@ -12,23 +12,34 @@ Last updated: 2026-10-06
 
 ## Worksets of iteration 1
 
+All commit summaries are in [commit-summaries/](commit-summaries/).
+
 | # | Workset | Status | Commit summary |
 | --- | --- | --- | --- |
 | 1 | Analysis of the Archi codebase and development plan | done | `commit-summary-iteration01-development-plan.md` |
 | 2 | Structural fix for the cold-start timeout in the health tests | done | `commit-summary-iteration01-health-test-cold-start.md` |
 | 3 | All repository documentation in English, and this todo file | done | `commit-summary-iteration01-english-documentation.md` |
+| 4 | Decisions D, NS, R, and I recorded; commit summaries moved to their own folder | done | `commit-summary-iteration01-decisions.md` |
+
+## Decisions taken
+
+| Decision | Outcome | Record |
+| --- | --- | --- |
+| D | Relationship rules as data in OneDB, enforced in the app-api | [ADR-0003](adr/0003-relationship-rules-as-data.md) |
+| NS | First investigate existing ArchiMate ontologies; the user decides on the resulting proposal | development plan §5, iteration 2 |
+| R | Hybrid: the agent writes the kitchen sink model as an `.archimate` file; the user opens, checks, and saves it again in Archi 5.x desktop | development plan §5, iteration 3 |
+| I | Commit summaries in `docs/commit-summaries/` | [ADR-0004](adr/0004-commit-summaries-folder.md) |
 
 ## Waiting for the user
 
 - Review and merge pull request #2.
-- **Decision D:** relationship rules as data in OneDB, enforced in the app-api (development plan §5). Proposal: accept.
-- **Decision NS:** RDF namespaces and base vocabulary (development plan §6). Needed at the start of iteration 2.
-- **Decision R:** is Archi 5.x desktop available to create the kitchen sink reference model? Needed for iteration 3.
-- The GitHub repository description is still in Dutch. It lives outside the repository and has not been changed; translate it on request.
+- Go-ahead to create branch `iteration02` and start iteration 2.
 
 ## Next step
 
-After pull request #2 is merged, and on the user's go-ahead: create branch `iteration02` from `main` and start iteration 2 (development plan §4). The first workset records decisions D and NS as ADRs and refines iteration 2 into worksets in this file.
+After pull request #2 is merged, and on the user's go-ahead: create branch `iteration02` from `main` and start iteration 2 (development plan §4).
+
+Planned first workset of iteration 2: research existing ArchiMate ontologies and RDF vocabularies (coverage of ArchiMate 3.2, licence, maintenance, fit with HealthyData's storage limits), and propose namespaces and term reuse for decision NS. The user decides before the vocabulary is built; the decision is recorded as an ADR. The remaining worksets of iteration 2 are refined in this file at that point.
 
 ## Backlog
 

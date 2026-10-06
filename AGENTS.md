@@ -73,7 +73,7 @@ Always work on a feature or iteration branch. Never commit, amend, or push direc
 
 Only create a new branch when the user explicitly asks for it. When asked to develop or carry out a plan, stay on the current feature or iteration branch. Before every change, check that the active branch is not `main`; ask the user for direction if no suitable feature or iteration branch is active.
 
-Every committed workset must include, in **the same commit**, a separate commit summary in `docs/`. Use the name format `docs/commit-summary-<iteration-or-topic>.md`. A commit message is not a substitute for this document. Commit messages follow conventional commits (`feat:`, `fix:`, `docs:`, `test:`).
+Every committed workset must include, in **the same commit**, a separate commit summary in `docs/commit-summaries/`. Use the name format `docs/commit-summaries/commit-summary-<iteration-or-topic>.md` (ADR-0004). A commit message is not a substitute for this document. Commit messages follow conventional commits (`feat:`, `fix:`, `docs:`, `test:`).
 
 The commit summary contains at least:
 

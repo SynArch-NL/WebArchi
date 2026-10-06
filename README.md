@@ -120,7 +120,7 @@ Preview data can only be deleted explicitly, with `pnpm stack:preview:destroy --
 | [docs/archi-analysis.md](docs/archi-analysis.md) | analysis of the Archi codebase: architecture, domain model, core algorithms, formats, and the adoption strategy per part |
 | [docs/testing.md](docs/testing.md) | test layers, commands, stacks, and CI |
 | [docs/adr/](docs/adr/) | architecture decisions |
-| `docs/commit-summary-*.md` | summary per workset: scope, changes, validation, follow-up |
+| [docs/commit-summaries/](docs/commit-summaries/) | summary per workset: scope, changes, validation, follow-up |
 
 ## Roadmap
 

@@ -1,6 +1,6 @@
 # WebArchi development agreements
 
-Status: proposal of 2026-10-05, revised 2026-10-06. §1 to §11 apply as the baseline. The items in §12 are still open and are recorded as an ADR in `docs/adr/` once decided.
+Status: proposal of 2026-10-05, revised 2026-10-06. §1 to §11 apply as the baseline. The items in §12 are open until decided; each decision is recorded as an ADR in `docs/adr/`.
 
 ## Purpose
 
@@ -235,7 +235,7 @@ Principle: every WebArchi environment runs HealthyData at the current `main` of 
 ### Git and commits
 
 - Always work on a feature or iteration branch; never directly on `main`. New branches are only created on request.
-- Every workset includes, in the same commit, a `docs/commit-summary-<iteration-or-topic>.md` describing:
+- Every workset includes, in the same commit, a `docs/commit-summaries/commit-summary-<iteration-or-topic>.md` ([ADR-0004](adr/0004-commit-summaries-folder.md)) describing:
   - scope;
   - main changes;
   - affected Archi sources;
@@ -286,19 +286,19 @@ When each decision is taken, and on what basis, is described in [development-pla
 | A | Granularity of diagram storage | (1) everything as triples; (2) concept and view references as triples, and geometry/style as a compact literal per view or object | Decide based on a spike that measures Archisurance and a large model against the SHACL limit and the mutation duration. Prefer (1) as long as the budgets allow it. |
 | B | Current state or version history | (1) mutable current state through `/triples/transaction` plus a provenance log; (2) append-only versions per change | (1) for diagram geometry; for model content, explicit "model versions" or snapshots as a separate feature. |
 | C | Diagram engine | own SVG engine; JointJS core; maxGraph; React Flow; Eclipse GLSP/Sprotty | A spike: own SVG engine (preferred) against JointJS core. See [technology-choices.md](technology-choices.md) §3. |
-| D | Enforcing relationship rules | rules as data, enforced in the app-api; or as SHACL shapes | Rules as data in OneDB, executed by the app-api (and by the client for immediate feedback). SHACL for structural constraints. The 11,569 allowed combinations from `relationships.xml` as SHACL alternatives are probably too heavy per write. |
+| D | Enforcing relationship rules | rules as data, enforced in the app-api; or as SHACL shapes | **Decided:** rules as data in OneDB, enforced in the app-api, see [ADR-0003](adr/0003-relationship-rules-as-data.md). |
 | E | Models per dataset | several models in one HealthyData dataset; or one instance per model | Several models per dataset, separated by IRI scope; revisit after the measurement for A. |
 | F | Product name | "WebArchi" contains the registered trademark "Archi" | Before publication, choose a name that does not suggest endorsement by Archi, or ask for permission. Internally, "WebArchi" is fine as a working name. |
 | G | UI language | English (like Archi) with i18n, or Dutch | English as the base with an i18n structure; Archi's `messages.properties` can serve as a source. |
 | H | Authentication and multiple users | single-user first, or RBAC right away | Single-user first with an actor ID for provenance; RBAC as a later slice. Optimistic concurrency from the start. |
-| I | Location of commit summaries | `docs/commit-summary-*.md` or `docs/commit-summaries/` | A subfolder, so `docs/` stays manageable as the number of worksets grows. Until decided, the rule in `AGENTS.md` applies. |
+| I | Location of commit summaries | `docs/commit-summary-*.md` or `docs/commit-summaries/` | **Decided:** `docs/commit-summaries/`, see [ADR-0004](adr/0004-commit-summaries-folder.md). |
 | J | Archi source | zip copy in `archi-master/`, or a git submodule at an upstream commit | **Decided:** submodule at `fbfa447`, see [ADR-0001](adr/0001-archi-source-as-submodule.md). |
 | K | Images (images, profile images) | `xsd:hexBinary` in OneDB, or outside OneDB | Defer until after the first phase. Storage outside OneDB requires an explicit architecture decision, because it departs from "OneDB is the central storage". |
 | L | Package manager | pnpm workspaces; npm workspaces | **Decided:** pnpm, see [ADR-0002](adr/0002-pnpm-workspaces.md). |
 
 ## 13. Iterations
 
-- **Iteration 0, repository setup:** done, see `docs/commit-summary-iteration00-repo-setup.md`.
+- **Iteration 0, repository setup:** done, see `docs/commit-summaries/commit-summary-iteration00-repo-setup.md`.
 - **Iteration 1, development plan:** the analysis of the Archi codebase ([archi-analysis.md](archi-analysis.md)), the development plan ([development-plan.md](development-plan.md)), and the switch to English for all repository documentation.
 
 The planning from iteration 2 onwards is in [development-plan.md](development-plan.md). It contains the milestones, the iterations with acceptance criteria, and the moment at which each open decision from §12 is taken. The plan is updated at the end of every iteration.

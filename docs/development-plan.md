@@ -118,7 +118,7 @@ At the start of an iteration, the contents are refined into worksets and recorde
   - smoke: installation and metamodel route.
 - **Depends on:** iteration 0.
 - **Size:** M.
-- **Decisions at the start:** D (relationship rules as data, enforced in the app-api) and the RDF namespaces (§6), each as an ADR.
+- **Decisions:** D is decided ([ADR-0003](adr/0003-relationship-rules-as-data.md)). For NS, the first workset investigates existing ArchiMate ontologies and proposes namespaces and term reuse (§6); the user decides before the vocabulary is built, and the decision is recorded as an ADR.
 
 #### Iteration 3: `.archimate` import/export and reference models
 
@@ -137,7 +137,7 @@ At the start of an iteration, the contents are refined into worksets and recorde
   - **Canonical comparison** of two models, as semantic equality rather than XML text equality.
   - **Reference models (fixtures):**
     - the test models from `archi-master/tests` (Archisurance, `compatibility_test1..3`, `testmodel1`, `model_zipped`, `testCopySnapshot`, `testDeleteHandler`, `testFindReplace`);
-    - a new "kitchen sink" model with specializations and images, all figure types, features, legends, groups, notes, view references, junctions, connections to connections, bendpoints, Manhattan routing, viewpoints, and label expressions. Made with Archi 5.x (requires Archi desktop; see §5, decision point R).
+    - a new "kitchen sink" model with specializations and images, all figure types, features, legends, groups, notes, view references, junctions, connections to connections, bendpoints, Manhattan routing, viewpoints, and label expressions. Made with the hybrid approach (decision R): written as an `.archimate` file, then opened, checked, and saved again by the user in Archi 5.x desktop; the file saved by Archi becomes the frozen fixture.
   - **Generated large model** for performance tests.
 - **Archi sources:** `ArchimateResourceFactory`, `ArchimateXMLProcessor`, `ArchiveManager`, `model/compatibility/**`, `ModelChecker`, `ModelVersion`; tests `ArchiveManagerTests`, `ModelCompatibilityTests`, `ModelCheckerTests`, and the compatibility models.
 - **Acceptance:**
@@ -492,9 +492,9 @@ At the start of an iteration, the contents are refined into worksets and recorde
 
 | Decision | Subject (development agreements §12) | When | Basis |
 | --- | --- | --- | --- |
-| D | Relationship rules as data plus enforcement in the app-api | Start of iteration 2 | archi-analysis §4.1. Proposal: accept. |
-| NS | RDF namespaces and base vocabulary | Start of iteration 2 | §6 |
-| R | Who makes the kitchen sink reference model in Archi desktop | Start of iteration 3 | Requires an Archi 5.x installation on the user's side |
+| D | Relationship rules as data plus enforcement in the app-api | **Decided** 2026-10-06 | [ADR-0003](adr/0003-relationship-rules-as-data.md) |
+| NS | RDF namespaces and base vocabulary | After the first workset of iteration 2 | Decided 2026-10-06 to first investigate existing ArchiMate ontologies; the user decides on the resulting proposal (§6) |
+| R | Who makes the kitchen sink reference model in Archi desktop | **Decided** 2026-10-06 | Hybrid: written by the agent as an `.archimate` file, opened, checked, and saved again by the user in Archi 5.x desktop |
 | A, B, E | Diagram storage, state or history, models per dataset | End of iteration 4 | Measurements |
 | C | Diagram engine | End of iteration 6 | Prototypes |
 | G | UI language | Start of iteration 7 | |
@@ -502,7 +502,7 @@ At the start of an iteration, the contents are refined into worksets and recorde
 | K | Image storage | Start of iteration 15 | Measurements from iteration 4 |
 | S | Sketch and Canvas | Start of iteration 19 | Usage need |
 | H | Authentication and roles | Start of iteration 20 | Earlier if WebArchi is used outside the own environment |
-| I | Location of commit summaries | At the next iteration | The number of worksets is growing |
+| I | Location of commit summaries | **Decided** 2026-10-06 | [ADR-0004](adr/0004-commit-summaries-folder.md) |
 
 ## 6. Design direction for the domain model in RDF
 
@@ -518,7 +518,7 @@ This is a starting point for iterations 2 and 4. The final form is recorded in A
 - **Explicit order:** properties, folder contents, the z-order of children, and bendpoints get a sequence number. Duplicate keys in properties remain possible.
 - **Generic features:** name/value per object, so unknown features from newer Archi versions are kept.
 - **Viewpoints, concept types, and enumerations as SKOS concepts or classes** in the installed metamodel. The app-api can then read them from OneDB, and the code does not need to duplicate them.
-- **SHACL for structure:** required fields, cardinality, datatypes, and enumerations. The ArchiMate relationship rules are enforced in the app-api (decision D), because they are too heavy as SHACL per write.
+- **SHACL for structure:** required fields, cardinality, datatypes, and enumerations. The ArchiMate relationship rules are enforced in the app-api (decision D, [ADR-0003](adr/0003-relationship-rules-as-data.md)), because they are too heavy as SHACL per write.
 
 ## 7. Test strategy across the plan
 
