@@ -2,7 +2,7 @@
 
 **ArchiMate-modelleren in de browser.** WebArchi is een webversie van [Archi](https://www.archimatetool.com), de open-source modelleertool voor ArchiMate. De modellen staan niet langer in losse bestanden op een werkplek, maar in een centrale semantische opslag: [HealthyData](https://github.com/SynArch-NL/HealthyData), een generieke triple-store met SHACL-validatie.
 
-> **Status: iteratie 0, de technische basis.** De repository, tooling, Docker-omgevingen, CI en afspraken staan. Het ArchiMate-metamodel, de modelboom en de diagrameditor volgen in de volgende iteraties (zie [Roadmap](#roadmap)).
+> **Status: iteratie 1, het ontwikkelplan.** De technische basis staat. De Archi-codebase is geanalyseerd en het ontwikkelplan is opgesteld. Het ArchiMate-metamodel, de modelboom en de diagrameditor volgen vanaf iteratie 2 (zie [Roadmap](#roadmap)).
 
 ## Doel
 
@@ -115,20 +115,23 @@ Previewdata verwijderen kan alleen expliciet, met `pnpm stack:preview:destroy --
 | [AGENTS.md](AGENTS.md) | bindende werkinstructies: architectuurgrenzen, omgevingen, git en regressie |
 | [docs/ontwikkelafspraken.md](docs/ontwikkelafspraken.md) | architectuur, ontwikkelvolgorde, HealthyData-gebruik, testen, omgevingen, open beslissingen |
 | [docs/technologiekeuze.md](docs/technologiekeuze.md) | onafhankelijke onderbouwing van taal en tools, inclusief de keuze van de diagram-engine |
+| [docs/ontwikkelplan.md](docs/ontwikkelplan.md) | mijlpalen, iteraties met acceptatiecriteria, beslismomenten, teststrategie en risico's |
+| [docs/archi-analyse.md](docs/archi-analyse.md) | analyse van de Archi-codebase: architectuur, domeinmodel, kernalgoritmes, formaten, en per onderdeel de overnamestrategie |
 | [docs/testing.md](docs/testing.md) | testlagen, commando's, stacks en CI |
 | [docs/adr/](docs/adr/) | architectuurbeslissingen |
 | `docs/commit-summary-*.md` | samenvatting per werkset: scope, wijzigingen, validatie, vervolgwerk |
 
 ## Roadmap
 
-| Iteratie | Inhoud |
-| --- | --- |
-| **0** (deze) | repository, tooling, Docker-stacks, HealthyData-sync en -check, CI, documentatie |
-| 1 | semantische basis: generator Archi → Turtle, SHACL-shapes, installatieprofielen `empty` en `demo` |
-| 2 | `.archimate`-import en -export via de app-api, readmodels, round-trip-tests, opslagmeting |
-| 3 | modelbewerkingen met relatieregels, verwijderimpact, conflictafhandeling en provenance |
-| 4 | read-only GUI: modelboom, eigenschappen, view-rendering in ArchiMate-notatie |
-| 5 | diagrambewerking: verplaatsen, verbinden, palette, viewpoints, undo/redo |
+Het volledige plan, met iteraties, acceptatiecriteria en beslismomenten, staat in [docs/ontwikkelplan.md](docs/ontwikkelplan.md).
+
+| Mijlpaal | Na iteratie | Resultaat |
+| --- | --- | --- |
+| Basis | 0–1 | repository, tooling, Docker-stacks, CI, afspraken, analyse van Archi en het ontwikkelplan |
+| **M1: Viewer** | 8 | Archi-modellen importeren, doorbladeren en getrouw bekijken in de browser; export naar `.archimate`, SVG en PNG |
+| **M2: Editor-MVP** | 14 | modellen en views bewerken: relaties volgens de regels, opmaak, labelexpressies, kopiëren/plakken, undo/redo, conflictdetectie |
+| **M3: Archi-pariteit** | 19 | specialisaties, validator, Open Group Exchange Format, CSV, model importeren, templates, visualiser |
+| **M4: Samenwerken** | 22 | gebruikers en rechten, gelijktijdig werken met historie, productierijp |
 
 ## Archi, licenties en merknamen
 

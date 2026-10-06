@@ -14,7 +14,9 @@ De uitgewerkte afspraken staan in `docs/ontwikkelafspraken.md`, de onderbouwing 
 ## Archi-referentiebron
 
 - `archi-master/` is een read-only referentie van de Archi-broncode (MIT). Wijzig, formatteer of verplaats daar niets, en neem het niet op in de build.
+- Archi is de functionele referentie, geen technisch sjabloon. Bestudeer per functie de Archi-code (gedrag, randgevallen, tests) en kies daarna bewust een strategie: genereren, porten, herbouwen, verbeteren, uitstellen of niet overnemen (`docs/archi-analyse.md`). Port alleen pure, goed testbare logica. Leg een afwijking van Archi met reden vast in de commit-samenvatting.
 - Noem bij ieder geporteerd onderdeel de Archi-bronbestanden of -klassen, in een headercommentaar en in de commit-samenvatting.
+- Kopieer of vertaal geen code uit Eclipse draw2d/GEF of andere EPL-bibliotheken. Implementeer dat gedrag zelf (`docs/archi-analyse.md` §4.13 en §9).
 - Assets die uit Archi-bronbestanden worden afgeleid (`archimate.ecore`, `relationships.xml`, `viewpoints.xml`), worden via een generator in `scripts/` opnieuw gegenereerd en niet handmatig bewerkt.
 - Geporteerde code en assets behouden de copyright- en licentievermelding van Archi via `THIRD_PARTY_NOTICES.md`.
 - "Archi®" en "ArchiMate®" zijn geregistreerde merken. Gebruik ze niet in productnaam, logo of branding zonder expliciet besluit van de gebruiker.
@@ -139,6 +141,8 @@ Lokale ontwikkelservers (`pnpm dev`: app-api 3202, web 5272) gebruiken standaard
 
 - `docs/ontwikkelafspraken.md`: architectuur, ontwikkelvolgorde, testen, omgevingen en open beslissingen
 - `docs/technologiekeuze.md`: taal en tools
+- `docs/ontwikkelplan.md`: mijlpalen, iteraties, beslismomenten; lees bij de start van iedere iteratie het betreffende deel
+- `docs/archi-analyse.md`: hoe Archi werkt en per onderdeel de overnamestrategie (G/P/H/V/U/N); lees vóór het porten of herbouwen van een Archi-functie
 - HealthyData: `README.md`, `docs/architecture/core-api-boundaries.md` en `docs/api/api-layer.md` op `main`
 - `docs/testing.md`: testlagen, commando's, stacks en CI
 - `docs/adr/`: genomen architectuurbeslissingen

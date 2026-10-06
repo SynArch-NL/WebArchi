@@ -273,12 +273,14 @@ Voorbeelden van passende slices: `model-tree`, `properties-panel`, `view-render-
 
 ## 12. Open beslissingen
 
+Wanneer elk besluit valt en waarop het wordt gebaseerd, staat in [ontwikkelplan.md](ontwikkelplan.md) §5.
+
 | # | Beslissing | Opties | Aanbeveling |
 | --- | --- | --- | --- |
 | A | Granulariteit van diagramopslag | (1) alles als triples; (2) concept- en viewreferenties als triples en geometrie/stijl als compacte literal per view of object | Beslissen op basis van een spike die Archisurance en een groot model meet tegen de SHACL-limiet en de mutatieduur. Voorkeur voor (1) zolang de budgetten dat toelaten. |
 | B | Actuele staat of versiehistorie | (1) muteerbare actuele staat via `/triples/transaction` plus een provenance-log; (2) append-only versies per wijziging | (1) voor diagramgeometrie; voor modelinhoud expliciete "modelversies" of snapshots als aparte feature. |
 | C | Diagram-engine | eigen SVG-engine; JointJS core; maxGraph; React Flow; Eclipse GLSP/Sprotty | Een spike: eigen SVG-engine (voorkeur) tegen JointJS core. Zie [technologiekeuze.md](technologiekeuze.md) §3. |
-| D | Afdwingen van relatieregels | regels als data, gehandhaafd in de app-api; of als SHACL-shapes | Regels als data in OneDB, uitgevoerd door de app-api (en door de client voor directe feedback). SHACL voor structurele constraints. De ~4.000 regels in `relationships.xml` als SHACL-alternatieven zijn waarschijnlijk te zwaar per write. |
+| D | Afdwingen van relatieregels | regels als data, gehandhaafd in de app-api; of als SHACL-shapes | Regels als data in OneDB, uitgevoerd door de app-api (en door de client voor directe feedback). SHACL voor structurele constraints. De 11.569 toegestane combinaties uit `relationships.xml` als SHACL-alternatieven zijn waarschijnlijk te zwaar per write. |
 | E | Modellen per dataset | meerdere modellen in één HealthyData-dataset; of één instantie per model | Meerdere modellen per dataset, gescheiden via IRI-scope; herzien na de meting uit A. |
 | F | Productnaam | "WebArchi" bevat het geregistreerde merk "Archi" | Vóór publicatie een naam kiezen die geen goedkeuring door Archi suggereert, of toestemming vragen. Intern volstaat "WebArchi" als werknaam. |
 | G | UI-taal | Engels (zoals Archi) met i18n, of Nederlands | Engels als basis met i18n-structuur; de Archi-`messages.properties` kunnen als bron dienen. |
@@ -288,14 +290,12 @@ Voorbeelden van passende slices: `model-tree`, `properties-panel`, `view-render-
 | K | Afbeeldingen (images, profielafbeeldingen) | `xsd:hexBinary` in OneDB, of buiten OneDB | Uitstellen tot na de eerste fase. Opslag buiten OneDB vraagt een expliciete architectuurbeslissing, omdat dit afwijkt van "OneDB is de centrale opslag". |
 | L | Package manager | pnpm workspaces; npm workspaces | **Besloten:** pnpm, zie [ADR-0002](adr/0002-pnpm-workspaces.md). |
 
-## 13. Voorgestelde eerste iteraties
+## 13. Iteraties
 
-0. **Repo-opzet** (uitgevoerd, zie `docs/commit-summary-iteration00-repo-opzet.md`): `git init` en een GitHub-repo, een monorepo-skelet, de lint/typecheck/testtooling, de compose-stacks met de poorten uit §10, de HealthyData-sync en -check, CI, `README.md` en `docs/testing.md`.
-1. **Semantische basis:** generator voor ecore/relationships/viewpoints → TTL, SHACL-shapes, installatieprofielen `empty` en `demo`, capabilitycheck en de contractcatalogus-route.
-2. **Import, opslag en export:** Archisurance en de compatibiliteitsmodellen importeren via de app-api, readmodels voor modelboom en view, `.archimate`-export, round-trip-tests en de spike uit §12-A (triples, latency, limieten).
-3. **Modelbewerkingen:** aanmaken, hernoemen, verplaatsen, properties, verwijderen met impact, relaties volgens de regels, conflictafhandeling, provenance en de smoke-suite.
-4. **GUI read-only:** modelboom, eigenschappen en view-rendering van de notatie; visuele vergelijking met Archi-exports. De spike uit §12-C komt hiervóór.
-5. **Diagrambewerking:** verplaatsen, resizen, verbinden, bendpoints, palette, viewpoints en undo/redo.
+- **Iteratie 0, repo-opzet:** uitgevoerd, zie `docs/commit-summary-iteration00-repo-opzet.md`.
+- **Iteratie 1, ontwikkelplan:** de analyse van de Archi-codebase ([archi-analyse.md](archi-analyse.md)) en het ontwikkelplan ([ontwikkelplan.md](ontwikkelplan.md)).
+
+De planning vanaf iteratie 2 staat in [ontwikkelplan.md](ontwikkelplan.md). Dat bevat de mijlpalen, de iteraties met acceptatiecriteria, en het moment waarop elk open besluit uit §12 wordt genomen. Het plan wordt aan het eind van iedere iteratie bijgewerkt.
 
 ## 14. Korte ontwikkelprompt
 
