@@ -5,7 +5,14 @@ import { buildApp } from '../src/app.ts';
 import type { HealthyDataProbe } from '../src/healthydata/client.ts';
 
 let probe: HealthyDataProbe = { status: 'up', durationMs: 1 };
-let app: AppInstance;
+let app: AppInstance | undefined;
+
+function appUnderTest(): AppInstance {
+  if (app === undefined) {
+    throw new Error('The app was not built; see the beforeAll failure.');
+  }
+  return app;
+}
 
 // Building Fastify with swagger is the slow, cold part. Do it once per file within a generous
 // hook timeout instead of inside every test's 5 s budget, which timed out under machine load.
@@ -17,15 +24,16 @@ beforeAll(async () => {
   await app.ready();
 }, 30_000);
 
+// Guarded: when beforeAll failed, app is undefined and closing it must not mask the real error.
 afterAll(async () => {
-  await app.close();
+  await app?.close();
 });
 
 describe('GET /api/health', () => {
   it('reports ok when HealthyData is up', async () => {
     probe = { status: 'up', durationMs: 3.2 };
 
-    const response = await app.inject({ method: 'GET', url: '/api/health' });
+    const response = await appUnderTest().inject({ method: 'GET', url: '/api/health' });
 
     expect(response.statusCode).toBe(200);
     expect(response.headers['server-timing']).toBe('healthydata;dur=3.2');
@@ -40,7 +48,7 @@ describe('GET /api/health', () => {
   it('stays 200 but reports degraded when HealthyData is down', async () => {
     probe = { status: 'down', durationMs: 5, detail: 'HTTP 503' };
 
-    const response = await app.inject({ method: 'GET', url: '/api/health' });
+    const response = await appUnderTest().inject({ method: 'GET', url: '/api/health' });
 
     expect(response.statusCode).toBe(200);
     expect(response.json()).toMatchObject({
@@ -52,7 +60,7 @@ describe('GET /api/health', () => {
 
 describe('GET /api/docs/openapi.json', () => {
   it('publishes the health contract without listing itself', async () => {
-    const response = await app.inject({ method: 'GET', url: '/api/docs/openapi.json' });
+    const response = await appUnderTest().inject({ method: 'GET', url: '/api/docs/openapi.json' });
     const document = response.json<{ openapi: string; paths: Record<string, unknown> }>();
 
     expect(response.statusCode).toBe(200);

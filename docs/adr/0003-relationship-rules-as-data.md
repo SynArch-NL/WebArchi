@@ -26,5 +26,5 @@ Option 1.
 - At runtime, OneDB is the authoritative source: the app-api reads the installed rules (cached) and exposes them to the client through the metamodel route. The evaluator in `core` is a pure function that takes the rule table as input.
 - The installation verifies that the installed rules equal the generated assets.
 - The junction rules and `hasDirectRelationship` are ported from Archi as pure functions, with Archi's tests as test cases.
-- Every process action that creates or reconnects a relationship validates it in the app-api; invalid relationships are rejected with 409 and a reason. The client never decides on its own.
+- Every process action that creates or reconnects a relationship validates it in the app-api; invalid relationships are rejected with 400 and a reason code (development agreements §7); 409 stays reserved for concurrency conflicts and disallowed state transitions. The client never decides on its own.
 - SHACL shapes cover structural constraints only. That keeps SHACL validation per write as light as possible, which matters for the storage measurements in iteration 4.

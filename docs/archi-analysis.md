@@ -53,7 +53,7 @@ Archi consists of 23 Eclipse plug-ins with about 155,000 lines of Java (non-blan
 | GEF EditParts, EditPolicies, Requests, Tools | Model-view-controller per diagram object; policies decide which interactions are allowed | Own diagram engine (spike, development agreements §12-C) with the same concepts in simplified form: tools → interaction controller, policies → pure validation functions from `core`, requests → commands | The concepts are useful; the class hierarchy is tightly bound to GEF and is not adopted. |
 | draw2d figures and layers | Imperative drawing on a `Graphics` context | Declarative SVG; the geometry per figure ported as a pure function (`packages/notation`) | The same shapes, but testable without a browser and also usable for SVG/PNG export. |
 | `CommandStack` per model, dirty state, Save | Changes are first held in memory; Save writes the file | Client command stack. Every command is one app-api operation, recorded immediately (atomically) in OneDB; undo is an inverse operation. | Central storage and multiple users. "Save" disappears; "Save As" becomes "export". |
-| Eclipse preference store | About 13 preference pages (§6.4) | User settings; model-wide defaults separately | Preferences that affect model content (default figures, ARM) must be predictable for all users of a model. |
+| Eclipse preference store | 15 preference pages: 12 in the editor plus Canvas, Validator, and Jasper (§6.4) | User settings; model-wide defaults separately | Preferences that affect model content (default figures, ARM) must be predictable for all users of a model. |
 | Tabbed properties | 46 property sections in 8 tabs | Properties panel with the same tab layout | Familiar to Archi users. |
 | Extension points, p2, dropins | 7 own extension points; installing plug-ins | No plug-in mechanism in the first phases | A web extension API (for example scripts in the style of jArchi) is a separate design question later. |
 | Headless command line | CSV, exchange, HTML report, and import without UI | App-api operations; Archi CLI as a test oracle | See §8. |
@@ -180,7 +180,13 @@ Source: `ui/factory/elements/AbstractArchimateElementUIProvider.java`, `ui/facto
 
 - **Source:** `editor/model/DiagramModelUtils.java` (MIT).
 - **Bounds:** relative to the parent object. Absolute = the sum of the parent offsets; relative = the reverse calculation.
-- **Bendpoints (`RelativeBendpoint` semantics):** bendpoint *i* (1-based) of *n* gets weight `w = i / (n + 1)`. The position is `(1 − w) · (sourceCentre + start) + w · (targetCentre + end)`. If the user moves the source or target, the bendpoints move along. This must be adopted exactly, or imported views will look different.
+- **Bendpoints (`RelativeBendpoint` semantics):** bendpoint *i* (1-based) of *n* gets weight `w = i / (n + 1)`. The position is `(1 − w) · (sourceCentre + start) + w · (targetCentre + end)`. If the user moves the source or target, the bendpoints move along. This must be adopted exactly, including Archi's integer arithmetic, or imported views will look different:
+  - bounds, `startX`/`startY`, and `endX`/`endY` are integers;
+  - a centre is `x + width / 2` with Java **integer division**, which truncates towards zero (`DiagramModelUtils.getAbsoluteBendpointPositions`: `srcBounds.getX() + (srcBounds.getWidth() / 2)`; in TypeScript `x + Math.trunc(width / 2)`), so a width of 121 gives an offset of 60, not 60.5;
+  - the weighted sum is computed in floating point and then **truncated towards zero** with `(int)` (`Math.trunc` in TypeScript), so −10.6 becomes −10, not −11 as `Math.floor` or `Math.round` would give;
+  - the reverse (`createBendPointFromAbsolutePosition`) subtracts the same integer centre from the absolute position.
+
+  In Archi, the on-screen position is computed by draw2d's `RelativeBendpoint` from the anchors' reference points (EPL-2.0, not in this repository). Whether that rounds identically to `DiagramModelUtils` is verified against Archi reference exports in iteration 6, not assumed.
 - **`-1` as a size:** means default size, and is filled in on import through the compatibility rule `FixDefaultSizesHandler`.
 - **Connection to connection:** the existing Archi code has TODOs here ("connections not yet supported"); the anchor lies at the middle of the connection. This is tested explicitly in the engine spike.
 
@@ -310,7 +316,10 @@ The results have three levels: Error, Warning, and Advice.
 
 ### 5.2 Archive format
 
-A model with images is a zip with `model.xml` and `images/<uuid>.<ext>`. `imagePath` refers to that path.
+A model with images is a zip with `model.xml` and the images under `images/`. `imagePath` refers to that path.
+
+- **Image names** are not RFC 4122 UUIDs. `ArchiveManager.createArchiveImagePathname` uses an EMF id (`EcoreUtil.generateUUID()`: `_` followed by 22 characters, for example `_ad8YQI9BEfCZHKJivCqCyg`) and appends the extension of the source file **only if it had one**: `images/_ad8YQI9BEfCZHKJivCqCyg.png` or `images/_ad8YQI9BEfCZHKJivCqCyg`.
+- **Recognition:** Archi recognises its own generated images with the pattern `^_[A-Za-z0-9+_/-]{22}.*$` (`ArchiveManager.isImageName`). WebArchi generates new image names in the same format, and keeps existing names unchanged, so that archives round-trip and Archi treats the images as its own.
 
 ## 6. User interface
 

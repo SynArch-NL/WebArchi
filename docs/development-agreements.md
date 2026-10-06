@@ -162,7 +162,7 @@ Specific to Archi:
 - Every mutation records provenance with `prov:wasAttributedTo` and `prov:generatedAtTime`. Whether a full version history is kept as well is still open (§12-B).
 - Undo/redo runs through a client-side command stack. An undo is a new, inverse app-api operation, not a database rollback. A conflict (409) is shown to the user.
 - Relationships are resources of their own, not bare triples. ArchiMate relationships have an ID, name, documentation, and properties, can appear in views, and can themselves be the source or target of a relationship (for example an association to a relationship, or through a junction).
-- Errors are predictable: 400 for invalid input, 404 for unknown resources, and 409 for conflicts and disallowed transitions. The error shape matches that of HealthyData (`statusCode`, `message`, `method`, `path`, `timestamp`, optionally `errors`).
+- Errors are predictable: 400 for invalid input, including violations of ArchiMate rules such as the relationship rules (with a reason code); 404 for unknown resources; and 409 only for concurrency conflicts (stale state) and disallowed state transitions. The error shape matches that of HealthyData (`statusCode`, `message`, `method`, `path`, `timestamp`, optionally `errors`).
 
 ## 8. Archi as reference source
 
@@ -272,7 +272,7 @@ Examples of suitable slices: `model-tree`, `properties-panel`, `view-render-read
 ### CI and contracts
 
 - **CI jobs:**
-  - `checks`: typecheck, lint, unit tests, generator check (the generated assets are current), and the HealthyData contract check;
+  - `checks`: install, typecheck, lint, formatting, architecture rules (depcruise), unit tests, and build. Planned additions: a generator check that the generated assets are current (from iteration 2) and the HealthyData contract check (from iteration 5);
   - `integration-smoke`: check HealthyData out at `main` (secret `HEALTHYDATA_REPO_TOKEN`), start the smoke stack, run the smoke suite, and keep `test-results/` as an artifact;
   - a scheduled daily run of `integration-smoke` (§10).
 - **OpenAPI:** the app-api publishes an OpenAPI contract. Contract changes are therefore visible in the diff, and the web client and mocks are derived from it.

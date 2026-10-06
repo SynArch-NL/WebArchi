@@ -20,6 +20,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | 2 | Structural fix for the cold-start timeout in the health tests | done | `commit-summary-iteration01-health-test-cold-start.md` |
 | 3 | All repository documentation in English, and this todo file | done | `commit-summary-iteration01-english-documentation.md` |
 | 4 | Decisions D, NS, R, and I recorded; commit summaries moved to their own folder | done | `commit-summary-iteration01-decisions.md` |
+| 5 | Fixes for the seven findings of the agent review of pull request #2 | done | `commit-summary-iteration01-review-fixes.md` |
 
 ## Decisions taken
 

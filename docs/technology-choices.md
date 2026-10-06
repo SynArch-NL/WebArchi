@@ -128,7 +128,7 @@ Visual comparison with Archi exports: pixel diffs differ because of font renderi
 - **pnpm workspaces:** the strict `node_modules` prevents phantom dependencies and so strengthens the package boundaries. pnpm is fast on Windows, and the version is pinned through the `packageManager` field. npm workspaces is simpler and an acceptable alternative, but enforces boundaries less.
 - **TypeScript project references** (`tsc -b`) for incremental type checks. Only add Turborepo when tasks become noticeably slow.
 - Pin versions through `.nvmrc`/`engines` and `packageManager`; `.gitattributes` with `eol=lf`; Renovate for dependency updates.
-- **ADRs** in `docs/adr/` (light MADR format) for the open decisions. There are currently twelve in the development agreements (two of them decided), and a fixed format keeps them traceable.
+- **ADRs** in `docs/adr/` (light MADR format) for the decisions listed in the development agreements §12; a fixed format keeps them traceable. The ADR index in `docs/adr/README.md` shows which are decided.
 
 ## 8. Stack summary
 
