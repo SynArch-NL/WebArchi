@@ -1,0 +1,116 @@
+// Smoke-suite tegen de webarchi-smoke-stack (docs/testing.md).
+// Iteratie 0: stack-smoke. Controleert uitsluitend lezend dat de keten
+// web -> app-api -> HealthyData werkt en dat HealthyData de actuele origin/main draait.
+//
+//   pnpm stack:test:up && pnpm smoke:integration && pnpm stack:test:down
+
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { REPO_ROOT, checkStack } from '../../scripts/lib/healthydata.mjs';
+
+const WEB_URL = process.env.WEBARCHI_SMOKE_WEB_URL ?? 'http://localhost:5274';
+const APP_API_URL = process.env.WEBARCHI_SMOKE_APP_API_URL ?? 'http://localhost:3201';
+const HEALTHYDATA_URL = process.env.WEBARCHI_SMOKE_HEALTHYDATA_URL ?? 'http://localhost:3011';
+/** Hard limit per read request (docs/ontwikkelafspraken.md §9). */
+const READ_BUDGET_MS = 10_000;
+
+const results = [];
+
+async function step(name, run) {
+  const started = performance.now();
+  try {
+    const detail = await run();
+    results.push({ name, ok: true, durationMs: Math.round(performance.now() - started), detail });
+    console.log(`PASS ${name}${detail ? ` - ${detail}` : ''}`);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    results.push({
+      name,
+      ok: false,
+      durationMs: Math.round(performance.now() - started),
+      error: message,
+    });
+    console.error(`FAIL ${name} - ${message}`);
+  }
+}
+
+async function get(url, { accept = 'application/json' } = {}) {
+  const started = performance.now();
+  const response = await fetch(url, {
+    headers: { accept },
+    signal: AbortSignal.timeout(READ_BUDGET_MS),
+  });
+  const body = await response.text();
+  const durationMs = performance.now() - started;
+  if (!response.ok) {
+    throw new Error(`GET ${url} answered HTTP ${response.status}`);
+  }
+  if (durationMs > READ_BUDGET_MS) {
+    throw new Error(`GET ${url} took ${Math.round(durationMs)} ms (budget ${READ_BUDGET_MS} ms)`);
+  }
+  return { response, body };
+}
+
+async function getJson(url) {
+  const { response, body } = await get(url);
+  return { response, json: JSON.parse(body) };
+}
+
+function assert(condition, message) {
+  if (!condition) {
+    throw new Error(message);
+  }
+}
+
+await step('HealthyData runs origin/main', () => {
+  const check = checkStack('test');
+  assert(check.ok, check.message);
+  return check.message;
+});
+
+await step('HealthyData is healthy', async () => {
+  await get(`${HEALTHYDATA_URL}/health`);
+});
+
+await step('HealthyData offers SHACL Core 1.0 validation', async () => {
+  const { json } = await getJson(`${HEALTHYDATA_URL}/validation/capabilities`);
+  assert(json.profile === 'SHACL Core 1.0', `unexpected profile ${JSON.stringify(json.profile)}`);
+  return `${json.engine} ${json.engineVersion}, max ${json.limits?.maxDataTriples} triples`;
+});
+
+await step('app-api reports HealthyData as up', async () => {
+  const { response, json } = await getJson(`${APP_API_URL}/api/health`);
+  assert(json.status === 'ok', `app-api status is ${json.status}`);
+  assert(json.dependencies?.healthyData?.status === 'up', 'HealthyData is not up for the app-api');
+  const timing = response.headers.get('server-timing') ?? '';
+  assert(timing.startsWith('healthydata;dur='), `missing Server-Timing header, got "${timing}"`);
+  return `revision ${json.revision}, ${timing}`;
+});
+
+await step('app-api publishes its OpenAPI contract', async () => {
+  const { json } = await getJson(`${APP_API_URL}/api/docs/openapi.json`);
+  assert(json.openapi?.startsWith('3.'), 'not an OpenAPI 3 document');
+  assert('/api/health' in (json.paths ?? {}), 'OpenAPI lacks /api/health');
+});
+
+await step('web serves the application shell', async () => {
+  const { body } = await get(`${WEB_URL}/`, { accept: 'text/html' });
+  assert(body.includes('<div id="root">'), 'index.html lacks the #root element');
+});
+
+await step('web proxies /api to the app-api', async () => {
+  const { json } = await getJson(`${WEB_URL}/api/health`);
+  assert(json.service === 'webarchi-app-api', 'proxied response is not from the app-api');
+});
+
+const outputDir = join(REPO_ROOT, 'test-results', 'smoke');
+mkdirSync(outputDir, { recursive: true });
+writeFileSync(
+  join(outputDir, 'stack-smoke.json'),
+  `${JSON.stringify({ finishedAt: new Date().toISOString(), results }, null, 2)}\n`,
+);
+
+const failed = results.filter((result) => !result.ok);
+console.log(`\n${results.length - failed.length}/${results.length} smoke steps passed`);
+process.exitCode = failed.length > 0 ? 1 : 0;

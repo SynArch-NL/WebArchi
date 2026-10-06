@@ -1,0 +1,4 @@
+[submodule "archi-master"]
+	path = archi-master
+	url = https://github.com/archimatetool/archi.git
+	shallow = true

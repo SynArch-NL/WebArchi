@@ -1,0 +1,24 @@
+# Dependencies en build-uitvoer
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+.vite/
+
+# Door scripts beheerde lokale staat (HealthyData-clone, gegenereerde preview-token)
+.cache/
+
+# Testbewijs
+test-results/
+playwright-report/
+
+# Lokale configuratie en secrets
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# Overig
+*.log
+.DS_Store
+Thumbs.db
