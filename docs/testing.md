@@ -120,6 +120,16 @@ Iedere leesaanvraag heeft een harde grens van 10 seconden. Het resultaat staat i
 
 De app-api gebruikt standaard de HealthyData van de smoke-stack (3011), nooit die van de preview: lokale ontwikkeling kan testdata schrijven. Een andere bron stel je in met `HEALTHYDATA_API_BASE_URL`.
 
+De app-api leest uitsluitend variabelen met een eigen naam:
+
+- `WEBARCHI_APP_API_HOST`, `WEBARCHI_APP_API_PORT` en `WEBARCHI_APP_API_LOG_LEVEL`;
+- `HEALTHYDATA_API_BASE_URL` en `HEALTHYDATA_TIMEOUT_MS`;
+- `WEBARCHI_REVISION`.
+
+Generieke namen zoals `PORT` of `LOG_LEVEL` negeert hij bewust. Devrunners zetten die voor andere processen, en `pnpm --parallel` geeft ze door aan iedere app.
+
+In de Claude Code-app start de preview via `.claude/launch.json`. Die roept pnpm aan via `corepack`, zodat ook zonder `corepack enable pnpm` niets ontbreekt.
+
 ## Visuele controle
 
 Iedere wijziging die zichtbare UI raakt, wordt in de browser gecontroleerd en vastgelegd in de commit-samenvatting:

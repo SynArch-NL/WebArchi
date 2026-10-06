@@ -16,9 +16,9 @@ describe('loadConfig', () => {
 
   it('reads values from the environment', () => {
     const config = loadConfig({
-      HOST: '0.0.0.0',
-      PORT: '3200',
-      LOG_LEVEL: 'warn',
+      WEBARCHI_APP_API_HOST: '0.0.0.0',
+      WEBARCHI_APP_API_PORT: '3200',
+      WEBARCHI_APP_API_LOG_LEVEL: 'warn',
       HEALTHYDATA_API_BASE_URL: 'http://healthydata-api:3000',
       HEALTHYDATA_TIMEOUT_MS: '2500',
       WEBARCHI_REVISION: 'abc1234',
@@ -34,17 +34,25 @@ describe('loadConfig', () => {
     expect(config.healthyDataBaseUrl.href).toBe('http://healthydata-api:3000/');
   });
 
+  // Regression: a dev runner set PORT=5272 for the Vite server; `pnpm --parallel` passed it
+  // on and the app-api bound to the web port instead of its own.
+  it('ignores generic HOST, PORT and LOG_LEVEL set for other processes', () => {
+    const config = loadConfig({ HOST: '0.0.0.0', PORT: '5272', LOG_LEVEL: 'verbose' });
+
+    expect(config).toMatchObject({ host: '127.0.0.1', port: 3202, logLevel: 'info' });
+  });
+
   it('treats blank values as absent', () => {
-    expect(loadConfig({ PORT: '  ', WEBARCHI_REVISION: '' })).toMatchObject({
+    expect(loadConfig({ WEBARCHI_APP_API_PORT: '  ', WEBARCHI_REVISION: '' })).toMatchObject({
       port: 3202,
       revision: 'dev',
     });
   });
 
   it.each([
-    [{ PORT: '0' }, /PORT/],
-    [{ PORT: '3.5' }, /PORT/],
-    [{ LOG_LEVEL: 'verbose' }, /LOG_LEVEL/],
+    [{ WEBARCHI_APP_API_PORT: '0' }, /WEBARCHI_APP_API_PORT/],
+    [{ WEBARCHI_APP_API_PORT: '3.5' }, /WEBARCHI_APP_API_PORT/],
+    [{ WEBARCHI_APP_API_LOG_LEVEL: 'verbose' }, /WEBARCHI_APP_API_LOG_LEVEL/],
     [{ HEALTHYDATA_API_BASE_URL: 'not a url' }, /HEALTHYDATA_API_BASE_URL/],
     [{ HEALTHYDATA_API_BASE_URL: 'ftp://example.org' }, /http or https/],
     [{ HEALTHYDATA_TIMEOUT_MS: '10' }, /HEALTHYDATA_TIMEOUT_MS/],

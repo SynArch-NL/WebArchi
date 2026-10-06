@@ -89,8 +89,8 @@ services:
       healthydata-api:
         condition: service_healthy
     environment:
-      HOST: 0.0.0.0
-      PORT: 3200
+      WEBARCHI_APP_API_HOST: 0.0.0.0
+      WEBARCHI_APP_API_PORT: 3200
       HEALTHYDATA_API_BASE_URL: http://healthydata-api:3000
       WEBARCHI_REVISION: ${WEBARCHI_REVISION:-unknown}
     ports:

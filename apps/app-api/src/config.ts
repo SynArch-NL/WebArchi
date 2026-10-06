@@ -14,6 +14,10 @@ export interface AppConfig {
 export type Environment = Readonly<Record<string, string | undefined>>;
 
 /**
+ * All settings use namespaced variables. Generic names such as PORT, HOST or LOG_LEVEL are
+ * deliberately ignored: dev runners and tools set them for other processes (e.g. PORT for the
+ * Vite server), and `pnpm --parallel` passes them on to every app.
+ *
  * Defaults target a local development server: HealthyData of the smoke stack (3011),
  * never the preview stack, because development may write test data.
  */
@@ -32,9 +36,9 @@ export class ConfigError extends Error {
 
 export function loadConfig(env: Environment = process.env): AppConfig {
   return {
-    host: nonEmpty(env.HOST) ?? DEFAULTS.host,
-    port: parseInteger('PORT', env.PORT, DEFAULTS.port, 1, 65535),
-    logLevel: parseLogLevel(env.LOG_LEVEL),
+    host: nonEmpty(env.WEBARCHI_APP_API_HOST) ?? DEFAULTS.host,
+    port: parseInteger('WEBARCHI_APP_API_PORT', env.WEBARCHI_APP_API_PORT, DEFAULTS.port, 1, 65535),
+    logLevel: parseLogLevel(env.WEBARCHI_APP_API_LOG_LEVEL),
     healthyDataBaseUrl: parseUrl(
       'HEALTHYDATA_API_BASE_URL',
       nonEmpty(env.HEALTHYDATA_API_BASE_URL) ?? DEFAULTS.healthyDataBaseUrl,
@@ -77,7 +81,9 @@ function parseLogLevel(raw: string | undefined): LogLevel {
   const value = nonEmpty(raw) ?? DEFAULTS.logLevel;
   const level = LOG_LEVELS.find((candidate) => candidate === value);
   if (level === undefined) {
-    throw new ConfigError(`LOG_LEVEL must be one of ${LOG_LEVELS.join(', ')}, got "${value}"`);
+    throw new ConfigError(
+      `WEBARCHI_APP_API_LOG_LEVEL must be one of ${LOG_LEVELS.join(', ')}, got "${value}"`,
+    );
   }
   return level;
 }

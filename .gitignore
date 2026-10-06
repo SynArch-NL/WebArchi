@@ -16,6 +16,7 @@ playwright-report/
 .env
 .env.*
 !.env.example
+.claude/settings.local.json
 
 # Overig
 *.log
