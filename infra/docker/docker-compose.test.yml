@@ -1,6 +1,6 @@
-# webarchi-smoke: wegwerpstack voor smoke-tests en reproduceerbare testscenario's.
-# Start altijd via `pnpm stack:test:up` (scripts/stack.mjs): dat zet HealthyData eerst op
-# origin/main en levert de variabelen hieronder.
+# webarchi-smoke: disposable stack for smoke tests and reproducible test scenarios.
+# Always start via `pnpm stack:test:up` (scripts/stack.mjs): it first moves HealthyData to
+# origin/main and provides the variables below.
 name: webarchi-smoke
 
 x-healthydata-db-env: &healthydata-db-env
@@ -12,8 +12,8 @@ x-healthydata-db-env: &healthydata-db-env
 
 services:
   healthydata-postgres:
-    # PostgreSQL-majors volgen niet automatisch HealthyData-main: een major-upgrade
-    # vraagt een expliciete datamigratie.
+    # PostgreSQL major versions do not automatically follow HealthyData main: a major
+    # upgrade requires an explicit data migration.
     image: postgres:16-alpine
     environment:
       POSTGRES_DB: onedb
@@ -29,7 +29,7 @@ services:
       timeout: 5s
       retries: 20
 
-  # Past bij iedere start het idempotente OneDB-schema van HealthyData-main toe.
+  # Applies the idempotent OneDB schema of HealthyData main on every start.
   healthydata-schema:
     image: postgres:16-alpine
     depends_on:

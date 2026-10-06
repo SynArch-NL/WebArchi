@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "WebArchi-orchestratielaag boven de HealthyData API.",
+  "description": "WebArchi orchestration layer on top of the HealthyData API.",
   "files": [
     "dist"
   ],

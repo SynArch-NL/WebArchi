@@ -1,5 +1,5 @@
-// Zet .cache/healthydata op de actuele origin/main van HealthyData.
-// Normaal aangeroepen door scripts/stack.mjs; los bruikbaar als `pnpm healthydata:sync`.
+// Moves .cache/healthydata to the current origin/main of HealthyData.
+// Normally called by scripts/stack.mjs; usable on its own as `pnpm healthydata:sync`.
 
 import { syncHealthyData } from './lib/healthydata.mjs';
 

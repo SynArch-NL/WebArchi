@@ -1,0 +1,29 @@
+# 0001. Archi source code as a git submodule at a fixed upstream commit
+
+- Status: Accepted
+- Date: 2026-10-06
+- Resolves: open decision J from [development-agreements.md](../development-agreements.md) §12
+
+## Context
+
+WebArchi ports Archi to the web. The Archi source code serves as a read-only reference for model, behaviour, and notation. Generators also read directly from the Archi source files (`archimate.ecore`, `relationships.xml`, `viewpoints.xml`). So it must be fixed which Archi version is the reference, and that version must be available in CI.
+
+The source was delivered as a zip download (`archi-master/`, 2,857 files, ±50 MB including 43 jars) without a commit hash. A comparison per blob hash showed that all 2,857 files are identical to upstream commit [`fbfa447`](https://github.com/archimatetool/archi/commit/fbfa4474c414477ce88257c956999fb9efdf9e69) of `archimatetool/archi` (2026-10-02, "Set default image upscale preference to true and rename helper method", version `5.10.0-SNAPSHOT`). Only file permissions differed.
+
+## Options
+
+1. **Include the zip copy in the repository.** Simple, but 50 MB including jars in our own history, and the upstream version stays implicit.
+2. **Keep it outside version control** (`.gitignore`) with a download script. No bloat, but the pin then lives in a script instead of in git.
+3. **Git submodule at a fixed upstream commit.** The standard git mechanism: the pin is visible in the tree, and clones and CI fetch exactly that version.
+
+## Decision
+
+Option 3. `archi-master/` is a shallow submodule of `https://github.com/archimatetool/archi.git`, pinned at `fbfa4474c414477ce88257c956999fb9efdf9e69`. The folder name stays `archi-master`, so all references in the documentation remain valid.
+
+## Consequences
+
+- A new clone uses `git clone --recurse-submodules`, or `git submodule update --init` afterwards.
+- Choosing a different Archi version is a deliberate change: update the submodule commit, rerun the generators, and list the differences in the commit summary.
+- The Archi code is never changed inside the submodule. dependency-cruiser forbids imports from `archi-master/`.
+- CI jobs that need Archi source files (from iteration 2) check the submodule out as well.
+- The original zip copy is no longer needed; its content is identical to the submodule.

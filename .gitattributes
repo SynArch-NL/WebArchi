@@ -1,4 +1,4 @@
-# Repo-inhoud altijd met LF, zodat hashes en diffs op Windows en Linux gelijk zijn.
+# Always store repository text with LF, so hashes and diffs match on Windows and Linux.
 * text=auto eol=lf
 
 *.png binary

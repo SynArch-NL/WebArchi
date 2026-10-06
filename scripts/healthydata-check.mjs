@@ -1,5 +1,5 @@
-// Controleert of draaiende WebArchi-stacks HealthyData op de actuele origin/main draaien.
-// Gebruik: `pnpm healthydata:check` (alle stacks) of `node scripts/healthydata-check.mjs test`.
+// Checks whether running WebArchi stacks run HealthyData at the current origin/main.
+// Usage: `pnpm healthydata:check` (all stacks) or `node scripts/healthydata-check.mjs test`.
 
 import { STACKS, checkStack, remoteMainRevision } from './lib/healthydata.mjs';
 

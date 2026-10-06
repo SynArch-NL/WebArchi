@@ -1,0 +1,564 @@
+# WebArchi development plan
+
+Status: proposal of 2026-10-06 (iteration 1). The plan is updated at the end of every iteration, and with every decision taken from §5.
+
+This plan describes how WebArchi grows from its technical foundation (iteration 0) into a web version of Archi with central storage in HealthyData. It builds on:
+
+- [archi-analysis.md](archi-analysis.md): what Archi does, how, and the adoption strategy per part (generate, port, rebuild, improve, defer, drop);
+- [development-agreements.md](development-agreements.md): architecture, way of working, testing, and environments;
+- [technology-choices.md](technology-choices.md): language and tools.
+
+The current state of work is tracked in [todo.md](todo.md).
+
+## 1. Principles of the plan
+
+1. **Archi is the functional reference, not the technical template.** For every feature we look at the Archi code: what does it do, why, and which edge cases are handled. Then we deliberately choose between generating, porting, rebuilding, or improving (archi-analysis §0). We only port pure, well-testable logic: relationship rules, label expressions, geometry, import compatibility, and validation checks.
+2. **Compatibility first.** Every model that Archi 5.x can open, WebArchi must be able to import and export again unchanged. From iteration 3 this is guarded by round-trip tests, and after that it is a regression requirement for every iteration.
+3. **Data-first.** Every feature follows the order semantics → app-api contract → tests → GUI slice (development agreements §4).
+4. **Valuable intermediate results.** The plan first delivers a *viewer* (view and share Archi models in the browser), then an *editor*, then *parity* with Archi, and finally *collaboration*.
+5. **Spikes before commitment.** The most uncertain choices (storage granularity, diagram engine) are decided early with measurements, before much code depends on them.
+
+## 2. Milestones
+
+| Milestone | After iteration | What a user can do |
+| --- | --- | --- |
+| **M1: Viewer** | 8 | Import an `.archimate` model, browse the model tree and properties, view all views faithfully in ArchiMate notation, export views as SVG/PNG, and export the model unchanged back to `.archimate` |
+| **M2: Editor MVP** | 14 | Fully edit models and views in the browser: elements, relationships according to the rules, formatting, label expressions, copy/paste, and undo/redo. Concurrent changes are detected as conflicts. |
+| **M3: Archi parity** | 19 | Specializations, validator, Open Group Exchange Format, CSV, model import, templates, and visualiser. Sketch and Canvas after an explicit decision. |
+| **M4: Collaboration and production** | 22 | Users and permissions, concurrent work with history, performance with large models, accessibility and multiple languages, production hosting |
+
+## 3. Overview of iterations
+
+```mermaid
+flowchart LR
+  i2["2 Semantic foundation<br/>and rules"] --> i3["3 .archimate I/O<br/>and reference models"]
+  i3 --> i4["4 RDF mapping and<br/>storage spike (A, B, E)"]
+  i4 --> i5["5 Read models and<br/>model library"]
+  i3 --> i6["6 Diagram engine spike<br/>and notation (C)"]
+  i5 --> i7["7 Workbench, model tree,<br/>properties"]
+  i6 --> i8["8 Complete view<br/>rendering"]
+  i7 --> i8
+  i8 --> M1(("M1 Viewer"))
+  i5 --> i9["9 Model edits API"]
+  i9 --> i10["10 Editing in tree<br/>and properties"]
+  M1 --> i11["11 Diagram editing"]
+  i10 --> i11
+  i11 --> i12["12 Connections<br/>and ARM"]
+  i12 --> i13["13 Formatting and<br/>presentation"]
+  i13 --> i14["14 Copy, paste,<br/>generate, find"]
+  i14 --> M2(("M2 Editor MVP"))
+  M2 --> i15["15 Specializations<br/>and images"]
+  M2 --> i16["16 Validator"]
+  M2 --> i17["17 Exchange"]
+  M2 --> i18["18 Visualiser<br/>and sharing"]
+  i15 --> i19["19 Sketch and Canvas<br/>(decision)"]
+  i16 --> M3(("M3 Parity"))
+  i17 --> M3
+  i18 --> M3
+  i19 --> M3
+  M3 --> i20["20 Users and permissions"]
+  i20 --> i21["21 Concurrent work<br/>and history"]
+  i21 --> i22["22 Production-ready"]
+  i22 --> M4(("M4 Collaboration"))
+```
+
+**Size per iteration**, in worksets (a workset = one commit with a commit summary):
+
+| Size | Worksets |
+| --- | --- |
+| S | 1–3 |
+| M | 4–8 |
+| L | 9–15 |
+| XL | more than 15; split up once the detailed design is in place |
+
+Iterations on parallel branches of the diagram (for example 6 next to 4–5) can run at the same time if there is capacity.
+
+## 4. Iterations
+
+Every iteration below follows the same structure:
+
+- **Goal**
+- **Contents**
+- **Archi sources** to study; the strategy per part is in archi-analysis §10
+- **Acceptance**
+- **Tests**
+- **Depends on**
+- **Size**
+
+At the start of an iteration, the contents are refined into worksets and recorded in `docs/todo.md`. For screens, this follows the GUI slice protocol (development agreements §11).
+
+### Phase A: Foundation
+
+#### Iteration 2: Semantic foundation and ArchiMate rules
+
+- **Goal:** the ArchiMate metamodel, the relationship rules, and the viewpoints as data and as isomorphic TypeScript code, generated from Archi.
+- **Contents:**
+  - **Generator** (`scripts/`) that derives from the Archi source files:
+    - the concept types and their grouping into layers and categories, with the order from `ArchimateModelUtils.get*Classes()`;
+    - the attributes per class (source: `archimate.ecore`);
+    - the relationship matrix and the viewpoints (sources: `relationships.xml`, `relationships-keys.xml`, `viewpoints.xml`).
+
+    The output is twofold: generated TS tables in `packages/core`, and TTL assets in `packages/semantic-install`. A CI check verifies that the generated output is current.
+  - **`packages/core`:**
+    - ported: `isValidRelationship` and `isValidRelationshipStart` with the junction rules, `getValidRelationships`, `hasDirectRelationship`, `ViewpointManager.isAllowedConcept`, and the recursive check on connections;
+    - Archi-style ID generation.
+  - **RDF vocabulary:** namespaces and class structure (design in §6), with SHACL shapes for the structural rules: required fields, cardinality, datatypes, and allowed enumerations.
+  - **Installation:** profiles `empty` and `demo` (`demo` only gets content in iteration 4), plus the capability check `SHACL Core 1.0`.
+  - **Contract catalogue:** route `GET /api/metamodel` with concept types, relationship rules, and viewpoints, read from OneDB.
+- **Archi sources:** `model/archimate.ecore`, `model/relationships.xml`, `model/relationships-keys.xml`, `model/viewpoints.xml`, `util/RelationshipsMatrix.java`, `util/ArchimateModelUtils.java`, `viewpoints/*.java`, `util/UUIDFactory.java`.
+- **Acceptance:**
+  - All 3,844 source/target combinations from `relationships.xml`, together 11,569 allowed relationships, can be queried through `core` and equal the source.
+  - The junction cases from `ArchimateModelUtilsTests` pass.
+  - All 25 viewpoints, with their collections, equal the source.
+  - `pnpm stack:test:up` installs the `empty` profile, after which `POST /validation/dataset` conforms.
+  - A smoke test checks `GET /api/metamodel`.
+- **Tests:**
+  - unit: table-driven tests against the XML sources and the translated Archi test cases;
+  - property-based: every valid relationship from the matrix is accepted, every invalid type is rejected;
+  - smoke: installation and metamodel route.
+- **Depends on:** iteration 0.
+- **Size:** M.
+- **Decisions:** D is decided ([ADR-0003](adr/0003-relationship-rules-as-data.md)). For NS, the first workset investigates existing ArchiMate ontologies and proposes namespaces and term reuse (§6); the user decides before the vocabulary is built, and the decision is recorded as an ADR.
+
+#### Iteration 3: `.archimate` import/export and reference models
+
+- **Goal:** read and write Archi files without loss, completely independent of storage (pure and isomorphic, in `packages/archimate-io`).
+- **Contents:**
+  - **In-memory model types** in `core`: model, folder, concept, view, diagram object, connection, bendpoint, profile, property, and feature. Unknown features are kept generically.
+  - **Parser** for `.archimate`:
+    - streaming XML (saxes);
+    - `xsi:type` mapping;
+    - `targetConnections`;
+    - archive zip with `images/`.
+  - **Compatibility and integrity on reading:**
+    - port of the five compatibility rules (older model versions to 5.0.0);
+    - port of the `ModelChecker`, whose report is returned with the import.
+  - **Deterministic serialiser:** fixed attribute and element order, so diffs are stable.
+  - **Canonical comparison** of two models, as semantic equality rather than XML text equality.
+  - **Reference models (fixtures):**
+    - the test models from `archi-master/tests` (Archisurance, `compatibility_test1..3`, `testmodel1`, `model_zipped`, `testCopySnapshot`, `testDeleteHandler`, `testFindReplace`);
+    - a new "kitchen sink" model with specializations and images, all figure types, features, legends, groups, notes, view references, junctions, connections to connections, bendpoints, Manhattan routing, viewpoints, and label expressions. Made with the hybrid approach (decision R): written as an `.archimate` file, then opened, checked, and saved again by the user in Archi 5.x desktop; the file saved by Archi becomes the frozen fixture.
+  - **Generated large model** for performance tests.
+- **Archi sources:** `ArchimateResourceFactory`, `ArchimateXMLProcessor`, `ArchiveManager`, `model/compatibility/**`, `ModelChecker`, `ModelVersion`; tests `ArchiveManagerTests`, `ModelCompatibilityTests`, `ModelCheckerTests`, and the compatibility models.
+- **Acceptance:**
+  - For all reference models: import → export → import produces a canonically equal model.
+  - Exporting an unchanged, current model produces XML that Archi opens without any message. This is checked once by hand in Archi desktop; afterwards the frozen output serves as the reference.
+  - Older models are migrated with the same outcome as the Archi handlers.
+- **Tests:**
+  - unit;
+  - round trip;
+  - property-based: randomly generated models survive the round trip;
+  - performance: import of the large model within a budget set in this iteration.
+- **Depends on:** 2.
+- **Size:** L.
+
+#### Iteration 4: RDF mapping and storage spike (decisions A, B, and E)
+
+- **Goal:** map the in-memory model to triples in OneDB and back without loss, and take the storage decisions based on measurements.
+- **Contents:**
+  - Mapping model ↔ triples according to §6:
+    - IRIs with model scope;
+    - ordered lists through an explicit order;
+    - relationships as resources;
+    - features generically;
+    - no blank nodes.
+  - **App-api import operation** `POST /api/models/import`:
+    - parse → mapping → `POST /triples/batch` in chunks;
+    - provenance;
+    - the ModelChecker report as the result.
+  - **Reading back:** build a model from OneDB and export it as `.archimate` (`GET /api/models/:id/export`).
+  - **Measurements** with Archisurance, the kitchen sink model, and the large model:
+    - number of triples;
+    - import duration;
+    - duration of one small mutation through `/triples/transaction` at increasing dataset sizes (0, 50k, 150k, and 250k triples);
+    - behaviour at the SHACL limit.
+  - **ADRs** based on the measurements:
+    - A: diagram storage all as triples, or compact geometry;
+    - B: current state with a provenance log;
+    - E: several models per dataset.
+  - Installation profile `demo` (Archisurance).
+- **Acceptance:**
+  - The round trip `.archimate` → OneDB → `.archimate` is canonically equal for all reference models.
+  - Measurements and decisions are recorded as ADRs, with concrete performance budgets (development agreements §9).
+  - A smoke test performs the import, export, and round trip on `webarchi-smoke`.
+- **Depends on:** 3.
+- **Size:** L.
+- **Risk:** if SHACL validation per mutation turns out too slow for interactive editing, this iteration works out alternatives:
+  - more compact geometry storage;
+  - more validation in the app-api and less in SHACL;
+  - a generic proposal for HealthyData (only with approval).
+
+#### Iteration 5: Read models and model library
+
+- **Goal:** application contracts that let a client browse a model efficiently.
+- **Contents:**
+  - **HealthyData client:** generated from the HealthyData OpenAPI, plus the contract check in CI against the current `main`.
+  - **Routes:**
+
+    | Route | Contents |
+    | --- | --- |
+    | `GET /api/models` | model library |
+    | `GET /api/models/:id` | model properties, metadata, and profiles |
+    | `GET /api/models/:id/tree` | folders and concepts; lazily per folder for large models |
+    | `GET /api/concepts/:id` | properties, user properties, and specialization |
+    | `GET /api/concepts/:id/relations` | the "Model Relations" analysis tab |
+    | `GET /api/concepts/:id/views` | "Used in Views" |
+    | `GET /api/views/:id` | the full view content in one response, suitable for rendering |
+    | `GET /api/models/:id/search` | the model tree search filter |
+  - **`Server-Timing`** and bounded HealthyData calls per read model.
+- **Archi sources:** `views/tree/**` (structure and sorting), `views/tree/search/SearchFilter`, `propertysections/UsedIn*Section`, `ArchimateModelUtils.getAllRelationshipsForConcept`, `DiagramModelUtils.findReferencedDiagramsForArchimateConcept`.
+- **Acceptance:**
+  - All routes are in the OpenAPI.
+  - The performance budgets from iteration 4 are met for Archisurance and the large model.
+  - A database fingerprint before and after the read smoke proves that reading writes nothing.
+- **Depends on:** 4.
+- **Size:** M.
+
+### Phase B: Reading in the browser (milestone M1)
+
+#### Iteration 6: Diagram engine spike and notation foundation (decision C)
+
+- **Goal:** choose the diagram engine based on a working prototype, and set the notation architecture.
+- **Contents:**
+  - Two prototypes, an **own SVG engine** and **JointJS core** (technology choices §3), each rendering three Archisurance views. They implement two interactions: moving a nested element together with its connections, and drawing a relationship to a relationship.
+  - **`packages/notation`:** geometry as pure functions (bounds + style → SVG) for a first set of figures: rectangle, rounded rectangle, process, service, junction, group, and note. Plus the port of the bendpoint formula and of `OrthogonalAnchor`/`LineConnectionAnchor`.
+  - **ADR C** with the measured results: fidelity, performance with 500 objects, complexity, and licence.
+- **Archi sources:** `diagram/figures/**` (delegates), `diagram/editparts/OrthogonalAnchor`, `LineConnectionAnchor`, `DiagramModelUtils` (archi-analysis §4.3), `AbstractDiagramModelObjectFigure`.
+- **Acceptance:**
+  - The ADR has been taken.
+  - The chosen engine renders the three views geometrically equal to the bounds and bendpoints in the model, with a tolerance of 1 px.
+- **Depends on:** 3 (in-memory model); can run in parallel with 4–5.
+- **Size:** M.
+
+#### Iteration 7: Workbench, model tree, and properties (read-only)
+
+- **Goal:** the familiar Archi workbench in the browser, read-only at first.
+- **Contents:**
+  - **Shell:** dockable panels (model tree, editor area with tabs, properties, outline, hints) and a model library as the start screen.
+  - **Model tree:**
+    - fixed folders and subfolders, with icons per concept type;
+    - virtualisation;
+    - search filter on name, documentation, property, and specialization;
+    - viewpoint filter.
+  - **Properties panel** with the Main, Properties, and Analysis tabs:
+    - Markdown rendering of documentation;
+    - "Used in Views" and "Model Relations" clickable.
+  - **Hints panel:** generated from Archi's 110 hint pages (MIT, with attribution).
+  - **Import and export** in the UI: upload and download `.archimate`.
+  - **UI language:** decision G (proposal: English with an i18n structure).
+- **Archi sources:** `views/tree/**`, `propertysections/{ArchimateConceptSection,UserPropertiesSection,UsedIn*}`, `com.archimatetool.help/hints/*`, `ui/ArchiLabelProvider`.
+- **Acceptance:**
+  - GUI slices according to the protocol.
+  - Tree and properties show Archisurance completely.
+  - Search results equal Archi's for the same searches.
+  - Visual check and Playwright tests on desktop.
+- **Depends on:** 5.
+- **Size:** L.
+
+#### Iteration 8: Complete view rendering (milestone M1)
+
+- **Goal:** display every view of an Archi model faithfully.
+- **Contents:**
+  - **Figures:** all 61 element types in figure type 0 and 1.
+  - **Connections:** decorations per relationship type, line styles and arrows (bitmask), access types, the direction of associations, and junction arrows.
+  - **Other objects:** groups (border types), notes (border types, Markdown-like text), view references, images, and legends.
+  - **Formatting:** colours, transparency (fill and outline), gradient, fonts, text alignment and position, and line colour derived from the fill colour.
+  - **Label expressions:** full port of the grammar (archi-analysis §4.5).
+  - **Hidden nested connections** (archi-analysis §4.4) and dimming according to the viewpoint.
+  - **Routing:** manual and Manhattan, as our own implementation (EPL boundary, archi-analysis §4.13).
+  - **Navigation:** zoom, pan, outline minimap, and selection (read-only) linked to the tree and properties.
+  - **Export** of a view as SVG and PNG.
+  - **Reference images:** through the Archi CLI (`--html.createReport`), made once, as a frozen fixture.
+- **Archi sources:** `diagram/figures/**` (104 classes), `ui/textrender/**`, `ui/ColorFactory`, `ui/FontFactory`, `diagram/editparts/*Filter*`, `ViewpointManager`, `preferences/PreferenceInitializer` (defaults).
+- **Acceptance:**
+  - For all views of all reference models:
+    - the geometry (object bounds, label positions, and connection points) equals the model;
+    - pixel comparison with the Archi reference images falls within an agreed tolerance;
+    - Archi's label expression tests pass.
+  - A view with 500 objects opens within the budget.
+- **Depends on:** 6, 7.
+- **Size:** XL; split per figure group and per formatting aspect.
+- **Milestone M1:** WebArchi can be used as a viewer and sharing environment for Archi models.
+
+### Phase C: Editing (milestone M2)
+
+#### Iteration 9: Model edits API
+
+- **Goal:** all edits at model level as process actions: atomic, validated, with provenance and conflict detection.
+- **Contents:**
+  - **Operations:**
+    - create a concept, rename it, change its documentation;
+    - add, change, delete, and reorder properties;
+    - assign a specialization;
+    - move a concept to another folder;
+    - create, rename, move, and delete a folder;
+    - create and duplicate a view;
+    - create a relationship (rules from `core`);
+    - change relationship attributes (access type, directed, strength, junction type);
+    - delete from the model with an impact dry run;
+    - change model properties and metadata.
+  - **Optimistic concurrency:** `expectedStateHash` per operation, with 409 and context on a conflict.
+  - **Undo protocol:** every operation provides the data for the inverse operation; the client performs undo/redo as new operations.
+  - **Provenance:** who, when, which operation.
+- **Archi sources:** `views/tree/commands/**` (`DeleteCommandHandler`, `DuplicateCommandHandler`, `MoveObjectCommand`, `NewElementCommand` …), `model/commands/**`, `ArchimateModelUtils`, `DiagramModelUtils.findReferencedDiagramsForArchimateConcept`.
+- **Acceptance:**
+  - Every operation has an OpenAPI contract, 400/404/409 paths, a smoke test, and a round-trip check (the export after editing is valid).
+  - The deletion impact matches `DeleteCommandHandlerTests`.
+  - Two concurrent edits of the same concept produce a predictable conflict.
+- **Depends on:** 5.
+- **Size:** L.
+
+#### Iteration 10: Editing in the model tree and properties
+
+- **Goal:** the read-only workbench from iteration 7 becomes editable.
+- **Contents:**
+  - **Model tree:** new element, folder, or view through the context menu, inline renaming, dragging to another folder, deleting with an impact dialog, duplicating, and sorting.
+  - **Properties:** editable Main tab, the properties table (key suggestions from the model, reordering, multi-select), and relationship attributes.
+  - **Undo/redo** with the client command stack, keyboard shortcuts, and conflict messages.
+- **Archi sources:** `views/tree/actions/**`, `TreeModelViewerDragDropHandler`, `propertysections/{UserPropertiesSection,AccessRelationshipSection,…}`, `ui/dialog/UserPropertiesKeySelectionDialog`.
+- **Acceptance:**
+  - GUI slices with Playwright flows (create → rename → move → undo → redo → delete).
+  - Conflict UX tested with two browser sessions.
+- **Depends on:** 9.
+- **Size:** L.
+
+#### Iteration 11: Basic diagram editing
+
+- **Goal:** edit views at object level.
+- **Contents:**
+  - selection and marquee;
+  - moving and resizing (with the min/max rules per figure);
+  - nesting and un-nesting, with recalculation of relative bounds;
+  - adding from the palette (grouping and order as in Archi) and from the model tree (dragging);
+  - "Delete from view" and "Delete from model", "Delete from view (keep children)";
+  - z-order, grid and snap, alignment and same size;
+  - locking, default size, reset aspect ratio;
+  - direct editing of labels;
+  - keyboard operation;
+  - adding groups, notes, and view references.
+  - **View operations** in the app-api: add, move, nest, and delete diagram objects as atomic operations, at the granularity decided in iteration 4.
+- **Archi sources:** `diagram/editparts/**`, `diagram/policies/**` (`ArchimateDiagramLayoutPolicy`, `ArchimateContainerLayoutPolicy`, `ConstrainedResizableEditPolicy`), `diagram/commands/**`, `diagram/actions/**`, `ArchimateDiagramEditorPalette`, `diagram/dnd/**`.
+- **Acceptance:**
+  - Playwright flows per interaction.
+  - After every flow, the export through the round trip produces a model that Archi displays correctly (checked with an export fixture).
+  - A mutation meets the mutation budget.
+- **Depends on:** M1, 10.
+- **Size:** XL; to be split.
+
+#### Iteration 12: Connections, magic connector, and ARM
+
+- **Goal:** draw relationships and connections as in Archi, including the tools that make Archi productive.
+- **Contents:**
+  - creating a connection from the palette, with immediate validity feedback from `core`;
+  - **magic connector:** from an element to an existing element or to empty space, with a menu of valid types only;
+  - connection to connection and junctions;
+  - adding, moving, and deleting bendpoints, with the relative semantics;
+  - reconnecting, inverting direction;
+  - router per view (manual or Manhattan);
+  - **ARM:** the dialog on nesting (new relationship or missing connection) and the model-wide ARM settings.
+- **Archi sources:** `diagram/tools/MagicConnectionCreationTool`, `MagicConnectionModelFactory`, `diagram/policies/ArchimateDiagramConnectionPolicy`, `diagram/commands/{CreateDiagramArchimateConnectionWithDialogCommand,CreateNestedArchimateConnectionsWithDialogCommand,ReconnectDiagramConnectionCommand,InvertConnectionCommand,*Bendpoint*}`, `preferences/ConnectionsARMPreferencePage`, `DiagramModelUtils` (nested functions).
+- **Acceptance:**
+  - The cases from `ArchimateDiagramConnectionPolicyTests`, `DiagramModelUtilsNestedRelationsTests`, and `CreateDiagramArchimateConnectionWithDialogCommandTests` are translated and pass.
+  - Invalid relationships cannot be created in the UI and are also rejected by the app-api.
+- **Depends on:** 11.
+- **Size:** L.
+
+#### Iteration 13: Formatting and presentation
+
+- **Goal:** full control over the display, equal to Archi.
+- **Contents:**
+  - **Appearance tab:** fill, line, font, colour, transparency, gradient, text alignment and position, border type, icon colour and visibility;
+  - **Label tab:** label expression editor with a preview;
+  - **Figure tab:** figure type 0 or 1;
+  - **Image tab:** basics without upload; uploading follows in iteration 15;
+  - **Legend** creation and configuration;
+  - **format painter**;
+  - **defaults:** default figures per element type and colours, as user or model settings according to the decision in this iteration.
+- **Archi sources:** `propertysections/**` (46 sections), `diagram/actions/{FillColor,LineColor,Font,…}Action`, `diagram/commands/*Command` (formatting), `diagram/tools/FormatPainter*`, `preferences/{Appearance,Colours,Fonts,DiagramFigures,Legend}PreferencePage`, `figures/diagram/Legend*`.
+- **Acceptance:**
+  - Every formatting property survives the round trip to `.archimate` and is displayed the same by Archi.
+  - Visual regression on the kitchen sink model.
+- **Depends on:** 12.
+- **Size:** L.
+
+#### Iteration 14: Copy, paste, generate view, and find (milestone M2)
+
+- **Goal:** the productivity features that make an editor complete.
+- **Contents:**
+  - **Copy, cut, and paste** within a view, between views, and between models, with Archi's snapshot semantics (archi-analysis §4.6) as one app-api operation;
+  - **Paste Special**;
+  - **Generate view** with automatic layout (improve: ELK instead of Archi's grid);
+  - **find/replace** in model and view;
+  - **select actions:** "Select in Model Tree" and "Select Objects of Same Type";
+  - **quick add**;
+  - **copy as image** to the clipboard.
+- **Archi sources:** `diagram/actions/CopySnapshot`, `PasteAction`, `PasteSpecialAction`, `tools/GenerateView*`, `ui/findreplace/**`, `*FindReplaceProvider`, `diagram/actions/Select*`, `NewElementHandler`.
+- **Acceptance:**
+  - The cases from `CopySnapshotTests` pass.
+  - Pasting into another model creates copies with new IDs.
+  - Generated views have no overlapping elements.
+- **Depends on:** 13.
+- **Size:** L.
+- **Milestone M2:** Editor MVP.
+
+### Phase D: Parity with Archi (milestone M3)
+
+#### Iteration 15: Specializations, Properties Manager, and images (decision K)
+
+- **Contents:**
+  - **Managing specializations:** name, concept type, and image; specializations in the palette.
+  - **Properties Manager:** rename and delete property keys model-wide.
+  - **Uploading and managing images** (image manager), also for views and specializations. Image storage is decided according to ADR K.
+  - **Images** in `.archimate` archives, round trip.
+- **Archi sources:** `tools/ProfilesManagerDialog`, `propertysections/{SpecializationSection,ImageChooserSection,ImageManagerDialog,UserPropertiesManagerDialog}`, `ArchiveManager`.
+- **Size:** M.
+
+#### Iteration 16: Validator
+
+- **Contents:**
+  - port of the eight checks;
+  - the validator panel with the levels Error, Warning, and Advice, clickable to the tree and view;
+  - settings per check;
+  - showing the `ModelChecker` results on import.
+- **Archi sources:** `com.archimatetool.hammer/**` and the 19 test classes.
+- **Acceptance:** the translated hammer tests pass.
+- **Size:** M.
+
+#### Iteration 17: Exchange
+
+- **Contents:**
+  - **Open Group Exchange Format 3.1:** import and export, with conversion between absolute and relative coordinates, XSD validation (xmllint-wasm), `organizations`, `propertyDefinitions`, styles, and language;
+  - **CSV:** import and export, with the same files and options;
+  - **Model import** into an existing model (update and update-all);
+  - **Templates:** new model from a template, save a model as a template (in OneDB), plus import of `.architemplate`.
+- **Archi sources:** `org.opengroup.archimate.xmlexchange/**`, `com.archimatetool.csv/**`, `com.archimatetool.modelimporter/**`, `com.archimatetool.templates/**`, and the corresponding tests and fixtures.
+- **Acceptance:**
+  - Exports equal the reference output of the Archi CLI, for the same reference models.
+  - The translated importer and exporter tests pass.
+- **Size:** L.
+
+#### Iteration 18: Visualiser, navigator, and sharing
+
+- **Contents:**
+  - **Visualiser:** a relationship graph around an element with depth, direction, and a viewpoint and relationship filter, with its own layout (improve);
+  - **Navigator:** incoming and outgoing relationships as a tree;
+  - **Read-only share links** as a replacement for the static HTML report (improve). A static export may follow later.
+- **Archi sources:** `com.archimatetool.zest/**`, `views/navigator/**`, `com.archimatetool.reports/**` (as inspiration for the content).
+- **Size:** M.
+
+#### Iteration 19: Sketch and Canvas (decision point)
+
+- **Contents:** at the start of this iteration, decide whether Sketch and Canvas views are needed.
+  - **If so:** model types, rendering, palette, and round trip.
+  - **If not:** keep them on import and export them back without loss, but not editable.
+- **Archi sources:** `diagram/sketch/**`, `com.archimatetool.canvas/**` (8,928 lines).
+- **Size:** M to L, depending on the decision.
+- **Milestone M3:** parity with Archi for the features declared relevant in iteration 19.
+
+### Phase E: Collaboration and production (milestone M4)
+
+#### Iteration 20: Users and permissions (decision H)
+
+- **Contents:**
+  - authentication through OIDC;
+  - users and roles per model (reader, editor, administrator);
+  - authorisation enforced in the app-api;
+  - the actor in the provenance;
+  - share links with permissions.
+- **Size:** L.
+
+#### Iteration 21: Concurrent work and history
+
+- **Contents:**
+  - change notifications to open sessions (SSE) and visibility of who is working;
+  - resolving conflicts in the UI;
+  - model history, named versions or snapshots, and restoring, according to ADR B;
+  - a comparison between versions.
+- **Size:** L.
+
+#### Iteration 22: Production-ready
+
+- **Contents:**
+  - performance with large models (lazy loading, virtualisation, caching);
+  - accessibility (WCAG 2.2 AA for the workbench);
+  - multiple languages according to decision G;
+  - production hosting, backup and restore of OneDB, monitoring;
+  - user documentation;
+  - the product name according to decision F.
+- **Size:** L.
+- **Milestone M4.**
+
+## 5. Decision points
+
+| Decision | Subject (development agreements §12) | When | Basis |
+| --- | --- | --- | --- |
+| D | Relationship rules as data plus enforcement in the app-api | **Decided** 2026-10-06 | [ADR-0003](adr/0003-relationship-rules-as-data.md) |
+| NS | RDF namespaces and base vocabulary | After the first workset of iteration 2 | Decided 2026-10-06 to first investigate existing ArchiMate ontologies; the user decides on the resulting proposal (§6) |
+| R | Who makes the kitchen sink reference model in Archi desktop | **Decided** 2026-10-06 | Hybrid: written by the agent as an `.archimate` file, opened, checked, and saved again by the user in Archi 5.x desktop |
+| A, B, E | Diagram storage, state or history, models per dataset | End of iteration 4 | Measurements |
+| C | Diagram engine | End of iteration 6 | Prototypes |
+| G | UI language | Start of iteration 7 | |
+| F | Product name | Before any publication outside the own organisation, at the latest M1 | |
+| K | Image storage | Start of iteration 15 | Measurements from iteration 4 |
+| S | Sketch and Canvas | Start of iteration 19 | Usage need |
+| H | Authentication and roles | Start of iteration 20 | Earlier if WebArchi is used outside the own environment |
+| I | Location of commit summaries | **Decided** 2026-10-06 | [ADR-0004](adr/0004-commit-summaries-folder.md) |
+
+## 6. Design direction for the domain model in RDF
+
+This is a starting point for iterations 2 and 4. The final form is recorded in ADRs.
+
+- **Two vocabularies:**
+  - an ArchiMate vocabulary for the concept types and their attributes (generated from `archimate.ecore`);
+  - a WebArchi vocabulary for model, folder, view, diagram object, connection, bendpoint, profile, property, and feature.
+
+  Existing vocabularies are reused where they fit: `rdfs:label`/`dcterms:title` for names, `dcterms:description` for documentation, `prov:` for provenance. There is no official RDF vocabulary for ArchiMate from The Open Group. In iteration 2 we investigate whether an existing community ontology is usable before defining our own vocabulary.
+- **IRIs with model scope:** `<SEMANTIC_BASE_IRI>model/<modelId>/<kind>/<archiId>`. The Archi ID is kept as a literal (development agreements §6).
+- **Relationships as resources:** with `source`/`target` to concepts or to other relationships. Relationship types are classes, not predicates, so relationships can have their own properties and specializations.
+- **Explicit order:** properties, folder contents, the z-order of children, and bendpoints get a sequence number. Duplicate keys in properties remain possible.
+- **Generic features:** name/value per object, so unknown features from newer Archi versions are kept.
+- **Viewpoints, concept types, and enumerations as SKOS concepts or classes** in the installed metamodel. The app-api can then read them from OneDB, and the code does not need to duplicate them.
+- **SHACL for structure:** required fields, cardinality, datatypes, and enumerations. The ArchiMate relationship rules are enforced in the app-api (decision D, [ADR-0003](adr/0003-relationship-rules-as-data.md)), because they are too heavy as SHACL per write.
+
+## 7. Test strategy across the plan
+
+| Layer | From | Source of test cases |
+| --- | --- | --- |
+| Unit and property-based (`core`, `archimate-io`, `notation`) | 2 | Translated Archi tests (archi-analysis §7); generated models (fast-check) |
+| Round trip (file ↔ memory ↔ OneDB) | 3, 4 | Reference models; from iteration 3 mandatory for every change that affects the model |
+| Contract (OpenAPI, HealthyData client) | 5 | OpenAPI documents; daily run against HealthyData `main` |
+| Smoke (`webarchi-smoke`) | 2 | Per process action and per read model; the read smoke with a database fingerprint |
+| GUI (Playwright) | 7 | Flows per GUI slice |
+| Visual regression | 8 | Reference images from the Archi CLI (frozen, subject to review) and our own golden images |
+| Exchange | 17 | Reference output of the Archi CLI for CSV and the exchange format |
+| Performance | 4 | Budgets from the iteration 4 ADR; measurement per read model and mutation in the smoke tests |
+
+Every iteration ends with the full relevant smoke suite on a clean smoke stack, with HealthyData at the current `main`, and with an updated preview (`AGENTS.md`).
+
+## 8. Way of working per iteration
+
+1. Branch `iterationNN`; the detailed design and the refinement into worksets are in the first workset of the iteration and in `docs/todo.md`.
+2. Per feature: read the Archi sources, record the behaviour and edge cases, confirm the strategy (generate, port, rebuild, improve), and put the reason for any deviation in the commit summary.
+3. When porting: first translate Archi's test cases, then the implementation. The source files are named in a header comment and in `THIRD_PARTY_NOTICES.md`.
+4. GUI according to the slice protocol, with the Archi reference behaviour in the screen intent.
+5. A commit summary for every workset, and `docs/todo.md` updated at the start and end of every workset. At the end of the iteration: update this plan with deviations, new insights, decisions taken, and the next iteration.
+
+## 9. Risks
+
+| Risk | Impact | Mitigation |
+| --- | --- | --- |
+| SHACL validation per mutation is too slow for interactive editing | High | Measure in iteration 4, before the editor. Alternatives: more compact geometry storage, smaller SHACL scope, or a generic HealthyData proposal (with approval). |
+| Visual fidelity of 104 figures and the routing | High | Pure geometry functions, reference images from the Archi CLI, and splitting per figure group. Routing implemented by us (EPL boundary). |
+| Data loss in the round trip (features, newer model versions) | High | Keep features generically, the kitchen sink model, and the round trip as a permanent regression requirement |
+| The chosen diagram engine falls short later | Medium | Prototypes with the hardest cases in iteration 6; keep the engine framework-independent |
+| Changes in HealthyData `main` break WebArchi | Medium | Daily CI run, contract check, and the procedure in `AGENTS.md` |
+| Archi upstream evolves (new features, ArchiMate version) | Medium | Update the submodule deliberately, rerun the generators, and record differences in the commit summary. Keep features generic. |
+| Licences (EPL draw2d, The Open Group XSDs, trademarks) | Medium | archi-analysis §9: do not copy EPL code, check terms before redistribution, decision F |
+| Size (more than 20 iterations) | Medium | Milestones with standalone value; reassess the plan per iteration |
+| Interruptions (for example when credits run out) | Low | Small, pushed commits per workset and `docs/todo.md` as the resume point (development agreements §11) |
+
+## 10. Deliberately out of scope (for now)
+
+- Jasper reports, Eclipse plug-in management (p2/dropins), the browser editor, Eclipse help and cheat sheets, update checks, and network preferences.
+- A scripting API in the style of jArchi. It is taken up as a separate design question after M3; the isomorphic core makes it technically possible.
+- Real-time co-editing at drawing level (CRDT). Concurrent work goes through operations with conflict detection (iteration 21).

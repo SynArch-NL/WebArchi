@@ -1,27 +1,29 @@
-# Architectuurbeslissingen (ADR's)
+# Architecture decision records (ADRs)
 
-Iedere architectuurbeslissing krijgt een eigen bestand `NNNN-<onderwerp>.md` in deze map. De vorm volgt een lichte variant van MADR. Een besluit wordt niet herschreven: een herziening is een nieuwe ADR die de oude vervangt.
+Every architecture decision gets its own file `NNNN-<topic>.md` in this folder. The format follows a light variant of MADR. A decision is not rewritten: a revision is a new ADR that supersedes the old one.
 
-| ADR | Beslissing | Status |
+| ADR | Decision | Status |
 | --- | --- | --- |
-| [0001](0001-archi-bron-als-submodule.md) | Archi-broncode als git-submodule op een vaste upstream-commit | Aanvaard |
-| [0002](0002-pnpm-workspaces.md) | pnpm workspaces als package manager | Aanvaard |
+| [0001](0001-archi-source-as-submodule.md) | Archi source code as a git submodule at a fixed upstream commit | Accepted |
+| [0002](0002-pnpm-workspaces.md) | pnpm workspaces as package manager | Accepted |
+| [0003](0003-relationship-rules-as-data.md) | Relationship rules as data, enforced in the app-api | Accepted |
+| [0004](0004-commit-summaries-folder.md) | Commit summaries in `docs/commit-summaries/` | Accepted |
 
-De nog open beslissingen staan in [ontwikkelafspraken.md](../ontwikkelafspraken.md) §12.
+The decisions that are still open are in [development-agreements.md](../development-agreements.md) §12.
 
-## Sjabloon
+## Template
 
 ```md
-# NNNN. <Titel>
+# NNNN. <Title>
 
-- Status: Voorgesteld | Aanvaard | Vervangen door NNNN
-- Datum: JJJJ-MM-DD
+- Status: Proposed | Accepted | Superseded by NNNN
+- Date: YYYY-MM-DD
 
 ## Context
 
-## Opties
+## Options
 
-## Besluit
+## Decision
 
-## Gevolgen
+## Consequences
 ```

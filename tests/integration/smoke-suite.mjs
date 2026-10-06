@@ -1,6 +1,6 @@
-// Smoke-suite tegen de webarchi-smoke-stack (docs/testing.md).
-// Iteratie 0: stack-smoke. Controleert uitsluitend lezend dat de keten
-// web -> app-api -> HealthyData werkt en dat HealthyData de actuele origin/main draait.
+// Smoke suite against the webarchi-smoke stack (docs/testing.md).
+// Iteration 0: stack smoke. Checks, read-only, that the chain
+// web -> app-api -> HealthyData works and that HealthyData runs the current origin/main.
 //
 //   pnpm stack:test:up && pnpm smoke:integration && pnpm stack:test:down
 
@@ -12,7 +12,7 @@ import { REPO_ROOT, checkStack } from '../../scripts/lib/healthydata.mjs';
 const WEB_URL = process.env.WEBARCHI_SMOKE_WEB_URL ?? 'http://localhost:5274';
 const APP_API_URL = process.env.WEBARCHI_SMOKE_APP_API_URL ?? 'http://localhost:3201';
 const HEALTHYDATA_URL = process.env.WEBARCHI_SMOKE_HEALTHYDATA_URL ?? 'http://localhost:3011';
-/** Hard limit per read request (docs/ontwikkelafspraken.md §9). */
+/** Hard limit per read request (docs/development-agreements.md §9). */
 const READ_BUDGET_MS = 10_000;
 
 const results = [];

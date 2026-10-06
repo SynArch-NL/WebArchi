@@ -1,10 +1,10 @@
-// Beheert de twee lokale Docker-stacks (docs/ontwikkelafspraken.md §10).
+// Manages the two local Docker stacks (docs/development-agreements.md §10).
 //
 //   node scripts/stack.mjs preview <up|update|stop|down|destroy|reset> [--confirm]
 //   node scripts/stack.mjs test    <up|down>
 //
-// `up` en `update` zetten HealthyData eerst op origin/main en controleren dat daarna.
-// `destroy` en `reset` verwijderen previewdata en vereisen --confirm.
+// `up` and `update` first move HealthyData to origin/main and verify it afterwards.
+// `destroy` and `reset` delete preview data and require --confirm.
 
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';

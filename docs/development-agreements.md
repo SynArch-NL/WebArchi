@@ -1,0 +1,338 @@
+# WebArchi development agreements
+
+Status: proposal of 2026-10-05, revised 2026-10-06. §1 to §11 apply as the baseline. The items in §12 are open until decided; each decision is recorded as an ADR in `docs/adr/`.
+
+## Purpose
+
+WebArchi is to become a web version of Archi, the ArchiMate modelling tool. The Archi source code is available as a reference in `archi-master/`. For storage, WebArchi uses the HealthyData OneDB Core API: generic triple storage on PostgreSQL with SHACL Core validation.
+
+This document records the agreements on architecture, development order, testing, environments, and way of working. The rationale for language and tools is in [technology-choices.md](technology-choices.md).
+
+### Sources
+
+| Source | Role | Authoritative documents |
+| --- | --- | --- |
+| HealthyData — `https://github.com/SynArch-NL/HealthyData`, branch `main` | storage and validation core that WebArchi depends on | `README.md`, `docs/architecture/core-api-boundaries.md`, `docs/api/api-layer.md`, OpenAPI at `/docs/openapi.json` |
+| Archi — `archi-master/` (`5.10.0-SNAPSHOT`, MIT) | reference for model, behaviour, and notation | `archimate.ecore`, `relationships.xml` (ArchiMate 3.2 rules), `viewpoints.xml`, test models (including `Archisurance.archimate`) |
+
+What this document says about HealthyData describes the state of `main` at the time of writing. If the current HealthyData documentation on `main` differs, it takes precedence and this document is updated.
+
+## 1. Core of the agreements
+
+- There are three layers: HealthyData (generic), the WebArchi app-api (ArchiMate semantics and process actions), and the WebArchi web app (the editor) (§2).
+- The HealthyData installation always follows the current `main` of the online repository (§10).
+- We work data-first: first model and contracts, then the GUI per screen slice (§4, §11).
+- File compatibility with Archi is a hard acceptance requirement: importing an `.archimate` file and exporting it again produces the same model (§8, §9).
+- The Archi source code is a read-only reference, and every ported part can be traced back to its source (§8).
+- Every user action is a single atomic, auditable operation with optimistic concurrency (§7).
+- Reading never writes and does no heavy computation (§2).
+- Unit, contract, smoke, and GUI tests live in the repository. The smoke and preview environments are separate (§9, §10).
+- All repository content is in English; every workset gets a commit summary, and `docs/todo.md` always shows the current state of work (§5, §11).
+
+## 2. Architecture layers
+
+| Layer | Responsible for | Not |
+| --- | --- | --- |
+| HealthyData core API | generic triples, typed values, SHACL Core validation, transactions, subject-graph retrieval | no ArchiMate- or WebArchi-specific endpoints, tables, exceptions, or default content |
+| WebArchi `app-api` | ArchiMate semantics, model edits as process actions, enforcing relationship rules, deletion impact, import/export, read models (model tree, view content, properties), audit/provenance | no database connection, SQL, or knowledge of OneDB tables; no public proxy of `/triples` or `/validation` |
+| WebArchi `web` | model tree, properties panel, diagram editor, palette, rendering of the ArchiMate notation, client-side command stack | no truth of its own about relationship rules, validation, or deletion impact; never writes triples directly |
+| Shared packages | metamodel, rules, commands, notation, `.archimate` and exchange format I/O; isomorphic, so usable in the browser and the app-api | no HTTP calls to HealthyData outside the app-api or the install tooling |
+
+Additional rules:
+
+- **HealthyData stays generic.** This core has other consumers too. A gap is only solved in HealthyData when the solution is generic and broadly reusable, and has been explicitly approved (see `AGENTS.md`). Everything ArchiMate-specific belongs in WebArchi.
+- **The mutation token stays on the server.** The `TRIPLE_MUTATION_TOKEN` lives only in the app-api configuration, never in the web bundle or in Git. Exception: a fixed test token in the compose definition of the smoke stack.
+- **GET routes have no side effects and do no heavy computation.** Opening a model or view and navigating the tree produces GET requests only. A computation is an explicit action. Read routes that write or compute make navigation slow and unpredictable, and pollute the audit trail.
+- **Read models make a bounded and measured number of HealthyData calls.** Each read model reports its duration and number of calls through `Server-Timing`. Every call to the generic API costs a network round trip, and pagination is limited to 100 per page.
+
+## 3. HealthyData as storage
+
+### Routes and usage
+
+| Need | HealthyData route | Agreement |
+| --- | --- | --- |
+| Installation and import (bulk) | `POST /triples/batch` | `all-or-nothing`, `includeItems: false` for large imports, chunking within `HTTP_BODY_LIMIT_BYTES` (8 MiB by default) |
+| Changing and deleting | `POST /triples/transaction` | first `dryRun: true`, then commit with the returned `expectedStateHash`; the app-api translates a 409 (stale hash or missing triple ID) into a conflict message ("the model has been changed in the meantime") |
+| Read models | `POST /triples/subjects/search`, `GET /triples/subjects/:id`, `GET /triples` | pattern searches with cursor pagination (at most 100 per page) |
+| Installation check | `GET /validation/capabilities` | profile `SHACL Core 1.0` is required; otherwise the installation is refused |
+| Audit | `POST /validation/dataset` | full, non-mutating dataset validation, used in smoke tests and CI |
+
+### Storage limits and what they mean for the Archi model
+
+| HealthyData limit | Consequence for WebArchi |
+| --- | --- |
+| No native blank nodes | Bounds, bendpoints, properties, and features become resources of their own with stable (skolemized) IRIs. |
+| No language tags | Names and documentation are stored as `xsd:string`. |
+| A limited set of literal datatypes | The Archi attributes (strings, integers, booleans, colour codes) fit; this is confirmed per attribute in the data layer iteration. |
+| RDF has no order | Order is recorded explicitly: properties (ordered, possibly with duplicate keys), folder contents, z-order in diagrams, bendpoints. |
+| No named graphs (`Triples` only has subject/predicate/object) | Models are separated through the IRI namespace plus an explicit model relation per resource. |
+| SHACL validates the entire final graph on every write; by default 30 s per mutation and `SHACL_MAX_DATA_TRIPLES=250000` | The editor makes many small writes and large models get large. So we measure the cost early (§12-A, §13). |
+| Request bodies are limited to 8 MiB by default, and `xsd:hexBinary` doubles the size | Images (`DiagramModelImage`, profile images) need a separate decision (§12-K). |
+| SQL writes outside the API bypass validation and the transaction lock | Forbidden, also in tests: test data goes through the app-api or the HealthyData API. |
+
+As an indication: the Archisurance example model contains 313 concepts (including relationships), 17 views, 249 diagram objects, and 199 diagram connections. That is an estimated few thousand triples. Production models can be tens of times larger.
+
+## 4. Development order (data-first)
+
+WebArchi is built from the data layer upwards. That way the model determines the screens, not the other way round. Screens consume contracts and contain no domain logic of their own.
+
+1. **Semantic foundation:** an ArchiMate metamodel (concept types, relationship types, attributes), terms for model, folder, view, and diagram object, SHACL shapes, value lists (SKOS), relationship rules, and viewpoints.
+2. **App-api as translation and orchestration layer:** translating triples into business objects such as `Model`, `Folder`, `Element`, `Relationship`, `View`, `DiagramObject`, and `Connection`.
+3. **Read models:** model tree, view content, properties, "used in views", and analysis of model relations.
+4. **Process actions:** create, rename, move, delete with impact, relate according to the rules, place or move view objects, import and export.
+5. **Validation, audit, and tests**, including round-trip and smoke tests.
+6. **GUI** based on these contracts, per screen slice (§11).
+
+Working agreement per feature, in this order:
+
+1. Determine the required concepts, relations, and shapes.
+2. Adjust the assets or the generator.
+3. Design the app-api contracts (OpenAPI).
+4. Implement the mapping from triples to business objects.
+5. Implement the process action with validation, transaction, and audit.
+6. Add unit, contract, and smoke tests.
+7. Work out the screen slice.
+8. Build the GUI.
+9. Check the result visually against the Archi reference.
+
+A frontend prototype is allowed, but is afterwards brought back to contracts and semantics.
+
+### Semantic assets and installation
+
+- The metamodel, shapes, value lists, relationship rules, and viewpoints are Turtle files in the repository. Where they are derived from Archi source files, they are generated (§8).
+- The installation reads Turtle, skolemizes blank nodes into stable IRIs under `SEMANTIC_BASE_IRI`, and writes in chunks through `POST /triples/batch`.
+- Order: first the metamodel and the fixed concepts, then any profile data, and the complete SHACL shape set atomically as the last step. The installation is only complete after a successful dataset validation.
+- Installation profiles:
+  - `empty`: metamodel, shapes, relationship rules, and viewpoints;
+  - `demo`: additionally the Archisurance example model.
+- The contract catalogue (concept types, attributes, rules) is derived from the assets. There is no second, hand-maintained list in TypeScript.
+
+## 5. Monorepo and stack
+
+The rationale is in [technology-choices.md](technology-choices.md). In summary:
+
+- TypeScript (strict, ESM) across the whole stack. Runtime: Node.js 26 LTS, with Node 24 LTS as the fallback until the LTS promotion.
+- Workspaces with pnpm ([ADR-0002](adr/0002-pnpm-workspaces.md)). TypeScript project references for incremental type checks.
+- `apps/app-api`: Fastify, schema-first with TypeBox, from which OpenAPI is generated. The HealthyData client is generated from the HealthyData OpenAPI.
+- `apps/web`: React and Vite. The diagram engine is framework-independent; a spike decides which one it will be (§12-C).
+- Testing: Vitest, Playwright, fast-check, and MSW. Quality: ESLint (type-aware), Prettier, dependency-cruiser, and knip.
+
+Proposed layout:
+
+```text
+apps/
+  app-api/              WebArchi orchestration on top of HealthyData
+  web/                  React editor: model tree, diagram, properties
+packages/
+  core/                 isomorphic: metamodel, relationship rules, viewpoints, commands (partly generated from Archi)
+  archimate-io/         isomorphic: .archimate and Open Group exchange format parse/serialize
+  notation/             isomorphic: ArchiMate figures as SVG geometry (port of the draw2d figures)
+  diagram-engine/       browser: rendering and interaction, framework-independent
+  semantic-install/     Node: TTL assets, skolemization, installation profiles, batch writes
+infra/docker/           preview and smoke stacks
+scripts/                generators (ecore/relationships/viewpoints → TTL), HealthyData sync and check, fixture management
+tests/                  integration, e2e, fixtures
+docs/                   agreements, plan, analysis, ADRs, todo, commit summaries
+archi-master/           read-only Archi reference source (see §8)
+```
+
+Language: all repository content is in English, including documentation, code, comments, identifiers, API fields and descriptions, commit messages, commit summaries, ADRs, and `docs/todo.md`. Conversation with the user may be in Dutch. Commit messages follow conventional commits (`feat:`, `fix:`, `docs:`, `test:`).
+
+## 6. Identity
+
+Every semantic resource has three fields in the API, each with a fixed role:
+
+- `iri` is the persistent identity in OneDB and the identity in the audit trail;
+- `id` is the route identity of the app-api, stable within the API contract and intended for URLs, filters, and UI state;
+- `label` is presentation only.
+
+Decisions are never based on labels or free text.
+
+Specific to Archi:
+
+- Archi IDs are only unique within one model (Archisurance uses `650`, for example). An IRI therefore always contains the model scope, for example `<SEMANTIC_BASE_IRI>model/<modelId>/concept/<archiId>`.
+- The original Archi ID is kept as a literal, so that an export again produces a valid and recognisable `.archimate` file.
+- New objects get an Archi-style ID (`id-<uuid>`).
+- The app-api has one shared identity helper for IRI normalisation and the translation between IRI and `id`. Services do no string slicing of their own on IRIs.
+
+## 7. Mutations, audit, and undo
+
+- Every user action is one app-api operation and one atomic HealthyData transaction. Example: "delete element from model" also deletes its relationships and view references.
+- Destructive actions first show their impact through a dry run. This matches the existing Archi behaviour ("element is used in views").
+- Every mutation records provenance with `prov:wasAttributedTo` and `prov:generatedAtTime`. Whether a full version history is kept as well is still open (§12-B).
+- Undo/redo runs through a client-side command stack. An undo is a new, inverse app-api operation, not a database rollback. A conflict (409) is shown to the user.
+- Relationships are resources of their own, not bare triples. ArchiMate relationships have an ID, name, documentation, and properties, can appear in views, and can themselves be the source or target of a relationship (for example an association to a relationship, or through a junction).
+- Errors are predictable: 400 for invalid input, including violations of ArchiMate rules such as the relationship rules (with a reason code); 404 for unknown resources; and 409 only for concurrency conflicts (stale state) and disallowed state transitions. The error shape matches that of HealthyData (`statusCode`, `message`, `method`, `path`, `timestamp`, optionally `errors`).
+
+## 8. Archi as reference source
+
+- `archi-master/` is read-only. The source code is never changed and is not part of the build.
+- The source version is pinned as a git submodule at upstream commit `fbfa447` (`5.10.0-SNAPSHOT`, 2026-10-02). See [ADR-0001](adr/0001-archi-source-as-submodule.md).
+- Traceability: every ported part names the Archi source files or classes in a header comment and in the commit summary.
+- Generated assets: `archimate.ecore`, `relationships.xml`, and `viewpoints.xml` are converted to Turtle by a generator in `scripts/`. Regeneration is reproducible, and the generated output is never edited by hand.
+- Behavioural reference: every GUI slice describes the Archi reference behaviour and the deliberate deviations from it.
+- Licence: Archi is licensed under the MIT licence (© Phillip Beauvoir, Jean-Baptiste Sarrodie, The Open Group). Ported code and assets, such as icons and figure geometry, keep the copyright and licence notice through `THIRD_PARTY_NOTICES.md`.
+- Trademarks: according to `archi-master/com.archimatetool.help/help/Text/intro.html`, "Archi®" is a registered trademark of Phillip Beauvoir, and "ArchiMate®" and "TOGAF®" are registered trademarks of The Open Group. See §12-F for the product name.
+- Scope of the first phase: model, model tree, properties, ArchiMate views, `.archimate` import and export. Later: the Open Group exchange format, CSV, the validator (`hammer`), navigator (`zest`), specializations/profiles, images, sketch, and canvas. Not ported: `jasperreports`, `commandline`, `p2`/updates, `help`, and the Eclipse-specific UI infrastructure.
+
+## 9. Testing
+
+All tests, fixtures, and scripts live in the repository. Local prerequisites (Docker volumes, `node_modules`, `.env`, secrets) stay outside the repository, but are documented and reproducible to set up.
+
+| Layer | Contents | Environment |
+| --- | --- | --- |
+| Unit | metamodel, relationship rules, XML↔RDF mapping, view models, command stack; property-based tests (random models, random command sequences with undo) | no Docker |
+| Contract / round-trip | import `.archimate` → RDF → export and compare canonically; fixtures: Archisurance, `compatibility_test1..3`, `testmodel1`, and `model_zipped` from `archi-master/tests` | no Docker for the pure mapping; smoke for the storage round trip |
+| HealthyData contract | regenerate the client types from the OpenAPI of the current HealthyData `main`; validate assets with the same SHACL engine version as HealthyData | CI |
+| Integration / smoke | installation, Archisurance import, read models, mutations with 400/404/409 paths, concurrency conflict, deletion impact, `POST /validation/dataset` | `webarchi-smoke` |
+| E2E / GUI | Playwright on desktop; views compared visually with reference exports from Archi desktop (golden images) | `webarchi-smoke` |
+| Performance | triples per model, duration of a single mutation at increasing dataset size, view opening time, number of HealthyData calls per read model (through `Server-Timing`) | `webarchi-smoke` |
+
+Further:
+
+- **Frozen fixtures:** an Archisurance baseline and a generated large model. A fixture update is deliberate and must be reviewed; the same applies to golden images.
+- **Reading writes nothing:** a database fingerprint before and after the navigation group proves that opening and navigating do not write.
+- **Minimum checks per change:**
+  - documentation: `git diff --check`;
+  - code: typecheck, lint, and unit tests;
+  - app-api, install, or storage: additionally the relevant smoke test;
+  - visible UI: additionally a visual check on desktop.
+- **Initial performance budgets**, to be calibrated in iteration 4:
+  - a view of Archisurance size opens within 2 s;
+  - a single editor mutation takes less than 1 s;
+  - an API read request has a hard limit of 10 s.
+
+## 10. Environments
+
+| Stack | Web | App-api | HealthyData | PostgreSQL | Compose |
+| --- | --- | --- | --- | --- | --- |
+| `webarchi-preview` | 5273 | 3200 | 3010 | 5442 | `infra/docker/docker-compose.preview.yml` |
+| `webarchi-smoke` | 5274 | 3201 | 3011 | 5443 | `infra/docker/docker-compose.test.yml` |
+
+- The ports differ from the HealthyData defaults (3000, 5432), so the stacks can run alongside other local Docker environments. They only listen on `127.0.0.1`.
+- **Local development servers** (`pnpm dev`: app-api 3202, web 5272) use the HealthyData of the smoke stack, never the one of the preview: development may write test data.
+- **Own HealthyData and PostgreSQL per stack.** Never share a HealthyData database with another application: SHACL validates the entire graph, so shapes of other applications would apply to WebArchi writes (and vice versa), and the triple limit would be shared.
+- **Preview:** manual review and demos, with persistent data. `stack:preview:update` keeps the data; `destroy` and `reset` are only used on explicit request.
+- **Smoke:** only for smoke tests and reproducible test scenarios. This stack may be rebuilt and polluted.
+
+### HealthyData always follows the current `main`
+
+Principle: every WebArchi environment runs HealthyData at the current `main` of `https://github.com/SynArch-NL/HealthyData`. This applies to preview, smoke, and CI.
+
+- **Source.** The stacks do not build HealthyData from a development checkout, which may be on a feature branch, but from a script-managed clone in `.cache/healthydata/` (listed in `.gitignore`). Files in that clone are never edited by hand.
+- **Synchronisation.** `scripts/healthydata-sync.mjs` (`pnpm healthydata:sync`) fetches `origin/main` and checks the clone out there, detached, before every `stack:*:up` and `stack:preview:update`. The preview update therefore also rebuilds the HealthyData API, keeping the PostgreSQL volume.
+- **Traceability.** The HealthyData image gets the commit hash as the label `org.opencontainers.image.revision`. The commit summary of every workset names the HealthyData commit used for testing.
+- **Check.** `scripts/healthydata-check.mjs` (`pnpm healthydata:check`) compares the revision of the running HealthyData container with `git ls-remote origin refs/heads/main`:
+  - the smoke suite stops on a difference;
+  - `stack:preview:update` reports a difference;
+  - CI checks HealthyData out at `main` and logs the commit.
+- **Daily CI run.** A scheduled CI run runs the smoke suite daily against the latest `main`. This way a breaking HealthyData change is noticed even without a WebArchi commit.
+- **Schema changes.** On every start, a one-off service (`healthydata-schema`) applies the idempotent `sql/OneDB Postgres.sql` of HealthyData `main`. Schema changes therefore also reach a populated preview, without a reset. Data migrations outside that schema, and a PostgreSQL major upgrade (pinned to 16), are explicit, documented steps. Resetting the preview data is not an option for them.
+- **Exception.** If a new HealthyData `main` breaks WebArchi, a stack may only be pinned temporarily to an earlier commit by explicit decision. The reason and the recovery task are recorded in the commit summary. Recovery happens through a change in WebArchi or a pull request to HealthyData (with approval, see `AGENTS.md`), after which the stack follows `main` again.
+
+## 11. Git, documentation, GUI slices, and CI
+
+### Git and commits
+
+- Always work on a feature or iteration branch; never directly on `main`. New branches are only created on request.
+- Every workset includes, in the same commit, a `docs/commit-summaries/commit-summary-<iteration-or-topic>.md` ([ADR-0004](adr/0004-commit-summaries-folder.md)) describing:
+  - scope;
+  - main changes;
+  - affected Archi sources;
+  - validation, including checks that were not performed and the HealthyData commit used;
+  - limitations and follow-up work.
+- Changes to HealthyData only after explicit approval, through a separate branch and a pull request to `main` (details in `AGENTS.md`).
+
+### Progress and resuming
+
+- `docs/todo.md` shows the current state of work: the active iteration and branch, the worksets with their status, open decisions and actions for the user, and the exact next step.
+- It is updated at the start and at the end of every workset and committed together with that workset, so that work can be resumed after any interruption (for example when credits run out) from the repository alone.
+- Resuming starts with `docs/todo.md` and `git status`; half-finished work is completed or reverted first.
+
+### Decisions
+
+Architecture decisions are recorded as an ADR in `docs/adr/` (light MADR format), with context, options, decision, and consequences.
+
+### GUI slices
+
+Visible GUI is worked out per screen or screen part as a vertical slice, in this order:
+
+1. **Screen intent:** audience, purpose, primary actions, what the screen deliberately does not do, and the Archi reference behaviour (source classes) with the deliberate deviations.
+2. **Information architecture:** what is visible initially and what loads lazily, filters and grouping, and the loading, empty, error, and blocked states.
+3. **Contract matrix:** per need, the existing or new app-api contract, validation and error paths, audit/provenance, and the performance expectation.
+4. **App-api slice:** missing contracts, with tests and the relevant smoke test.
+5. **Mock/fixture slice:** realistic states in the same response shape as the app-api (MSW).
+6. **GUI slice:** view model, components, the states from step 2, and the visual check against the Archi reference.
+7. **Validation and commit summary.**
+
+Mutation buttons only appear once an app-api contract exists for them. React components contain no domain computations.
+
+Examples of suitable slices: `model-tree`, `properties-panel`, `view-render-readonly`, `view-move-resize`, `palette`, `relationship-create`, `viewpoint-filter`, `import-archimate`, `export-archimate`. Too large for a slice: "build the diagram editor".
+
+### CI and contracts
+
+- **CI jobs:**
+  - `checks`: install, typecheck, lint, formatting, architecture rules (depcruise), unit tests, and build. Planned additions: a generator check that the generated assets are current (from iteration 2) and the HealthyData contract check (from iteration 5);
+  - `integration-smoke`: check HealthyData out at `main` (secret `HEALTHYDATA_REPO_TOKEN`), start the smoke stack, run the smoke suite, and keep `test-results/` as an artifact;
+  - a scheduled daily run of `integration-smoke` (§10).
+- **OpenAPI:** the app-api publishes an OpenAPI contract. Contract changes are therefore visible in the diff, and the web client and mocks are derived from it.
+
+## 12. Open decisions
+
+When each decision is taken, and on what basis, is described in [development-plan.md](development-plan.md) §5.
+
+| # | Decision | Options | Recommendation |
+| --- | --- | --- | --- |
+| A | Granularity of diagram storage | (1) everything as triples; (2) concept and view references as triples, and geometry/style as a compact literal per view or object | Decide based on a spike that measures Archisurance and a large model against the SHACL limit and the mutation duration. Prefer (1) as long as the budgets allow it. |
+| B | Current state or version history | (1) mutable current state through `/triples/transaction` plus a provenance log; (2) append-only versions per change | (1) for diagram geometry; for model content, explicit "model versions" or snapshots as a separate feature. |
+| C | Diagram engine | own SVG engine; JointJS core; maxGraph; React Flow; Eclipse GLSP/Sprotty | A spike: own SVG engine (preferred) against JointJS core. See [technology-choices.md](technology-choices.md) §3. |
+| D | Enforcing relationship rules | rules as data, enforced in the app-api; or as SHACL shapes | **Decided:** rules as data in OneDB, enforced in the app-api, see [ADR-0003](adr/0003-relationship-rules-as-data.md). |
+| E | Models per dataset | several models in one HealthyData dataset; or one instance per model | Several models per dataset, separated by IRI scope; revisit after the measurement for A. |
+| F | Product name | "WebArchi" contains the registered trademark "Archi" | Before publication, choose a name that does not suggest endorsement by Archi, or ask for permission. Internally, "WebArchi" is fine as a working name. |
+| G | UI language | English (like Archi) with i18n, or Dutch | English as the base with an i18n structure; Archi's `messages.properties` can serve as a source. |
+| H | Authentication and multiple users | single-user first, or RBAC right away | Single-user first with an actor ID for provenance; RBAC as a later slice. Optimistic concurrency from the start. |
+| I | Location of commit summaries | `docs/commit-summary-*.md` or `docs/commit-summaries/` | **Decided:** `docs/commit-summaries/`, see [ADR-0004](adr/0004-commit-summaries-folder.md). |
+| J | Archi source | zip copy in `archi-master/`, or a git submodule at an upstream commit | **Decided:** submodule at `fbfa447`, see [ADR-0001](adr/0001-archi-source-as-submodule.md). |
+| K | Images (images, profile images) | `xsd:hexBinary` in OneDB, or outside OneDB | Defer until after the first phase. Storage outside OneDB requires an explicit architecture decision, because it departs from "OneDB is the central storage". |
+| L | Package manager | pnpm workspaces; npm workspaces | **Decided:** pnpm, see [ADR-0002](adr/0002-pnpm-workspaces.md). |
+
+## 13. Iterations
+
+- **Iteration 0, repository setup:** done, see `docs/commit-summaries/commit-summary-iteration00-repo-setup.md`.
+- **Iteration 1, development plan:** the analysis of the Archi codebase ([archi-analysis.md](archi-analysis.md)), the development plan ([development-plan.md](development-plan.md)), and the switch to English for all repository documentation.
+
+The planning from iteration 2 onwards is in [development-plan.md](development-plan.md). It contains the milestones, the iterations with acceptance criteria, and the moment at which each open decision from §12 is taken. The plan is updated at the end of every iteration.
+
+## 14. Prompts
+
+A new iteration needs only a short prompt, because the plan, `AGENTS.md`, and these agreements carry the context:
+
+```text
+Start iteration <N> according to docs/development-plan.md. Decisions: <decisions taken, if any>.
+```
+
+Resuming after an interruption:
+
+```text
+Resume WebArchi: read docs/todo.md, check git status, and continue.
+```
+
+A focused feature outside the plan:
+
+```text
+Work in `C:\_code\WebArchi`. Follow `AGENTS.md`, `docs/development-agreements.md`, and `docs/technology-choices.md`.
+
+Develop data-first: semantic assets/contracts -> app-api/business objects/process actions -> tests -> GUI slice.
+HealthyData stays generic and runs at the current `main`; the app-api talks to storage only through the HealthyData API
+and exposes no generic OneDB proxy. The web app holds no truth of its own about relationship rules, validation, or deletion impact.
+`archi-master/` is a read-only reference; name the Archi source classes of every ported part.
+
+Feature: [DESCRIBE FEATURE]
+Archi reference: [SOURCE CLASSES / BEHAVIOUR]
+Scope: [SEMANTICS / API / WEB / TESTS / DOCS]
+Acceptance criteria: [CRITERIA, including round trip where relevant]
+Out of scope: [DO NOT DO]
+
+Analyse the relevant code, implement according to existing patterns, add suitable tests, run at least typecheck,
+lint, and unit tests (plus the relevant smoke test), and report changed files and checks.
+```
