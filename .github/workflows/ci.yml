@@ -5,7 +5,7 @@ on:
   push:
     branches: [main, 'iteration*']
   schedule:
-    # Dagelijks tegen de nieuwste HealthyData-main (docs/ontwikkelafspraken.md §10).
+    # Daily against the latest HealthyData main (docs/development-agreements.md §10).
     - cron: '0 5 * * *'
   workflow_dispatch:
 
@@ -54,7 +54,7 @@ jobs:
             exit 1
           fi
 
-      # scripts/stack.mjs zet deze clone daarna (opnieuw) op origin/main.
+      # scripts/stack.mjs then (re)sets this clone to origin/main.
       - name: Check out HealthyData main
         uses: actions/checkout@v7
         with:

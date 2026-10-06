@@ -1,7 +1,7 @@
-# webarchi-preview: handmatige GUI-beoordeling en demo's, met persistente data.
-# Start en update altijd via `pnpm stack:preview:update` (scripts/stack.mjs): dat zet
-# HealthyData eerst op origin/main en behoudt het PostgreSQL-volume.
-# Previewdata verwijderen kan alleen expliciet: `pnpm stack:preview:destroy -- --confirm`.
+# webarchi-preview: manual GUI review and demos, with persistent data.
+# Always start and update via `pnpm stack:preview:update` (scripts/stack.mjs): it first moves
+# HealthyData to origin/main and keeps the PostgreSQL volume.
+# Preview data can only be deleted explicitly: `pnpm stack:preview:destroy -- --confirm`.
 name: webarchi-preview
 
 x-healthydata-db-env: &healthydata-db-env
@@ -13,8 +13,8 @@ x-healthydata-db-env: &healthydata-db-env
 
 services:
   healthydata-postgres:
-    # PostgreSQL-majors volgen niet automatisch HealthyData-main: een major-upgrade
-    # vraagt een expliciete datamigratie.
+    # PostgreSQL major versions do not automatically follow HealthyData main: a major
+    # upgrade requires an explicit data migration.
     image: postgres:16-alpine
     environment:
       POSTGRES_DB: onedb
@@ -30,8 +30,8 @@ services:
       timeout: 5s
       retries: 20
 
-  # Past bij iedere start het idempotente OneDB-schema van HealthyData-main toe,
-  # zodat schemawijzigingen meekomen zonder de previewdata te resetten.
+  # Applies the idempotent OneDB schema of HealthyData main on every start,
+  # so schema changes arrive without resetting the preview data.
   healthydata-schema:
     image: postgres:16-alpine
     depends_on:

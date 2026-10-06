@@ -4,5 +4,5 @@ dist/
 coverage/
 test-results/
 pnpm-lock.yaml
-# Documentatie wordt handmatig opgemaakt (tabellen blijven leesbaar in de bron).
+# Documentation is formatted by hand (tables stay readable in the source).
 *.md

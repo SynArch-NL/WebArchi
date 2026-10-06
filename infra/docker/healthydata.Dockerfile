@@ -1,6 +1,6 @@
-# HealthyData API, gebouwd uit .cache/healthydata (origin/main, zie scripts/healthydata-sync.mjs).
-# De Node-basis volgt de Dockerfile van HealthyData-main; de commit staat als
-# org.opencontainers.image.revision-label op het image (gezet in docker-compose).
+# HealthyData API, built from .cache/healthydata (origin/main, see scripts/healthydata-sync.mjs).
+# The Node base image follows the Dockerfile of HealthyData main; the commit is set as the
+# org.opencontainers.image.revision label on the image (in docker-compose).
 ARG NODE_IMAGE=node:22-bookworm-slim
 FROM ${NODE_IMAGE}
 

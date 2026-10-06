@@ -1,6 +1,6 @@
-// HealthyData volgt altijd de actuele `main` van de online repository
-// (docs/ontwikkelafspraken.md §10). Deze module beheert de clone in .cache/healthydata
-// en vergelijkt de revisie van draaiende stacks met origin/main.
+// HealthyData always follows the current `main` of the online repository
+// (docs/development-agreements.md §10). This module manages the clone in .cache/healthydata
+// and compares the revision of running stacks with origin/main.
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';

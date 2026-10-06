@@ -1,0 +1,156 @@
+# WebArchi technology choices: independent assessment
+
+Status: recommendation of 2026-10-05, updated 2026-10-06.
+
+This assessment starts solely from what WebArchi requires technically. Which technology HealthyData uses internally does not count: WebArchi talks to HealthyData only over HTTP and OpenAPI. A summary of the chosen stack is in §8. The agreements that build on this are in [development-agreements.md](development-agreements.md) §5.
+
+Fixed constraints: HealthyData as storage (HTTP/JSON with OpenAPI), development on Windows, CI and containers on Linux.
+
+## 1. What the project requires technically
+
+| Requirement | Source / size | Consequence for the choice |
+| --- | --- | --- |
+| A full diagram editor in the browser | Archi has 104 figure classes, nested elements, relationships to relationships, junctions, bendpoints, a Manhattan router, its own anchors (`OrthogonalAnchor`), a `TextRenderer` with label expressions, zoom, direct edit, and SVG/PNG export. | The diagram engine is the most important tool choice (§3). |
+| An IDE-like workbench | Model tree, properties, palette, outline, dockable panels, heavy keyboard use. | The UI ecosystem and accessibility weigh heavily. |
+| The same rules in two places | Relationship rules, viewpoints, and the metamodel are needed in the client for immediate feedback (which relationship is allowed here?) and in the app-api for enforcement. | One implementation that runs in both browser and server prevents the two from drifting apart. |
+| File formats | `.archimate` (XML, also as a zip with images), Open Group exchange format (with XSD), CSV. | Streaming XML parsing, deterministic serialisation, XSD validation. |
+| RDF and SHACL | Turtle assets, mapping to triples, SHACL Core validation in HealthyData. | A mature RDF library; preferably the same SHACL engine as HealthyData. |
+| A backend that mostly waits on I/O | The app-api orchestrates HTTP calls to HealthyData and computes very little. | An async I/O runtime is more than sufficient; raw computing power is not a criterion. |
+| Port of ±1,500 Java files | Eclipse RCP, SWT, GEF, and draw2d do not exist in the browser. | Port concepts, not line-by-line translations. |
+| Future | Scripting (jArchi uses JavaScript), reporting, collaboration. | A JavaScript runtime is an advantage here. |
+
+## 2. Programming language
+
+### Frontend
+
+**TypeScript.** There is no serious alternative. WebAssembly languages (Kotlin/Wasm, Rust with Yew/Leptos, C# with Blazor) have a weak ecosystem for DOM and SVG editors and add interop costs, with no benefit for this type of application.
+
+### Backend
+
+| Option | Code sharing with the client | Reuse of Archi code | RDF/XML ecosystem | Verdict |
+| --- | --- | --- | --- | --- |
+| **TypeScript / Node.js** | complete: metamodel, rules, commands, notation, I/O | none (port concepts) | good (N3.js, `shacl-engine`, saxes, xmllint-wasm) | **recommended** |
+| Java / Kotlin with Archi's EMF code | none; rules twice (Java + TS) | high for model and I/O | excellent (Jena, JAXB) | rejected: two implementations of the rules, a heavy EMF/OSGi/Tycho build, and an EMF↔RDF mapping on top |
+| C# / .NET | none | none | reasonable (dotNetRDF) | no advantage over TS |
+| Go | none | none | weak for RDF/SHACL | rejected |
+| Python | none | none | good (rdflib, pySHACL) | no code sharing and weaker typing |
+| Rust | limited (through WASM) | none | limited | development cost too high for an I/O-bound layer |
+
+Conclusion: **TypeScript across the whole stack, with an isomorphic core.** The packages `core` (metamodel, relationship rules, viewpoints, command definitions), `notation` (notation geometry), and `archimate-io` (`.archimate` and exchange format I/O) run both in the browser and in the app-api.
+
+This is consistent with the agreement that the web app holds no truth of its own. The rules themselves come as data from OneDB, through the app-api. The client uses the same code only for immediate feedback, and the app-api remains the one that enforces the rules.
+
+Rejected routes for running Archi as unchanged as possible:
+
+- **Eclipse RAP:** runs SWT UIs server-side in the browser, but does not adequately support GEF/draw2d. The UI then stays on the server and does not fit HealthyData.
+- **CheerpJ, TeaVM, or J2CL** (Java to the browser): SWT and GEF are not supported, the bundles become heavy, and CheerpJ comes with commercial licence terms.
+- **Sirius Web** (EMF with Spring and React, on React Flow since 2024) and **Eclipse GLSP** (a TS client with Sprotty and a Java or Node server): these are frameworks for web modelling tools. They do impose their own architecture: their own persistence (Sirius Web) or stateful server sessions with their own command stack and protocol (GLSP). That conflicts with a stateless app-api on top of HealthyData. Their concepts are useful as inspiration.
+
+Useful, however, is **Archi itself as a test oracle.** Archi's headless command line (`com.archimatetool.commandline`) can produce reference exports (exchange format, CSV) to test WebArchi's compatibility against. That requires Java and an Archi installation, so probably only locally or in a periodic CI job.
+
+### Language and runtime settings
+
+- TypeScript with `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, and `verbatimModuleSyntax`; ESM everywhere.
+- Runtime validation at every system boundary: HealthyData responses, imports, and request bodies.
+- **Node.js 26**: scheduled to become LTS in October 2026. Until that promotion, Node 24 LTS is the fallback. From Node 27 onwards, Node.js releases one major per year (in April, with LTS in October). Deno and Bun offer no advantage that outweighs Node's broader compatibility with Docker images, Playwright, and tooling.
+
+## 3. Diagram engine
+
+| Criterion | Own SVG engine (GEF concepts adopted) | JointJS core | maxGraph | React Flow (xyflow) | GLSP / Sprotty | yFiles / GoJS |
+| --- | --- | --- | --- | --- | --- | --- |
+| Nesting with relative coordinates like Archi | yes, by design | yes (embedding) | yes (groups) | limited (sub-flows) | yes | yes |
+| Relationship to relationship, junctions | yes, by design | yes (link-to-link since 3.0) | yes (connectable edges) | no, only through workarounds | yes | yes |
+| Bendpoints and orthogonal routing | own implementation of draw2d's routing and anchor behaviour (no code: EPL-2.0) | yes (vertices, manhattan router) | yes (edge styles) | custom work | yes | yes |
+| Who owns the model | the WebArchi model | the library (its own graph model) | the library (its own graph model) | the library | the server (GLSP) | the library |
+| Licence | own code (MIT attribution for Archi) | MPL-2.0 (many editor tools are in the commercial JointJS+) | Apache-2.0, still 0.x | MIT | EPL-2.0 | commercial |
+| Effort | high | medium | medium | medium, with a poor fit | high (architecture) | low to medium, but paid |
+
+The key insight: the Archi model, with relative bounds and bendpoints relative to source and target, must be leading. A library with its own graph model forces two-way synchronisation between two models, and in this kind of editor that is the largest source of bugs. An own engine can also port the geometry of Archi's 104 figures (MIT) as pure functions (bounds + style → SVG). Routing and anchors from Eclipse draw2d (EPL-2.0) are reimplemented from their behaviour, not copied ([archi-analysis.md](archi-analysis.md) §4.13). This gives the highest visual fidelity to Archi.
+
+**Recommendation:** a time-boxed spike of one to two weeks: an own SVG engine against JointJS core. The spike renders three Archisurance views and implements two interactions: moving a nested element together with its connections, and drawing a relationship to a relationship. My expectation is that the own engine wins on fidelity and simplicity. JointJS core is the best fallback if the effort turns out higher than expected.
+
+React Flow is ruled out for this notation (no connections between relationships). GLSP is ruled out for architectural reasons. yFiles and GoJS are only worth considering if there is a budget.
+
+Small helper libraries for an own engine:
+
+- `d3-zoom` (ISC) for pan and zoom;
+- `rbush` (MIT) as a spatial index for hit testing and marquee selection;
+- later possibly `elkjs` (EPL-2.0, used unmodified as a library) for automatic layout.
+
+## 4. Frontend
+
+| Part | Choice | Why |
+| --- | --- | --- |
+| UI framework | React | The largest ecosystem for IDE-like components. The diagram engine stays framework-independent (plain TS), so the canvas does not depend on React reconciliation. Svelte 5 and SolidJS are defensible (fine-grained reactivity), but their ecosystem for docking, trees, and accessibility is smaller. |
+| Build | Vite | Fast, standard, works well on Windows. |
+| Docking layout | `dockview` (MIT) | Panels as in Archi (tree, properties, outline, palette). |
+| Model tree | `headless-tree` or `react-arborist` | Virtualised, for models with thousands of nodes. |
+| Accessible primitives | React Aria Components (Apache-2.0) | Focus and keyboard management for menus, context menus, and dialogs. |
+| Server state | TanStack Query | Caching and invalidation of read models. |
+| Editor state and undo | An own command stack (adopting the GEF `Command` pattern) on an immutable model; Immer `produceWithPatches` provides inverse patches. | Undo/redo without a database rollback. The app-api operations remain authoritative. |
+| i18n | Lingui or i18next | Archi's `messages.properties` can be converted. |
+| Markdown in documentation | `markdown-it` with DOMPurify | Archi supports Markdown in documentation fields. |
+| Styling | CSS Modules with CSS custom properties | Themes and a dark theme, like the Archi themes, without a heavy CSS framework. |
+
+A generic form layer such as JSON Forms adds little here. Properties panels follow directly from the metamodel metadata per concept type.
+
+## 5. Backend (app-api)
+
+| Part | Choice | Why |
+| --- | --- | --- |
+| HTTP framework | Fastify | Schema-first: one schema provides validation, serialisation, and OpenAPI (`@fastify/swagger`). Hono is a lighter alternative. NestJS adds DI and decorator layers that an orchestration layer does not need. |
+| Schemas | TypeBox (or Zod 4, but choose one) | TypeBox is JSON Schema directly, so nothing is lost when generating OpenAPI. |
+| HealthyData client | Types generated from HealthyData `/docs/openapi.json` with `openapi-typescript` and `openapi-fetch` | Typed calls; CI shows when the HealthyData contract changes. |
+| Web client for the app-api | The same generation from the app-api OpenAPI | Contract changes become compile errors. |
+| XML | `saxes` (streaming) for import; an own deterministic serialiser for export; `xmllint-wasm` (MIT, libxml2) for XSD validation; `fflate` for zipped `.archimate` archives | Large models, stable round-trip diffs, XSD validation without a native dependency. |
+| RDF | N3.js for Turtle; `shacl-engine` in the same version as HealthyData on `main` (currently 1.1.2) | Validate assets and mapped models already in unit tests, without Docker, with the same engine as production. The contract check in CI reports a version difference with HealthyData `main`. |
+| CSV | `csv-parse` / `csv-stringify` | Port of Archi's CSV import and export. |
+| Logging and tracing | pino (built into Fastify), a `Server-Timing` header, and later OpenTelemetry | Read model performance visible from day one. |
+
+## 6. Testing and quality
+
+| Tool | Use |
+| --- | --- |
+| Vitest | Unit tests, also in browser mode for figure rendering. |
+| Playwright | E2E, traces, visual comparison. |
+| **fast-check** (property-based) | Random models: import → RDF → export must produce the same model. Random command sequences followed by a full undo must produce the original state. This fits a port with round-trip requirements particularly well. |
+| MSW (Mock Service Worker) | The mock/fixture step of the GUI slices, with the same handlers in tests and local development. |
+| **dependency-cruiser** | Enforce layer rules automatically: `web` must not import app-api internals, the app-api must not import database drivers, and `core` must not use DOM or network I/O. |
+| knip | Find unused code and dependencies. |
+| ESLint with typescript-eslint (type-aware), plus Prettier | Including `no-floating-promises`, essential in an async orchestration layer. |
+| Testcontainers (optional) | Isolated integration tests on temporary ports in CI. The fixed smoke stack stays for flows. |
+| autocannon (MIT) | API performance budgets. |
+
+Visual comparison with Archi exports: pixel diffs differ because of font rendering. We therefore compare the geometry (bounds from the SVG DOM against the model) exactly, and images with a tolerance. After review, the golden images come from our own renderer.
+
+## 7. Monorepo and way of working
+
+- **pnpm workspaces:** the strict `node_modules` prevents phantom dependencies and so strengthens the package boundaries. pnpm is fast on Windows, and the version is pinned through the `packageManager` field. npm workspaces is simpler and an acceptable alternative, but enforces boundaries less.
+- **TypeScript project references** (`tsc -b`) for incremental type checks. Only add Turborepo when tasks become noticeably slow.
+- Pin versions through `.nvmrc`/`engines` and `packageManager`; `.gitattributes` with `eol=lf`; Renovate for dependency updates.
+- **ADRs** in `docs/adr/` (light MADR format) for the open decisions. There are currently twelve in the development agreements (two of them decided), and a fixed format keeps them traceable.
+
+## 8. Stack summary
+
+| Area | Choice | Status |
+| --- | --- | --- |
+| Language and runtime | TypeScript (strict, ESM), Node.js 26 LTS (fallback 24 LTS) | recommended |
+| Architecture | isomorphic core (`core`, `notation`, `archimate-io`) shared by web and app-api | recommended |
+| Workspaces | pnpm, with TypeScript project references | decided ([ADR-0002](adr/0002-pnpm-workspaces.md)) |
+| App-api | Fastify, TypeBox, OpenAPI, generated HealthyData client | recommended |
+| Web | React, Vite, dockview, `headless-tree`/`react-arborist`, React Aria, TanStack Query, own command stack with Immer patches | recommended |
+| Diagram engine | own SVG engine (preferred) or JointJS core | spike (development agreements §12-C) |
+| Files and RDF | saxes, own serialiser, xmllint-wasm, fflate, N3.js, `shacl-engine`, csv-parse | recommended |
+| Testing | Vitest, Playwright, fast-check, MSW, optionally Testcontainers, autocannon | recommended |
+| Quality | ESLint (type-aware), Prettier, dependency-cruiser, knip, Renovate | recommended |
+| Decisions | ADRs in `docs/adr/` | in place |
+
+## Sources for the current state of external tools
+
+- maxGraph, successor of the end-of-life mxGraph, still 0.x: <https://github.com/maxGraph/maxGraph>
+- JointJS core under MPL-2.0, link-to-link connections: <https://github.com/clientIO/joint>
+- React Flow without native connections between edges: <https://reactflow.dev/examples/edges/temporary-edges>
+- Sirius Web on React Flow since 2024.3: <https://blog.obeosoft.com/sirius-web-2024-5-0>
+- Eclipse GLSP (Sprotty client, Node server): <https://eclipse.dev/glsp/>
+- xmllint-wasm (MIT, libxml2 2.13): <https://github.com/notengrafik/xmllint-wasm>
+- Node.js 26 LTS in October 2026, yearly releases from 27: <https://endoflife.date/nodejs>, <https://infoq.com/news/2026/06/nodejs-release-changes>

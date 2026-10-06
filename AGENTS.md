@@ -1,29 +1,40 @@
-# Agent werkinstructies
+# Agent instructions
 
-De uitgewerkte afspraken staan in `docs/ontwikkelafspraken.md`, de onderbouwing van taal en tools in `docs/technologiekeuze.md`. Deze instructies zijn de bindende samenvatting voor agents.
+The detailed agreements are in `docs/development-agreements.md`, and the rationale for language and tools is in `docs/technology-choices.md`. These instructions are the binding summary for agents.
 
-## Architectuurgrenzen
+## Language
 
-- HealthyData (`https://github.com/SynArch-NL/HealthyData`, lokaal `C:\_code\HealthyData`) is de generieke opslag- en validatiekern. Voeg daar geen ArchiMate- of WebArchi-specifieke tabellen, endpoints, uitzonderingen of standaardinhoud toe.
-- `apps/app-api` praat uitsluitend via de HealthyData API met de opslag: geen databaseverbinding, geen SQL, geen kennis van OneDB-tabellen. De app-api biedt geen publieke kopie van generieke `/triples`- of `/validation`-routes.
-- `apps/web` bevat geen eigen waarheid over relatieregels, validatie of verwijderimpact en schrijft nooit rechtstreeks triples.
-- GET-routes zijn vrij van bijwerkingen en doen geen zware berekeningen. Een model of view openen en navigeren levert uitsluitend GET-aanvragen op.
-- De `TRIPLE_MUTATION_TOKEN` staat alleen in de configuratie van de app-api, nooit in webcode of in Git. Uitzondering: een vaste testtoken in de compose-definitie van de smoke-stack.
-- Werk data-first: semantische assets en contracten → app-api-contracten en procesacties → tests → GUI-slice.
+- All repository content is in English: documentation, code, comments, commit messages, commit summaries, ADRs, API descriptions, and `docs/todo.md`.
+- Conversation with the user may be in Dutch. Do not let the chat language leak into the repository.
 
-## Archi-referentiebron
+## Progress and resuming work
 
-- `archi-master/` is een read-only referentie van de Archi-broncode (MIT). Wijzig, formatteer of verplaats daar niets, en neem het niet op in de build.
-- Archi is de functionele referentie, geen technisch sjabloon. Bestudeer per functie de Archi-code (gedrag, randgevallen, tests) en kies daarna bewust een strategie: genereren, porten, herbouwen, verbeteren, uitstellen of niet overnemen (`docs/archi-analyse.md`). Port alleen pure, goed testbare logica. Leg een afwijking van Archi met reden vast in de commit-samenvatting.
-- Noem bij ieder geporteerd onderdeel de Archi-bronbestanden of -klassen, in een headercommentaar en in de commit-samenvatting.
-- Kopieer of vertaal geen code uit Eclipse draw2d/GEF of andere EPL-bibliotheken. Implementeer dat gedrag zelf (`docs/archi-analyse.md` §4.13 en §9).
-- Assets die uit Archi-bronbestanden worden afgeleid (`archimate.ecore`, `relationships.xml`, `viewpoints.xml`), worden via een generator in `scripts/` opnieuw gegenereerd en niet handmatig bewerkt.
-- Geporteerde code en assets behouden de copyright- en licentievermelding van Archi via `THIRD_PARTY_NOTICES.md`.
-- "Archi®" en "ArchiMate®" zijn geregistreerde merken. Gebruik ze niet in productnaam, logo of branding zonder expliciet besluit van de gebruiker.
+- `docs/todo.md` is the single source for the current state of work: the active iteration and branch, the worksets with their status, open decisions and actions for the user, and the exact next step.
+- Update `docs/todo.md` at the start and at the end of every workset, and commit it together with that workset.
+- When resuming after an interruption, first read `docs/todo.md`, then check `git status`. Finish or revert half-finished work before continuing.
 
-## Docker-omgevingen
+## Architecture boundaries
 
-Deze repo hoort lokaal twee Docker-omgevingen te hebben, elk met een eigen HealthyData- en PostgreSQL-instantie. Deel nooit een HealthyData-instantie of -database met andere applicaties: SHACL valideert de volledige graph, dus shapes en data van andere applicaties zouden elkaar beïnvloeden.
+- HealthyData (`https://github.com/SynArch-NL/HealthyData`, locally `C:\_code\HealthyData`) is the generic storage and validation core. Do not add ArchiMate- or WebArchi-specific tables, endpoints, exceptions, or default content to it.
+- `apps/app-api` talks to storage exclusively through the HealthyData API: no database connection, no SQL, no knowledge of OneDB tables. The app-api does not expose a public copy of the generic `/triples` or `/validation` routes.
+- `apps/web` holds no truth of its own about relationship rules, validation, or deletion impact, and never writes triples directly.
+- GET routes have no side effects and do no heavy computation. Opening and navigating a model or view produces GET requests only.
+- The `TRIPLE_MUTATION_TOKEN` lives only in the app-api configuration, never in web code or in Git. Exception: a fixed test token in the compose definition of the smoke stack.
+- Work data-first: semantic assets and contracts → app-api contracts and process actions → tests → GUI slice.
+
+## Archi reference source
+
+- `archi-master/` is a read-only reference of the Archi source code (MIT). Do not change, format, or move anything in it, and do not include it in the build.
+- Archi is the functional reference, not a technical template. For every feature, study the Archi code (behaviour, edge cases, tests), then deliberately choose a strategy: generate, port, rebuild, improve, defer, or drop (`docs/archi-analysis.md`). Only port pure, well-testable logic. Record any deviation from Archi, with its reason, in the commit summary.
+- For every ported part, name the Archi source files or classes in a header comment and in the commit summary.
+- Do not copy or translate code from Eclipse draw2d/GEF or other EPL libraries. Implement that behaviour yourself (`docs/archi-analysis.md` §4.13 and §9).
+- Assets derived from Archi source files (`archimate.ecore`, `relationships.xml`, `viewpoints.xml`) are regenerated by a generator in `scripts/` and never edited by hand.
+- Ported code and assets keep Archi's copyright and licence notice through `THIRD_PARTY_NOTICES.md`.
+- "Archi®" and "ArchiMate®" are registered trademarks. Do not use them in a product name, logo, or branding without an explicit decision by the user.
+
+## Docker environments
+
+This repository has two local Docker environments, each with its own HealthyData and PostgreSQL instance. Never share a HealthyData instance or database with other applications: SHACL validates the entire graph, so shapes and data of other applications would affect each other.
 
 1. `webarchi-preview`
    - Web: `http://localhost:5273`
@@ -31,8 +42,8 @@ Deze repo hoort lokaal twee Docker-omgevingen te hebben, elk met een eigen Healt
    - HealthyData: `http://localhost:3010`
    - PostgreSQL: `localhost:5442`
    - Compose: `infra/docker/docker-compose.preview.yml`
-   - Doel: handmatige GUI-beoordeling, demo's en functionele preview.
-   - Data: persistent en behoudend behandelen.
+   - Purpose: manual GUI review, demos, and functional preview.
+   - Data: persistent; treat it conservatively.
 
 2. `webarchi-smoke`
    - Web: `http://localhost:5274`
@@ -40,109 +51,110 @@ Deze repo hoort lokaal twee Docker-omgevingen te hebben, elk met een eigen Healt
    - HealthyData: `http://localhost:3011`
    - PostgreSQL: `localhost:5443`
    - Compose: `infra/docker/docker-compose.test.yml`
-   - Doel: smoke-tests en testdata.
-   - Data: mag gewijzigd, vervuild en opnieuw opgebouwd worden voor smoke-tests.
+   - Purpose: smoke tests and test data.
+   - Data: may be changed, polluted, and rebuilt for smoke tests.
 
-Gebruik geen extra permanente Docker- of devserveromgeving zonder expliciete reden.
+Do not run any additional permanent Docker or dev server environment without an explicit reason.
 
-## HealthyData volgt altijd de actuele `main`
+## HealthyData always follows the current `main`
 
-Iedere WebArchi-omgeving (preview, smoke en CI) draait HealthyData op de actuele `main` van `https://github.com/SynArch-NL/HealthyData`.
+Every WebArchi environment (preview, smoke, and CI) runs HealthyData at the current `main` of `https://github.com/SynArch-NL/HealthyData`.
 
-- De stacks bouwen HealthyData uit de door scripts beheerde clone `.cache/healthydata/`, niet uit de ontwikkel-checkout `C:\_code\HealthyData`. Wijzig nooit handmatig bestanden in `.cache/healthydata/`.
-- Start en update stacks uitsluitend via de `pnpm stack:*`-scripts (`scripts/stack.mjs`), nooit met losse `docker compose`-commando's. De scripts zetten HealthyData eerst op `origin/main` (`pnpm healthydata:sync`) en herbouwen dan ook de HealthyData-API, met behoud van het PostgreSQL-volume.
-- Controleer met `pnpm healthydata:check` dat de draaiende HealthyData-revisie gelijk is aan `origin/main`. Draai bij een verschil geen smoke-tests en rapporteer geen resultaten als geldig.
-- Noem in iedere commit-samenvatting de HealthyData-commit waarmee is getest.
-- Bij iedere start past de stack het idempotente OneDB-schema van HealthyData-`main` toe. Vraagt een nieuwe HealthyData-`main` daarnaast een datamigratie, of PostgreSQL een major-upgrade, voer die dan uit als expliciete, gedocumenteerde stap. Reset de previewdata daarvoor nooit.
-- Breekt een nieuwe HealthyData-`main` WebArchi, meld dat dan aan de gebruiker. Zet HealthyData alleen met expliciet akkoord tijdelijk vast op een eerdere commit, en leg de reden en hersteltaak vast in de commit-samenvatting.
+- The stacks build HealthyData from the script-managed clone `.cache/healthydata/`, not from the development checkout `C:\_code\HealthyData`. Never edit files in `.cache/healthydata/` by hand.
+- Start and update stacks only through the `pnpm stack:*` scripts (`scripts/stack.mjs`), never with plain `docker compose` commands. The scripts first move HealthyData to `origin/main` (`pnpm healthydata:sync`) and then also rebuild the HealthyData API, keeping the PostgreSQL volume.
+- Use `pnpm healthydata:check` to verify that the running HealthyData revision equals `origin/main`. If it differs, do not run smoke tests and do not report results as valid.
+- Name the HealthyData commit used for testing in every commit summary.
+- On every start, the stack applies the idempotent OneDB schema of HealthyData `main`. If a new HealthyData `main` also requires a data migration, or PostgreSQL requires a major upgrade, perform it as an explicit, documented step. Never reset the preview data for it.
+- If a new HealthyData `main` breaks WebArchi, report it to the user. Pin HealthyData to an earlier commit only temporarily and only with explicit approval, and record the reason and the recovery task in the commit summary.
 
-## Git-branches en pull requests
+## Git branches and pull requests
 
-Werk altijd op een feature- of iteratiebranch. Commit, amend of push nooit rechtstreeks naar `main`.
+Always work on a feature or iteration branch. Never commit, amend, or push directly to `main`.
 
-Maak alleen een nieuwe branch wanneer de gebruiker daar expliciet om vraagt. Bij een verzoek om ontwikkeling of uitvoering van een plan blijft de agent op de huidige feature- of iteratiebranch werken. Controleer voor iedere wijziging wel dat de actieve branch geen `main` is; vraag de gebruiker om richting wanneer er geen geschikte feature- of iteratiebranch actief is.
+Only create a new branch when the user explicitly asks for it. When asked to develop or carry out a plan, stay on the current feature or iteration branch. Before every change, check that the active branch is not `main`; ask the user for direction if no suitable feature or iteration branch is active.
 
-Iedere werkset die wordt gecommit, moet in **dezelfde commit** een afzonderlijke commit-samenvatting in `docs/` bevatten. Gebruik de naamvorm `docs/commit-summary-<iteration-of-onderwerp>.md`. Een commitbericht is geen vervanging voor dit document. Commitberichten zijn Engelstalig en volgen conventional commits (`feat:`, `fix:`, `docs:`, `test:`).
+Every committed workset must include, in **the same commit**, a separate commit summary in `docs/`. Use the name format `docs/commit-summary-<iteration-or-topic>.md`. A commit message is not a substitute for this document. Commit messages follow conventional commits (`feat:`, `fix:`, `docs:`, `test:`).
 
-De commit-samenvatting bevat ten minste:
+The commit summary contains at least:
 
-- de scope van de werkset;
-- de belangrijkste code-, test- en documentatiewijzigingen;
-- de geraakte Archi-bronbestanden of -klassen, wanneer iets is geporteerd;
-- de uitgevoerde validatie, met relevante niet-uitgevoerde controles en de gebruikte HealthyData-commit bij stacktests;
-- bekende beperkingen of logisch vervolgwerk.
+- the scope of the workset;
+- the main code, test, and documentation changes;
+- the affected Archi source files or classes, when something was ported;
+- the validation performed, including relevant checks that were not performed and the HealthyData commit used for stack tests;
+- known limitations or logical follow-up work.
 
-Wanneer een werkset voortbouwt op een eerdere commit, blijft de bestaande commit-samenvatting behouden en wordt voor de nieuwe werkset een nieuwe samenvatting toegevoegd. Pas een eerdere samenvatting alleen aan wanneer deze aantoonbaar ontbreekt of feitelijk onjuist is.
+When a workset builds on an earlier commit, the existing commit summary is kept and a new summary is added for the new workset. Only change an earlier summary when it is demonstrably missing or factually incorrect.
 
-## Wijzigingen in HealthyData
+## Changes to HealthyData
 
-Voordat werk in HealthyData wordt gestart, informeer de gebruiker expliciet waarom een wijziging in die aparte repository nodig is en vraag expliciet akkoord voor de aanpassing. Zonder dat akkoord worden geen HealthyData-bestanden gewijzigd, gecommit, gepusht of als pull request aangeboden.
+Before starting work in HealthyData, tell the user explicitly why a change in that separate repository is needed and ask for explicit approval. Without that approval, no HealthyData files are changed, committed, pushed, or offered as a pull request.
 
-Met akkoord:
+With approval:
 
-1. werk in `C:\_code\HealthyData` op een nieuwe branch die op de actuele remote `main` is gebaseerd;
-2. commit en push uitsluitend die branch, met een eigen commit-samenvatting volgens de conventie van HealthyData;
-3. maak een pull request naar `main` en merge via GitHub;
-4. synchroniseer daarna de lokale `main`. WebArchi-omgevingen nemen de wijziging pas over via `main` (de HealthyData-sync), nooit vanaf de feature-branch.
+1. work in `C:\_code\HealthyData` on a new branch based on the current remote `main`;
+2. commit and push only that branch, with its own commit summary following HealthyData's convention;
+3. open a pull request to `main` and merge through GitHub;
+4. then sync the local `main`. WebArchi environments only pick up the change through `main` (the HealthyData sync), never from the feature branch.
 
-HealthyData-wijzigingen moeten generiek en breed herbruikbaar blijven; voeg daar geen WebArchi- of ArchiMate-specifieke functies of uitzonderingen toe. HealthyData heeft ook andere afnemers: een wijziging moet backward compatible zijn, of de impact wordt vooraf expliciet met de gebruiker afgestemd.
+HealthyData changes must stay generic and broadly reusable; do not add WebArchi- or ArchiMate-specific features or exceptions. HealthyData also has other consumers: a change must be backward compatible, or its impact must be agreed with the user in advance.
 
-## Bugs en regressiecontrole
+## Bugs and regression control
 
-Wanneer een issue of bug wordt opgelost, onderzoek altijd of de onderliggende oorzaak ook in andere applicatieonderdelen, mutatiepaden, readmodels, import-/exportpaden of interfaces voorkomt. Pas de correctie waar nodig applicatiebreed toe en voeg gerichte regressietests toe. Een lokale symptoomfix is pas voldoende wanneer de vergelijkbare paden aantoonbaar zijn gecontroleerd.
+When fixing an issue or bug, always investigate whether the underlying cause also occurs in other parts of the application, mutation paths, read models, import/export paths, or interfaces. Apply the fix application-wide where needed and add targeted regression tests. A local symptom fix is only sufficient once the comparable paths have demonstrably been checked.
 
-Controleer bij iedere wijziging of deze impact heeft op bestaande smoke-tests, round-trip-tests of golden images. Wanneer dat het geval is, pas de betreffende tests aan zodat zij na de beoogde codewijziging blijven werken, zonder hun functionele werking of dekking aan te tasten. Bevroren fixtures en golden images worden alleen bewust en reviewbaar bijgewerkt.
+For every change, check whether it affects existing smoke tests, round-trip tests, or golden images. If so, adjust those tests so they keep working after the intended code change, without reducing their function or coverage. Frozen fixtures and golden images are only updated deliberately and reviewably.
 
-### Gelaagde smoke-testaanpak
+### Layered smoke testing
 
-Wacht niet tot vlak vóór merge. Smoke-tests zijn onderdeel van de feature, niet alleen een merge-gate. Houd ze tijdens het werk actueel en gebruik de volledige smoke-run als eindbewijs dat de samengevoegde wijzigingen samenwerken.
+Do not wait until just before merging. Smoke tests are part of the feature, not just a merge gate. Keep them current while working and use the full smoke run as final proof that the combined changes work together.
 
-- Bij elke wijziging: beoordeel meteen of een bestaande smoke-test geraakt wordt. Pas die test direct aan als het contract, een fixture of de verwachte flow verandert, zodat de branch aan het einde niet vol verrassingen zit.
-- Tijdens ontwikkeling: draai gerichte unit- en contracttests en, zodra een complete gebruikersflow is gewijzigd, de relevante smoke-test op `webarchi-smoke` (`5274`).
-- Vóór merge: draai altijd de volledige relevante smoke-suite op een schone/reproduceerbare smoke-stack met HealthyData op de actuele `main`, plus de afgesproken typechecks, lint en regressietests.
-- Voor zeer kleine interne wijzigingen zonder gedragsimpact: geen smoke-run nodig, maar stel wel expliciet vast dat bestaande smoke-tests niet geraakt zijn.
+- With every change: assess immediately whether an existing smoke test is affected. Adjust it right away when the contract, a fixture, or the expected flow changes, so the branch holds no surprises at the end.
+- During development: run targeted unit and contract tests and, once a complete user flow has changed, the relevant smoke test on `webarchi-smoke` (`5274`).
+- Before merging: always run the full relevant smoke suite on a clean, reproducible smoke stack with HealthyData at the current `main`, plus the agreed type checks, lint, and regression tests.
+- For very small internal changes without behavioural impact: no smoke run is needed, but explicitly establish that existing smoke tests are not affected.
 
-Voorbeelden:
+Examples:
 
-- Tekst, styling of een kleine interne refactor zonder contractwijziging: meestal geen smoke-test nodig; wel gerichte test, lint en typecheck.
-- API-response, GUI-flow, fixture, import/export, semantische asset, relatieregel, installatiestap of diagrambewerking: smoke-test meteen aanpassen en gericht draaien.
-- Werk dat meerdere lagen raakt, zoals de RDF-mapping van modellen of de opslag van diagrammen: tussentijds smoke draaien na een afgeronde slice, niet pas aan het eind.
+- Text, styling, or a small internal refactor without a contract change: usually no smoke test; do run targeted tests, lint, and typecheck.
+- API response, GUI flow, fixture, import/export, semantic asset, relationship rule, installation step, or diagram editing: adjust the smoke test immediately and run it.
+- Work spanning several layers, such as the RDF mapping of models or diagram storage: run smoke tests after each completed slice, not only at the end.
 
-## Preview is verplicht actueel
+## The preview must be current
 
-Bij iedere wijziging die app-api, web, runtimecontracten, GUI, fixtures of semantische data raakt, moet de preview op `5273` actueel worden uitgerold, zodra de preview-stack bestaat.
+For every change that touches the app-api, web, runtime contracts, GUI, fixtures, or semantic data, the preview on `5273` must be rolled out, once the preview stack exists.
 
-Gebruik daarvoor de preview-updateflow die de bestaande data behoudt:
+Use the preview update flow that keeps the existing data:
 
 ```bash
 pnpm stack:preview:update
 ```
 
-Deze flow synchroniseert HealthyData naar de actuele `main` en herbouwt HealthyData-API, app-api en web, maar mag de preview-PostgreSQL-data niet resetten of verwijderen.
+This flow syncs HealthyData to the current `main` and rebuilds the HealthyData API, app-api, and web, but must not reset or delete the preview PostgreSQL data.
 
-Niet gebruiken voor normale wijzigingen:
+Do not use these for normal changes:
 
 ```bash
 pnpm stack:preview:destroy -- --confirm
 pnpm stack:preview:reset -- --confirm
 ```
 
-Gebruik deze alleen wanneer de gebruiker expliciet vraagt om de previewdatabase te verwijderen. Zonder `--confirm` weigert het script.
+Only use them when the user explicitly asks to delete the preview database. Without `--confirm` the script refuses.
 
-## Smoke/teststack
+## Smoke/test stack
 
-Gebruik `5274` en de bijbehorende app-api/HealthyData uitsluitend voor smoke-tests en reproduceerbare testscenario's.
+Use `5274` and its app-api/HealthyData only for smoke tests and reproducible test scenarios.
 
-De smoke/teststack mag opnieuw opgebouwd worden en mag testdata schrijven. Gebruik deze stack niet voor handmatige preview of demo's, omdat smoke-tests bewust tijdelijke modellen, views, relaties en conflictscenario's kunnen toevoegen.
+The smoke/test stack may be rebuilt and may write test data. Do not use it for manual preview or demos, because smoke tests deliberately add temporary models, views, relationships, and conflict scenarios.
 
-Lokale ontwikkelservers (`pnpm dev`: app-api 3202, web 5272) gebruiken standaard de HealthyData van de smoke-stack (3011), nooit die van de preview.
+Local development servers (`pnpm dev`: app-api 3202, web 5272) use the HealthyData of the smoke stack (3011) by default, never the one of the preview.
 
-## Bronnen
+## Sources
 
-- `docs/ontwikkelafspraken.md`: architectuur, ontwikkelvolgorde, testen, omgevingen en open beslissingen
-- `docs/technologiekeuze.md`: taal en tools
-- `docs/ontwikkelplan.md`: mijlpalen, iteraties, beslismomenten; lees bij de start van iedere iteratie het betreffende deel
-- `docs/archi-analyse.md`: hoe Archi werkt en per onderdeel de overnamestrategie (G/P/H/V/U/N); lees vóór het porten of herbouwen van een Archi-functie
-- HealthyData: `README.md`, `docs/architecture/core-api-boundaries.md` en `docs/api/api-layer.md` op `main`
-- `docs/testing.md`: testlagen, commando's, stacks en CI
-- `docs/adr/`: genomen architectuurbeslissingen
+- `docs/todo.md`: current state of work and the next step
+- `docs/development-agreements.md`: architecture, development order, testing, environments, and open decisions
+- `docs/technology-choices.md`: language and tools
+- `docs/development-plan.md`: milestones, iterations, decision points; read the relevant part at the start of every iteration
+- `docs/archi-analysis.md`: how Archi works and the adoption strategy per part (generate, port, rebuild, improve, defer, drop); read it before porting or rebuilding an Archi feature
+- `docs/testing.md`: test layers, commands, stacks, and CI
+- `docs/adr/`: architecture decisions taken
+- HealthyData: `README.md`, `docs/architecture/core-api-boundaries.md`, and `docs/api/api-layer.md` on `main`

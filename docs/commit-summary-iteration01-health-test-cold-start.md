@@ -1,41 +1,41 @@
-# Commit-samenvatting: iteratie 1, time-out in de health-tests bij koude start
+# Commit summary: iteration 1, timeout in the health tests on a cold start
 
 ## Scope
 
-Een flaky unittest structureel opgelost. Er is geen productiecode gewijzigd.
+Fixed a flaky unit test structurally. No production code was changed.
 
-## Oorzaak
+## Cause
 
-`apps/app-api/test/health.test.ts` bouwde in iedere test een nieuwe Fastify-instantie met `@fastify/swagger`. De eerste, koude opbouw (pluginregistratie en JIT) viel daardoor binnen de standaardtime-out van 5 s per test.
+`apps/app-api/test/health.test.ts` built a new Fastify instance with `@fastify/swagger` in every test. The first, cold build (plug-in registration and JIT) therefore fell within the default timeout of 5 s per test.
 
-Bij zware belasting van de ontwikkelmachine liep dat uit: de testfile duurde 11,9 s en één test faalde. In rust duurt de hele suite 1–4 s, dus het probleem uitte zich alleen sporadisch.
+Under heavy load on the development machine that ran over: the test file took 11.9 s and one test failed. At rest the whole suite takes 1–4 s, so the problem only showed up sporadically.
 
-## Wijzigingen
+## Changes
 
 `apps/app-api/test/health.test.ts`:
 
-- De app wordt één keer per bestand opgebouwd in `beforeAll`, met een expliciete hook-time-out van 30 s en `app.ready()`. Daardoor valt de koude start niet meer binnen een testbudget.
-- Een gedeelde, per test instelbare fake HealthyData-probe vervangt de opbouw per test.
-- `afterAll` sluit de instantie.
-- De asserties en de dekking (ok, degraded, OpenAPI) zijn ongewijzigd.
+- The app is built once per file in `beforeAll`, with an explicit hook timeout of 30 s and `app.ready()`. The cold start therefore no longer falls within a test budget.
+- A shared fake HealthyData probe, set per test, replaces the build per test.
+- `afterAll` closes the instance.
+- The assertions and the coverage (ok, degraded, OpenAPI) are unchanged.
 
-## Vergelijkbare paden gecontroleerd
+## Comparable paths checked
 
-Alleen dit testbestand bouwt een Fastify-instantie. De overige tests zijn puur en hebben geen koude start:
+Only this test file builds a Fastify instance. The other tests are pure and have no cold start:
 
 - `config.test.ts`;
-- `healthydata-client.test.ts` (met fake fetch);
+- `healthydata-client.test.ts` (with a fake fetch);
 - `apps/web/test/health.test.ts`;
 - `scripts/lib/healthydata.test.mjs`.
 
-Nieuwe app-api-routetests volgen voortaan hetzelfde patroon: één app per bestand in `beforeAll`.
+New app-api route tests follow the same pattern from now on: one app per file in `beforeAll`.
 
-## Validatie
+## Validation
 
-- `pnpm check`: typecheck, lint, formattering, depcruise en test (34/34), geslaagd.
-- De testsuite is meerdere keren achter elkaar groen gedraaid.
-- **Smoke-tests:** niet geraakt; er is geen productiecode, geen contract en geen stack gewijzigd. **Preview:** geen update nodig.
+- `pnpm check`: typecheck, lint, formatting, depcruise, and test (34/34), passed.
+- The test suite was run green several times in a row.
+- **Smoke tests:** not affected; no production code, contract, or stack was changed. **Preview:** no update needed.
 
-## Beperkingen en vervolgwerk
+## Limitations and follow-up
 
-Geen.
+None.

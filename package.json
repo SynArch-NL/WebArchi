@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Webversie van de ArchiMate-modelleertool Archi, met HealthyData OneDB als opslag.",
+  "description": "Web version of the ArchiMate modelling tool Archi, with HealthyData OneDB as storage.",
   "packageManager": "pnpm@12.9.1",
   "engines": {
     "node": ">=24"

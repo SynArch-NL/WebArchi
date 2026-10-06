@@ -1,4 +1,4 @@
-// Architectuurregels uit AGENTS.md en docs/ontwikkelafspraken.md §2, automatisch afgedwongen.
+// Architecture rules from AGENTS.md and docs/development-agreements.md §2, enforced automatically.
 /** @type {import('dependency-cruiser').IConfiguration} */
 module.exports = {
   forbidden: [
@@ -16,14 +16,14 @@ module.exports = {
     },
     {
       name: 'no-archi-master',
-      comment: 'archi-master/ is een read-only referentie en geen bouwbron.',
+      comment: 'archi-master/ is a read-only reference, not a build source.',
       severity: 'error',
       from: {},
       to: { path: '^archi-master/' },
     },
     {
       name: 'web-not-to-app-api',
-      comment: 'De webapp praat met de app-api via HTTP, niet via imports.',
+      comment: 'The web app talks to the app-api over HTTP, not through imports.',
       severity: 'error',
       from: { path: '^apps/web/' },
       to: { path: '^apps/app-api/' },
@@ -36,8 +36,7 @@ module.exports = {
     },
     {
       name: 'app-api-no-database-drivers',
-      comment:
-        'De app-api gebruikt uitsluitend de HealthyData API, nooit rechtstreeks een database.',
+      comment: 'The app-api uses only the HealthyData API, never a database directly.',
       severity: 'error',
       from: { path: '^apps/app-api/' },
       to: {
@@ -46,21 +45,21 @@ module.exports = {
     },
     {
       name: 'web-no-node-builtins',
-      comment: 'Browsercode gebruikt geen Node-builtins.',
+      comment: 'Browser code does not use Node built-ins.',
       severity: 'error',
       from: { path: '^apps/web/src/' },
       to: { dependencyTypes: ['core'] },
     },
     {
       name: 'packages-not-to-apps',
-      comment: 'Gedeelde packages zijn niet afhankelijk van applicaties.',
+      comment: 'Shared packages do not depend on applications.',
       severity: 'error',
       from: { path: '^packages/' },
       to: { path: '^apps/' },
     },
     {
       name: 'src-not-to-dev-deps',
-      comment: 'Productiecode importeert geen devDependencies.',
+      comment: 'Production code does not import devDependencies.',
       severity: 'error',
       from: { path: '^apps/[^/]+/src/' },
       to: { dependencyTypes: ['npm-dev'], dependencyTypesNot: ['type-only'] },

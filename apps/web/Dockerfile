@@ -1,4 +1,4 @@
-# WebArchi web: productiebuild geserveerd door nginx, dat /api/ doorstuurt naar de app-api.
+# WebArchi web: production build served by nginx, which proxies /api/ to the app-api.
 # Build context: repository root.
 FROM node:24-bookworm-slim AS build
 WORKDIR /repo
