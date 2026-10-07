@@ -64,7 +64,7 @@ export interface ParseResult {
   readonly model: ArchimateModel;
   /**
    * Problems that did not reject the file: those found while reading, in document order, then
-   * those of the references, then the model version.
+   * those of the references, then the model version (at the position of the model).
    */
   readonly warnings: readonly ArchimateIssue[];
 }
@@ -130,6 +130,8 @@ class ArchimateXmlReader {
   /** IDs inside objects that were left out. */
   readonly #droppedIds = new Set<string>();
   #model: MutableObject | undefined;
+  /** Where the start tag of the model ends. */
+  #modelPosition = { line: 0, column: 0 };
 
   read(xml: string): ParseResult {
     const parser = this.#parser;
@@ -171,6 +173,8 @@ class ArchimateXmlReader {
       this.#report(
         'LaterModelVersion',
         `The model was saved with model version ${model.version as string}, later than ${ARCHI_MODEL_VERSION}; it may not be read completely.`,
+        this.#modelPosition.line,
+        this.#modelPosition.column,
       );
     }
     return { model: model as unknown as ArchimateModel, warnings: this.#issues };
@@ -226,6 +230,7 @@ class ArchimateXmlReader {
       this.#skip(tag, false);
       return;
     }
+    this.#modelPosition = { line: this.#parser.line, column: this.#parser.column };
     this.#model = this.#openObject(tag, metamodelClass, tag.local);
   }
 

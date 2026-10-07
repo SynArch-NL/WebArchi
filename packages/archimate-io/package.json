@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@webarchi/core": "workspace:*",
+    "fflate": "^0.8.3",
     "saxes": "^6.0.0"
   },
   "devDependencies": {

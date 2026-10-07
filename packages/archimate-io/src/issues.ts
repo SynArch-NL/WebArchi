@@ -4,8 +4,10 @@
 
 /** Problems that reject the file. */
 export const ARCHIMATE_ERROR_CODES = [
-  /** The text is not well-formed XML, or it has a DOCTYPE. */
+  /** The text is not well-formed XML, has a DOCTYPE, or cannot be decoded. */
   'XmlError',
+  /** A zip archive that cannot be read, is too large, or has no model.xml. */
+  'ArchiveError',
   /** The root element is a known class, but not a model. */
   'NotAModel',
   /** An element uses a namespace other than Archi's, for example a canvas model. */
@@ -24,6 +26,8 @@ export const ARCHIMATE_WARNING_CODES = [
   'IllegalValue',
   /** The model was saved by a later version of Archi than the one WebArchi follows. */
   'LaterModelVersion',
+  /** An image path of the model has no image in the file (Archi then shows no image). */
+  'MissingImage',
 ] as const;
 
 export type ArchimateErrorCode = (typeof ARCHIMATE_ERROR_CODES)[number];

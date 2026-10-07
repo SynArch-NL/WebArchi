@@ -26,6 +26,13 @@ export function readArchiTestModel(name: ArchiTestModel): string {
   return readFileSync(new URL(ARCHI_TEST_MODELS[name], TESTS_DIR), 'utf8');
 }
 
+/** Test data of Archi's editor tests (`testdata/` of com.archimatetool.editor.tests) as bytes. */
+export function readArchiTestData(path: string): Uint8Array {
+  return new Uint8Array(
+    readFileSync(new URL(`com.archimatetool.editor.tests/testdata/${path}`, TESTS_DIR)),
+  );
+}
+
 const ENTITIES: ReadonlyMap<string, string> = new Map([
   ['amp', '&'],
   ['lt', '<'],

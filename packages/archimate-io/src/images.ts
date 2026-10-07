@@ -1,0 +1,104 @@
+// The images of a model: their paths in Archi's format and adding image bytes as Archi does.
+//
+// Ported from Archi (MIT, see THIRD_PARTY_NOTICES.md): ArchiveManager.isImageName,
+// createArchiveImagePathname, getFileNameExtension, and addByteContentEntry (archi-master/
+// com.archimatetool.editor/src/com/archimatetool/editor/model/impl/ArchiveManager.java). Archi
+// names images with EMF's EcoreUtil.generateUUID; WebArchi builds a name of the same form from
+// random bytes, without EMF (EPL) code.
+
+import { randomUuid } from '@webarchi/core';
+
+/** The folder of the images in an archive and the start of every image path. */
+export const IMAGES_FOLDER = 'images/';
+
+/** The image names that Archi generates: `_`, 22 characters, and any extension. */
+const IMAGE_NAME = /^_[A-Za-z0-9+_/-]{22}.*$/;
+
+const BASE64URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+
+/** Whether a file name has the form of the image names that Archi generates. */
+export function isImageName(name: string | undefined): boolean {
+  return name !== undefined && IMAGE_NAME.test(name);
+}
+
+/** The extension of a file name in lower case, with its dot, or `''` if it has none. */
+export function fileNameExtension(fileName: string): string {
+  const index = fileName.lastIndexOf('.');
+  return index > 0 && index < fileName.length - 1 ? fileName.slice(index).toLowerCase() : '';
+}
+
+/** 16 bytes as 22 characters of URL-safe base64 without padding. */
+function base64Url(bytes: Uint8Array): string {
+  let result = '';
+  for (let index = 0; index < bytes.length; index += 3) {
+    const chunk =
+      ((bytes[index] ?? 0) << 16) | ((bytes[index + 1] ?? 0) << 8) | (bytes[index + 2] ?? 0);
+    const characters = Math.min(4, Math.ceil(((bytes.length - index) * 8) / 6));
+    for (let position = 0; position < characters; position++) {
+      result += BASE64URL.charAt((chunk >> (18 - position * 6)) & 63);
+    }
+  }
+  return result;
+}
+
+/** 16 random bytes from a random UUID. */
+function randomBytes(): Uint8Array {
+  const hex = randomUuid().replaceAll('-', '');
+  return Uint8Array.from({ length: 16 }, (_, index) =>
+    Number.parseInt(hex.slice(index * 2, index * 2 + 2), 16),
+  );
+}
+
+/**
+ * A new image path in Archi's format for an image file, for example
+ * `images/_ad8YQI9BEfCZHKJivCqCyg.png`: a random name with the file's extension in lower case.
+ */
+export function createImagePath(fileName: string, bytes: () => Uint8Array = randomBytes): string {
+  return `${IMAGES_FOLDER}_${base64Url(bytes())}${fileNameExtension(fileName)}`;
+}
+
+/** The image formats that Archi (SWT) can show, by their first bytes. */
+const IMAGE_SIGNATURES: readonly { readonly format: string; readonly bytes: readonly number[] }[] =
+  [
+    { format: 'png', bytes: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a] },
+    { format: 'jpeg', bytes: [0xff, 0xd8, 0xff] },
+    { format: 'gif', bytes: [0x47, 0x49, 0x46, 0x38] },
+    { format: 'bmp', bytes: [0x42, 0x4d] },
+    { format: 'ico', bytes: [0x00, 0x00, 0x01, 0x00] },
+    { format: 'tiff', bytes: [0x49, 0x49, 0x2a, 0x00] },
+    { format: 'tiff', bytes: [0x4d, 0x4d, 0x00, 0x2a] },
+  ];
+
+/** The format of an image by its first bytes, or `undefined` if Archi cannot show it. */
+export function imageFormat(bytes: Uint8Array): string | undefined {
+  return IMAGE_SIGNATURES.find((signature) =>
+    signature.bytes.every((byte, index) => bytes[index] === byte),
+  )?.format;
+}
+
+function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
+  return left.length === right.length && left.every((byte, index) => byte === right[index]);
+}
+
+/**
+ * Adds image bytes to the images of a model as Archi does: bytes that are already there keep
+ * their path; otherwise they get `imagePath`, or a new path when `imagePath` is in use for other
+ * bytes. Throws for bytes that are not an image Archi can show.
+ */
+export function addImage(
+  images: ReadonlyMap<string, Uint8Array>,
+  imagePath: string,
+  bytes: Uint8Array,
+  newPath: (fileName: string) => string = createImagePath,
+): { readonly images: ReadonlyMap<string, Uint8Array>; readonly path: string } {
+  for (const [path, existing] of images) {
+    if (sameBytes(existing, bytes)) {
+      return { images, path };
+    }
+  }
+  if (imageFormat(bytes) === undefined) {
+    throw new Error('Not a supported image file');
+  }
+  const path = images.has(imagePath) ? newPath(imagePath) : imagePath;
+  return { images: new Map([...images, [path, bytes]]), path };
+}

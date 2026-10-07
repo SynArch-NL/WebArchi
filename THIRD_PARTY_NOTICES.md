@@ -22,10 +22,13 @@ WebArchi contains code and data derived from the third-party works below. Each e
 | `packages/core/src/ids.ts` | `createID` of `src/com/archimatetool/model/util/UUIDFactory.java` | ported to TypeScript |
 | `packages/archimate-io/src/xml-mapping.ts` | the legacy names of `src/com/archimatetool/model/util/ConverterExtendedMetadata.java`, through the generated tables | ported to TypeScript |
 | `packages/archimate-io/src/parse.ts` | the error classes of `archi-master/com.archimatetool.editor/src/com/archimatetool/editor/model/compatibility/ModelCompatibility.java` and the load options of `src/com/archimatetool/model/util/ArchimateResourceFactory.java` | ported to TypeScript |
+| `packages/archimate-io/src/images.ts` | `isImageName`, `createArchiveImagePathname`, `getFileNameExtension`, and `addByteContentEntry` of `archi-master/com.archimatetool.editor/src/com/archimatetool/editor/model/impl/ArchiveManager.java` | ported to TypeScript |
+| `packages/archimate-io/src/read.ts` | `IArchiveManager.FACTORY.isArchiveFile` and `ArchiveManager.loadImagesFromModelFile` of `archi-master/com.archimatetool.editor/src/com/archimatetool/editor/model/` | ported to TypeScript |
 | `packages/archimate-io/src/version.ts` | `compareVersionNumbers` and `versionNumberAsInt` of `archi-master/com.archimatetool.editor/src/com/archimatetool/editor/utils/StringUtils.java` | ported to TypeScript |
 | `packages/core/test/relationships-matrix.test.ts` | `archi-master/tests/com.archimatetool.model.tests/src/com/archimatetool/model/util/RelationshipsMatrixTests.java` | test cases translated |
 | `packages/core/test/relationship-rules.test.ts` | `archi-master/tests/com.archimatetool.model.tests/src/com/archimatetool/model/util/ArchimateModelUtilsTests.java` | test cases translated |
 | `packages/core/test/viewpoints.test.ts` | `archi-master/tests/com.archimatetool.model.tests/src/com/archimatetool/model/viewpoints/ViewpointManagerTests.java` | test cases translated |
+| `packages/archimate-io/test/images.test.ts`, `read.test.ts` | `archi-master/tests/com.archimatetool.editor.tests/src/com/archimatetool/editor/model/impl/ArchiveManagerTests.java`; its test images and zipped model are read from the submodule, not copied | test cases translated |
 | `packages/archimate-io/test/version.test.ts` | `archi-master/tests/com.archimatetool.editor.tests/src/com/archimatetool/editor/utils/StringUtilsTests.java` | test cases translated |
 | `packages/archimate-io/test/archi-models.test.ts` | `archi-master/tests/com.archimatetool.editor.tests/src/com/archimatetool/editor/model/compatibility/ModelCompatibilityTests.java`; the test models of `archi-master/tests` are read from the submodule, not copied | test cases translated |
 
