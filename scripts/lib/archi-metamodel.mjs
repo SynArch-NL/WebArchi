@@ -15,12 +15,14 @@
 //   …/model/impl/ArchimateModel.java                          default folders and folder placement
 //   …/model/util/ConverterExtendedMetadata.java               legacy type and attribute names
 //   …/model/ModelVersion.java                                 the current model version
+//   …/model/impl/*.java and …/model/I*.java                   defaults of the Java implementation
+//                                                             (*_EDEFAULT), which win over the ecore
 //
 // Deviation from Archi: Archi logs and skips inconsistent entries when it loads these files at
 // runtime. This generator fails instead, so a change in the sources can never silently drop rules.
 
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { childrenNamed, parseXml } from './xml.mjs';
@@ -48,6 +50,8 @@ export const ARCHI_SOURCE_FILES = {
   archimateModel: `${MODEL_SRC}/impl/ArchimateModel.java`,
   converter: `${MODEL_SRC}/util/ConverterExtendedMetadata.java`,
   modelVersion: `${MODEL_SRC}/ModelVersion.java`,
+  javaImplementation: `${MODEL_SRC}/impl/*.java`,
+  javaInterfaces: `${MODEL_SRC}/I*.java`,
 };
 
 /** Name of the pseudo concept in relationships.xml that stands for every relationship type. */
@@ -503,6 +507,122 @@ export function parseModelVersion(source) {
   return version;
 }
 
+/**
+ * Reads the `int` constants of Java interfaces, such as
+ * `int CONNECTION_TEXT_POSITION_MIDDLE = 1;` of IDiagramModelConnection.java.
+ * @param {string[]} sources
+ * @returns {Map<string, string>}
+ */
+export function parseJavaConstants(sources) {
+  const constants = new Map();
+  for (const source of sources) {
+    for (const match of source.matchAll(/^\s*int (\w+) = (-?\d+);/gm)) {
+      constants.set(match[1] ?? '', match[2] ?? '');
+    }
+  }
+  return constants;
+}
+
+/**
+ * Reads the default values of an implementation class (`protected static final int
+ * TEXT_POSITION_EDEFAULT = 0;`) by feature name, with constants resolved.
+ * @param {string} source
+ * @param {Map<string, string>} constants
+ * @returns {Map<string, string>} the Java literal of the default by feature name, such as `textPosition`
+ */
+export function parseJavaDefaults(source, constants) {
+  const defaults = new Map();
+  for (const match of source.matchAll(/static final \w+ (\w+)_EDEFAULT = ([^;]+);/g)) {
+    const featureName = (match[1] ?? '')
+      .toLowerCase()
+      .replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
+    const literal = (match[2] ?? '').trim();
+    defaults.set(featureName, constants.get(literal) ?? literal);
+  }
+  return defaults;
+}
+
+/**
+ * The value of a Java default literal for an attribute of the given type.
+ * @param {string} literal
+ * @param {string} type
+ * @param {Map<string, Ecore['enums'][number]>} enumsByName
+ * @returns {MetamodelValue}
+ */
+function javaDefaultValue(literal, type, enumsByName) {
+  if (literal === 'null') {
+    return null;
+  }
+  const eEnum = enumsByName.get(type);
+  if (eEnum) {
+    const name = /^\w+\.(\w+)$/.exec(literal)?.[1]?.toLowerCase();
+    const match = eEnum.literals.find((item) => item.name.toLowerCase() === name);
+    if (!match) {
+      throw new Error(`Java default ${literal} is not a literal of ${type}`);
+    }
+    return match.literal;
+  }
+  switch (type) {
+    case 'EString':
+      return JSON.parse(literal);
+    case 'EInt':
+      return Number(literal);
+    case 'EBoolean':
+      return literal === 'true';
+    default:
+      throw new Error(`Java default ${literal} of unsupported type ${type}`);
+  }
+}
+
+/**
+ * Applies the defaults of Archi's Java implementation where they differ from the ecore: Archi runs
+ * that code, so its default is what a file without the attribute means. Only a class's own
+ * features are supported; a different default for an inherited feature fails.
+ * @param {MetamodelClass[]} classes
+ * @param {Map<string, Map<string, string>>} javaDefaults by class name
+ * @param {Map<string, Ecore['enums'][number]>} enumsByName
+ * @returns {MetamodelClass[]}
+ */
+function applyJavaDefaults(classes, javaDefaults, enumsByName) {
+  const byName = new Map(classes.map((eClass) => [eClass.name, eClass]));
+  /** @type {(className: string, featureName: string) => MetamodelAttribute | undefined} */
+  const findAttribute = (className, featureName) => {
+    const eClass = byName.get(className);
+    if (!eClass) {
+      return undefined;
+    }
+    return (
+      eClass.attributes.find((attribute) => attribute.name === featureName) ??
+      eClass.superTypes.map((superType) => findAttribute(superType, featureName)).find(Boolean)
+    );
+  };
+  return classes.map((eClass) => {
+    const defaults = javaDefaults.get(eClass.name);
+    if (!defaults) {
+      return eClass;
+    }
+    const attributes = eClass.attributes.map((attribute) => ({ ...attribute }));
+    for (const [featureName, literal] of defaults) {
+      const own = attributes.find((attribute) => attribute.name === featureName);
+      const attribute = own ?? findAttribute(eClass.name, featureName);
+      if (!attribute) {
+        throw new Error(`impl/${eClass.name}.java: default for unknown feature ${featureName}`);
+      }
+      const value = javaDefaultValue(literal, attribute.type, enumsByName);
+      if (value === attribute.defaultValue) {
+        continue;
+      }
+      if (!own) {
+        throw new Error(
+          `impl/${eClass.name}.java: the inherited feature ${featureName} has another default`,
+        );
+      }
+      own.defaultValue = value;
+    }
+    return { ...eClass, attributes };
+  });
+}
+
 // ---------------------------------------------------------------------------------------------
 // Building and validating the metamodel
 // ---------------------------------------------------------------------------------------------
@@ -604,6 +724,7 @@ export const EOBJECT_REFERENCE_TYPES = new Map([
  * @property {{ interfaceName: string, folderType: string }[]} defaultFolderRules
  * @property {{ types: { legacyName: string, className: string }[], attributes: { className: string, xmlName: string, featureName: string }[] }} legacyNames
  * @property {string} modelVersion
+ * @property {Map<string, Map<string, string>>} [javaDefaults] the defaults of impl/<Class>.java by class
  */
 
 /** @param {string} group for example `ImplementationMigration` */
@@ -860,7 +981,11 @@ export function buildMetamodel(sources) {
     relationshipKeys,
     relationshipMatrix: { version: sources.relationships.version, sources: matrixSources },
     viewpoints: { version: sources.viewpoints.version, list: viewpointList },
-    classes: ecore.classes.map((eClass) => toMetamodelClass(eClass, classesByName, enumsByName)),
+    classes: applyJavaDefaults(
+      ecore.classes.map((eClass) => toMetamodelClass(eClass, classesByName, enumsByName)),
+      sources.javaDefaults ?? new Map(),
+      enumsByName,
+    ),
     enums: ecore.enums,
     defaultNames,
     accessTypes: sources.accessTypes,
@@ -1061,5 +1186,29 @@ export function readArchiSources(repoRoot) {
     defaultFolderRules: parseDefaultFolderRules(read(ARCHI_SOURCE_FILES.archimateModel)),
     legacyNames: parseLegacyNames(read(ARCHI_SOURCE_FILES.converter)),
     modelVersion: parseModelVersion(read(ARCHI_SOURCE_FILES.modelVersion)),
+    javaDefaults: readJavaDefaults(archiDir),
   };
+}
+
+/**
+ * The defaults of every implementation class in impl/, by class name.
+ * @param {string} archiDir
+ * @returns {Map<string, Map<string, string>>}
+ */
+function readJavaDefaults(archiDir) {
+  const modelDir = join(archiDir, MODEL_SRC);
+  const constants = parseJavaConstants(
+    readdirSync(modelDir)
+      .filter((file) => /^I\w+\.java$/.test(file))
+      .map((file) => readFileSync(join(modelDir, file), 'utf8')),
+  );
+  const implDir = join(modelDir, 'impl');
+  return new Map(
+    readdirSync(implDir)
+      .filter((file) => file.endsWith('.java'))
+      .map((file) => [
+        file.slice(0, -'.java'.length),
+        parseJavaDefaults(readFileSync(join(implDir, file), 'utf8'), constants),
+      ]),
+  );
 }

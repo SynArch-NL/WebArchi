@@ -23,7 +23,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | 5 | Archive format: zipped `.archimate` with `model.xml` and `images/` (fflate), image names in Archi's format (`ArchiveManager`) | done | `commit-summary-iteration03-archive.md` |
 | 6 | Port of the five compatibility handlers in Archi's order (`FixDefaultSizesHandler`, `Archimate2To3Handler`, `DefaultTextAlignmentHandler`, `OutlineOpacityHandler`, `Archimate32Handler`) with the compatibility test models | done | `commit-summary-iteration03-compatibility.md` |
 | 7 | Port of `ModelChecker`; its report is part of the import result | done | `commit-summary-iteration03-model-checker.md` |
-| 8 | Deterministic serialiser in EMF's form (feature order, defaults left out, element and attribute kinds, `targetConnections`, escaping), compared byte for byte with models saved by Archi. The write order of `xmlFeatureOrder` (features without an XML kind first) is inferred from Archi's files; confirm it for `metadata`, which no reference model contains, for example with the Archi desktop installed locally | todo | |
+| 8 | Deterministic serialiser in EMF's form (feature order, defaults left out, element and attribute kinds, `targetConnections`, escaping), compared byte for byte with models saved by Archi. The write order of `xmlFeatureOrder` (features without an XML kind first) is inferred from Archi's files; confirm it for `metadata`, which no reference model contains, for example with the Archi desktop installed locally | done | `commit-summary-iteration03-serialiser.md` |
 | 9 | Canonical comparison of two models; round-trip tests over all reference models; property-based round trip of generated models | todo | |
 | 10 | Kitchen sink model (decision R): written as `.archimate`, then opened, checked, and saved by the user in Archi 5.x desktop; the saved file becomes the frozen fixture | todo | |
 | 11 | Generated large model and the import performance budget | todo | |
@@ -35,7 +35,7 @@ Nothing at the moment.
 
 ## Next step
 
-Workset 8: the deterministic serialiser in `packages/archimate-io`. Study EMF's output in Archi's saved files (feature order of `xmlFeatureOrder`, defaults left out, escaping, line breaks and indentation, the XML declaration and namespaces) and `ArchiveManager.saveModel` (archive only with referenced images). Write the model as XML or as an archive, set the model version to `ARCHI_MODEL_VERSION`, and refuse a model with model-checker problems, as Archi's save does. Compare byte for byte with the Archi test models, and confirm the place of `metadata` (see row 8).
+Workset 9: canonical comparison of two models in `packages/core` (semantic equality independent of the XML text, with a readable list of differences; decide per list whether its order counts, after studying how Archi uses it), and round trips: every reference model through read, write, and read again; models generated with fast-check through write and read. Workset 8 already compares the reference models byte for byte; workset 9 adds the semantic comparison that the RDF mapping of iteration 4 needs.
 
 ## Decisions taken
 

@@ -18,6 +18,8 @@
 //   com.archimatetool.model/src/com/archimatetool/model/impl/ArchimateModel.java
 //   com.archimatetool.model/src/com/archimatetool/model/util/ConverterExtendedMetadata.java
 //   com.archimatetool.model/src/com/archimatetool/model/ModelVersion.java
+//   com.archimatetool.model/src/com/archimatetool/model/impl/*.java
+//   com.archimatetool.model/src/com/archimatetool/model/I*.java
 
 /** Commit of the Archi source (`archi-master/`) that this module was generated from. */
 export const ARCHI_SOURCE_COMMIT = 'fbfa4474c414477ce88257c956999fb9efdf9e69';
@@ -6179,7 +6181,7 @@ export const METAMODEL_CLASSES: readonly MetamodelClass[] = [
     ],
     featureOrder: ['textPosition', 'source', 'target', 'bendpoints', 'type'],
     attributes: [
-      { name: 'textPosition', type: 'EInt', many: false, required: false, defaultValue: 0 },
+      { name: 'textPosition', type: 'EInt', many: false, required: false, defaultValue: 1 },
       { name: 'type', type: 'EInt', many: false, required: false, defaultValue: 0 },
     ],
     references: [

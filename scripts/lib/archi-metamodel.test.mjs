@@ -11,6 +11,8 @@ import {
   parseEcore,
   parseDefaultFolderRules,
   parseDefaultFolders,
+  parseJavaConstants,
+  parseJavaDefaults,
   parseJunctionTypes,
   parseLegacyNames,
   parseModelVersion,
@@ -281,6 +283,30 @@ describe('parsing the Archi sources', () => {
     expect(() => parseModelVersion('interface ModelVersion {}')).toThrow('no VERSION');
   });
 
+  it('reads the defaults of the Java implementation with their constants', () => {
+    const constants = parseJavaConstants([
+      'public interface IThing {\n    int POSITION_MIDDLE = 1;\n    int OTHER = -2;\n}',
+    ]);
+    expect(constants).toEqual(
+      new Map([
+        ['POSITION_MIDDLE', '1'],
+        ['OTHER', '-2'],
+      ]),
+    );
+    const source = [
+      '    protected static final int TEXT_POSITION_EDEFAULT = POSITION_MIDDLE;',
+      '    protected static final String NAME_EDEFAULT = ""; //$NON-NLS-1$',
+      '    protected static final FolderType TYPE_EDEFAULT = FolderType.USER;',
+    ].join('\n');
+    expect(parseJavaDefaults(source, constants)).toEqual(
+      new Map([
+        ['textPosition', '1'],
+        ['name', '""'],
+        ['type', 'FolderType.USER'],
+      ]),
+    );
+  });
+
   it('reads the viewpoint collections', () => {
     expect(parseViewpointCollections(VIEWPOINT_MANAGER)).toEqual([
       { token: '$BusinessElements$', group: 'Business' },
@@ -465,6 +491,42 @@ describe('buildMetamodel', () => {
     );
     expect(() => buildMetamodel(input)).toThrow(
       'no allowed classes for the EObject reference Folder.things',
+    );
+  });
+
+  it('uses the default of the Java implementation where it differs from the ecore', () => {
+    const input = sources();
+    input.javaDefaults = new Map([
+      [
+        'AssociationRelationship',
+        new Map([
+          ['directed', 'true'],
+          ['name', '""'],
+        ]),
+      ],
+      ['Folder', new Map([['type', 'FolderType.BUSINESS']])],
+    ]);
+    const metamodel = buildMetamodel(input);
+    const attribute = (className, name) =>
+      metamodel.classes
+        .find((eClass) => eClass.name === className)
+        ?.attributes.find((item) => item.name === name);
+    expect(attribute('AssociationRelationship', 'directed')?.defaultValue).toBe(true);
+    expect(attribute('Folder', 'type')?.defaultValue).toBe('business');
+    // The ecore of the inherited feature is unchanged.
+    expect(attribute('Nameable', 'name')?.defaultValue).toBe('');
+  });
+
+  it('rejects a different Java default for an inherited feature or an unknown feature', () => {
+    const inherited = sources();
+    inherited.javaDefaults = new Map([['BusinessActor', new Map([['name', '"Actor"']])]]);
+    expect(() => buildMetamodel(inherited)).toThrow(
+      'impl/BusinessActor.java: the inherited feature name has another default',
+    );
+    const unknown = sources();
+    unknown.javaDefaults = new Map([['BusinessActor', new Map([['colour', 'null']])]]);
+    expect(() => buildMetamodel(unknown)).toThrow(
+      'impl/BusinessActor.java: default for unknown feature colour',
     );
   });
 
