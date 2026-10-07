@@ -19,7 +19,7 @@ The detailed agreements are in `docs/development-agreements.md`, and the rationa
 - `apps/app-api` talks to storage exclusively through the HealthyData API: no database connection, no SQL, no knowledge of OneDB tables. The app-api does not expose a public copy of the generic `/triples` or `/validation` routes.
 - `apps/web` holds no truth of its own about relationship rules, validation, or deletion impact, and never writes triples directly.
 - GET routes have no side effects and do no heavy computation. Opening and navigating a model or view produces GET requests only.
-- The `TRIPLE_MUTATION_TOKEN` lives only in the app-api configuration, never in web code or in Git. Exception: a fixed test token in the compose definition of the smoke stack.
+- The `TRIPLE_MUTATION_TOKEN` lives only in server-side configuration (HealthyData, the app-api, and the one-shot semantic installation of the stacks), never in web code or in Git. Exception: a fixed test token in the compose definition of the smoke stack.
 - Work data-first: semantic assets and contracts → app-api contracts and process actions → tests → GUI slice.
 
 ## Archi reference source

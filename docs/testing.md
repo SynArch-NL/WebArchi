@@ -50,13 +50,30 @@ Route tests for the app-api build the Fastify instance once per file in `beforeA
 
 All ports listen on `127.0.0.1` only.
 
-Each stack consists of five services:
+Each stack consists of six services:
 
 - `healthydata-postgres`: PostgreSQL 16;
 - `healthydata-schema`: applies the OneDB schema of HealthyData `main` on every start;
 - `healthydata-api`;
+- `semantic-install`: installs the semantic assets of `packages/semantic-install` (profile `empty`) on every start, before the app-api starts; see below;
 - `app-api`;
 - `web`: nginx with the production build and an `/api` proxy.
+
+### Semantic installation
+
+The one-off service `semantic-install` runs `node packages/semantic-install/src/cli.ts install`. It compares the asset triples in HealthyData with the assets of the profile:
+
+- nothing to do: no writes (about 15 seconds, mostly for reading the 3,841 rule resources);
+- missing triples: one all-or-nothing `POST /triples/batch`, then a check that the installed triples equal the assets and `POST /validation/dataset`;
+- stale triples of older assets: one `POST /triples/transaction` that deletes them and adds the missing ones, with the stack's mutation token.
+
+The same command checks or installs against any HealthyData from the host:
+
+```bash
+HEALTHYDATA_API_BASE_URL=http://localhost:3011 node packages/semantic-install/src/cli.ts check
+```
+
+Asset triples are found by their `rdf:type` under `https://synarch.nl/ns/`, plus the skolemized list nodes under `https://synarch.nl/.well-known/genid/`. Model data lives under `SEMANTIC_BASE_IRI` and is never touched.
 
 ### Smoke stack
 
@@ -84,6 +101,7 @@ This command starts the preview or updates it:
 
 - HealthyData is moved to `origin/main` and rebuilt;
 - the schema is applied idempotently;
+- the semantic assets are installed or updated (stale asset triples are replaced with the preview's mutation token);
 - the app-api and web are rebuilt;
 - the PostgreSQL volume is kept.
 

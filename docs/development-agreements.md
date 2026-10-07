@@ -41,7 +41,7 @@ What this document says about HealthyData describes the state of `main` at the t
 Additional rules:
 
 - **HealthyData stays generic.** This core has other consumers too. A gap is only solved in HealthyData when the solution is generic and broadly reusable, and has been explicitly approved (see `AGENTS.md`). Everything ArchiMate-specific belongs in WebArchi.
-- **The mutation token stays on the server.** The `TRIPLE_MUTATION_TOKEN` lives only in the app-api configuration, never in the web bundle or in Git. Exception: a fixed test token in the compose definition of the smoke stack.
+- **The mutation token stays on the server.** The `TRIPLE_MUTATION_TOKEN` lives only in server-side configuration (HealthyData, the app-api, and the one-shot semantic installation of the stacks), never in the web bundle or in Git. Exception: a fixed test token in the compose definition of the smoke stack.
 - **GET routes have no side effects and do no heavy computation.** Opening a model or view and navigating the tree produces GET requests only. A computation is an explicit action. Read routes that write or compute make navigation slow and unpredictable, and pollute the audit trail.
 - **Read models make a bounded and measured number of HealthyData calls.** Each read model reports its duration and number of calls through `Server-Timing`. Every call to the generic API costs a network round trip, and pagination is limited to 100 per page.
 
