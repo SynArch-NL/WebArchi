@@ -21,7 +21,10 @@ jobs:
     name: Typecheck, lint, format, architecture, unit tests and build
     runs-on: ubuntu-latest
     steps:
+      # The Archi reference source: unit tests and the generator check read it.
       - uses: actions/checkout@v7
+        with:
+          submodules: true
 
       - uses: pnpm/action-setup@v6
 
@@ -31,6 +34,7 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+      - run: pnpm generate:check
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm format:check

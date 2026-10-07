@@ -49,9 +49,11 @@ These boundaries are enforced automatically with dependency-cruiser (`pnpm depcr
 apps/
   app-api/        Fastify + TypeBox, OpenAPI at /api/docs/openapi.json
   web/            React + Vite; production via nginx with an /api proxy
-packages/         shared, isomorphic packages (from iteration 2)
+packages/
+  core/           isomorphic ArchiMate metamodel and rules, partly generated from Archi
+  semantic-install/  RDF vocabularies, rules, viewpoints, and shapes for OneDB
 infra/docker/     preview and smoke stacks, HealthyData image
-scripts/          stack management, HealthyData sync and check
+scripts/          metamodel generator, stack management, HealthyData sync and check
 tests/            integration and smoke tests
 docs/             agreements, plan, analysis, testing, ADRs, todo, commit summaries
 archi-master/     Archi source code as a git submodule (read-only reference)
@@ -118,6 +120,7 @@ Preview data can only be deleted explicitly, with `pnpm stack:preview:destroy --
 | [docs/technology-choices.md](docs/technology-choices.md) | independent rationale for language and tools, including the choice of diagram engine |
 | [docs/development-plan.md](docs/development-plan.md) | milestones, iterations with acceptance criteria, decision points, test strategy, and risks |
 | [docs/archi-analysis.md](docs/archi-analysis.md) | analysis of the Archi codebase: architecture, domain model, core algorithms, formats, and the adoption strategy per part |
+| [docs/research/](docs/research/) | research behind decisions, such as the comparison of existing ArchiMate ontologies |
 | [docs/testing.md](docs/testing.md) | test layers, commands, stacks, and CI |
 | [docs/adr/](docs/adr/) | architecture decisions |
 | [docs/commit-summaries/](docs/commit-summaries/) | summary per workset: scope, changes, validation, follow-up |
@@ -136,7 +139,7 @@ The full plan, with iterations, acceptance criteria, and decision points, is in 
 
 ## Archi, licences, and trademarks
 
-The `archi-master/` folder is a git submodule pinned to an upstream commit of [archimatetool/archi](https://github.com/archimatetool/archi) ([ADR-0001](docs/adr/0001-archi-source-as-submodule.md)). Archi is licensed under the MIT licence (© Phillip Beauvoir, Jean-Baptiste Sarrodie, The Open Group). Ported code and assets keep that notice.
+The `archi-master/` folder is a git submodule pinned to an upstream commit of [archimatetool/archi](https://github.com/archimatetool/archi) ([ADR-0001](docs/adr/0001-archi-source-as-submodule.md)). Archi is licensed under the MIT licence (© Phillip Beauvoir, Jean-Baptiste Sarrodie, The Open Group). Ported code and generated assets keep that notice through [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), which also lists the derived parts.
 
 Archi® is a registered trademark of Phillip Beauvoir. ArchiMate® and TOGAF® are registered trademarks of The Open Group. WebArchi is a working name and not a product of, or endorsed by, these parties.
 

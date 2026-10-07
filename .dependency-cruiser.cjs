@@ -51,6 +51,20 @@ module.exports = {
       to: { dependencyTypes: ['core'] },
     },
     {
+      name: 'isomorphic-packages-no-node-builtins',
+      comment: 'core, archimate-io, and notation run in the browser as well as in Node.',
+      severity: 'error',
+      from: { path: '^packages/(core|archimate-io|notation)/src/' },
+      to: { dependencyTypes: ['core'] },
+    },
+    {
+      name: 'packages-not-to-scripts',
+      comment: 'Generated code is committed; packages do not import the generators.',
+      severity: 'error',
+      from: { path: '^packages/' },
+      to: { path: '^scripts/' },
+    },
+    {
       name: 'packages-not-to-apps',
       comment: 'Shared packages do not depend on applications.',
       severity: 'error',
@@ -61,7 +75,7 @@ module.exports = {
       name: 'src-not-to-dev-deps',
       comment: 'Production code does not import devDependencies.',
       severity: 'error',
-      from: { path: '^apps/[^/]+/src/' },
+      from: { path: '^(apps|packages)/[^/]+/src/' },
       to: { dependencyTypes: ['npm-dev'], dependencyTypesNot: ['type-only'] },
     },
   ],
@@ -72,7 +86,9 @@ module.exports = {
     enhancedResolveOptions: {
       exportsFields: ['exports'],
       conditionNames: ['import', 'require', 'node', 'default', 'types'],
-      extensions: ['.ts', '.tsx', '.mjs', '.js', '.json'],
+      // Types-only packages such as @rdfjs/types have no main file, only "types".
+      mainFields: ['module', 'main', 'types', 'typings'],
+      extensions: ['.ts', '.tsx', '.d.ts', '.mjs', '.js', '.json'],
     },
   },
 };

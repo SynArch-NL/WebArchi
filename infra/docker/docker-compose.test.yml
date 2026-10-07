@@ -78,6 +78,21 @@ services:
       retries: 30
       start_period: 10s
 
+  # Installs the semantic assets (vocabularies, rules, viewpoints, shapes) on every start;
+  # a repeated installation changes nothing (packages/semantic-install).
+  semantic-install:
+    build:
+      context: ../..
+      dockerfile: infra/docker/semantic-install.Dockerfile
+    depends_on:
+      healthydata-api:
+        condition: service_healthy
+    environment:
+      HEALTHYDATA_API_BASE_URL: http://healthydata-api:3000
+      HEALTHYDATA_MUTATION_TOKEN: webarchi-smoke-mutation-token-not-secret
+      WEBARCHI_INSTALL_PROFILE: empty
+    restart: 'no'
+
   app-api:
     build:
       context: ../..
@@ -85,6 +100,8 @@ services:
     depends_on:
       healthydata-api:
         condition: service_healthy
+      semantic-install:
+        condition: service_completed_successfully
     environment:
       WEBARCHI_APP_API_HOST: 0.0.0.0
       WEBARCHI_APP_API_PORT: 3200

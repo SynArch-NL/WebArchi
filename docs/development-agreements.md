@@ -41,7 +41,7 @@ What this document says about HealthyData describes the state of `main` at the t
 Additional rules:
 
 - **HealthyData stays generic.** This core has other consumers too. A gap is only solved in HealthyData when the solution is generic and broadly reusable, and has been explicitly approved (see `AGENTS.md`). Everything ArchiMate-specific belongs in WebArchi.
-- **The mutation token stays on the server.** The `TRIPLE_MUTATION_TOKEN` lives only in the app-api configuration, never in the web bundle or in Git. Exception: a fixed test token in the compose definition of the smoke stack.
+- **The mutation token stays on the server.** The `TRIPLE_MUTATION_TOKEN` lives only in server-side configuration (HealthyData, the app-api, and the one-shot semantic installation of the stacks), never in the web bundle or in Git. Exception: a fixed test token in the compose definition of the smoke stack.
 - **GET routes have no side effects and do no heavy computation.** Opening a model or view and navigating the tree produces GET requests only. A computation is an explicit action. Read routes that write or compute make navigation slow and unpredictable, and pollute the audit trail.
 - **Read models make a bounded and measured number of HealthyData calls.** Each read model reports its duration and number of calls through `Server-Timing`. Every call to the generic API costs a network round trip, and pagination is limited to 100 per page.
 
@@ -112,8 +112,8 @@ A frontend prototype is allowed, but is afterwards brought back to contracts and
 The rationale is in [technology-choices.md](technology-choices.md). In summary:
 
 - TypeScript (strict, ESM) across the whole stack. Runtime: Node.js 26 LTS, with Node 24 LTS as the fallback until the LTS promotion.
-- Workspaces with pnpm ([ADR-0002](adr/0002-pnpm-workspaces.md)). TypeScript project references for incremental type checks.
-- `apps/app-api`: Fastify, schema-first with TypeBox, from which OpenAPI is generated. The HealthyData client is generated from the HealthyData OpenAPI.
+- Workspaces with pnpm ([ADR-0002](adr/0002-pnpm-workspaces.md)). TypeScript project references for incremental type checks. Node runs the TypeScript sources of the app-api and the packages directly; only the web app is bundled (technology-choices §7).
+- `apps/app-api`: Fastify, schema-first with TypeBox, from which OpenAPI is generated. The HealthyData client is to be generated from the HealthyData OpenAPI together with the contract check (iteration 5). Until then there are two small, hand-written, generic clients: the read client of the app-api (`apps/app-api/src/healthydata/client.ts`) and the client of the semantic installation (`packages/semantic-install/src/healthydata.ts`), which also writes.
 - `apps/web`: React and Vite. The diagram engine is framework-independent; a spike decides which one it will be (§12-C).
 - Testing: Vitest, Playwright, fast-check, and MSW. Quality: ESLint (type-aware), Prettier, dependency-cruiser, and knip.
 
@@ -130,7 +130,7 @@ packages/
   diagram-engine/       browser: rendering and interaction, framework-independent
   semantic-install/     Node: TTL assets, skolemization, installation profiles, batch writes
 infra/docker/           preview and smoke stacks
-scripts/                generators (ecore/relationships/viewpoints → TTL), HealthyData sync and check, fixture management
+scripts/                generators (Archi metamodel → TS tables and TTL), HealthyData sync and check, fixture management
 tests/                  integration, e2e, fixtures
 docs/                   agreements, plan, analysis, ADRs, todo, commit summaries
 archi-master/           read-only Archi reference source (see §8)
@@ -151,6 +151,7 @@ Decisions are never based on labels or free text.
 Specific to Archi:
 
 - Archi IDs are only unique within one model (Archisurance uses `650`, for example). An IRI therefore always contains the model scope, for example `<SEMANTIC_BASE_IRI>model/<modelId>/concept/<archiId>`.
+- `SEMANTIC_BASE_IRI` is configurable per installation, with the default `https://synarch.nl/id/`; the vocabularies themselves live under `https://synarch.nl/ns/` ([ADR-0005](adr/0005-rdf-namespaces.md)).
 - The original Archi ID is kept as a literal, so that an export again produces a valid and recognisable `.archimate` file.
 - New objects get an Archi-style ID (`id-<uuid>`).
 - The app-api has one shared identity helper for IRI normalisation and the translation between IRI and `id`. Services do no string slicing of their own on IRIs.
@@ -169,7 +170,7 @@ Specific to Archi:
 - `archi-master/` is read-only. The source code is never changed and is not part of the build.
 - The source version is pinned as a git submodule at upstream commit `fbfa447` (`5.10.0-SNAPSHOT`, 2026-10-02). See [ADR-0001](adr/0001-archi-source-as-submodule.md).
 - Traceability: every ported part names the Archi source files or classes in a header comment and in the commit summary.
-- Generated assets: `archimate.ecore`, `relationships.xml`, and `viewpoints.xml` are converted to Turtle by a generator in `scripts/`. Regeneration is reproducible, and the generated output is never edited by hand.
+- Generated assets: `scripts/generate-metamodel.mjs` (`pnpm generate:metamodel`) converts `archimate.ecore`, `relationships.xml`, `relationships-keys.xml`, and `viewpoints.xml`, plus the class order of `ArchimateModelUtils.java` and the viewpoint collections of `ViewpointManager.java`, plus the access and junction types and Archi's default concept names, into generated TS tables in `packages/core` and Turtle assets in `packages/semantic-install/assets/generated/` ([ADR-0006](adr/0006-metamodel-in-rdf.md)). Regeneration is reproducible, inconsistent sources fail the generator, and the generated output is never edited by hand. `pnpm generate:check` fails when the output is not current.
 - Behavioural reference: every GUI slice describes the Archi reference behaviour and the deliberate deviations from it.
 - Licence: Archi is licensed under the MIT licence (© Phillip Beauvoir, Jean-Baptiste Sarrodie, The Open Group). Ported code and assets, such as icons and figure geometry, keep the copyright and licence notice through `THIRD_PARTY_NOTICES.md`.
 - Trademarks: according to `archi-master/com.archimatetool.help/help/Text/intro.html`, "Archi®" is a registered trademark of Phillip Beauvoir, and "ArchiMate®" and "TOGAF®" are registered trademarks of The Open Group. See §12-F for the product name.
@@ -242,6 +243,7 @@ Principle: every WebArchi environment runs HealthyData at the current `main` of 
   - validation, including checks that were not performed and the HealthyData commit used;
   - limitations and follow-up work.
 - Changes to HealthyData only after explicit approval, through a separate branch and a pull request to `main` (details in `AGENTS.md`).
+- Every pull request is reviewed before the merge: for now by Claude, possibly later also by a second AI such as Codex (cross-AI review). Findings are fixed in a separate commit with a review-fixes commit summary, or listed there with the reason they were not fixed. Details in `AGENTS.md`.
 
 ### Progress and resuming
 
@@ -272,7 +274,7 @@ Examples of suitable slices: `model-tree`, `properties-panel`, `view-render-read
 ### CI and contracts
 
 - **CI jobs:**
-  - `checks`: install, typecheck, lint, formatting, architecture rules (depcruise), unit tests, and build. Planned additions: a generator check that the generated assets are current (from iteration 2) and the HealthyData contract check (from iteration 5);
+  - `checks`: checkout with the Archi submodule, install, generator check (`pnpm generate:check`), typecheck, lint, formatting, architecture rules (depcruise), unit tests, and build. Planned addition: the HealthyData contract check (from iteration 5);
   - `integration-smoke`: check HealthyData out at `main` (secret `HEALTHYDATA_REPO_TOKEN`), start the smoke stack, run the smoke suite, and keep `test-results/` as an artifact;
   - a scheduled daily run of `integration-smoke` (§10).
 - **OpenAPI:** the app-api publishes an OpenAPI contract. Contract changes are therefore visible in the diff, and the web client and mocks are derived from it.
@@ -295,6 +297,7 @@ When each decision is taken, and on what basis, is described in [development-pla
 | J | Archi source | zip copy in `archi-master/`, or a git submodule at an upstream commit | **Decided:** submodule at `fbfa447`, see [ADR-0001](adr/0001-archi-source-as-submodule.md). |
 | K | Images (images, profile images) | `xsd:hexBinary` in OneDB, or outside OneDB | Defer until after the first phase. Storage outside OneDB requires an explicit architecture decision, because it departs from "OneDB is the central storage". |
 | L | Package manager | pnpm workspaces; npm workspaces | **Decided:** pnpm, see [ADR-0002](adr/0002-pnpm-workspaces.md). |
+| NS | RDF namespaces and base vocabulary | reuse an existing ArchiMate ontology; or own vocabularies aligned to one | **Decided:** own vocabularies `am:` and `mdl:` under `https://synarch.nl/ns/`, aligned to `purl.org/archimate`, see [ADR-0005](adr/0005-rdf-namespaces.md). |
 
 ## 13. Iterations
 

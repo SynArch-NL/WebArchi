@@ -1,12 +1,14 @@
 // Smoke suite against the webarchi-smoke stack (docs/testing.md).
-// Iteration 0: stack smoke. Checks, read-only, that the chain
-// web -> app-api -> HealthyData works and that HealthyData runs the current origin/main.
+// Checks, read-only, that HealthyData runs the current origin/main, that the stack installed the
+// semantic assets and the dataset conforms to their shapes, and that the chain
+// web -> app-api -> HealthyData works.
 //
 //   pnpm stack:test:up && pnpm smoke:integration && pnpm stack:test:down
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { waitForMetamodel } from '../../scripts/lib/app-api-readiness.mjs';
 import { REPO_ROOT, checkStack } from '../../scripts/lib/healthydata.mjs';
 
 const WEB_URL = process.env.WEBARCHI_SMOKE_WEB_URL ?? 'http://localhost:5274';
@@ -79,6 +81,59 @@ await step('HealthyData offers SHACL Core 1.0 validation', async () => {
   return `${json.engine} ${json.engineVersion}, max ${json.limits?.maxDataTriples} triples`;
 });
 
+const AM = 'https://synarch.nl/ns/archimate#';
+
+await step('the semantic assets are installed', async () => {
+  const response = await fetch(`${HEALTHYDATA_URL}/triples/subjects/search`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({
+      patterns: [
+        {
+          predicate: { termType: 'iri', value: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type' },
+          objects: [{ termType: 'iri', value: `${AM}Viewpoint` }],
+        },
+      ],
+      limit: 100,
+    }),
+    signal: AbortSignal.timeout(READ_BUDGET_MS),
+  });
+  assert(response.ok, `subject search answered HTTP ${response.status}`);
+  const viewpoints = (await response.json()).items.length;
+  assert(viewpoints === 25, `expected 25 viewpoints, found ${viewpoints}`);
+
+  const rule = `${AM}RelationshipRule-BusinessActor-BusinessRole`;
+  const { json } = await getJson(
+    `${HEALTHYDATA_URL}/triples?${new URLSearchParams({ subjectType: 'uri', subjectValue: rule, limit: '100' })}`,
+  );
+  const keys = json.items.find((triple) => triple.predicate.rawValue === `${AM}relationshipKeys`);
+  assert(keys?.object.rawValue === 'fiotv', `unexpected relationship keys for ${rule}`);
+  return `${viewpoints} viewpoints, BusinessActor -> BusinessRole "${keys.object.rawValue}"`;
+});
+
+await step('the dataset conforms to the shapes', async () => {
+  const response = await fetch(`${HEALTHYDATA_URL}/validation/dataset`, {
+    method: 'POST',
+    headers: { accept: 'application/json' },
+    signal: AbortSignal.timeout(READ_BUDGET_MS),
+  });
+  assert(response.ok, `dataset validation answered HTTP ${response.status}`);
+  const report = await response.json();
+  assert(
+    report.valid === true,
+    `dataset does not conform: ${JSON.stringify(report.errors?.slice(0, 3))}`,
+  );
+});
+
+await step('app-api has loaded the installed metamodel', async () => {
+  const readiness = await waitForMetamodel(APP_API_URL, { timeoutMs: 120_000 });
+  assert(
+    readiness.ok,
+    `metamodel status ${readiness.status}${readiness.detail ? ` (${readiness.detail})` : ''}`,
+  );
+  return `after ${Math.round(readiness.waitedMs / 1000)} s`;
+});
+
 await step('app-api reports HealthyData as up', async () => {
   const { response, json } = await getJson(`${APP_API_URL}/api/health`);
   assert(json.status === 'ok', `app-api status is ${json.status}`);
@@ -92,6 +147,19 @@ await step('app-api publishes its OpenAPI contract', async () => {
   const { json } = await getJson(`${APP_API_URL}/api/docs/openapi.json`);
   assert(json.openapi?.startsWith('3.'), 'not an OpenAPI 3 document');
   assert('/api/health' in (json.paths ?? {}), 'OpenAPI lacks /api/health');
+});
+
+await step('app-api serves the installed metamodel', async () => {
+  const started = performance.now();
+  const { json } = await getJson(`${APP_API_URL}/api/metamodel`);
+  assert(
+    json.conceptTypes?.length === 72,
+    `expected 72 concept types, got ${json.conceptTypes?.length}`,
+  );
+  assert(json.viewpoints?.length === 25, `expected 25 viewpoints, got ${json.viewpoints?.length}`);
+  const keys = json.relationshipRules?.BusinessActor?.BusinessRole;
+  assert(keys === 'fiotv', `unexpected rule BusinessActor -> BusinessRole: ${keys}`);
+  return `${json.conceptTypes.length} concept types in ${Math.round(performance.now() - started)} ms`;
 });
 
 await step('web serves the application shell', async () => {

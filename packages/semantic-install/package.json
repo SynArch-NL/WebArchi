@@ -1,0 +1,27 @@
+{
+  "name": "@webarchi/semantic-install",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The semantic assets of WebArchi (vocabularies, rules, viewpoints, shapes) and their installation in HealthyData.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@webarchi/core": "workspace:*",
+    "n3": "^1.26.0"
+  },
+  "devDependencies": {
+    "@rdfjs/data-model": "2.1.1",
+    "@rdfjs/dataset": "2.0.2",
+    "@rdfjs/types": "^2.0.1",
+    "@types/n3": "^1.26.0",
+    "@types/node": "^24.0.0",
+    "shacl-engine": "1.1.2",
+    "typescript": "~6.0.2",
+    "vitest": "^5.0.0"
+  }
+}

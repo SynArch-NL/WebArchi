@@ -1,0 +1,874 @@
+// Reads Archi's metamodel sources and builds the neutral metamodel description that the
+// generator renders as TypeScript for packages/core and as Turtle for packages/semantic-install.
+//
+// Archi sources (MIT, see THIRD_PARTY_NOTICES.md), relative to archi-master/ (ARCHI_SOURCE_FILES):
+//   com.archimatetool.model/model/archimate.ecore             classes, supertypes, attributes, enums
+//   com.archimatetool.model/model/relationships.xml and
+//   com.archimatetool.model/model/relationships-keys.xml      relationship matrix (RelationshipsMatrix)
+//   com.archimatetool.model/model/viewpoints.xml              viewpoints (ViewpointManager, Viewpoint)
+//   …/model/util/ArchimateModelUtils.java                     get*Classes(): categories and order
+//   …/model/viewpoints/ViewpointManager.java                  viewpoint collections such as $BusinessElements$
+//   …/model/IAccessRelationship.java, …/model/IJunction.java  access types and junction types
+//   com.archimatetool.editor/…/ui/factory/{elements,relationships}/messages.properties
+//                                                             default names of the concept types
+//
+// Deviation from Archi: Archi logs and skips inconsistent entries when it loads these files at
+// runtime. This generator fails instead, so a change in the sources can never silently drop rules.
+
+import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { childrenNamed, parseXml } from './xml.mjs';
+
+/** The Archi reference source, relative to the repository root. */
+export const ARCHI_DIR = 'archi-master';
+
+const MODEL = 'com.archimatetool.model';
+const MODEL_SRC = `${MODEL}/src/com/archimatetool/model`;
+const UI_FACTORY = 'com.archimatetool.editor/src/com/archimatetool/editor/ui/factory';
+
+/** The Archi source files the generator reads, relative to {@link ARCHI_DIR}. */
+export const ARCHI_SOURCE_FILES = {
+  ecore: `${MODEL}/model/archimate.ecore`,
+  relationships: `${MODEL}/model/relationships.xml`,
+  relationshipKeys: `${MODEL}/model/relationships-keys.xml`,
+  viewpoints: `${MODEL}/model/viewpoints.xml`,
+  modelUtils: `${MODEL_SRC}/util/ArchimateModelUtils.java`,
+  viewpointManager: `${MODEL_SRC}/viewpoints/ViewpointManager.java`,
+  accessRelationship: `${MODEL_SRC}/IAccessRelationship.java`,
+  junction: `${MODEL_SRC}/IJunction.java`,
+  elementNames: `${UI_FACTORY}/elements/messages.properties`,
+  relationshipNames: `${UI_FACTORY}/relationships/messages.properties`,
+};
+
+/** Name of the pseudo concept in relationships.xml that stands for every relationship type. */
+export const MATRIX_RELATIONSHIP_CONCEPT = 'Relationship';
+
+const ELEMENT_ROOT = 'ArchimateElement';
+const RELATIONSHIP_ROOT = 'ArchimateRelationship';
+const CONNECTOR_GROUP = 'Connector';
+const RELATIONS_GROUP = 'Relations';
+const EXTENDED_METADATA = 'http:///org/eclipse/emf/ecore/util/ExtendedMetaData';
+
+// ---------------------------------------------------------------------------------------------
+// archimate.ecore
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * @typedef {object} EcoreFeature
+ * @property {'attribute' | 'reference'} kind
+ * @property {string} name
+ * @property {string} type classifier name, for example `EString` or `Folder`
+ * @property {number} lowerBound
+ * @property {number} upperBound -1 for unbounded
+ * @property {string | undefined} defaultValueLiteral
+ * @property {boolean} containment
+ * @property {boolean} transient
+ * @property {boolean} volatile
+ * @property {boolean} id
+ * @property {{ name?: string, kind?: string }} xml ExtendedMetaData annotations
+ */
+
+/**
+ * @typedef {object} EcoreClass
+ * @property {string} name
+ * @property {boolean} abstract
+ * @property {boolean} interface
+ * @property {string[]} superTypes direct supertypes, in declaration order
+ * @property {EcoreFeature[]} features
+ * @property {{ name?: string, kind?: string }} xml
+ */
+
+/**
+ * @typedef {object} EcoreEnum
+ * @property {string} name
+ * @property {{ name: string, value: number, literal: string }[]} literals
+ */
+
+/**
+ * @typedef {object} Ecore
+ * @property {string} nsURI
+ * @property {EcoreClass[]} classes in file order
+ * @property {EcoreEnum[]} enums in file order
+ * @property {string[]} dataTypes names of the package's own EDataTypes
+ */
+
+/** @param {string} reference for example `#//Folder` or `ecore:EDataType http://…/Ecore#//EString` */
+function classifierName(reference) {
+  const match = /#\/\/(\w+)$/.exec(reference);
+  if (!match?.[1]) {
+    throw new Error(`Unsupported classifier reference "${reference}" in archimate.ecore`);
+  }
+  return match[1];
+}
+
+/** @param {import('./xml.mjs').XmlElement} element */
+function extendedMetadata(element) {
+  /** @type {{ name?: string, kind?: string }} */
+  const result = {};
+  for (const annotation of childrenNamed(element, 'eAnnotations')) {
+    if (annotation.attributes.source !== EXTENDED_METADATA) {
+      continue;
+    }
+    for (const detail of childrenNamed(annotation, 'details')) {
+      const { key, value } = detail.attributes;
+      if ((key === 'name' || key === 'kind') && value !== undefined) {
+        result[key] = value;
+      }
+    }
+  }
+  return result;
+}
+
+/**
+ * @param {string} source contents of archimate.ecore
+ * @returns {Ecore}
+ */
+export function parseEcore(source) {
+  const root = parseXml(source);
+  if (root.name !== 'ecore:EPackage') {
+    throw new Error(`archimate.ecore: expected ecore:EPackage, found ${root.name}`);
+  }
+  /** @type {Ecore} */
+  const ecore = { nsURI: root.attributes.nsURI ?? '', classes: [], enums: [], dataTypes: [] };
+
+  for (const classifier of childrenNamed(root, 'eClassifiers')) {
+    const { name } = classifier.attributes;
+    if (!name) {
+      throw new Error('archimate.ecore: classifier without a name');
+    }
+    switch (classifier.attributes['xsi:type']) {
+      case 'ecore:EClass':
+        ecore.classes.push({
+          name,
+          abstract: classifier.attributes.abstract === 'true',
+          interface: classifier.attributes.interface === 'true',
+          superTypes: (classifier.attributes.eSuperTypes ?? '')
+            .split(/\s+/)
+            .filter(Boolean)
+            .map(classifierName),
+          features: childrenNamed(classifier, 'eStructuralFeatures').map((feature) =>
+            parseFeature(name, feature),
+          ),
+          xml: extendedMetadata(classifier),
+        });
+        break;
+      case 'ecore:EEnum':
+        ecore.enums.push({
+          name,
+          literals: childrenNamed(classifier, 'eLiterals').map((literal) => {
+            const literalName = literal.attributes.name;
+            if (!literalName) {
+              throw new Error(`archimate.ecore: literal without a name in ${name}`);
+            }
+            return {
+              name: literalName,
+              value: Number(literal.attributes.value ?? '0'),
+              literal: literal.attributes.literal ?? literalName,
+            };
+          }),
+        });
+        break;
+      case 'ecore:EDataType':
+        ecore.dataTypes.push(name);
+        break;
+      default:
+        throw new Error(
+          `archimate.ecore: unsupported classifier type ${classifier.attributes['xsi:type']}`,
+        );
+    }
+  }
+  return ecore;
+}
+
+/**
+ * @param {string} className
+ * @param {import('./xml.mjs').XmlElement} element
+ * @returns {EcoreFeature}
+ */
+function parseFeature(className, element) {
+  const { attributes } = element;
+  const type = attributes['xsi:type'];
+  if (type !== 'ecore:EAttribute' && type !== 'ecore:EReference') {
+    throw new Error(`archimate.ecore: unsupported feature type ${type} in ${className}`);
+  }
+  if (!attributes.name || !attributes.eType) {
+    throw new Error(`archimate.ecore: feature without a name or type in ${className}`);
+  }
+  return {
+    kind: type === 'ecore:EAttribute' ? 'attribute' : 'reference',
+    name: attributes.name,
+    type: classifierName(attributes.eType),
+    lowerBound: Number(attributes.lowerBound ?? '0'),
+    upperBound: Number(attributes.upperBound ?? '1'),
+    defaultValueLiteral: attributes.defaultValueLiteral,
+    containment: attributes.containment === 'true',
+    transient: attributes.transient === 'true',
+    volatile: attributes.volatile === 'true',
+    id: attributes.iD === 'true',
+    xml: extendedMetadata(element),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// ArchimateModelUtils.java and ViewpointManager.java
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Reads the `get<Group>Classes()` methods of ArchimateModelUtils.java.
+ * @param {string} source contents of ArchimateModelUtils.java
+ * @returns {{ groups: Map<string, string[]>, allElementGroups: string[] }} the class names per
+ *   group in Archi's preferred order, and the group order of `getAllArchimateClasses()`
+ */
+export function parseClassGroups(source) {
+  /** @type {Map<string, string[]>} */
+  const groups = new Map();
+  const methodPattern =
+    /public static EClass\[\] get(\w+)Classes\(\)\s*\{\s*return new EClass\[\]\s*\{([^}]*)\};/g;
+  for (const match of source.matchAll(methodPattern)) {
+    const [, group = '', body = ''] = match;
+    const classes = [...body.matchAll(/IArchimatePackage\.eINSTANCE\.get(\w+)\(\)/g)].map(
+      (call) => call[1] ?? '',
+    );
+    if (classes.length === 0) {
+      throw new Error(`ArchimateModelUtils.java: get${group}Classes() lists no classes`);
+    }
+    groups.set(group, classes);
+  }
+
+  const allMethod =
+    /public static EClass\[\] getAllArchimateClasses\(\)\s*\{([\s\S]*?)\breturn\b/.exec(source);
+  if (!allMethod?.[1]) {
+    throw new Error('ArchimateModelUtils.java: getAllArchimateClasses() not found');
+  }
+  const allElementGroups = [...allMethod[1].matchAll(/\bget(\w+)Classes\(\)/g)].map(
+    (call) => call[1] ?? '',
+  );
+  for (const group of [...allElementGroups, CONNECTOR_GROUP, RELATIONS_GROUP]) {
+    if (!groups.has(group)) {
+      throw new Error(`ArchimateModelUtils.java: get${group}Classes() not found`);
+    }
+  }
+  return { groups, allElementGroups };
+}
+
+/**
+ * @typedef {{ token: string, group: string } | { token: string, relationshipSupertype: string }} ViewpointCollection
+ */
+
+/**
+ * Reads the collection tokens (`$BusinessElements$` and so on) from ViewpointManager.java.
+ * @param {string} source contents of ViewpointManager.java
+ * @returns {ViewpointCollection[]}
+ */
+export function parseViewpointCollections(source) {
+  const constants = new Map(
+    [...source.matchAll(/private static final String (\w+) = "(\$\w+\$)";/g)].map((match) => [
+      match[1],
+      match[2],
+    ]),
+  );
+  /** @type {ViewpointCollection[]} */
+  const collections = [];
+  const putPattern =
+    /CONCEPTS_MAP\.put\((\w+),\s*(?:ArchimateModelUtils\.get(\w+)Classes\(\)|getTypedRelationships\(IArchimatePackage\.eINSTANCE\.get(\w+)\(\)\))\);/g;
+  for (const [, constant = '', group, supertype] of source.matchAll(putPattern)) {
+    const token = constants.get(constant);
+    if (!token) {
+      throw new Error(`ViewpointManager.java: unknown collection constant ${constant}`);
+    }
+    collections.push(group ? { token, group } : { token, relationshipSupertype: supertype ?? '' });
+  }
+  if (collections.length === 0) {
+    throw new Error('ViewpointManager.java: no viewpoint collections found');
+  }
+  return collections;
+}
+
+// ---------------------------------------------------------------------------------------------
+// relationships-keys.xml, relationships.xml, viewpoints.xml
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * @param {string} source contents of relationships-keys.xml
+ * @returns {{ letter: string, relationship: string }[]} in file order
+ */
+export function parseRelationshipKeys(source) {
+  const root = parseXml(source);
+  return childrenNamed(root, 'key').map((key) => ({
+    letter: key.attributes.char ?? '',
+    relationship: key.attributes.relationship ?? '',
+  }));
+}
+
+/**
+ * @typedef {object} RelationshipsSource
+ * @property {string} version
+ * @property {{ concept: string, targets: { concept: string, relations: string }[] }[]} sources
+ */
+
+/**
+ * @param {string} source contents of relationships.xml
+ * @returns {RelationshipsSource}
+ */
+export function parseRelationships(source) {
+  const root = parseXml(source);
+  return {
+    version: root.attributes.version ?? '',
+    sources: childrenNamed(root, 'source').map((element) => ({
+      concept: element.attributes.concept ?? '',
+      targets: childrenNamed(element, 'target').map((target) => ({
+        concept: target.attributes.concept ?? '',
+        relations: target.attributes.relations ?? '',
+      })),
+    })),
+  };
+}
+
+/**
+ * @typedef {object} ViewpointsSource
+ * @property {string} version
+ * @property {{ id: string, name: string, concepts: string[] }[]} viewpoints
+ */
+
+/**
+ * @param {string} source contents of viewpoints.xml
+ * @returns {ViewpointsSource}
+ */
+export function parseViewpoints(source) {
+  const root = parseXml(source);
+  return {
+    version: root.attributes.version ?? '',
+    viewpoints: childrenNamed(root, 'viewpoint').map((viewpoint) => ({
+      id: viewpoint.attributes.id ?? '',
+      name: (childrenNamed(viewpoint, 'name')[0]?.text ?? '').trim(),
+      concepts: childrenNamed(viewpoint, 'concept').map((concept) => concept.text.trim()),
+    })),
+  };
+}
+
+/**
+ * Reads a Java .properties file with simple `key=value` lines.
+ * @param {string} source
+ * @returns {Map<string, string>}
+ */
+export function parseProperties(source) {
+  /** @type {Map<string, string>} */
+  const result = new Map();
+  for (const rawLine of source.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (line === '' || line.startsWith('#') || line.startsWith('!')) {
+      continue;
+    }
+    const separator = line.search(/[=:]/);
+    if (separator < 0) {
+      throw new Error(`messages.properties: no separator in "${line}"`);
+    }
+    const value = line
+      .slice(separator + 1)
+      .trim()
+      .replace(/\\u([0-9a-fA-F]{4})/g, (_, code) => String.fromCharCode(parseInt(code, 16)));
+    result.set(line.slice(0, separator).trim(), value);
+  }
+  return result;
+}
+
+/** @param {string} constant for example `READ_WRITE` @returns {string} for example `readWrite` */
+function constantToName(constant) {
+  return constant.toLowerCase().replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
+}
+
+/**
+ * Reads the access types (`int WRITE_ACCESS = 0;`) of IAccessRelationship.java.
+ * @param {string} source
+ * @returns {{ name: string, value: number }[]}
+ */
+export function parseAccessTypes(source) {
+  const types = [...source.matchAll(/^\s*int (\w+)_ACCESS = (\d+);/gm)].map((match) => ({
+    name: constantToName(match[1] ?? ''),
+    value: Number(match[2]),
+  }));
+  if (types.length === 0) {
+    throw new Error('IAccessRelationship.java: no access types found');
+  }
+  return types;
+}
+
+/**
+ * Reads the junction types (`String OR_JUNCTION_TYPE = "or";`) of IJunction.java.
+ * Commented-out types are skipped.
+ * @param {string} source
+ * @returns {{ name: string, value: string }[]}
+ */
+export function parseJunctionTypes(source) {
+  const types = [...source.matchAll(/^\s*String (\w+)_JUNCTION_TYPE = "([^"]*)";/gm)].map(
+    (match) => ({ name: constantToName(match[1] ?? ''), value: match[2] ?? '' }),
+  );
+  if (types.length === 0) {
+    throw new Error('IJunction.java: no junction types found');
+  }
+  return types;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Building and validating the metamodel
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * @typedef {string | number | boolean | null} MetamodelValue
+ */
+
+/**
+ * @typedef {object} Metamodel
+ * @property {string} archiCommit
+ * @property {string} archiCopyright the copyright line of Archi's License.txt
+ * @property {{ id: string, elementTypes: string[] }[]} elementCategories
+ * @property {string[]} elementTypes
+ * @property {string[]} relationshipTypes
+ * @property {{ letter: string, relationshipType: string }[]} relationshipKeys sorted by letter
+ * @property {{ version: string, sources: { source: string, targets: { target: string, keys: string }[] }[] }} relationshipMatrix
+ * @property {{ version: string, list: { id: string, name: string, elementTypes: string[], relationshipTypes: string[] }[] }} viewpoints
+ * @property {MetamodelClass[]} classes
+ * @property {EcoreEnum[]} enums
+ * @property {{ type: string, name: string }[]} defaultNames Archi's default name per concept type
+ * @property {{ name: string, value: number }[]} accessTypes the values of AccessRelationship.accessType
+ * @property {{ name: string, value: string }[]} junctionTypes the values of Junction.type
+ */
+
+/**
+ * @typedef {object} MetamodelClass
+ * @property {string} name
+ * @property {boolean} abstract
+ * @property {boolean} interface
+ * @property {string[]} superTypes
+ * @property {string | undefined} xmlName
+ * @property {MetamodelAttribute[]} attributes
+ * @property {MetamodelReference[]} references
+ */
+
+/**
+ * @typedef {object} MetamodelAttribute
+ * @property {string} name
+ * @property {string} type
+ * @property {boolean} many
+ * @property {boolean} required
+ * @property {MetamodelValue} defaultValue the value EMF uses when the attribute is not set
+ * @property {boolean} id
+ * @property {boolean} transient
+ * @property {string | undefined} xmlName
+ * @property {string | undefined} xmlKind
+ */
+
+/**
+ * @typedef {object} MetamodelReference
+ * @property {string} name
+ * @property {string} type
+ * @property {boolean} many
+ * @property {boolean} required
+ * @property {boolean} containment
+ * @property {boolean} transient
+ * @property {boolean} volatile
+ * @property {string | undefined} xmlName
+ * @property {string | undefined} xmlKind
+ */
+
+/**
+ * @typedef {object} ArchiSources
+ * @property {string} archiCommit
+ * @property {string} archiCopyright
+ * @property {Ecore} ecore
+ * @property {{ groups: Map<string, string[]>, allElementGroups: string[] }} classGroups
+ * @property {ViewpointCollection[]} viewpointCollections
+ * @property {{ letter: string, relationship: string }[]} relationshipKeys
+ * @property {RelationshipsSource} relationships
+ * @property {ViewpointsSource} viewpoints
+ * @property {Map<string, string>} elementNames messages.properties of the element UI providers
+ * @property {Map<string, string>} relationshipNames messages.properties of the relationship UI providers
+ * @property {{ name: string, value: number }[]} accessTypes
+ * @property {{ name: string, value: string }[]} junctionTypes
+ */
+
+/** @param {string} group for example `ImplementationMigration` */
+function categoryId(group) {
+  return group.charAt(0).toLowerCase() + group.slice(1);
+}
+
+/**
+ * @param {ArchiSources} sources
+ * @returns {Metamodel}
+ */
+export function buildMetamodel(sources) {
+  const { ecore } = sources;
+  const classesByName = new Map(ecore.classes.map((eClass) => [eClass.name, eClass]));
+  const enumsByName = new Map(ecore.enums.map((eEnum) => [eEnum.name, eEnum]));
+
+  /** @type {Map<string, Set<string>>} */
+  const allSuperTypesCache = new Map();
+  /** @param {string} name @returns {Set<string>} */
+  const allSuperTypes = (name) => {
+    const cached = allSuperTypesCache.get(name);
+    if (cached) {
+      return cached;
+    }
+    const eClass = classesByName.get(name);
+    if (!eClass) {
+      throw new Error(`archimate.ecore: unknown class ${name}`);
+    }
+    const result = new Set();
+    for (const superType of eClass.superTypes) {
+      result.add(superType);
+      for (const inherited of allSuperTypes(superType)) {
+        result.add(inherited);
+      }
+    }
+    allSuperTypesCache.set(name, result);
+    return result;
+  };
+  /** EMF `isSuperTypeOf` semantics: a class is a subtype of itself. */
+  const isSubtypeOf = (/** @type {string} */ name, /** @type {string} */ superType) =>
+    name === superType || allSuperTypes(name).has(superType);
+  const concreteSubtypes = (/** @type {string} */ root) =>
+    ecore.classes
+      .filter((eClass) => !eClass.abstract && !eClass.interface && isSubtypeOf(eClass.name, root))
+      .map((eClass) => eClass.name);
+
+  // Element categories and relationship types, in Archi's order.
+  const { groups, allElementGroups } = sources.classGroups;
+  const elementCategories = [...allElementGroups, CONNECTOR_GROUP].map((group) => ({
+    id: categoryId(group),
+    elementTypes: groups.get(group) ?? [],
+  }));
+  const elementTypes = elementCategories.flatMap((category) => category.elementTypes);
+  const relationshipTypes = groups.get(RELATIONS_GROUP) ?? [];
+  expectSameSet('element types', elementTypes, concreteSubtypes(ELEMENT_ROOT));
+  expectSameSet('relationship types', relationshipTypes, concreteSubtypes(RELATIONSHIP_ROOT));
+
+  // Relationship key letters, sorted by letter as Archi's TreeMap does.
+  /** @type {Map<string, string>} */
+  const keyMap = new Map();
+  for (const { letter, relationship } of sources.relationshipKeys) {
+    if (letter.length !== 1) {
+      throw new Error(`relationships-keys.xml: key letter "${letter}" is not a single character`);
+    }
+    const key = letter.toLowerCase();
+    if (keyMap.has(key)) {
+      throw new Error(`relationships-keys.xml: duplicate key letter "${letter}"`);
+    }
+    if (!relationshipTypes.includes(relationship)) {
+      throw new Error(`relationships-keys.xml: unknown relationship "${relationship}"`);
+    }
+    if ([...keyMap.values()].includes(relationship)) {
+      throw new Error(`relationships-keys.xml: duplicate relationship "${relationship}"`);
+    }
+    keyMap.set(key, relationship);
+  }
+  expectSameSet('relationship key letters', [...keyMap.values()], relationshipTypes);
+  const relationshipKeys = [...keyMap]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([letter, relationshipType]) => ({ letter, relationshipType }));
+
+  // Relationship matrix.
+  const matrixConcepts = new Set([...elementTypes, MATRIX_RELATIONSHIP_CONCEPT]);
+  const seenSources = new Set();
+  const matrixSources = sources.relationships.sources.map(({ concept: source, targets }) => {
+    if (!matrixConcepts.has(source)) {
+      throw new Error(`relationships.xml: unknown source concept "${source}"`);
+    }
+    if (seenSources.has(source)) {
+      throw new Error(`relationships.xml: duplicate source concept "${source}"`);
+    }
+    seenSources.add(source);
+    const seenTargets = new Set();
+    return {
+      source,
+      targets: targets.map(({ concept: target, relations }) => {
+        if (!matrixConcepts.has(target)) {
+          throw new Error(`relationships.xml: unknown target concept "${target}" for ${source}`);
+        }
+        if (seenTargets.has(target)) {
+          throw new Error(`relationships.xml: duplicate target "${target}" for ${source}`);
+        }
+        seenTargets.add(target);
+        const seenRelationships = new Set();
+        for (const letter of relations) {
+          const relationship = keyMap.get(letter.toLowerCase());
+          if (!relationship) {
+            throw new Error(
+              `relationships.xml: unknown key "${letter}" for ${source} -> ${target}`,
+            );
+          }
+          if (seenRelationships.has(relationship)) {
+            throw new Error(
+              `relationships.xml: duplicate key "${letter}" for ${source} -> ${target}`,
+            );
+          }
+          seenRelationships.add(relationship);
+        }
+        return { target, keys: relations };
+      }),
+    };
+  });
+
+  // Viewpoints, with collections expanded as ViewpointManager does.
+  /** @type {Map<string, string[]>} */
+  const collections = new Map();
+  for (const collection of sources.viewpointCollections) {
+    if ('group' in collection) {
+      const classes = groups.get(collection.group);
+      if (!classes) {
+        throw new Error(`ViewpointManager.java: unknown class group ${collection.group}`);
+      }
+      collections.set(collection.token, classes);
+    } else {
+      if (!classesByName.has(collection.relationshipSupertype)) {
+        throw new Error(
+          `ViewpointManager.java: unknown relationship supertype ${collection.relationshipSupertype}`,
+        );
+      }
+      collections.set(
+        collection.token,
+        relationshipTypes.filter((type) => isSubtypeOf(type, collection.relationshipSupertype)),
+      );
+    }
+  }
+  const seenViewpoints = new Set();
+  const viewpointList = sources.viewpoints.viewpoints.map(({ id, name, concepts }) => {
+    if (!id) {
+      throw new Error('viewpoints.xml: viewpoint without an id');
+    }
+    if (seenViewpoints.has(id)) {
+      throw new Error(`viewpoints.xml: duplicate viewpoint "${id}"`);
+    }
+    seenViewpoints.add(id);
+    if (!name) {
+      throw new Error(`viewpoints.xml: viewpoint "${id}" has no name`);
+    }
+    const allowed = new Set();
+    for (const concept of concepts) {
+      const expanded = collections.get(concept) ?? [concept];
+      for (const type of expanded) {
+        if (!elementTypes.includes(type) && !relationshipTypes.includes(type)) {
+          throw new Error(`viewpoints.xml: unknown concept "${type}" in viewpoint "${id}"`);
+        }
+        allowed.add(type);
+      }
+    }
+    return {
+      id,
+      name,
+      elementTypes: elementTypes.filter((type) => allowed.has(type)),
+      relationshipTypes: relationshipTypes.filter((type) => allowed.has(type)),
+    };
+  });
+
+  // Default names, as Archi's UI providers name new concepts (`<Type>UIProvider_0`).
+  const defaultNames = [...elementTypes, ...relationshipTypes].map((type) => {
+    const names = elementTypes.includes(type) ? sources.elementNames : sources.relationshipNames;
+    const name = names.get(`${type}UIProvider_0`);
+    if (!name) {
+      throw new Error(`messages.properties: no default name for ${type}`);
+    }
+    return { type, name };
+  });
+
+  expectUnique(
+    'access types',
+    sources.accessTypes.map((type) => type.name),
+  );
+  expectUnique(
+    'access type values',
+    sources.accessTypes.map((type) => String(type.value)),
+  );
+  expectUnique(
+    'junction types',
+    sources.junctionTypes.map((type) => type.name),
+  );
+  expectUnique(
+    'junction type values',
+    sources.junctionTypes.map((type) => type.value),
+  );
+
+  return {
+    archiCommit: sources.archiCommit,
+    archiCopyright: sources.archiCopyright,
+    elementCategories,
+    elementTypes,
+    relationshipTypes,
+    relationshipKeys,
+    relationshipMatrix: { version: sources.relationships.version, sources: matrixSources },
+    viewpoints: { version: sources.viewpoints.version, list: viewpointList },
+    classes: ecore.classes.map((eClass) => toMetamodelClass(eClass, classesByName, enumsByName)),
+    enums: ecore.enums,
+    defaultNames,
+    accessTypes: sources.accessTypes,
+    junctionTypes: sources.junctionTypes,
+  };
+}
+
+/**
+ * @param {string} what
+ * @param {string[]} values
+ */
+function expectUnique(what, values) {
+  const duplicates = values.filter((value, index) => values.indexOf(value) !== index);
+  if (duplicates.length > 0) {
+    throw new Error(`Duplicate ${what}: ${duplicates.join(', ')}`);
+  }
+}
+
+/**
+ * @param {EcoreClass} eClass
+ * @param {Map<string, EcoreClass>} classesByName
+ * @param {Map<string, EcoreEnum>} enumsByName
+ * @returns {MetamodelClass}
+ */
+function toMetamodelClass(eClass, classesByName, enumsByName) {
+  for (const superType of eClass.superTypes) {
+    if (!classesByName.has(superType)) {
+      throw new Error(`archimate.ecore: ${eClass.name} has unknown supertype ${superType}`);
+    }
+  }
+  /** @type {MetamodelAttribute[]} */
+  const attributes = [];
+  /** @type {MetamodelReference[]} */
+  const references = [];
+  for (const feature of eClass.features) {
+    const common = {
+      name: feature.name,
+      type: feature.type,
+      many: feature.upperBound === -1 || feature.upperBound > 1,
+      required: feature.lowerBound > 0,
+      transient: feature.transient,
+      xmlName: feature.xml.name,
+      xmlKind: feature.xml.kind,
+    };
+    if (feature.kind === 'attribute') {
+      attributes.push({
+        ...common,
+        defaultValue: defaultValue(eClass.name, feature, enumsByName),
+        id: feature.id,
+      });
+    } else {
+      if (feature.type !== 'EObject' && !classesByName.has(feature.type)) {
+        throw new Error(
+          `archimate.ecore: ${eClass.name}.${feature.name} refers to unknown class ${feature.type}`,
+        );
+      }
+      references.push({ ...common, containment: feature.containment, volatile: feature.volatile });
+    }
+  }
+  return {
+    name: eClass.name,
+    abstract: eClass.abstract,
+    interface: eClass.interface,
+    superTypes: eClass.superTypes,
+    xmlName: eClass.xml.name,
+    attributes,
+    references,
+  };
+}
+
+/**
+ * The value EMF uses for an attribute that is not set.
+ * @param {string} className
+ * @param {EcoreFeature} feature
+ * @param {Map<string, EcoreEnum>} enumsByName
+ * @returns {MetamodelValue}
+ */
+function defaultValue(className, feature, enumsByName) {
+  const literal = feature.defaultValueLiteral;
+  const eEnum = enumsByName.get(feature.type);
+  if (eEnum) {
+    const match =
+      literal === undefined
+        ? eEnum.literals[0]
+        : eEnum.literals.find((item) => item.literal === literal || item.name === literal);
+    if (!match) {
+      throw new Error(`archimate.ecore: invalid default for ${className}.${feature.name}`);
+    }
+    return match.literal;
+  }
+  switch (feature.type) {
+    case 'EString':
+      return literal ?? null;
+    case 'EInt': {
+      const value = Number(literal ?? '0');
+      if (!Number.isInteger(value)) {
+        throw new Error(
+          `archimate.ecore: invalid integer default for ${className}.${feature.name}`,
+        );
+      }
+      return value;
+    }
+    case 'EBoolean':
+      return literal === 'true';
+    default:
+      if (literal !== undefined) {
+        throw new Error(
+          `archimate.ecore: unsupported default for ${className}.${feature.name} (${feature.type})`,
+        );
+      }
+      return null;
+  }
+}
+
+/**
+ * @param {string} what
+ * @param {string[]} actual
+ * @param {string[]} expected
+ */
+function expectSameSet(what, actual, expected) {
+  const duplicates = actual.filter((item, index) => actual.indexOf(item) !== index);
+  const missing = expected.filter((item) => !actual.includes(item));
+  const unexpected = actual.filter((item) => !expected.includes(item));
+  if (duplicates.length > 0 || missing.length > 0 || unexpected.length > 0) {
+    throw new Error(
+      `Inconsistent ${what}: duplicates [${duplicates.join(', ')}], missing [${missing.join(', ')}], ` +
+        `unexpected [${unexpected.join(', ')}]`,
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reading the files
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Reads and parses the Archi sources from the checked-out submodule.
+ * @param {string} repoRoot
+ * @returns {ArchiSources}
+ */
+export function readArchiSources(repoRoot) {
+  const archiDir = join(repoRoot, ARCHI_DIR);
+  const read = (/** @type {string} */ file) => {
+    try {
+      return readFileSync(join(archiDir, file), 'utf8');
+    } catch (error) {
+      throw new Error(`Cannot read ${ARCHI_DIR}/${file}; run "git submodule update --init" first`, {
+        cause: error,
+      });
+    }
+  };
+  const licence = read('License.txt');
+  const archiCopyright = /^Copyright .*$/m.exec(licence)?.[0];
+  if (!archiCopyright) {
+    throw new Error('archi-master/License.txt: no copyright line found');
+  }
+  return {
+    archiCopyright,
+    archiCommit: execFileSync('git', ['-C', archiDir, 'rev-parse', 'HEAD'], {
+      encoding: 'utf8',
+    }).trim(),
+    ecore: parseEcore(read(ARCHI_SOURCE_FILES.ecore)),
+    classGroups: parseClassGroups(read(ARCHI_SOURCE_FILES.modelUtils)),
+    viewpointCollections: parseViewpointCollections(read(ARCHI_SOURCE_FILES.viewpointManager)),
+    relationshipKeys: parseRelationshipKeys(read(ARCHI_SOURCE_FILES.relationshipKeys)),
+    relationships: parseRelationships(read(ARCHI_SOURCE_FILES.relationships)),
+    viewpoints: parseViewpoints(read(ARCHI_SOURCE_FILES.viewpoints)),
+    elementNames: parseProperties(read(ARCHI_SOURCE_FILES.elementNames)),
+    relationshipNames: parseProperties(read(ARCHI_SOURCE_FILES.relationshipNames)),
+    accessTypes: parseAccessTypes(read(ARCHI_SOURCE_FILES.accessRelationship)),
+    junctionTypes: parseJunctionTypes(read(ARCHI_SOURCE_FILES.junction)),
+  };
+}
