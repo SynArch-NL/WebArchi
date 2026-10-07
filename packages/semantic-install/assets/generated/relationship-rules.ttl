@@ -16,6 +16,8 @@
 #   com.archimatetool.model/src/com/archimatetool/model/IJunction.java
 #   com.archimatetool.editor/src/com/archimatetool/editor/ui/factory/elements/messages.properties
 #   com.archimatetool.editor/src/com/archimatetool/editor/ui/factory/relationships/messages.properties
+#   com.archimatetool.model/src/com/archimatetool/model/messages.properties
+#   com.archimatetool.model/src/com/archimatetool/model/impl/ArchimateModel.java
 
 @prefix am: <https://synarch.nl/ns/archimate#> .
 

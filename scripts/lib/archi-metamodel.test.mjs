@@ -9,6 +9,8 @@ import {
   parseAccessTypes,
   parseClassGroups,
   parseEcore,
+  parseDefaultFolderRules,
+  parseDefaultFolders,
   parseJunctionTypes,
   parseProperties,
   parseRelationships,
@@ -136,6 +138,24 @@ const JUNCTION = `
 `;
 
 /** @returns {import('./archi-metamodel.mjs').ArchiSources} */
+const ARCHIMATE_MODEL = `
+    protected void addDefaultFolders() {
+        int index = 0;
+        createDefaultFolder(FolderType.BUSINESS, index++);
+    }
+
+    public IFolder getDefaultFolderForObject(EObject object) {
+        addDefaultFolders(); // Check they haven't been deleted
+        return switch(object) {
+            case IBusinessActor e -> getFolder(FolderType.BUSINESS);
+            case IArchimateRelationship e -> getFolder(FolderType.BUSINESS);
+            case null, default -> null;
+        };
+    }
+`;
+
+const MODEL_MESSAGES = 'FolderType_0=User\nFolderType_2=Business\n';
+
 function sources() {
   return {
     archiCommit: 'abc123',
@@ -153,6 +173,9 @@ function sources() {
     relationshipNames: parseProperties(RELATIONSHIP_NAMES),
     accessTypes: parseAccessTypes(ACCESS_RELATIONSHIP),
     junctionTypes: parseJunctionTypes(JUNCTION),
+    modelMessages: parseProperties(MODEL_MESSAGES),
+    defaultFolders: parseDefaultFolders(ARCHIMATE_MODEL),
+    defaultFolderRules: parseDefaultFolderRules(ARCHIMATE_MODEL),
   };
 }
 
@@ -210,6 +233,15 @@ describe('parsing the Archi sources', () => {
       { name: 'and', value: '' },
       { name: 'or', value: 'or' },
     ]);
+  });
+
+  it('reads the default folders and the folder rules of ArchimateModel.java', () => {
+    expect(parseDefaultFolders(ARCHIMATE_MODEL)).toEqual(['BUSINESS']);
+    expect(parseDefaultFolderRules(ARCHIMATE_MODEL)).toEqual([
+      { interfaceName: 'IBusinessActor', folderType: 'BUSINESS' },
+      { interfaceName: 'IArchimateRelationship', folderType: 'BUSINESS' },
+    ]);
+    expect(() => parseDefaultFolders('class ArchimateModel {}')).toThrow('no default folders');
   });
 
   it('reads the viewpoint collections', () => {
@@ -308,6 +340,36 @@ describe('buildMetamodel', () => {
       { type: 'AssociationRelationship', name: 'Association relation' },
     ]);
     expect(metamodel.junctionTypes.map((type) => type.name)).toEqual(['and', 'or']);
+  });
+
+  it('keeps the folder types with their labels, the default folders, and the folder rules', () => {
+    const metamodel = buildMetamodel(sources());
+    expect(metamodel.folderTypes).toEqual([
+      { name: 'user', value: 0, label: 'User' },
+      { name: 'business', value: 2, label: 'Business' },
+    ]);
+    expect(metamodel.defaultFolders).toEqual(['business']);
+    expect(metamodel.defaultFolderRules).toEqual([
+      { className: 'BusinessActor', folderType: 'business' },
+      { className: 'ArchimateRelationship', folderType: 'business' },
+    ]);
+    const owner = metamodel.classes.find((eClass) => eClass.name === 'ArchimateRelationship');
+    expect(owner?.featureOrder).toEqual(['source']);
+  });
+
+  it('rejects a folder rule for an unknown class and a folder type without a label', () => {
+    const unknownClass = sources();
+    unknownClass.defaultFolderRules.push({
+      interfaceName: 'IBusinessPerson',
+      folderType: 'BUSINESS',
+    });
+    expect(() => buildMetamodel(unknownClass)).toThrow(
+      'folder rule for unknown class BusinessPerson',
+    );
+
+    const noLabel = sources();
+    noLabel.modelMessages.delete('FolderType_2');
+    expect(() => buildMetamodel(noLabel)).toThrow('no label for folder type business');
   });
 
   it('rejects a concept type without a default name', () => {

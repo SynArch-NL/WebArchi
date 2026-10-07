@@ -18,7 +18,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | --- | --- | --- | --- |
 | 1 | Pull request reviews on GitHub: review posted as a comment review with inline comments, replies with the fix commit, threads resolved (`AGENTS.md`) | done | `commit-summary-iteration03-github-review.md` |
 | 2 | Refine iteration 3 into worksets (Archi sources, strategy per part, order) | done | `commit-summary-iteration03-refinement.md` |
-| 3 | `packages/core`: typed, immutable in-memory model (model, folders, concepts, profiles, properties, features, views, diagram objects, connections, bounds, bendpoints) with the feature order and EMF defaults of the generated metamodel; folder placement (`getDefaultFolderForObject`) and default folders | todo | |
+| 3 | `packages/core`: typed, immutable in-memory model (model, folders, concepts, profiles, properties, features, views, diagram objects, connections, bounds, bendpoints) with the feature order and EMF defaults of the generated metamodel; folder placement (`getDefaultFolderForObject`) and default folders | done | `commit-summary-iteration03-model.md` |
 | 4 | New package `packages/archimate-io`: `.archimate` parser with saxes: `xsi:type` mapping including Archi's legacy names (`ConverterExtendedMetadata`), deferred ID references, Archi's error classes (unknown class, unresolved reference, and XML errors reject the file; unknown attributes are dropped with a warning), model version check | todo | |
 | 5 | Archive format: zipped `.archimate` with `model.xml` and `images/` (fflate), image names in Archi's format (`ArchiveManager`) | todo | |
 | 6 | Port of the five compatibility handlers in Archi's order (`FixDefaultSizesHandler`, `Archimate2To3Handler`, `DefaultTextAlignmentHandler`, `OutlineOpacityHandler`, `Archimate32Handler`) with the compatibility test models | todo | |
@@ -35,7 +35,7 @@ Nothing at the moment.
 
 ## Next step
 
-Workset 3: the in-memory model in `packages/core`. Start from the feature lists of `METAMODEL_CLASSES` (feature order including inherited features, EMF defaults, containment) and `ArchimateModel.getDefaultFolderForObject`/`addDefaultFolders`; typed interfaces per Archi class, immutable values, generic features kept as name/value pairs.
+Workset 4: the new package `packages/archimate-io` with the `.archimate` parser: saxes (runtime dependency), the generated `METAMODEL_CLASSES` for `xsi:type`, XML names and kinds (`allFeatures`), the legacy names of `ConverterExtendedMetadata`, deferred ID references, and Archi's error classes (`ModelCompatibility.isCatastrophicException`). Test it on the Archi test models in `archi-master/tests` (Archisurance, testmodel1, the compatibility models).
 
 ## Decisions taken
 

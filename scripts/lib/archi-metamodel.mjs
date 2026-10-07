@@ -11,6 +11,8 @@
 //   …/model/IAccessRelationship.java, …/model/IJunction.java  access types and junction types
 //   com.archimatetool.editor/…/ui/factory/{elements,relationships}/messages.properties
 //                                                             default names of the concept types
+//   …/model/messages.properties                               folder type labels
+//   …/model/impl/ArchimateModel.java                          default folders and folder placement
 //
 // Deviation from Archi: Archi logs and skips inconsistent entries when it loads these files at
 // runtime. This generator fails instead, so a change in the sources can never silently drop rules.
@@ -40,6 +42,8 @@ export const ARCHI_SOURCE_FILES = {
   junction: `${MODEL_SRC}/IJunction.java`,
   elementNames: `${UI_FACTORY}/elements/messages.properties`,
   relationshipNames: `${UI_FACTORY}/relationships/messages.properties`,
+  modelMessages: `${MODEL_SRC}/messages.properties`,
+  archimateModel: `${MODEL_SRC}/impl/ArchimateModel.java`,
 };
 
 /** Name of the pseudo concept in relationships.xml that stands for every relationship type. */
@@ -411,6 +415,39 @@ export function parseJunctionTypes(source) {
   return types;
 }
 
+/**
+ * Reads the default folders of `ArchimateModel.addDefaultFolders()`, in their order.
+ * @param {string} source contents of ArchimateModel.java
+ * @returns {string[]} FolderType constant names, for example `IMPLEMENTATION_MIGRATION`
+ */
+export function parseDefaultFolders(source) {
+  const method = /void addDefaultFolders\(\)\s*\{([\s\S]*?)\n\s*\}/.exec(source);
+  const folders = [...(method?.[1] ?? '').matchAll(/createDefaultFolder\(FolderType\.(\w+),/g)].map(
+    (match) => match[1] ?? '',
+  );
+  if (folders.length === 0) {
+    throw new Error('ArchimateModel.java: no default folders found in addDefaultFolders()');
+  }
+  return folders;
+}
+
+/**
+ * Reads the folder placement of `ArchimateModel.getDefaultFolderForObject()`, in its order: the
+ * first rule whose class matches decides.
+ * @param {string} source contents of ArchimateModel.java
+ * @returns {{ interfaceName: string, folderType: string }[]}
+ */
+export function parseDefaultFolderRules(source) {
+  const method = /getDefaultFolderForObject\(EObject object\)\s*\{([\s\S]*?)\n\s*\}/.exec(source);
+  const rules = [
+    ...(method?.[1] ?? '').matchAll(/case (I\w+) e -> getFolder\(FolderType\.(\w+)\)/g),
+  ].map((match) => ({ interfaceName: match[1] ?? '', folderType: match[2] ?? '' }));
+  if (rules.length === 0) {
+    throw new Error('ArchimateModel.java: no folder rules found in getDefaultFolderForObject()');
+  }
+  return rules;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Building and validating the metamodel
 // ---------------------------------------------------------------------------------------------
@@ -434,6 +471,9 @@ export function parseJunctionTypes(source) {
  * @property {{ type: string, name: string }[]} defaultNames Archi's default name per concept type
  * @property {{ name: string, value: number }[]} accessTypes the values of AccessRelationship.accessType
  * @property {{ name: string, value: string }[]} junctionTypes the values of Junction.type
+ * @property {{ name: string, value: number, label: string }[]} folderTypes the folder types with their labels
+ * @property {string[]} defaultFolders the folder types of a new model, in Archi's order
+ * @property {{ className: string, folderType: string }[]} defaultFolderRules folder placement, first match wins
  */
 
 /**
@@ -442,6 +482,7 @@ export function parseJunctionTypes(source) {
  * @property {boolean} abstract
  * @property {boolean} interface
  * @property {string[]} superTypes
+ * @property {string[]} featureOrder the names of the own features in declaration order
  * @property {string | undefined} xmlName
  * @property {MetamodelAttribute[]} attributes
  * @property {MetamodelReference[]} references
@@ -487,6 +528,9 @@ export function parseJunctionTypes(source) {
  * @property {Map<string, string>} relationshipNames messages.properties of the relationship UI providers
  * @property {{ name: string, value: number }[]} accessTypes
  * @property {{ name: string, value: string }[]} junctionTypes
+ * @property {Map<string, string>} modelMessages messages.properties of the model plug-in
+ * @property {string[]} defaultFolders FolderType constant names
+ * @property {{ interfaceName: string, folderType: string }[]} defaultFolderRules
  */
 
 /** @param {string} group for example `ImplementationMigration` */
@@ -689,6 +733,34 @@ export function buildMetamodel(sources) {
     sources.junctionTypes.map((type) => type.value),
   );
 
+  // Folder types with Archi's labels (`FolderType_<value>`), default folders, and folder placement.
+  const folderTypeEnum = ecore.enums.find((eEnum) => eEnum.name === 'FolderType');
+  if (!folderTypeEnum) {
+    throw new Error('archimate.ecore: no FolderType enum');
+  }
+  const folderTypes = folderTypeEnum.literals.map(({ name, value }) => {
+    const label = sources.modelMessages.get(`FolderType_${value}`);
+    if (!label) {
+      throw new Error(`messages.properties: no label for folder type ${name}`);
+    }
+    return { name, value, label };
+  });
+  const folderTypeOf = (/** @type {string} */ constant) => {
+    const name = constant.toLowerCase();
+    if (!folderTypes.some((type) => type.name === name)) {
+      throw new Error(`ArchimateModel.java: unknown folder type ${constant}`);
+    }
+    return name;
+  };
+  const defaultFolders = sources.defaultFolders.map(folderTypeOf);
+  const defaultFolderRules = sources.defaultFolderRules.map(({ interfaceName, folderType }) => {
+    const className = interfaceName.slice(1);
+    if (!classesByName.has(className)) {
+      throw new Error(`ArchimateModel.java: folder rule for unknown class ${className}`);
+    }
+    return { className, folderType: folderTypeOf(folderType) };
+  });
+
   return {
     archiCommit: sources.archiCommit,
     archiCopyright: sources.archiCopyright,
@@ -703,6 +775,9 @@ export function buildMetamodel(sources) {
     defaultNames,
     accessTypes: sources.accessTypes,
     junctionTypes: sources.junctionTypes,
+    folderTypes,
+    defaultFolders,
+    defaultFolderRules,
   };
 }
 
@@ -763,6 +838,7 @@ function toMetamodelClass(eClass, classesByName, enumsByName) {
     abstract: eClass.abstract,
     interface: eClass.interface,
     superTypes: eClass.superTypes,
+    featureOrder: eClass.features.map((feature) => feature.name),
     xmlName: eClass.xml.name,
     attributes,
     references,
@@ -870,5 +946,8 @@ export function readArchiSources(repoRoot) {
     relationshipNames: parseProperties(read(ARCHI_SOURCE_FILES.relationshipNames)),
     accessTypes: parseAccessTypes(read(ARCHI_SOURCE_FILES.accessRelationship)),
     junctionTypes: parseJunctionTypes(read(ARCHI_SOURCE_FILES.junction)),
+    modelMessages: parseProperties(read(ARCHI_SOURCE_FILES.modelMessages)),
+    defaultFolders: parseDefaultFolders(read(ARCHI_SOURCE_FILES.archimateModel)),
+    defaultFolderRules: parseDefaultFolderRules(read(ARCHI_SOURCE_FILES.archimateModel)),
   };
 }
