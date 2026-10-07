@@ -40,7 +40,7 @@ The fixes for the review of pull request #3 (iteration 2), done by Claude under 
 
 ## Validation
 
-- `pnpm check` (generator check, typecheck, lint, format, depcruise, 201 unit tests): passed.
+- `pnpm check` (generator check, typecheck, lint, format, depcruise, 201 unit tests): passed during the work, but the run just before the commit had one timeout under machine load in `packages/semantic-install/test/vocabulary.test.ts`. A shell pipe hid its exit code, so this commit was pushed anyway; the next commit (`commit-summary-iteration02-test-index.md`) makes that test fast.
 - **Smoke:** on a clean smoke stack, 11 of 11 smoke steps passed against HealthyData `e4bbfa1` (`origin/main`). The installer inserted the 16,368 asset triples in 8 seconds (19 before), and the app-api loaded the metamodel in 1.1 seconds (6 to 9 before), before the stack script finished.
 - **Preview:** rolled out with `pnpm stack:preview:update` (data kept): the installer found the assets current in 4 seconds (15 before), the app-api loaded the metamodel in 0.8 seconds and reports `ok`, and `GET /api/metamodel` through the web proxy answers 200.
 

@@ -37,10 +37,15 @@ const RENAMED: Readonly<Record<string, string>> = {
 };
 const am = (name: string) => AM_NAMESPACE + (RENAMED[name] ?? name);
 
+/** Objects per subject and predicate, indexed once: the rules alone have 15,375 triples. */
+const objectIndex = new Map<string, string[]>();
+for (const quad of quads) {
+  const key = `${quad.subject.value} ${quad.predicate.value}`;
+  objectIndex.set(key, [...(objectIndex.get(key) ?? []), quad.object.value]);
+}
+
 function objects(subject: string, predicate: string): string[] {
-  return quads
-    .filter((quad) => quad.subject.value === subject && quad.predicate.value === predicate)
-    .map((quad) => quad.object.value);
+  return objectIndex.get(`${subject} ${predicate}`) ?? [];
 }
 
 function subjectsOfType(type: string): string[] {
