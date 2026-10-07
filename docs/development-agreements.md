@@ -151,6 +151,7 @@ Decisions are never based on labels or free text.
 Specific to Archi:
 
 - Archi IDs are only unique within one model (Archisurance uses `650`, for example). An IRI therefore always contains the model scope, for example `<SEMANTIC_BASE_IRI>model/<modelId>/concept/<archiId>`.
+- `SEMANTIC_BASE_IRI` is configurable per installation, with the default `https://synarch.nl/id/`; the vocabularies themselves live under `https://synarch.nl/ns/` ([ADR-0005](adr/0005-rdf-namespaces.md)).
 - The original Archi ID is kept as a literal, so that an export again produces a valid and recognisable `.archimate` file.
 - New objects get an Archi-style ID (`id-<uuid>`).
 - The app-api has one shared identity helper for IRI normalisation and the translation between IRI and `id`. Services do no string slicing of their own on IRIs.
@@ -295,6 +296,7 @@ When each decision is taken, and on what basis, is described in [development-pla
 | J | Archi source | zip copy in `archi-master/`, or a git submodule at an upstream commit | **Decided:** submodule at `fbfa447`, see [ADR-0001](adr/0001-archi-source-as-submodule.md). |
 | K | Images (images, profile images) | `xsd:hexBinary` in OneDB, or outside OneDB | Defer until after the first phase. Storage outside OneDB requires an explicit architecture decision, because it departs from "OneDB is the central storage". |
 | L | Package manager | pnpm workspaces; npm workspaces | **Decided:** pnpm, see [ADR-0002](adr/0002-pnpm-workspaces.md). |
+| NS | RDF namespaces and base vocabulary | reuse an existing ArchiMate ontology; or own vocabularies aligned to one | **Decided:** own vocabularies `am:` and `mdl:` under `https://synarch.nl/ns/`, aligned to `purl.org/archimate`, see [ADR-0005](adr/0005-rdf-namespaces.md). |
 
 ## 13. Iterations
 

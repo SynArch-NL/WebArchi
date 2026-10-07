@@ -118,7 +118,7 @@ At the start of an iteration, the contents are refined into worksets and recorde
   - smoke: installation and metamodel route.
 - **Depends on:** iteration 0.
 - **Size:** M.
-- **Decisions:** D is decided ([ADR-0003](adr/0003-relationship-rules-as-data.md)). For NS, the first workset investigates existing ArchiMate ontologies and proposes namespaces and term reuse (§6); the user decides before the vocabulary is built, and the decision is recorded as an ADR.
+- **Decisions:** D is decided ([ADR-0003](adr/0003-relationship-rules-as-data.md)). NS was decided after the ontology research in the first workset ([ADR-0005](adr/0005-rdf-namespaces.md)).
 
 #### Iteration 3: `.archimate` import/export and reference models
 
@@ -493,7 +493,7 @@ At the start of an iteration, the contents are refined into worksets and recorde
 | Decision | Subject (development agreements §12) | When | Basis |
 | --- | --- | --- | --- |
 | D | Relationship rules as data plus enforcement in the app-api | **Decided** 2026-10-06 | [ADR-0003](adr/0003-relationship-rules-as-data.md) |
-| NS | RDF namespaces and base vocabulary | After the first workset of iteration 2 | Decided 2026-10-06 to first investigate existing ArchiMate ontologies; the user decides on the resulting proposal (§6) |
+| NS | RDF namespaces and base vocabulary | **Decided** 2026-10-07 | [ADR-0005](adr/0005-rdf-namespaces.md): own vocabularies under `https://synarch.nl/ns/`, aligned to `purl.org/archimate`; research in [research/archimate-ontologies.md](research/archimate-ontologies.md) |
 | R | Who makes the kitchen sink reference model in Archi desktop | **Decided** 2026-10-06 | Hybrid: written by the agent as an `.archimate` file, opened, checked, and saved again by the user in Archi 5.x desktop |
 | A, B, E | Diagram storage, state or history, models per dataset | End of iteration 4 | Measurements |
 | C | Diagram engine | End of iteration 6 | Prototypes |
@@ -506,13 +506,13 @@ At the start of an iteration, the contents are refined into worksets and recorde
 
 ## 6. Design direction for the domain model in RDF
 
-This is a starting point for iterations 2 and 4. The final form is recorded in ADRs.
+This is a starting point for iterations 2 and 4. The vocabularies and namespaces are decided in [ADR-0005](adr/0005-rdf-namespaces.md); the details of the mapping are recorded in ADRs as they are worked out.
 
-- **Two vocabularies:**
-  - an ArchiMate vocabulary for the concept types and their attributes (generated from `archimate.ecore`);
-  - a WebArchi vocabulary for model, folder, view, diagram object, connection, bendpoint, profile, property, and feature.
+- **Two own vocabularies** ([ADR-0005](adr/0005-rdf-namespaces.md)):
+  - `am:` (`https://synarch.nl/ns/archimate#`) for the ArchiMate language: element and relationship classes, abstract categories, relationship attributes, viewpoints, and the relationship rules as data (generated from `archimate.ecore`, `relationships.xml`, and `viewpoints.xml`), with alignment triples to `https://purl.org/archimate#`;
+  - `mdl:` (`https://synarch.nl/ns/modelling#`) for model, folder, view, diagram object, connection, bendpoint, profile, property, and feature.
 
-  Existing vocabularies are reused where they fit: `rdfs:label`/`dcterms:title` for names, `dcterms:description` for documentation, `prov:` for provenance. There is no official RDF vocabulary for ArchiMate from The Open Group. In iteration 2 we investigate whether an existing community ontology is usable before defining our own vocabulary.
+  Existing vocabularies are reused where they fit: `rdfs:label` for names, `dcterms:description` for documentation, `prov:` for provenance, and SKOS for value lists. No existing ArchiMate ontology is usable as the storage vocabulary ([research/archimate-ontologies.md](research/archimate-ontologies.md)).
 - **IRIs with model scope:** `<SEMANTIC_BASE_IRI>model/<modelId>/<kind>/<archiId>`. The Archi ID is kept as a literal (development agreements §6).
 - **Relationships as resources:** with `source`/`target` to concepts or to other relationships. Relationship types are classes, not predicates, so relationships can have their own properties and specializations.
 - **Explicit order:** properties, folder contents, the z-order of children, and bendpoints get a sequence number. Duplicate keys in properties remain possible.

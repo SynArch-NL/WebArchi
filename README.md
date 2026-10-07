@@ -118,6 +118,7 @@ Preview data can only be deleted explicitly, with `pnpm stack:preview:destroy --
 | [docs/technology-choices.md](docs/technology-choices.md) | independent rationale for language and tools, including the choice of diagram engine |
 | [docs/development-plan.md](docs/development-plan.md) | milestones, iterations with acceptance criteria, decision points, test strategy, and risks |
 | [docs/archi-analysis.md](docs/archi-analysis.md) | analysis of the Archi codebase: architecture, domain model, core algorithms, formats, and the adoption strategy per part |
+| [docs/research/](docs/research/) | research behind decisions, such as the comparison of existing ArchiMate ontologies |
 | [docs/testing.md](docs/testing.md) | test layers, commands, stacks, and CI |
 | [docs/adr/](docs/adr/) | architecture decisions |
 | [docs/commit-summaries/](docs/commit-summaries/) | summary per workset: scope, changes, validation, follow-up |
