@@ -63,19 +63,27 @@ export function amClassName(/** @type {string} */ ecoreName) {
 
 const am = (/** @type {string} */ name) => `am:${name}`;
 
-/** A Turtle string literal. */
-function str(/** @type {string} */ value) {
-  const escaped = value.replace(/[\\"\n\r\t]/g, (character) => {
-    switch (character) {
-      case '\n':
-        return '\\n';
-      case '\r':
-        return '\\r';
-      case '\t':
-        return '\\t';
-      default:
-        return `\\${character}`;
-    }
+const ESCAPES = new Map([
+  ['\n', '\\n'],
+  ['\r', '\\r'],
+  ['\t', '\\t'],
+  ['\b', '\\b'],
+  ['\f', '\\f'],
+  ['"', '\\"'],
+  ['\\', '\\\\'],
+]);
+
+/**
+ * A Turtle string literal. Quotes, backslashes, and all control characters are escaped, the
+ * latter as \\uXXXX when Turtle has no short escape for them.
+ */
+export function str(/** @type {string} */ value) {
+  // eslint-disable-next-line no-control-regex
+  const escaped = value.replace(/[\u0000-\u001f\u007f"\\]/g, (character) => {
+    return (
+      ESCAPES.get(character) ??
+      `\\u${character.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`
+    );
   });
   return `"${escaped}"`;
 }
@@ -169,9 +177,9 @@ function valueLists(metamodel) {
  * The language properties: the features that the language classes declare themselves.
  * @param {import('./archi-metamodel.mjs').Metamodel} metamodel
  */
-function languageProperties(metamodel) {
+export function languageProperties(metamodel) {
   const lists = valueLists(metamodel);
-  return languageClasses(metamodel).flatMap((eClass) =>
+  const properties = languageClasses(metamodel).flatMap((eClass) =>
     [...eClass.attributes, ...eClass.references].map((feature) => {
       const key = `${eClass.name}.${feature.name}`;
       const isReference = 'containment' in feature;
@@ -187,6 +195,19 @@ function languageProperties(metamodel) {
       };
     }),
   );
+  // One am: property per name: a second domain would mean the intersection of both classes.
+  const seen = new Map();
+  for (const property of properties) {
+    const other = seen.get(property.name);
+    if (other !== undefined) {
+      throw new Error(
+        `am:${property.name} would be declared by both ${other} and ${property.key}; ` +
+          'add a name to PROPERTY_NAMES in scripts/lib/metamodel-turtle.mjs',
+      );
+    }
+    seen.set(property.name, property.key);
+  }
+  return properties;
 }
 
 /** @param {import('./archi-metamodel.mjs').Metamodel} metamodel */

@@ -43,9 +43,18 @@ export function quadKey(quad: Quad): string {
   return `${termKey(quad.subject)} ${termKey(quad.predicate)} ${termKey(quad.object)}`;
 }
 
-/** The triples of a profile, with skolem IRIs instead of blank nodes and without duplicates. */
-export function profileTriples(profile: InstallProfile): Quad[] {
-  const quads = skolemize(INSTALL_PROFILES[profile].flatMap((asset) => parseAsset(asset)));
-  const unique = new Map(quads.map((quad) => [quadKey(quad), quad]));
-  return [...unique.values()];
+const profileCache = new Map<InstallProfile, readonly Quad[]>();
+
+/**
+ * The triples of a profile, with skolem IRIs instead of blank nodes and without duplicates. The
+ * assets are parsed once per profile and process.
+ */
+export function profileTriples(profile: InstallProfile): readonly Quad[] {
+  let triples = profileCache.get(profile);
+  if (triples === undefined) {
+    const quads = skolemize(INSTALL_PROFILES[profile].flatMap((asset) => parseAsset(asset)));
+    triples = [...new Map(quads.map((quad) => [quadKey(quad), quad])).values()];
+    profileCache.set(profile, triples);
+  }
+  return triples;
 }

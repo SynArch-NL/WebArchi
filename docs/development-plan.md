@@ -121,13 +121,14 @@ At the start of an iteration, the contents are refined into worksets and recorde
 - **Decisions:** D is decided ([ADR-0003](adr/0003-relationship-rules-as-data.md)). NS was decided after the ontology research in the first workset ([ADR-0005](adr/0005-rdf-namespaces.md)).
 - **Result (done 2026-10-07, seven worksets, commit summaries `commit-summary-iteration02-*.md`):**
   - Everything above was delivered. The generator also reads Archi's default concept names and the access and junction types, and renders Turtle next to the TypeScript tables; the RDF design is recorded in [ADR-0006](adr/0006-metamodel-in-rdf.md).
-  - The installed assets hold 16,368 triples, of which 15,375 are the 3,841 relationship rules. A fresh installation takes about 19 seconds, a repeated one about 15 seconds without writes.
-  - The app-api loads the installed metamodel in 5 to 9 seconds after start and reports healthy only after that; `GET /api/metamodel` then answers from the cache.
+  - The installed assets hold 16,368 triples, of which 15,375 are the 3,841 relationship rules. A fresh installation takes about 8 seconds, a repeated one 3 to 4 seconds without writes (after the review fixes; the rules are read without RDF metadata).
+  - The app-api loads the installed metamodel in about 1 second after start, in the background; `GET /api/metamodel` serves it from the cache and answers `503` until then.
   - **Deviations from the plan:**
     - the CI generator check came with the generator (workset 2) instead of workset 6;
     - `mdl:` holds only `mdl:Model`, `mdl:model`, and `mdl:archiId`; the rest of the tool vocabulary follows the model mapping of iteration 4;
     - the installation runs as a one-off service in both stacks, before the app-api, and replaces stale asset triples of older versions with the stack's mutation token;
     - Node runs the TypeScript sources of the app-api and the packages directly; the app-api no longer has a build step (technology-choices §7);
+    - the HealthyData client is not generated yet: two small hand-written clients serve until the generated client of iteration 5;
     - the profile `demo` equals `empty` until iteration 4 adds the example model.
 
 #### Iteration 3: `.archimate` import/export and reference models

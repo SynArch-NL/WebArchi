@@ -1,0 +1,56 @@
+// Waits until the app-api has loaded the installed metamodel (GET /api/health reports
+// dependencies.metamodel.status). The Docker healthcheck only checks that the app-api lives, so
+// a metamodel problem degrades the app-api instead of blocking the web service.
+
+/**
+ * @typedef {object} Readiness
+ * @property {boolean} ok true when the metamodel is loaded
+ * @property {string} status the last metamodel status, or `unreachable`
+ * @property {string | undefined} detail the reason of the last failure, if any
+ * @property {number} waitedMs
+ */
+
+/**
+ * @param {string} appApiUrl for example http://localhost:3201
+ * @param {{ timeoutMs?: number, intervalMs?: number, fetch?: typeof fetch,
+ *   now?: () => number, sleep?: (ms: number) => Promise<void> }} [options]
+ * @returns {Promise<Readiness>}
+ */
+export async function waitForMetamodel(appApiUrl, options = {}) {
+  const timeoutMs = options.timeoutMs ?? 120_000;
+  const intervalMs = options.intervalMs ?? 2000;
+  const doFetch = options.fetch ?? fetch;
+  const now = options.now ?? Date.now;
+  const sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
+  const started = now();
+  /** @type {Readiness} */
+  let last;
+
+  for (;;) {
+    try {
+      const response = await doFetch(new URL('/api/health', appApiUrl), {
+        headers: { accept: 'application/json' },
+        signal: AbortSignal.timeout(Math.max(intervalMs, 5000)),
+      });
+      const health = await response.json();
+      const metamodel = health?.dependencies?.metamodel;
+      last = {
+        ok: metamodel?.status === 'loaded',
+        status: metamodel?.status ?? 'unknown',
+        detail: metamodel?.detail,
+        waitedMs: now() - started,
+      };
+    } catch (error) {
+      last = {
+        ok: false,
+        status: 'unreachable',
+        detail: error instanceof Error ? error.message : String(error),
+        waitedMs: now() - started,
+      };
+    }
+    if (last.ok || now() - started >= timeoutMs) {
+      return last;
+    }
+    await sleep(intervalMs);
+  }
+}

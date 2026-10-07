@@ -276,6 +276,9 @@ importers:
 
   packages/semantic-install:
     dependencies:
+      '@webarchi/core':
+        specifier: workspace:*
+        version: link:../core
       n3:
         specifier: ^1.26.0
         version: 1.26.0
@@ -295,9 +298,6 @@ importers:
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.1
-      '@webarchi/core':
-        specifier: workspace:*
-        version: link:../core
       shacl-engine:
         specifier: 1.1.2
         version: 1.1.2

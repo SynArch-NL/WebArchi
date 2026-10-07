@@ -1,0 +1,146 @@
+import { describe, expect, it } from 'vitest';
+
+import { HealthyDataClient, HealthyDataError, parseCliArguments } from '../src/index.ts';
+
+const IRI = {
+  rawValue: 'https://synarch.nl/ns/archimate#x',
+  dataType: 'dtString',
+  rdfTermType: 'iri',
+};
+
+function clientAnswering(status: number, body: string, seen?: (init?: RequestInit) => void) {
+  return new HealthyDataClient('http://healthydata.test', {
+    fetch: (_input, init) => {
+      seen?.(init);
+      return Promise.resolve(new Response(body, { status }));
+    },
+  });
+}
+
+describe('HealthyDataClient of the installation', () => {
+  it('reports the HTTP status of an error page that is not JSON', async () => {
+    const error: unknown = await clientAnswering(502, '<html>Bad Gateway</html>')
+      .capabilities()
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(HealthyDataError);
+    expect(error).toMatchObject({ status: 502 });
+    expect((error as Error).message).toContain('answered HTTP 502: <html>Bad Gateway</html>');
+  });
+
+  it('reports the message of a JSON error', async () => {
+    await expect(
+      clientAnswering(
+        413,
+        JSON.stringify({ statusCode: 413, message: 'Body too large' }),
+      ).insertBatch([]),
+    ).rejects.toThrow('POST /triples/batch answered HTTP 413: "Body too large"');
+  });
+
+  it('rejects a successful answer that is not JSON', async () => {
+    await expect(clientAnswering(200, 'OK').capabilities()).rejects.toThrow('without JSON');
+  });
+
+  it('refuses triples without their RDF term type', async () => {
+    const body = JSON.stringify({
+      items: [
+        {
+          tripleId: '1',
+          subject: IRI,
+          predicate: IRI,
+          object: { rawValue: 'https://synarch.nl/ns/archimate#y', dataType: 'dtString' },
+        },
+      ],
+    });
+    await expect(
+      clientAnswering(200, body).triplesOfSubject('https://synarch.nl/ns/archimate#x'),
+    ).rejects.toThrow('without its RDF term type');
+  });
+
+  it('reads fixed-shape subjects without metadata, with the object kind of each predicate', async () => {
+    let request: unknown;
+    const body = JSON.stringify({
+      items: [
+        {
+          triples: [
+            {
+              tripleId: '7',
+              subject: { rawValue: 'https://example.org/rule', dataType: 'dtString' },
+              predicate: { rawValue: 'https://example.org/target', dataType: 'dtString' },
+              object: { rawValue: 'https://example.org/Actor', dataType: 'dtString' },
+            },
+            {
+              tripleId: '8',
+              subject: { rawValue: 'https://example.org/rule', dataType: 'dtString' },
+              predicate: { rawValue: 'https://example.org/keys', dataType: 'dtString' },
+              object: { rawValue: 'fiotv', dataType: 'dtString' },
+            },
+          ],
+        },
+      ],
+    });
+    const client = clientAnswering(200, body, (init) => {
+      request = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+    });
+
+    const triples = await client.triplesOfSubjectsOfType('https://example.org/Rule', (predicate) =>
+      predicate === 'https://example.org/keys'
+        ? { termType: 'literal', datatype: 'xsd:string' }
+        : { termType: 'iri' },
+    );
+    expect(request).toMatchObject({ includeMetadata: false });
+    expect(triples.map(({ key, objectIri }) => ({ key, objectIri }))).toEqual([
+      {
+        key: '<https://example.org/rule> <https://example.org/target> <https://example.org/Actor>',
+        objectIri: 'https://example.org/Actor',
+      },
+      {
+        key: '<https://example.org/rule> <https://example.org/keys> "fiotv"^^xsd:string',
+        objectIri: undefined,
+      },
+    ]);
+  });
+});
+
+describe('parseCliArguments', () => {
+  const env = { HEALTHYDATA_API_BASE_URL: 'http://healthydata-api:3000' };
+
+  it('reads the command, profile, and environment', () => {
+    expect(
+      parseCliArguments(['install', '--profile', 'demo'], {
+        ...env,
+        HEALTHYDATA_MUTATION_TOKEN: 'secret',
+      }),
+    ).toEqual({
+      command: 'install',
+      profile: 'demo',
+      baseUrl: 'http://healthydata-api:3000',
+      mutationToken: 'secret',
+    });
+    expect(
+      parseCliArguments(['check'], { ...env, WEBARCHI_INSTALL_PROFILE: 'demo' }),
+    ).toMatchObject({
+      command: 'check',
+      profile: 'demo',
+      mutationToken: undefined,
+    });
+  });
+
+  it('rejects a --profile without a value instead of falling back', () => {
+    expect(parseCliArguments(['install', '--profile'], env)).toEqual({
+      error: '--profile needs a value',
+    });
+  });
+
+  it('rejects unknown commands, arguments, and profiles, and a missing HealthyData URL', () => {
+    expect(parseCliArguments(['remove'], env)).toEqual({ error: 'Unknown command "remove"' });
+    expect(parseCliArguments(['install', '--force'], env)).toEqual({
+      error: 'Unknown argument "--force"',
+    });
+    expect(parseCliArguments(['install', '--profile', 'full'], env)).toEqual({
+      error: 'Unknown profile "full"',
+    });
+    expect(parseCliArguments(['install'], {})).toEqual({
+      error: 'HEALTHYDATA_API_BASE_URL must be set',
+    });
+  });
+});

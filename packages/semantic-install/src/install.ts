@@ -3,11 +3,13 @@
 // over older assets replaces the stale triples in one transaction.
 
 import type { Quad } from '@rdfjs/types';
+import { VOCABULARY_BASE, amIri } from '@webarchi/core';
 
 import {
   type HealthyDataClient,
   toTripleInput,
   type Capabilities,
+  type ObjectKind,
   type StoredTriple,
   type TripleInput,
 } from './healthydata.ts';
@@ -18,7 +20,7 @@ import { profileTriples, quadKey, type InstallProfile } from './triples.ts';
 export const REQUIRED_SHACL_PROFILE = 'SHACL Core 1.0';
 
 /** The IRIs of asset subjects start with one of these. Model data lives under SEMANTIC_BASE_IRI. */
-export const ASSET_NAMESPACES = ['https://synarch.nl/ns/', SKOLEM_BASE] as const;
+export const ASSET_NAMESPACES = [VOCABULARY_BASE, SKOLEM_BASE] as const;
 
 /** Leave room below HealthyData's 8 MiB request body limit for one batch. */
 const MAX_BATCH_BYTES = 7 * 1024 * 1024;
@@ -27,7 +29,6 @@ const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
 const OWL = 'http://www.w3.org/2002/07/owl#';
 const SKOS = 'http://www.w3.org/2004/02/skos/core#';
 const SH = 'http://www.w3.org/ns/shacl#';
-const AM = 'https://synarch.nl/ns/archimate#';
 
 /**
  * The `rdf:type`s of asset subjects that are always inspected, so that stale subjects are found
@@ -43,9 +44,25 @@ const KNOWN_ASSET_TYPES = [
   `${SKOS}Concept`,
   `${SH}NodeShape`,
   `${SH}PropertyShape`,
-  `${AM}RelationshipRule`,
-  `${AM}Viewpoint`,
+  amIri('RelationshipRule'),
+  amIri('Viewpoint'),
 ];
+
+/**
+ * Asset types with thousands of subjects of a fixed shape. They are read without metadata, which
+ * is about twenty times faster (0.7 instead of 13 seconds for the 3,841 relationship rules); the
+ * object kinds follow from the predicate. A relationship rule has IRIs as objects, except for
+ * `am:relationshipKeys`.
+ */
+const FIXED_SHAPE_TYPES: ReadonlyMap<string, ObjectKind> = new Map([
+  [
+    amIri('RelationshipRule'),
+    (predicate: string) =>
+      predicate === amIri('relationshipKeys')
+        ? { termType: 'literal', datatype: 'xsd:string' }
+        : { termType: 'iri' },
+  ],
+]);
 
 export function isAssetIri(iri: string): boolean {
   return ASSET_NAMESPACES.some((namespace) => iri.startsWith(namespace));
@@ -78,9 +95,12 @@ async function readInstalledAssetTriples(
       .filter((quad) => quad.predicate.value === RDF_TYPE && isAssetIri(quad.subject.value))
       .map((quad) => quad.object.value),
   ]);
+  const reads = [...types].map((type) =>
+    client.triplesOfSubjectsOfType(type, FIXED_SHAPE_TYPES.get(type)),
+  );
   const byId = new Map<string, StoredTriple>();
-  for (const type of types) {
-    for (const triple of await client.triplesOfSubjectsOfType(type)) {
+  for (const triples of await Promise.all(reads)) {
+    for (const triple of triples) {
       if (isAssetIri(triple.subject)) {
         byId.set(triple.tripleId, triple);
       }

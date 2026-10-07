@@ -16,6 +16,7 @@ import {
   parseViewpoints,
 } from './archi-metamodel.mjs';
 import { generateAll } from './generate.mjs';
+import { languageProperties, str } from './metamodel-turtle.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const ECORE_STRING = 'ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString';
@@ -330,4 +331,31 @@ describe('the generated files', () => {
       .map(({ path }) => path);
     expect(outdated).toEqual([]);
   }, 30_000);
+});
+
+describe('the Turtle renderer', () => {
+  it('escapes quotes, backslashes, and every control character', () => {
+    const backslash = String.fromCharCode(92);
+    expect(str(`say "hi"`)).toBe(String.raw`"say \"hi\""`);
+    expect(str(`a${backslash}b`)).toBe(`"a${backslash}${backslash}b"`);
+    expect(str('line\nnext\ttab')).toBe(String.raw`"line\nnext\ttab"`);
+    expect(str('\u0001\u0008\u000c\u007f')).toBe(String.raw`"\u0001\b\f\u007F"`);
+  });
+
+  it('rejects two concept classes that would declare the same am: property', () => {
+    const metamodel = buildMetamodel(sources());
+    const composition = metamodel.classes.find(
+      (eClass) => eClass.name === 'CompositionRelationship',
+    );
+    const directed = metamodel.classes
+      .find((eClass) => eClass.name === 'AssociationRelationship')
+      ?.attributes.find((attribute) => attribute.name === 'directed');
+    if (!composition || !directed) {
+      throw new Error('fixture lacks the classes of this test');
+    }
+    composition.attributes.push(directed);
+    expect(() => languageProperties(metamodel)).toThrow(
+      /am:directed would be declared by both \w+\.directed and \w+\.directed/,
+    );
+  });
 });

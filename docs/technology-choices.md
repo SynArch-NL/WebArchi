@@ -100,7 +100,7 @@ A generic form layer such as JSON Forms adds little here. Properties panels foll
 | --- | --- | --- |
 | HTTP framework | Fastify | Schema-first: one schema provides validation, serialisation, and OpenAPI (`@fastify/swagger`). Hono is a lighter alternative. NestJS adds DI and decorator layers that an orchestration layer does not need. |
 | Schemas | TypeBox (or Zod 4, but choose one) | TypeBox is JSON Schema directly, so nothing is lost when generating OpenAPI. |
-| HealthyData client | Types generated from HealthyData `/docs/openapi.json` with `openapi-typescript` and `openapi-fetch` | Typed calls; CI shows when the HealthyData contract changes. |
+| HealthyData client | Types generated from HealthyData `/docs/openapi.json` with `openapi-typescript` and `openapi-fetch`, from iteration 5 with the contract check. Until then two small hand-written clients (app-api reads, semantic installation reads and writes), which the generated client replaces. | Typed calls; CI shows when the HealthyData contract changes. |
 | Web client for the app-api | The same generation from the app-api OpenAPI | Contract changes become compile errors. |
 | XML | `saxes` (streaming) for import; an own deterministic serialiser for export; `xmllint-wasm` (MIT, libxml2) for XSD validation; `fflate` for zipped `.archimate` archives | Large models, stable round-trip diffs, XSD validation without a native dependency. |
 | RDF | N3.js for Turtle; `shacl-engine` in the same version as HealthyData on `main` (currently 1.1.2) | Validate assets and mapped models already in unit tests, without Docker, with the same engine as production. The contract check in CI reports a version difference with HealthyData `main`. |

@@ -56,14 +56,14 @@ Each stack consists of six services:
 - `healthydata-schema`: applies the OneDB schema of HealthyData `main` on every start;
 - `healthydata-api`;
 - `semantic-install`: installs the semantic assets of `packages/semantic-install` (profile `empty`) on every start, before the app-api starts; see below;
-- `app-api`: healthy once it has loaded the installed metamodel (`GET /api/health` reports `dependencies.metamodel`);
+- `app-api`: healthy as soon as it runs; it then loads the installed metamodel in the background (see "Readiness" below);
 - `web`: nginx with the production build and an `/api` proxy.
 
 ### Semantic installation
 
 The one-off service `semantic-install` runs `node packages/semantic-install/src/cli.ts install`. It compares the asset triples in HealthyData with the assets of the profile:
 
-- nothing to do: no writes (about 15 seconds, mostly for reading the 3,841 rule resources);
+- nothing to do: no writes (about 3 seconds; the 3,841 rule resources are read without RDF metadata, because their shape is fixed);
 - missing triples: one all-or-nothing `POST /triples/batch`, then a check that the installed triples equal the assets and `POST /validation/dataset`;
 - stale triples of older assets: one `POST /triples/transaction` that deletes them and adds the missing ones, with the stack's mutation token.
 
@@ -73,7 +73,13 @@ The same command checks or installs against any HealthyData from the host:
 HEALTHYDATA_API_BASE_URL=http://localhost:3011 node packages/semantic-install/src/cli.ts check
 ```
 
-Asset triples are found by their `rdf:type` under `https://synarch.nl/ns/`, plus the skolemized list nodes under `https://synarch.nl/.well-known/genid/`. Model data lives under `SEMANTIC_BASE_IRI` and is never touched.
+Asset triples are found by their `rdf:type` under `https://synarch.nl/ns/` (`VOCABULARY_BASE` of `@webarchi/core`), plus the skolemized list nodes under `https://synarch.nl/.well-known/genid/`. Model data lives under `SEMANTIC_BASE_IRI` and is never touched.
+
+### Readiness
+
+The app-api loads the installed metamodel in the background after start and retries every 5 seconds until it succeeds. `GET /api/health` reports it under `dependencies.metamodel` (`idle`, `loading`, `loaded`, or `failed` with a code) and answers `degraded` until it is loaded; `GET /api/metamodel` answers `503` (`MetamodelLoading` or the failure code) in the meantime and never loads it itself.
+
+The Docker healthcheck only checks that the app-api runs, so a metamodel problem degrades the app-api but does not keep the web service from starting. `pnpm stack:*:up` and `stack:preview:update` then wait up to 2 minutes for the metamodel and report the result (a warning, not a failure), and the smoke suite waits for it in its own step.
 
 ### Smoke stack
 

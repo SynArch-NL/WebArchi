@@ -25,7 +25,7 @@ import {
   type ViewpointDefinition,
 } from '@webarchi/core';
 
-import type { HealthyDataClient, StoredTriple, SubjectGraph } from '../healthydata/client.ts';
+import type { HealthyDataClient, SubjectGraph } from '../healthydata/client.ts';
 import type { MetamodelContract } from './contract.ts';
 
 const RDFS_LABEL = 'http://www.w3.org/2000/01/rdf-schema#label';
@@ -58,14 +58,6 @@ export interface InstalledMetamodel {
 
 function objectsOf(graph: SubjectGraph, predicate: string): string[] {
   return graph.triples.filter((triple) => triple.predicate === predicate).map((t) => t.object);
-}
-
-function bySubject(triples: readonly StoredTriple[]): Map<string, string[]> {
-  const result = new Map<string, string[]>();
-  for (const triple of triples) {
-    result.set(triple.subject, [...(result.get(triple.subject) ?? []), triple.object]);
-  }
-  return result;
 }
 
 function mismatch(message: string): MetamodelError {
@@ -122,22 +114,21 @@ function readValues(
 export async function loadInstalledMetamodel(
   client: HealthyDataClient,
 ): Promise<InstalledMetamodel> {
-  const [classes, ontologies, sources, targets, keys, keyLetters, viewpointGraphs, values] =
-    await Promise.all([
-      client.subjectGraphsOfType(`${OWL}Class`),
-      client.subjectGraphsOfType(`${OWL}Ontology`),
-      client.triplesWithPredicate(amIri('ruleSource')),
-      client.triplesWithPredicate(amIri('ruleTarget')),
-      client.triplesWithPredicate(amIri('relationshipKeys')),
-      client.triplesWithPredicate(amIri('relationshipKey')),
-      client.subjectGraphsOfType(amIri('Viewpoint')),
-      client.subjectGraphsOfType(`${SKOS}Concept`),
-    ]);
+  // One subject search per type, without metadata: the 3,841 rules take under a second this
+  // way, against several seconds per predicate.
+  const [classes, ontologies, rules, keyLetters, viewpointGraphs, values] = await Promise.all([
+    client.subjectGraphsOfType(`${OWL}Class`),
+    client.subjectGraphsOfType(`${OWL}Ontology`),
+    client.subjectGraphsOfType(amIri('RelationshipRule')),
+    client.triplesWithPredicate(amIri('relationshipKey')),
+    client.subjectGraphsOfType(amIri('Viewpoint')),
+    client.subjectGraphsOfType(`${SKOS}Concept`),
+  ]);
 
   const labels = new Map(
     classes.map((graph) => [graph.subject, objectsOf(graph, RDFS_LABEL)[0]] as const),
   );
-  if (labels.size === 0 || keys.length === 0) {
+  if (labels.size === 0 || rules.length === 0) {
     throw new MetamodelError(
       'MetamodelNotInstalled',
       'HealthyData has no ArchiMate metamodel; the semantic installation has not run',
@@ -169,12 +160,18 @@ export async function loadInstalledMetamodel(
   });
 
   // The relationship rules as a matrix table.
-  const ruleSources = bySubject(sources);
-  const ruleTargets = bySubject(targets);
   const table: Partial<Record<MatrixConcept, Partial<Record<MatrixConcept, string>>>> = {};
-  for (const { subject: rule, object: relationKeys } of keys) {
-    const source = matrixConcept(single(ruleSources.get(rule), `source of ${rule}`));
-    const target = matrixConcept(single(ruleTargets.get(rule), `target of ${rule}`));
+  for (const rule of rules) {
+    const source = matrixConcept(
+      single(objectsOf(rule, amIri('ruleSource')), `source of ${rule.subject}`),
+    );
+    const target = matrixConcept(
+      single(objectsOf(rule, amIri('ruleTarget')), `target of ${rule.subject}`),
+    );
+    const relationKeys = single(
+      objectsOf(rule, amIri('relationshipKeys')),
+      `keys of ${rule.subject}`,
+    );
     const row = (table[source] ??= {});
     if (row[target] !== undefined) {
       throw mismatch(`two rules for ${source} -> ${target}`);

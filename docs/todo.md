@@ -23,6 +23,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | 5 | `packages/semantic-install`: Turtle to batch writes with skolemisation, profiles `empty` and `demo`, capability check, installation on the stacks | done | `commit-summary-iteration02-semantic-install.md` |
 | 6 | App-api `GET /api/metamodel` read from OneDB, with `@webarchi/core` in the app-api image; the rule functions take the matrix built from the installed rules (ADR-0003); smoke test | done | `commit-summary-iteration02-metamodel-route.md` |
 | 7 | Iteration close: full smoke suite, preview update, plan update, pull request | done | `commit-summary-iteration02-close.md` |
+| 8 | Pull request review rule in `AGENTS.md`; review of pull request #3 and fixes for all fifteen findings | done | `commit-summary-iteration02-pr-review-rule.md`, `commit-summary-iteration02-review-fixes.md` |
 
 ## Waiting for the user
 

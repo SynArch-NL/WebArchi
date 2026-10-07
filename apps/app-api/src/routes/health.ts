@@ -18,6 +18,7 @@ export const MetamodelStatus = Type.Object({
     Type.Literal('failed'),
   ]),
   durationMs: Type.Optional(Type.Number()),
+  code: Type.Optional(Type.String()),
   detail: Type.Optional(Type.String()),
 });
 

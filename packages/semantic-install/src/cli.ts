@@ -8,29 +8,18 @@
 //   HEALTHYDATA_MUTATION_TOKEN   needed only to replace stale triples of older assets
 //   WEBARCHI_INSTALL_PROFILE     default profile when --profile is not given (default: empty)
 
+import { USAGE, parseCliArguments } from './cli-args.ts';
 import { HealthyDataClient } from './healthydata.ts';
 import { checkCapabilities, installProfile, isCurrent, readInstallationState } from './install.ts';
-import { isInstallProfile } from './triples.ts';
 
-const [command, ...args] = process.argv.slice(2);
-const profileIndex = args.indexOf('--profile');
-const profile =
-  (profileIndex >= 0 ? args[profileIndex + 1] : undefined) ??
-  process.env.WEBARCHI_INSTALL_PROFILE ??
-  'empty';
-const baseUrl = process.env.HEALTHYDATA_API_BASE_URL;
-
-if ((command !== 'install' && command !== 'check') || !isInstallProfile(profile) || !baseUrl) {
-  console.error(
-    'Usage: node packages/semantic-install/src/cli.ts <install|check> [--profile empty|demo]',
-  );
-  console.error('HEALTHYDATA_API_BASE_URL must be set.');
+const parsed = parseCliArguments(process.argv.slice(2), process.env);
+if ('error' in parsed) {
+  console.error(parsed.error);
+  console.error(USAGE);
   process.exit(2);
 }
-
-const client = new HealthyDataClient(baseUrl, {
-  mutationToken: process.env.HEALTHYDATA_MUTATION_TOKEN,
-});
+const { command, profile, baseUrl, mutationToken } = parsed;
+const client = new HealthyDataClient(baseUrl, { mutationToken });
 
 try {
   if (command === 'install') {

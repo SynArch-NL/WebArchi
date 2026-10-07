@@ -11,6 +11,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@webarchi/core": "workspace:*",
     "n3": "^1.26.0"
   },
   "devDependencies": {
@@ -19,7 +20,6 @@
     "@rdfjs/types": "^2.0.1",
     "@types/n3": "^1.26.0",
     "@types/node": "^24.0.0",
-    "@webarchi/core": "workspace:*",
     "shacl-engine": "1.1.2",
     "typescript": "~6.0.2",
     "vitest": "^5.0.0"

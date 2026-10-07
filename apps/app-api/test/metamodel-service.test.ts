@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { InstalledMetamodel } from '../src/metamodel/installed-metamodel.ts';
+import { MetamodelError, type InstalledMetamodel } from '../src/metamodel/installed-metamodel.ts';
 import { createMetamodelService } from '../src/metamodel/service.ts';
 
 const INSTALLED = { contract: {}, matrix: {}, viewpoints: [] } as unknown as InstalledMetamodel;
@@ -75,5 +75,45 @@ describe('createMetamodelService', () => {
     service.stop();
     await vi.advanceTimersByTimeAsync(5000);
     expect(load).toHaveBeenCalledOnce();
+  });
+});
+
+describe('the loaded metamodel and its status', () => {
+  it('returns the metamodel only once it is loaded, without starting a load', async () => {
+    const load = vi.fn(() => Promise.resolve(INSTALLED));
+    const service = createMetamodelService(load);
+
+    expect(service.current()).toBeUndefined();
+    expect(load).not.toHaveBeenCalled();
+    await service.get();
+    expect(service.current()).toBe(INSTALLED);
+  });
+
+  it('keeps the reason code of a failed load', async () => {
+    const service = createMetamodelService(() =>
+      Promise.reject(new MetamodelError('MetamodelMismatch', 'does not fit')),
+    );
+    await expect(service.get()).rejects.toThrow('does not fit');
+    expect(service.status()).toMatchObject({
+      status: 'failed',
+      code: 'MetamodelMismatch',
+      detail: 'does not fit',
+    });
+
+    const unavailable = createMetamodelService(() => Promise.reject(new Error('timeout')));
+    await expect(unavailable.get()).rejects.toThrow('timeout');
+    expect(unavailable.status()).toMatchObject({ code: 'MetamodelUnavailable' });
+  });
+
+  it('is not affected by callbacks that throw', async () => {
+    const service = createMetamodelService(() => Promise.resolve(INSTALLED), {
+      onLoaded: () => {
+        throw new Error('logger failed');
+      },
+    });
+    await expect(service.get()).resolves.toBe(INSTALLED);
+    await expect(service.get()).resolves.toBe(INSTALLED);
+    expect(service.current()).toBe(INSTALLED);
+    expect(service.status().status).toBe('loaded');
   });
 });

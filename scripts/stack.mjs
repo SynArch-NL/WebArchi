@@ -11,6 +11,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { waitForMetamodel } from './lib/app-api-readiness.mjs';
 import {
   CACHE_DIR,
   STACKS,
@@ -73,13 +74,26 @@ function compose(args, env) {
   }
 }
 
-function up() {
+async function up() {
   const state = syncHealthyData();
   compose(['up', '--build', '--detach', '--wait', '--remove-orphans'], composeEnv(state));
   const check = checkStack(stackName);
   console.log(check.message);
   if (!check.ok) {
     throw new Error('HealthyData does not run origin/main');
+  }
+  // The stack runs; report whether the app-api is ready. A metamodel problem leaves the web
+  // service running with a degraded app-api, so it is a warning here, not a failure.
+  const readiness = await waitForMetamodel(stack.appApiUrl);
+  if (readiness.ok) {
+    console.log(
+      `${stackName}: app-api loaded the metamodel (${Math.round(readiness.waitedMs / 1000)} s)`,
+    );
+  } else {
+    console.warn(
+      `${stackName}: app-api has not loaded the metamodel: ${readiness.status}` +
+        (readiness.detail ? ` (${readiness.detail})` : ''),
+    );
   }
 }
 
@@ -96,7 +110,7 @@ try {
   switch (action) {
     case 'up':
     case 'update':
-      up();
+      await up();
       break;
     case 'stop':
       compose(['stop'], composeEnv(readSyncState()));
@@ -116,7 +130,7 @@ try {
     case 'reset':
       requireConfirmation();
       compose(['down', '--volumes', '--remove-orphans'], composeEnv(readSyncState()));
-      up();
+      await up();
       break;
   }
 } catch (error) {

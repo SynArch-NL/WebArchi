@@ -50,14 +50,23 @@ interface StoredTripleResponse {
 }
 
 export class HealthyDataError extends Error {
-  readonly status: number;
+  /** The HTTP status, when HealthyData answered. */
+  readonly status: number | undefined;
   readonly body: unknown;
 
-  constructor(message: string, status: number, body: unknown) {
+  constructor(message: string, status: number | undefined, body: unknown) {
     super(message);
     this.name = 'HealthyDataError';
     this.status = status;
     this.body = body;
+  }
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
   }
 }
 
@@ -79,23 +88,57 @@ export function toTripleInput(quad: Quad): TripleInput {
   };
 }
 
+/**
+ * True for an IRI, false for a literal. The installation always reads with metadata; without the
+ * RDF term type an IRI cannot be told from a string literal, because OneDB stores both as text.
+ */
 function isIri(value: StoredValue): boolean {
-  return value.rdfTermType === undefined ? value.dataType === 'uri' : value.rdfTermType === 'iri';
+  if (value.rdfTermType === undefined) {
+    throw new HealthyDataError(
+      'HealthyData returned a triple without its RDF term type; the installation cannot compare it',
+      undefined,
+      value,
+    );
+  }
+  return value.rdfTermType === 'iri';
 }
 
 function storedKey(value: StoredValue): string {
   if (isIri(value)) {
     return `<${String(value.rawValue)}>`;
   }
-  return `${JSON.stringify(String(value.rawValue))}^^${value.rdfDatatype ?? `xsd:${value.dataType}`}`;
+  // A literal without a datatype is an xsd:string (RDF 1.1).
+  return `${JSON.stringify(String(value.rawValue))}^^${value.rdfDatatype ?? 'xsd:string'}`;
 }
 
-function toStoredTriple(triple: StoredTripleResponse): StoredTriple {
+/**
+ * The RDF term type of an object, for subjects whose shape is known in advance. Reading without
+ * metadata is many times faster; subjects and predicates are always IRIs.
+ */
+export type ObjectKind = (
+  predicate: string,
+) => { readonly termType: 'iri' } | { readonly termType: 'literal'; readonly datatype: string };
+
+function toStoredTriple(triple: StoredTripleResponse, objectKind?: ObjectKind): StoredTriple {
+  const subject = String(triple.subject.rawValue);
+  const predicate = String(triple.predicate.rawValue);
+  const object = String(triple.object.rawValue);
+  if (objectKind === undefined) {
+    return {
+      tripleId: triple.tripleId,
+      subject,
+      objectIri: isIri(triple.object) ? object : undefined,
+      key: `${storedKey(triple.subject)} ${storedKey(triple.predicate)} ${storedKey(triple.object)}`,
+    };
+  }
+  const kind = objectKind(predicate);
   return {
     tripleId: triple.tripleId,
-    subject: String(triple.subject.rawValue),
-    objectIri: isIri(triple.object) ? String(triple.object.rawValue) : undefined,
-    key: `${storedKey(triple.subject)} ${storedKey(triple.predicate)} ${storedKey(triple.object)}`,
+    subject,
+    objectIri: kind.termType === 'iri' ? object : undefined,
+    key: `<${subject}> <${predicate}> ${
+      kind.termType === 'iri' ? `<${object}>` : `${JSON.stringify(object)}^^${kind.datatype}`
+    }`,
   };
 }
 
@@ -138,16 +181,28 @@ export class HealthyDataClient {
       signal: AbortSignal.timeout(this.#timeoutMs),
     });
     const text = await response.text();
-    const parsed: unknown = text === '' ? undefined : JSON.parse(text);
+    // Check the status before parsing: error pages of proxies are not JSON.
     if (!response.ok) {
+      const parsed = parseJson(text);
       const message =
         typeof parsed === 'object' && parsed !== null && 'message' in parsed
           ? JSON.stringify(parsed.message)
           : text.slice(0, 500);
       throw new HealthyDataError(
-        `${method} ${path} answered HTTP ${response.status}: ${message}`,
+        `${method} ${path.split('?')[0] ?? path} answered HTTP ${response.status}: ${message}`,
         response.status,
-        parsed,
+        parsed ?? text,
+      );
+    }
+    if (text === '') {
+      return undefined as T;
+    }
+    const parsed = parseJson(text);
+    if (parsed === undefined) {
+      throw new HealthyDataError(
+        `${method} ${path.split('?')[0] ?? path} answered HTTP ${response.status} without JSON`,
+        response.status,
+        text,
       );
     }
     return parsed as T;
@@ -157,8 +212,11 @@ export class HealthyDataClient {
     return this.#request('GET', '/validation/capabilities');
   }
 
-  /** All triples of the subjects that have the given `rdf:type`. */
-  async triplesOfSubjectsOfType(type: string): Promise<StoredTriple[]> {
+  /**
+   * All triples of the subjects that have the given `rdf:type`. With `objectKind`, HealthyData
+   * returns no metadata and the object kinds come from `objectKind` instead.
+   */
+  async triplesOfSubjectsOfType(type: string, objectKind?: ObjectKind): Promise<StoredTriple[]> {
     const result: StoredTriple[] = [];
     let cursor: string | undefined;
     do {
@@ -173,11 +231,11 @@ export class HealthyDataClient {
           },
         ],
         limit: PAGE_SIZE,
-        includeMetadata: true,
+        includeMetadata: objectKind === undefined,
         ...(cursor === undefined ? {} : { cursor }),
       });
       for (const item of page.items) {
-        result.push(...item.triples.map(toStoredTriple));
+        result.push(...item.triples.map((triple) => toStoredTriple(triple, objectKind)));
       }
       cursor = page.nextCursor;
     } while (cursor !== undefined);
@@ -200,7 +258,7 @@ export class HealthyDataClient {
         'GET',
         `/triples?${query.toString()}`,
       );
-      result.push(...page.items.map(toStoredTriple));
+      result.push(...page.items.map((triple) => toStoredTriple(triple)));
       cursor = page.nextCursor;
     } while (cursor !== undefined);
     return result;

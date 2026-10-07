@@ -19,10 +19,12 @@ export const STACKS = {
   preview: {
     project: 'webarchi-preview',
     composeFile: join(REPO_ROOT, 'infra', 'docker', 'docker-compose.preview.yml'),
+    appApiUrl: 'http://localhost:3200',
   },
   test: {
     project: 'webarchi-smoke',
     composeFile: join(REPO_ROOT, 'infra', 'docker', 'docker-compose.test.yml'),
+    appApiUrl: 'http://localhost:3201',
   },
 };
 

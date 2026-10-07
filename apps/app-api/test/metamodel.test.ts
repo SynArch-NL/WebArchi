@@ -13,46 +13,80 @@ import { profileTriples } from '@webarchi/semantic-install';
 import type { AppInstance } from '../src/app-instance.ts';
 import { buildApp } from '../src/app.ts';
 import { HealthyDataError, type HealthyDataClient } from '../src/healthydata/client.ts';
-import { loadInstalledMetamodel } from '../src/metamodel/installed-metamodel.ts';
-import { createMetamodelService } from '../src/metamodel/service.ts';
+import { MetamodelError, loadInstalledMetamodel } from '../src/metamodel/installed-metamodel.ts';
+import { createMetamodelService, type MetamodelService } from '../src/metamodel/service.ts';
 import { fakeHealthyData, type QuadLike } from './fake-healthydata.ts';
 
 const AM = 'https://synarch.nl/ns/archimate#';
+const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
 const ASSETS: readonly QuadLike[] = profileTriples('empty');
 
-async function appWith(healthyData: HealthyDataClient): Promise<AppInstance> {
-  const app = await buildApp({
-    config: { logLevel: 'silent', revision: 'test-revision' },
-    healthyData,
-    metamodel: createMetamodelService(() => loadInstalledMetamodel(healthyData)),
-  });
-  await app.ready();
+/** The assets without the triples that match, plus extra triples. */
+function variant(
+  remove: (quad: QuadLike) => boolean,
+  extra: readonly [string, string, string][] = [],
+): QuadLike[] {
+  return [
+    ...ASSETS.filter((quad) => !remove(quad)),
+    ...extra.map(([subject, predicate, object]) => ({
+      subject: { value: subject },
+      predicate: { value: predicate },
+      object: { value: object },
+    })),
+  ];
+}
+
+// One Fastify instance per file (docs/testing.md); each test puts its own metamodel service
+// behind it.
+let service: MetamodelService = createMetamodelService(() =>
+  Promise.reject(new Error('no service for this test')),
+);
+let app: AppInstance | undefined;
+
+function appUnderTest(): AppInstance {
+  if (app === undefined) {
+    throw new Error('The app was not built; see the beforeAll failure.');
+  }
   return app;
 }
 
+function useHealthyData(healthyData: HealthyDataClient): MetamodelService {
+  service = createMetamodelService(() => loadInstalledMetamodel(healthyData));
+  return service;
+}
+
+beforeAll(async () => {
+  app = await buildApp({
+    config: { logLevel: 'silent', revision: 'test-revision' },
+    healthyData: fakeHealthyData(),
+    metamodel: {
+      get: () => service.get(),
+      current: () => service.current(),
+      status: () => service.status(),
+      start: () => {
+        service.start();
+      },
+      stop: () => {
+        service.stop();
+      },
+    },
+  });
+  await app.ready();
+}, 30_000);
+
+afterAll(async () => {
+  await app?.close();
+});
+
 describe('GET /api/metamodel with the installed assets', () => {
   const healthyData = fakeHealthyData(ASSETS);
-  let app: AppInstance | undefined;
-  const appUnderTest = () => {
-    if (app === undefined) {
-      throw new Error('The app was not built; see the beforeAll failure.');
-    }
-    return app;
-  };
-
-  beforeAll(async () => {
-    app = await appWith(healthyData);
-  }, 30_000);
-
-  afterAll(async () => {
-    await app?.close();
-  });
 
   it('returns the concept types in Archi’s order with their installed labels', async () => {
+    useHealthyData(healthyData);
+    await service.get();
     const response = await appUnderTest().inject({ method: 'GET', url: '/api/metamodel' });
 
     expect(response.statusCode).toBe(200);
-    expect(response.headers['server-timing']).toMatch(/^metamodel;dur=/);
     const body = response.json<{
       conceptTypes: { id: string; iri: string; label: string; kind: string; category?: string }[];
       elementCategories: { id: string }[];
@@ -82,6 +116,8 @@ describe('GET /api/metamodel with the installed assets', () => {
   });
 
   it('returns the relationship rules of the matrix', async () => {
+    useHealthyData(healthyData);
+    await service.get();
     const response = await appUnderTest().inject({ method: 'GET', url: '/api/metamodel' });
     const rules = response.json<{ relationshipRules: Record<string, Record<string, string>> }>()
       .relationshipRules;
@@ -101,6 +137,8 @@ describe('GET /api/metamodel with the installed assets', () => {
   });
 
   it('returns the viewpoints sorted by label and the value lists', async () => {
+    useHealthyData(healthyData);
+    await service.get();
     const response = await appUnderTest().inject({ method: 'GET', url: '/api/metamodel' });
     const body = response.json<{
       viewpoints: { id: string; label: string; allowedConceptTypes: string[] }[];
@@ -131,7 +169,9 @@ describe('GET /api/metamodel with the installed assets', () => {
     ]);
   });
 
-  it('reads OneDB once and serves later requests from the cache', async () => {
+  it('serves the loaded metamodel without reading OneDB again', async () => {
+    useHealthyData(healthyData);
+    await service.get();
     const before = healthyData.reads();
     await appUnderTest().inject({ method: 'GET', url: '/api/metamodel' });
     await appUnderTest().inject({ method: 'GET', url: '/api/metamodel' });
@@ -147,69 +187,174 @@ describe('GET /api/metamodel with the installed assets', () => {
   });
 });
 
-describe('GET /api/metamodel without a usable metamodel', () => {
+describe('GET /api/metamodel without a loaded metamodel', () => {
+  it('answers 503 MetamodelLoading and never loads it itself', async () => {
+    const healthyData = fakeHealthyData(ASSETS);
+    useHealthyData(healthyData);
+
+    const response = await appUnderTest().inject({ method: 'GET', url: '/api/metamodel' });
+    expect(response.statusCode).toBe(503);
+    expect(response.headers['retry-after']).toBe('5');
+    expect(response.json()).toMatchObject({
+      statusCode: 503,
+      code: 'MetamodelLoading',
+      method: 'GET',
+      path: '/api/metamodel',
+    });
+    expect(healthyData.reads()).toBe(0);
+  });
+
   it('answers 503 MetamodelNotInstalled when the assets are missing', async () => {
-    const app = await appWith(fakeHealthyData([]));
-    try {
-      const response = await app.inject({ method: 'GET', url: '/api/metamodel' });
-      expect(response.statusCode).toBe(503);
-      expect(response.json()).toMatchObject({
-        statusCode: 503,
-        code: 'MetamodelNotInstalled',
-        method: 'GET',
-        path: '/api/metamodel',
-      });
-    } finally {
-      await app.close();
-    }
-  }, 30_000);
+    await expect(useHealthyData(fakeHealthyData([])).get()).rejects.toThrow();
+    const response = await appUnderTest().inject({ method: 'GET', url: '/api/metamodel' });
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({ code: 'MetamodelNotInstalled' });
+  });
 
-  it('answers 503 MetamodelMismatch when a rule names an unknown concept', async () => {
-    const unknown = (value: string) =>
-      value === `${AM}BusinessRole` ? `${AM}BusinessPerson` : value;
-    const quads = ASSETS.map((quad) =>
-      quad.predicate.value === `${AM}ruleTarget`
-        ? {
-            subject: quad.subject,
-            predicate: quad.predicate,
-            object: { value: unknown(quad.object.value) },
-          }
-        : quad,
+  it('answers 503 MetamodelMismatch when the installed metamodel does not fit', async () => {
+    const quads = variant(
+      () => false,
+      [
+        [`${AM}RelationshipRule-BusinessActor-BusinessPerson`, RDF_TYPE, `${AM}RelationshipRule`],
+        [
+          `${AM}RelationshipRule-BusinessActor-BusinessPerson`,
+          `${AM}ruleSource`,
+          `${AM}BusinessActor`,
+        ],
+        [
+          `${AM}RelationshipRule-BusinessActor-BusinessPerson`,
+          `${AM}ruleTarget`,
+          `${AM}BusinessPerson`,
+        ],
+        [`${AM}RelationshipRule-BusinessActor-BusinessPerson`, `${AM}relationshipKeys`, 'o'],
+      ],
     );
-    const app = await appWith(fakeHealthyData(quads));
-    try {
-      const response = await app.inject({ method: 'GET', url: '/api/metamodel' });
-      expect(response.statusCode).toBe(503);
-      expect(response.json()).toMatchObject({ code: 'MetamodelMismatch' });
-      expect(response.json<{ message: string }>().message).toContain('BusinessPerson');
-    } finally {
-      await app.close();
-    }
-  }, 30_000);
+    await expect(useHealthyData(fakeHealthyData(quads)).get()).rejects.toThrow();
+    const response = await appUnderTest().inject({ method: 'GET', url: '/api/metamodel' });
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({ code: 'MetamodelMismatch' });
+  });
 
-  it('answers 503 when HealthyData fails, and tries again on the next request', async () => {
+  it('answers 503 MetamodelUnavailable after a HealthyData error, and 200 after a later load', async () => {
     const working = fakeHealthyData(ASSETS);
     let failing = true;
     const healthyData: HealthyDataClient = {
       ...working,
-      triplesWithPredicate: (predicate) =>
+      subjectGraphsOfType: (type) =>
         failing
-          ? Promise.reject(new HealthyDataError('HealthyData triples answered HTTP 500', 500))
-          : working.triplesWithPredicate(predicate),
+          ? Promise.reject(new HealthyDataError('HealthyData answered HTTP 500', 500))
+          : working.subjectGraphsOfType(type),
     };
-    const app = await appWith(healthyData);
-    try {
-      const first = await app.inject({ method: 'GET', url: '/api/metamodel' });
-      expect(first.statusCode).toBe(503);
-      expect(first.json()).toMatchObject({ code: 'MetamodelUnavailable' });
+    const loader = useHealthyData(healthyData);
+    await expect(loader.get()).rejects.toThrow('HTTP 500');
 
-      failing = false;
-      const second = await app.inject({ method: 'GET', url: '/api/metamodel' });
-      expect(second.statusCode).toBe(200);
-    } finally {
-      await app.close();
-    }
-  }, 30_000);
+    const first = await appUnderTest().inject({ method: 'GET', url: '/api/metamodel' });
+    expect(first.statusCode).toBe(503);
+    expect(first.json()).toMatchObject({ code: 'MetamodelUnavailable' });
+
+    failing = false;
+    await loader.get();
+    const second = await appUnderTest().inject({ method: 'GET', url: '/api/metamodel' });
+    expect(second.statusCode).toBe(200);
+  });
+});
+
+/** Expects the load to fail with MetamodelMismatch and a message that contains `text`. */
+async function expectMismatch(loading: Promise<unknown>, text: string): Promise<void> {
+  const error: unknown = await loading.then(
+    () => undefined,
+    (caught: unknown) => caught,
+  );
+  expect(error).toBeInstanceOf(MetamodelError);
+  expect(error).toMatchObject({ code: 'MetamodelMismatch' });
+  expect(error instanceof Error ? error.message : '').toContain(text);
+}
+
+describe('loadInstalledMetamodel rejects a metamodel that does not fit', () => {
+  const load = (quads: readonly QuadLike[]) => loadInstalledMetamodel(fakeHealthyData(quads));
+  const rule = `${AM}RelationshipRule-BusinessActor-BusinessRole`;
+  const second = `${AM}RelationshipRule-BusinessActor-BusinessRole-2`;
+
+  it('without a concept class', async () => {
+    await expectMismatch(
+      load(variant((quad) => quad.subject.value === `${AM}Node`)),
+      'concept class https://synarch.nl/ns/archimate#Node is missing',
+    );
+  });
+
+  it('without the key letter of a relationship class', async () => {
+    await expectMismatch(
+      load(
+        variant(
+          (quad) =>
+            quad.subject.value === `${AM}ServingRelationship` &&
+            quad.predicate.value === `${AM}relationshipKey`,
+        ),
+      ),
+      'has no key letter',
+    );
+  });
+
+  it('with two key letters for one relationship class', async () => {
+    await expectMismatch(
+      load(variant(() => false, [[`${AM}ServingRelationship`, `${AM}relationshipKey`, 'x']])),
+      'more than one key letter',
+    );
+  });
+
+  it('with two rules for the same pair', async () => {
+    await expectMismatch(
+      load(
+        variant(
+          () => false,
+          [
+            [second, RDF_TYPE, `${AM}RelationshipRule`],
+            [second, `${AM}ruleSource`, `${AM}BusinessActor`],
+            [second, `${AM}ruleTarget`, `${AM}BusinessRole`],
+            [second, `${AM}relationshipKeys`, 'o'],
+          ],
+        ),
+      ),
+      'two rules for BusinessActor -> BusinessRole',
+    );
+  });
+
+  it('with a rule without its keys', async () => {
+    await expectMismatch(
+      load(
+        variant(
+          (quad) => quad.subject.value === rule && quad.predicate.value === `${AM}relationshipKeys`,
+        ),
+      ),
+      `keys of ${rule}`,
+    );
+  });
+
+  it('with a value missing from a value list', async () => {
+    await expectMismatch(
+      load(variant((quad) => quad.subject.value === `${AM}AccessType-read`)),
+      'AccessTypes has 3 values, expected 4',
+    );
+  });
+
+  it('with a viewpoint that allows an unknown concept', async () => {
+    await expectMismatch(
+      load(
+        variant(
+          () => false,
+          [[`${AM}Viewpoint-organization`, `${AM}allowedConcept`, `${AM}Person`]],
+        ),
+      ),
+      'allows unknown concept',
+    );
+  });
+
+  it('with a key letter on an unknown relationship class', async () => {
+    await expectMismatch(
+      load(variant(() => false, [[`${AM}FriendshipRelationship`, `${AM}relationshipKey`, 'y']])),
+      'unknown relationship class',
+    );
+  });
 });
 
 /** A concept type for a matrix concept; any relationship type stands for `Relationship`. */

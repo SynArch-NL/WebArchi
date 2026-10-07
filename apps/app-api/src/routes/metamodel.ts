@@ -1,16 +1,17 @@
 import type { AppInstance } from '../app-instance.ts';
 import { ErrorResponse, errorBody } from '../errors.ts';
 import { MetamodelResponse } from '../metamodel/contract.ts';
-import { MetamodelError } from '../metamodel/installed-metamodel.ts';
 import type { MetamodelService } from '../metamodel/service.ts';
 
 export interface MetamodelRouteDependencies {
-  readonly metamodel: MetamodelService;
+  readonly metamodel: Pick<MetamodelService, 'current' | 'status'>;
 }
 
 /**
- * The installed metamodel. It is read from OneDB once and cached, so the route does no heavy
- * work per request; `503` means the metamodel is missing or does not fit this app-api.
+ * The installed metamodel from the cache that the app-api loads in the background after start.
+ * The route never loads it itself (GET routes do no heavy work): while the metamodel is not
+ * loaded it answers `503` with `MetamodelLoading`, or with the reason of the last failed load
+ * (`MetamodelNotInstalled`, `MetamodelMismatch`, `MetamodelUnavailable`).
  */
 export function registerMetamodelRoute(app: AppInstance, deps: MetamodelRouteDependencies): void {
   app.get(
@@ -23,27 +24,25 @@ export function registerMetamodelRoute(app: AppInstance, deps: MetamodelRouteDep
       },
     },
     async (request, reply) => {
-      const started = performance.now();
-      try {
-        const { contract } = await deps.metamodel.get();
-        void reply.header(
-          'server-timing',
-          `metamodel;dur=${Math.round((performance.now() - started) * 10) / 10}`,
-        );
-        return contract;
-      } catch (error: unknown) {
-        request.log.error({ err: error }, 'metamodel unavailable');
-        return reply
-          .code(503)
-          .send(
-            errorBody(
-              request,
-              503,
-              error instanceof Error ? error.message : 'The metamodel is unavailable',
-              error instanceof MetamodelError ? error.code : 'MetamodelUnavailable',
-            ),
-          );
+      const installed = deps.metamodel.current();
+      if (installed !== undefined) {
+        return installed.contract;
       }
+      const status = deps.metamodel.status();
+      const failed = status.status === 'failed';
+      return reply
+        .code(503)
+        .header('retry-after', '5')
+        .send(
+          errorBody(
+            request,
+            503,
+            failed
+              ? (status.detail ?? 'The metamodel could not be loaded')
+              : 'The metamodel is still loading',
+            failed ? (status.code ?? 'MetamodelUnavailable') : 'MetamodelLoading',
+          ),
+        );
     },
   );
 }

@@ -8,6 +8,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { waitForMetamodel } from '../../scripts/lib/app-api-readiness.mjs';
 import { REPO_ROOT, checkStack } from '../../scripts/lib/healthydata.mjs';
 
 const WEB_URL = process.env.WEBARCHI_SMOKE_WEB_URL ?? 'http://localhost:5274';
@@ -124,6 +125,15 @@ await step('the dataset conforms to the shapes', async () => {
   );
 });
 
+await step('app-api has loaded the installed metamodel', async () => {
+  const readiness = await waitForMetamodel(APP_API_URL, { timeoutMs: 120_000 });
+  assert(
+    readiness.ok,
+    `metamodel status ${readiness.status}${readiness.detail ? ` (${readiness.detail})` : ''}`,
+  );
+  return `after ${Math.round(readiness.waitedMs / 1000)} s`;
+});
+
 await step('app-api reports HealthyData as up', async () => {
   const { response, json } = await getJson(`${APP_API_URL}/api/health`);
   assert(json.status === 'ok', `app-api status is ${json.status}`);
@@ -140,7 +150,8 @@ await step('app-api publishes its OpenAPI contract', async () => {
 });
 
 await step('app-api serves the installed metamodel', async () => {
-  const { response, json } = await getJson(`${APP_API_URL}/api/metamodel`);
+  const started = performance.now();
+  const { json } = await getJson(`${APP_API_URL}/api/metamodel`);
   assert(
     json.conceptTypes?.length === 72,
     `expected 72 concept types, got ${json.conceptTypes?.length}`,
@@ -148,7 +159,7 @@ await step('app-api serves the installed metamodel', async () => {
   assert(json.viewpoints?.length === 25, `expected 25 viewpoints, got ${json.viewpoints?.length}`);
   const keys = json.relationshipRules?.BusinessActor?.BusinessRole;
   assert(keys === 'fiotv', `unexpected rule BusinessActor -> BusinessRole: ${keys}`);
-  return `${json.conceptTypes.length} concept types, ${response.headers.get('server-timing')}`;
+  return `${json.conceptTypes.length} concept types in ${Math.round(performance.now() - started)} ms`;
 });
 
 await step('web serves the application shell', async () => {
