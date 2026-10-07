@@ -3,8 +3,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AppInstance } from '../src/app-instance.ts';
 import { buildApp } from '../src/app.ts';
 import type { HealthyDataProbe } from '../src/healthydata/client.ts';
+import { createMetamodelService, type MetamodelStatus } from '../src/metamodel/service.ts';
+import { fakeHealthyData } from './fake-healthydata.ts';
 
 let probe: HealthyDataProbe = { status: 'up', durationMs: 1 };
+let metamodel: MetamodelStatus = { status: 'loaded', durationMs: 4 };
 let app: AppInstance | undefined;
 
 function appUnderTest(): AppInstance {
@@ -19,7 +22,11 @@ function appUnderTest(): AppInstance {
 beforeAll(async () => {
   app = await buildApp({
     config: { logLevel: 'silent', revision: 'test-revision' },
-    healthyData: { probeHealth: () => Promise.resolve(probe) },
+    healthyData: { ...fakeHealthyData(), probeHealth: () => Promise.resolve(probe) },
+    metamodel: {
+      ...createMetamodelService(() => Promise.reject(new Error('unused'))),
+      status: () => metamodel,
+    },
   });
   await app.ready();
 }, 30_000);
@@ -41,8 +48,25 @@ describe('GET /api/health', () => {
       status: 'ok',
       service: 'webarchi-app-api',
       revision: 'test-revision',
-      dependencies: { healthyData: { status: 'up', durationMs: 3.2 } },
+      dependencies: {
+        healthyData: { status: 'up', durationMs: 3.2 },
+        metamodel: { status: 'loaded', durationMs: 4 },
+      },
     });
+  });
+
+  it('reports degraded while the metamodel is not loaded', async () => {
+    probe = { status: 'up', durationMs: 1 };
+    metamodel = { status: 'failed', durationMs: 2, detail: 'HealthyData answered HTTP 500' };
+
+    const response = await appUnderTest().inject({ method: 'GET', url: '/api/health' });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({
+      status: 'degraded',
+      dependencies: { metamodel: { status: 'failed', detail: 'HealthyData answered HTTP 500' } },
+    });
+    metamodel = { status: 'loaded', durationMs: 4 };
   });
 
   it('stays 200 but reports degraded when HealthyData is down', async () => {
@@ -59,12 +83,12 @@ describe('GET /api/health', () => {
 });
 
 describe('GET /api/docs/openapi.json', () => {
-  it('publishes the health contract without listing itself', async () => {
+  it('publishes the route contracts without listing itself', async () => {
     const response = await appUnderTest().inject({ method: 'GET', url: '/api/docs/openapi.json' });
     const document = response.json<{ openapi: string; paths: Record<string, unknown> }>();
 
     expect(response.statusCode).toBe(200);
     expect(document.openapi).toBe('3.1.0');
-    expect(Object.keys(document.paths)).toEqual(['/api/health']);
+    expect(Object.keys(document.paths)).toEqual(['/api/health', '/api/metamodel']);
   });
 });

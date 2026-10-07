@@ -127,6 +127,7 @@ Visual comparison with Archi exports: pixel diffs differ because of font renderi
 
 - **pnpm workspaces:** the strict `node_modules` prevents phantom dependencies and so strengthens the package boundaries. pnpm is fast on Windows, and the version is pinned through the `packageManager` field. npm workspaces is simpler and an acceptable alternative, but enforces boundaries less.
 - **TypeScript project references** (`tsc -b`) for incremental type checks. Only add Turborepo when tasks become noticeably slow.
+- **No build step for Node code:** Node 24 runs the TypeScript sources of the app-api, the semantic installation, and the workspace packages directly (type stripping). The code therefore uses erasable syntax only (`erasableSyntaxOnly`) and `.ts` import extensions; `pnpm typecheck` does the type checking. The workspace packages export their TypeScript sources, so the app-api, the web app (through Vite), and the tests share one source without a package build. Only the web app is bundled.
 - Pin versions through `.nvmrc`/`engines` and `packageManager`; `.gitattributes` with `eol=lf`; Renovate for dependency updates.
 - **ADRs** in `docs/adr/` (light MADR format) for the decisions listed in the development agreements §12; a fixed format keeps them traceable. The ADR index in `docs/adr/README.md` shows which are decided.
 

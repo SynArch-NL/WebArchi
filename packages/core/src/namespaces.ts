@@ -14,3 +14,13 @@ export const PURL_ARCHIMATE_NAMESPACE = 'https://purl.org/archimate#';
 
 /** The default base of instance IRIs; each installation can configure its own. */
 export const DEFAULT_SEMANTIC_BASE_IRI = 'https://synarch.nl/id/';
+
+/** The IRI of a term of the `am:` vocabulary, for example `am:BusinessActor`. */
+export function amIri(name: string): string {
+  return AM_NAMESPACE + name;
+}
+
+/** The local name of an `am:` IRI, or `undefined` for IRIs outside the vocabulary. */
+export function amName(iri: string): string | undefined {
+  return iri.startsWith(AM_NAMESPACE) ? iri.slice(AM_NAMESPACE.length) : undefined;
+}

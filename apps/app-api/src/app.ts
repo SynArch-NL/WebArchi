@@ -5,11 +5,14 @@ import Fastify from 'fastify';
 import type { AppInstance } from './app-instance.ts';
 import type { AppConfig } from './config.ts';
 import type { HealthyDataClient } from './healthydata/client.ts';
+import type { MetamodelService } from './metamodel/service.ts';
 import { registerHealthRoute } from './routes/health.ts';
+import { registerMetamodelRoute } from './routes/metamodel.ts';
 
 export interface AppDependencies {
   readonly config: Pick<AppConfig, 'logLevel' | 'revision'>;
   readonly healthyData: HealthyDataClient;
+  readonly metamodel: MetamodelService;
 }
 
 export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
@@ -28,7 +31,15 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     },
   });
 
-  registerHealthRoute(app, { revision: deps.config.revision, healthyData: deps.healthyData });
+  registerHealthRoute(app, {
+    revision: deps.config.revision,
+    healthyData: deps.healthyData,
+    metamodel: deps.metamodel,
+  });
+  registerMetamodelRoute(app, { metamodel: deps.metamodel });
+  app.addHook('onClose', () => {
+    deps.metamodel.stop();
+  });
 
   app.get('/api/docs/openapi.json', { schema: { hide: true } }, () => app.swagger());
 

@@ -14,6 +14,7 @@ import {
   getValidRelationshipTypes,
   getValidRelationships,
   hasDirectRelationship,
+  RelationshipsMatrix,
   isValidRelationship,
   isValidRelationshipStart,
   relationshipsMatrix,
@@ -349,6 +350,51 @@ describe('junction rules', () => {
         relationshipsMatrix.isValidRelationshipStart('BusinessActor', type),
       );
     }
+  });
+});
+
+describe('rules with another relationship matrix', () => {
+  // The app-api passes the matrix of the rules installed in OneDB (ADR-0003).
+  const servingOnly = new RelationshipsMatrix(
+    { BusinessActor: { BusinessRole: 'v' }, Junction: { BusinessRole: 'v' } },
+    { v: 'ServingRelationship' },
+  );
+
+  it('uses the given matrix instead of the generated one', () => {
+    const model = new TestModel();
+    const actor = model.concept('BusinessActor');
+    const role = model.concept('BusinessRole');
+    expect(isValidRelationship(model.graph, actor, role, 'ServingRelationship', servingOnly)).toBe(
+      true,
+    );
+    expect(
+      isValidRelationship(model.graph, actor, role, 'AssignmentRelationship', servingOnly),
+    ).toBe(false);
+    expect(getValidRelationships(model.graph, actor, role, servingOnly)).toEqual([
+      'ServingRelationship',
+    ]);
+    expect(getValidRelationshipTypes('BusinessActor', 'BusinessRole', servingOnly)).toEqual([
+      'ServingRelationship',
+    ]);
+    expect(isValidRelationshipStart(model.graph, role, 'ServingRelationship', servingOnly)).toBe(
+      false,
+    );
+  });
+
+  it('applies the junction rules with the given matrix', () => {
+    const model = new TestModel();
+    const junction = model.concept('Junction');
+    model.connect('ServingRelationship', model.concept('BusinessObject'), junction);
+    // BusinessObject -> BusinessRole is not in this matrix, so the junction cannot lead there.
+    expect(
+      isValidRelationship(
+        model.graph,
+        junction,
+        model.concept('BusinessRole'),
+        'ServingRelationship',
+        servingOnly,
+      ),
+    ).toBe(false);
   });
 });
 

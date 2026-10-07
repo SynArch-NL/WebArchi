@@ -12,6 +12,8 @@
 // - getValidRelationships has two functions: getValidRelationshipTypes for concept types and
 //   getValidRelationships for concepts in a graph.
 // - sortConceptTypes always sorts by the order of ELEMENT_TYPES followed by RELATIONSHIP_TYPES.
+// - The rules take the relationship matrix as an optional last argument, so that the app-api can
+//   pass the matrix of the rules installed in OneDB (ADR-0003); the default is the generated one.
 
 import {
   ELEMENT_TYPES,
@@ -20,7 +22,7 @@ import {
   type RelationshipType,
 } from './generated/metamodel.ts';
 import { isRelationshipType } from './metamodel.ts';
-import { relationshipsMatrix } from './relationships-matrix.ts';
+import { relationshipsMatrix, type RelationshipsMatrix } from './relationships-matrix.ts';
 
 /** A concept (element or relationship) as the rules see it. */
 export interface ConceptRef {
@@ -141,12 +143,13 @@ export function isValidRelationshipStart(
   graph: RelationshipGraph,
   source: ConceptRef,
   relationshipType: RelationshipType,
+  matrix: RelationshipsMatrix = relationshipsMatrix,
 ): boolean {
   // All relationships of a junction must have the same type.
   if (source.type === 'Junction' && !hasOnlyRelationshipsOfType(graph, source, relationshipType)) {
     return false;
   }
-  return relationshipsMatrix.isValidRelationshipStart(source.type, relationshipType);
+  return matrix.isValidRelationshipStart(source.type, relationshipType);
 }
 
 /** True if a relationship of `relationshipType` is allowed from `source` to `target`. */
@@ -155,6 +158,7 @@ export function isValidRelationship(
   source: ConceptRef,
   target: ConceptRef,
   relationshipType: RelationshipType,
+  matrix: RelationshipsMatrix = relationshipsMatrix,
 ): boolean {
   if (hasDirectRelationship(graph, source, target)) {
     return false;
@@ -164,13 +168,7 @@ export function isValidRelationship(
     // Every concept that leads into the junction must be able to have this relationship to the
     // target.
     for (const relationship of graph.incoming(source.id)) {
-      if (
-        !relationshipsMatrix.isValidRelationship(
-          relationship.source.type,
-          target.type,
-          relationshipType,
-        )
-      ) {
+      if (!matrix.isValidRelationship(relationship.source.type, target.type, relationshipType)) {
         return false;
       }
     }
@@ -185,13 +183,7 @@ export function isValidRelationship(
   ) {
     // The source must be able to have this relationship to every concept the junction leads to.
     for (const relationship of graph.outgoing(target.id)) {
-      if (
-        !relationshipsMatrix.isValidRelationship(
-          source.type,
-          relationship.target.type,
-          relationshipType,
-        )
-      ) {
+      if (!matrix.isValidRelationship(source.type, relationship.target.type, relationshipType)) {
         return false;
       }
     }
@@ -200,7 +192,7 @@ export function isValidRelationship(
     }
   }
 
-  return relationshipsMatrix.isValidRelationship(source.type, target.type, relationshipType);
+  return matrix.isValidRelationship(source.type, target.type, relationshipType);
 }
 
 /** The relationship types allowed from `source` to `target`, in Archi's order. */
@@ -208,17 +200,21 @@ export function getValidRelationships(
   graph: RelationshipGraph,
   source: ConceptRef,
   target: ConceptRef,
+  matrix: RelationshipsMatrix = relationshipsMatrix,
 ): RelationshipType[] {
-  return RELATIONSHIP_TYPES.filter((type) => isValidRelationship(graph, source, target, type));
+  return RELATIONSHIP_TYPES.filter((type) =>
+    isValidRelationship(graph, source, target, type, matrix),
+  );
 }
 
 /** The relationship types the matrix allows from `sourceType` to `targetType`, in Archi's order. */
 export function getValidRelationshipTypes(
   sourceType: ConceptType,
   targetType: ConceptType,
+  matrix: RelationshipsMatrix = relationshipsMatrix,
 ): RelationshipType[] {
   return RELATIONSHIP_TYPES.filter((type) =>
-    relationshipsMatrix.isValidRelationship(sourceType, targetType, type),
+    matrix.isValidRelationship(sourceType, targetType, type),
   );
 }
 

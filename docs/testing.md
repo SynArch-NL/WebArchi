@@ -56,7 +56,7 @@ Each stack consists of six services:
 - `healthydata-schema`: applies the OneDB schema of HealthyData `main` on every start;
 - `healthydata-api`;
 - `semantic-install`: installs the semantic assets of `packages/semantic-install` (profile `empty`) on every start, before the app-api starts; see below;
-- `app-api`;
+- `app-api`: healthy once it has loaded the installed metamodel (`GET /api/health` reports `dependencies.metamodel`);
 - `web`: nginx with the production build and an `/api` proxy.
 
 ### Semantic installation

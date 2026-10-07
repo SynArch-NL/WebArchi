@@ -1,21 +1,23 @@
 # WebArchi app-api. Build context: repository root.
-FROM node:24-bookworm-slim AS build
+# Node runs the TypeScript sources of the app-api and its workspace packages directly (type
+# stripping); type checking happens in CI (`pnpm typecheck`).
+FROM node:24-bookworm-slim AS install
 WORKDIR /repo
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable pnpm
 
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/app-api/package.json apps/app-api/
-RUN pnpm install --frozen-lockfile --filter @webarchi/app-api...
+COPY packages/core/package.json packages/core/
+RUN pnpm install --frozen-lockfile --prod --filter @webarchi/app-api...
 
-COPY apps/app-api apps/app-api
-RUN pnpm --filter @webarchi/app-api build \
-  && pnpm --filter @webarchi/app-api deploy --prod /out
+COPY packages/core/src packages/core/src
+COPY apps/app-api/src apps/app-api/src
 
 FROM node:24-bookworm-slim
 ENV NODE_ENV=production
-WORKDIR /app
-COPY --from=build /out ./
+WORKDIR /repo
+COPY --from=install /repo ./
 USER node
 EXPOSE 3200
-CMD ["node", "dist/server.js"]
+CMD ["node", "apps/app-api/src/server.ts"]

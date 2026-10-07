@@ -21,7 +21,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | 3 | `packages/core` rules: port relationship validation with junction rules, `hasDirectRelationship`, `getValidRelationships`, viewpoint checks, Archi-style IDs; translated Archi tests and property-based tests | done | `commit-summary-iteration02-core-rules.md` |
 | 4 | RDF vocabularies `am:` and `mdl:` and TTL generation (ADR-0005, ADR-0006); SHACL shapes for structural rules, validated in unit tests with `shacl-engine` | done | `commit-summary-iteration02-rdf-vocabulary.md` |
 | 5 | `packages/semantic-install`: Turtle to batch writes with skolemisation, profiles `empty` and `demo`, capability check, installation on the stacks | done | `commit-summary-iteration02-semantic-install.md` |
-| 6 | App-api `GET /api/metamodel` read from OneDB, with `@webarchi/core` in the app-api image; the rule functions take the matrix built from the installed rules (ADR-0003); smoke test | todo | |
+| 6 | App-api `GET /api/metamodel` read from OneDB, with `@webarchi/core` in the app-api image; the rule functions take the matrix built from the installed rules (ADR-0003); smoke test | done | `commit-summary-iteration02-metamodel-route.md` |
 | 7 | Iteration close: full smoke suite, preview update, plan update, pull request | todo | |
 
 ## Waiting for the user
@@ -30,7 +30,11 @@ Nothing at the moment.
 
 ## Next step
 
-Workset 6: the app-api route `GET /api/metamodel` with concept types (categories, order, default names), relationship rules, and viewpoints, read from OneDB through the HealthyData API and cached. First measure how fast the app-api can read the 3,841 rules (subject search by type took about 13 seconds in the installer; try `GET /triples` by predicate) and decide on reading at startup versus on demand within the read budget. Let the rule functions of `packages/core` take a `RelationshipsMatrix` built from the installed rules (ADR-0003). Decide how the app-api image runs the workspace packages (`@webarchi/core` as TypeScript source). Contract test, smoke step, OpenAPI.
+Workset 7, the iteration close:
+
+- update `docs/development-plan.md` with what iteration 2 delivered, the deviations, and the refined iteration 3;
+- the full smoke suite on a clean smoke stack with HealthyData at `origin/main`, and the preview update;
+- a commit summary for the close, then the pull request `iteration02` → `main` (with the PR monitoring of the app).
 
 ## Decisions taken
 

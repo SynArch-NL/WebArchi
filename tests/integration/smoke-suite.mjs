@@ -139,6 +139,18 @@ await step('app-api publishes its OpenAPI contract', async () => {
   assert('/api/health' in (json.paths ?? {}), 'OpenAPI lacks /api/health');
 });
 
+await step('app-api serves the installed metamodel', async () => {
+  const { response, json } = await getJson(`${APP_API_URL}/api/metamodel`);
+  assert(
+    json.conceptTypes?.length === 72,
+    `expected 72 concept types, got ${json.conceptTypes?.length}`,
+  );
+  assert(json.viewpoints?.length === 25, `expected 25 viewpoints, got ${json.viewpoints?.length}`);
+  const keys = json.relationshipRules?.BusinessActor?.BusinessRole;
+  assert(keys === 'fiotv', `unexpected rule BusinessActor -> BusinessRole: ${keys}`);
+  return `${json.conceptTypes.length} concept types, ${response.headers.get('server-timing')}`;
+});
+
 await step('web serves the application shell', async () => {
   const { body } = await get(`${WEB_URL}/`, { accept: 'text/html' });
   assert(body.includes('<div id="root">'), 'index.html lacks the #root element');

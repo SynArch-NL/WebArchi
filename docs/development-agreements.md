@@ -112,7 +112,7 @@ A frontend prototype is allowed, but is afterwards brought back to contracts and
 The rationale is in [technology-choices.md](technology-choices.md). In summary:
 
 - TypeScript (strict, ESM) across the whole stack. Runtime: Node.js 26 LTS, with Node 24 LTS as the fallback until the LTS promotion.
-- Workspaces with pnpm ([ADR-0002](adr/0002-pnpm-workspaces.md)). TypeScript project references for incremental type checks.
+- Workspaces with pnpm ([ADR-0002](adr/0002-pnpm-workspaces.md)). TypeScript project references for incremental type checks. Node runs the TypeScript sources of the app-api and the packages directly; only the web app is bundled (technology-choices §7).
 - `apps/app-api`: Fastify, schema-first with TypeBox, from which OpenAPI is generated. The HealthyData client is generated from the HealthyData OpenAPI.
 - `apps/web`: React and Vite. The diagram engine is framework-independent; a spike decides which one it will be (§12-C).
 - Testing: Vitest, Playwright, fast-check, and MSW. Quality: ESLint (type-aware), Prettier, dependency-cruiser, and knip.

@@ -4,23 +4,21 @@
   "private": true,
   "type": "module",
   "description": "WebArchi orchestration layer on top of the HealthyData API.",
-  "files": [
-    "dist"
-  ],
   "scripts": {
     "dev": "node --watch src/server.ts",
-    "build": "tsc -p tsconfig.build.json",
-    "start": "node dist/server.js",
+    "start": "node src/server.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
     "@fastify/swagger": "^9.0.0",
     "@fastify/type-provider-typebox": "^6.0.0",
+    "@webarchi/core": "workspace:*",
     "fastify": "^5.0.0",
     "typebox": "^1.0.13"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "@webarchi/semantic-install": "workspace:*",
     "typescript": "~6.0.2",
     "vitest": "^5.0.0"
   }

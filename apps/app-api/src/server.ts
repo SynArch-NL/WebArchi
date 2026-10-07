@@ -1,15 +1,30 @@
 import { buildApp } from './app.ts';
 import { loadConfig } from './config.ts';
 import { createHealthyDataClient } from './healthydata/client.ts';
+import { loadInstalledMetamodel } from './metamodel/installed-metamodel.ts';
+import { createMetamodelService } from './metamodel/service.ts';
 
 const config = loadConfig();
-const app = await buildApp({
-  config,
-  healthyData: createHealthyDataClient({
-    baseUrl: config.healthyDataBaseUrl,
-    timeoutMs: config.healthyDataTimeoutMs,
-  }),
+const healthyData = createHealthyDataClient({
+  baseUrl: config.healthyDataBaseUrl,
+  timeoutMs: config.healthyDataTimeoutMs,
 });
+const metamodel = createMetamodelService(() => loadInstalledMetamodel(healthyData), {
+  onLoaded: (installed, durationMs) => {
+    app.log.info(
+      {
+        durationMs,
+        conceptTypes: installed.contract.conceptTypes.length,
+        viewpoints: installed.contract.viewpoints.length,
+      },
+      'metamodel loaded',
+    );
+  },
+  onFailed: (error) => {
+    app.log.warn({ err: error }, 'metamodel not loaded; retrying');
+  },
+});
+const app = await buildApp({ config, healthyData, metamodel });
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {
@@ -20,3 +35,7 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 
 await app.listen({ host: config.host, port: config.port });
 app.log.info({ healthyData: config.healthyDataBaseUrl.href }, 'webarchi app-api ready');
+
+// Load the metamodel in the background and keep retrying until it is loaded; the health
+// endpoint reports `degraded` until then, so the stack waits for it.
+metamodel.start();
