@@ -119,14 +119,25 @@ At the start of an iteration, the contents are refined into worksets and recorde
 - **Depends on:** iteration 0.
 - **Size:** M.
 - **Decisions:** D is decided ([ADR-0003](adr/0003-relationship-rules-as-data.md)). NS was decided after the ontology research in the first workset ([ADR-0005](adr/0005-rdf-namespaces.md)).
+- **Result (done 2026-10-07, seven worksets, commit summaries `commit-summary-iteration02-*.md`):**
+  - Everything above was delivered. The generator also reads Archi's default concept names and the access and junction types, and renders Turtle next to the TypeScript tables; the RDF design is recorded in [ADR-0006](adr/0006-metamodel-in-rdf.md).
+  - The installed assets hold 16,368 triples, of which 15,375 are the 3,841 relationship rules. A fresh installation takes about 19 seconds, a repeated one about 15 seconds without writes.
+  - The app-api loads the installed metamodel in 5 to 9 seconds after start and reports healthy only after that; `GET /api/metamodel` then answers from the cache.
+  - **Deviations from the plan:**
+    - the CI generator check came with the generator (workset 2) instead of workset 6;
+    - `mdl:` holds only `mdl:Model`, `mdl:model`, and `mdl:archiId`; the rest of the tool vocabulary follows the model mapping of iteration 4;
+    - the installation runs as a one-off service in both stacks, before the app-api, and replaces stale asset triples of older versions with the stack's mutation token;
+    - Node runs the TypeScript sources of the app-api and the packages directly; the app-api no longer has a build step (technology-choices §7);
+    - the profile `demo` equals `empty` until iteration 4 adds the example model.
 
 #### Iteration 3: `.archimate` import/export and reference models
 
 - **Goal:** read and write Archi files without loss, completely independent of storage (pure and isomorphic, in `packages/archimate-io`).
 - **Contents:**
-  - **In-memory model types** in `core`: model, folder, concept, view, diagram object, connection, bendpoint, profile, property, and feature. Unknown features are kept generically.
+  - **In-memory model types** in `core`: model, folder, concept, view, diagram object, connection, bendpoint, profile, property, and feature. Unknown features are kept generically. New objects get IDs from `createArchiId`.
+  - **Driven by the generated metamodel** (iteration 2): `METAMODEL_CLASSES` gives the `xsi:type` names (`DiagramObject`, `Connection`, …), which features are XML elements or attributes, and the EMF defaults that Archi leaves out when it saves; `ACCESS_TYPES` and `JUNCTION_TYPES` give the stored values. Parser and serialiser use these tables instead of their own lists.
   - **Parser** for `.archimate`:
-    - streaming XML (saxes);
+    - streaming XML (saxes, which runs in the browser and in Node, so `archimate-io` stays isomorphic);
     - `xsi:type` mapping;
     - `targetConnections`;
     - archive zip with `images/`.

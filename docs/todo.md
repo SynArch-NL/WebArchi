@@ -8,7 +8,7 @@ Last updated: 2026-10-07
 
 - **Iteration:** 2, semantic foundation and ArchiMate rules ([development-plan.md](development-plan.md) §4)
 - **Branch:** `iteration02`
-- **Pull request:** not yet opened
+- **Pull request:** opened at the end of workset 7 (`iteration02` → `main`); see the "Waiting for the user" section
 
 ## Worksets of iteration 2
 
@@ -22,19 +22,16 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | 4 | RDF vocabularies `am:` and `mdl:` and TTL generation (ADR-0005, ADR-0006); SHACL shapes for structural rules, validated in unit tests with `shacl-engine` | done | `commit-summary-iteration02-rdf-vocabulary.md` |
 | 5 | `packages/semantic-install`: Turtle to batch writes with skolemisation, profiles `empty` and `demo`, capability check, installation on the stacks | done | `commit-summary-iteration02-semantic-install.md` |
 | 6 | App-api `GET /api/metamodel` read from OneDB, with `@webarchi/core` in the app-api image; the rule functions take the matrix built from the installed rules (ADR-0003); smoke test | done | `commit-summary-iteration02-metamodel-route.md` |
-| 7 | Iteration close: full smoke suite, preview update, plan update, pull request | todo | |
+| 7 | Iteration close: full smoke suite, preview update, plan update, pull request | done | `commit-summary-iteration02-close.md` |
 
 ## Waiting for the user
 
-Nothing at the moment.
+- **Review and merge** the pull request of iteration 2.
+- **Start iteration 3** on a new branch `iteration03` once the pull request is merged.
 
 ## Next step
 
-Workset 7, the iteration close:
-
-- update `docs/development-plan.md` with what iteration 2 delivered, the deviations, and the refined iteration 3;
-- the full smoke suite on a clean smoke stack with HealthyData at `origin/main`, and the preview update;
-- a commit summary for the close, then the pull request `iteration02` → `main` (with the PR monitoring of the app).
+Iteration 2 is done. After the merge: create branch `iteration03` from `main`, read `docs/development-plan.md` iteration 3 and `docs/archi-analysis.md` §5 and §10, refine iteration 3 into worksets here, and start with the in-memory model types in `packages/core`.
 
 ## Decisions taken
 
