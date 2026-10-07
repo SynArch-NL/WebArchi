@@ -243,7 +243,7 @@ Principle: every WebArchi environment runs HealthyData at the current `main` of 
   - validation, including checks that were not performed and the HealthyData commit used;
   - limitations and follow-up work.
 - Changes to HealthyData only after explicit approval, through a separate branch and a pull request to `main` (details in `AGENTS.md`).
-- Every pull request is reviewed before the merge: for now by Claude, possibly later also by a second AI such as Codex (cross-AI review). Findings are fixed in a separate commit with a review-fixes commit summary, or listed there with the reason they were not fixed. Details in `AGENTS.md`.
+- Every pull request is reviewed before the merge: for now by Claude, possibly later also by a second AI such as Codex (cross-AI review). The review is posted on GitHub as a comment review with one inline comment per finding. Findings are fixed in a separate commit with a review-fixes commit summary, or listed there with the reason they were not fixed; each inline comment then gets a reply with the fix commit, and fixed threads are resolved. Details in `AGENTS.md`.
 
 ### Progress and resuming
 
