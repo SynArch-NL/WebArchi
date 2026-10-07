@@ -11,19 +11,20 @@ All tests, fixtures, and scripts live in the repository. Local prerequisites (Do
 - Node.js 24 or later (`.nvmrc`), with pnpm through corepack: run `corepack enable pnpm` once.
 - Docker Desktop or a compatible runtime, with Docker Compose.
 - Git with read access to `git@github.com:SynArch-NL/HealthyData.git`. Set a different source with `HEALTHYDATA_REPO_URL`.
-- The Archi reference source: `git submodule update --init` (only needed for work that reads Archi source files).
+- The Archi reference source: `git submodule update --init`. The unit tests of `packages/core` and the generator compare their output with the Archi source files, so `pnpm test` needs it.
 
 ## Test layers
 
 | Layer | Where | Command | Requires |
 | --- | --- | --- | --- |
-| Unit | `apps/*/test`, `scripts/**/*.test.mjs` | `pnpm test` | nothing beyond Node |
+| Generated code | `packages/core/src/generated/` | `pnpm generate:check` | the Archi submodule |
+| Unit | `apps/*/test`, `packages/*/test`, `scripts/**/*.test.mjs` | `pnpm test` | the Archi submodule |
 | Typecheck | all TypeScript workspaces | `pnpm typecheck` | nothing beyond Node |
 | Lint and formatting | whole repository | `pnpm lint`, `pnpm format:check` | nothing beyond Node |
 | Architecture rules | `.dependency-cruiser.cjs` | `pnpm depcruise` | nothing beyond Node |
 | Smoke / integration | `tests/integration` | `pnpm smoke:integration` | a running `webarchi-smoke` stack |
 
-`pnpm check` runs the first four layers in sequence.
+`pnpm check` runs all layers except the smoke tests, in sequence.
 
 The architecture rules guard, among others, these boundaries:
 
@@ -31,7 +32,10 @@ The architecture rules guard, among others, these boundaries:
 - the app-api uses no database drivers;
 - browser code uses no Node built-ins;
 - nothing imports from `archi-master/`;
+- the isomorphic packages (`core`, `archimate-io`, `notation`) use no Node built-ins, and no package imports from `scripts/`;
 - production code imports no devDependencies.
+
+The generated metamodel in `packages/core/src/generated/` is committed. After changing the generator or moving the Archi submodule to another commit, run `pnpm generate:metamodel` and review the diff of the generated module like any other change. Three checks catch a module that is not current: `pnpm generate:check`, the generator test in `scripts/lib/archi-metamodel.test.mjs`, and the `packages/core` tests that compare the tables with the Archi XML files.
 
 Route tests for the app-api build the Fastify instance once per file in `beforeAll` (with an explicit hook timeout), not inside each test: a cold start of Fastify with swagger can exceed the 5 s test timeout on a loaded machine. `afterAll` closes the instance only if it was built (`app?.close()`), so a failing `beforeAll` is reported on its own instead of being masked by a teardown error.
 

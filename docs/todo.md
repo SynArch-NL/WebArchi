@@ -17,11 +17,11 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | # | Workset | Status | Commit summary |
 | --- | --- | --- | --- |
 | 1 | Research existing ArchiMate ontologies; decision NS recorded as ADR-0005 | done | `commit-summary-iteration02-ontology-research.md` |
-| 2 | Generator: Archi sources → generated metamodel tables in `packages/core` (concept types, layers and order, attributes, relationship matrix, viewpoints), tested against the XML sources | todo | |
-| 3 | `packages/core` rules: port relationship validation with junction rules, `hasDirectRelationship`, `getValidRelationships`, viewpoint checks, Archi-style IDs; translated Archi tests and property-based tests; `THIRD_PARTY_NOTICES.md` | todo | |
+| 2 | Generator: Archi sources → generated metamodel tables in `packages/core` (concept types, layers and order, attributes, relationship matrix, viewpoints), tested against the XML sources; type-level matrix queries (port of `RelationshipsMatrix`); `THIRD_PARTY_NOTICES.md`; CI generator check | done | `commit-summary-iteration02-metamodel-generator.md` |
+| 3 | `packages/core` rules: port relationship validation with junction rules, `hasDirectRelationship`, `getValidRelationships`, viewpoint checks, Archi-style IDs; translated Archi tests and property-based tests | todo | |
 | 4 | RDF vocabularies `am:` and `mdl:` and TTL generation (ADR-0005); SHACL shapes for structural rules, validated in unit tests with `shacl-engine` | todo | |
 | 5 | `packages/semantic-install`: Turtle to batch writes with skolemisation, profiles `empty` and `demo`, capability check, installation on the stacks | todo | |
-| 6 | App-api `GET /api/metamodel` read from OneDB, smoke test, CI generator check | todo | |
+| 6 | App-api `GET /api/metamodel` read from OneDB, with `@webarchi/core` in the app-api image; smoke test | todo | |
 | 7 | Iteration close: full smoke suite, preview update, plan update, pull request | todo | |
 
 ## Waiting for the user
@@ -30,7 +30,7 @@ Nothing at the moment.
 
 ## Next step
 
-Workset 2: the generator that turns `archimate.ecore`, `relationships.xml`, `relationships-keys.xml`, and `viewpoints.xml` into generated metamodel tables in `packages/core`, tested against the XML sources.
+Workset 3: port the concept-level rules of `ArchimateModelUtils` (`isValidRelationship` and `isValidRelationshipStart` with the junction rules, `hasDirectRelationship`, `getValidRelationships`), the viewpoint checks of `ViewpointManager` and `Viewpoint`, and Archi-style IDs (`UUIDFactory`) to `packages/core`, on top of `relationshipsMatrix`. First translate `ArchimateModelUtilsTests` and `ViewpointManagerTests`, then add property-based tests with fast-check.
 
 ## Decisions taken
 

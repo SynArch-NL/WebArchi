@@ -130,7 +130,7 @@ packages/
   diagram-engine/       browser: rendering and interaction, framework-independent
   semantic-install/     Node: TTL assets, skolemization, installation profiles, batch writes
 infra/docker/           preview and smoke stacks
-scripts/                generators (ecore/relationships/viewpoints → TTL), HealthyData sync and check, fixture management
+scripts/                generators (Archi metamodel → TS tables and TTL), HealthyData sync and check, fixture management
 tests/                  integration, e2e, fixtures
 docs/                   agreements, plan, analysis, ADRs, todo, commit summaries
 archi-master/           read-only Archi reference source (see §8)
@@ -170,7 +170,7 @@ Specific to Archi:
 - `archi-master/` is read-only. The source code is never changed and is not part of the build.
 - The source version is pinned as a git submodule at upstream commit `fbfa447` (`5.10.0-SNAPSHOT`, 2026-10-02). See [ADR-0001](adr/0001-archi-source-as-submodule.md).
 - Traceability: every ported part names the Archi source files or classes in a header comment and in the commit summary.
-- Generated assets: `archimate.ecore`, `relationships.xml`, and `viewpoints.xml` are converted to Turtle by a generator in `scripts/`. Regeneration is reproducible, and the generated output is never edited by hand.
+- Generated assets: `scripts/generate-metamodel.mjs` (`pnpm generate:metamodel`) converts `archimate.ecore`, `relationships.xml`, `relationships-keys.xml`, and `viewpoints.xml`, plus the class order of `ArchimateModelUtils.java` and the viewpoint collections of `ViewpointManager.java`, into generated TS tables in `packages/core`; Turtle assets follow in iteration 2. Regeneration is reproducible, inconsistent sources fail the generator, and the generated output is never edited by hand. `pnpm generate:check` fails when the output is not current.
 - Behavioural reference: every GUI slice describes the Archi reference behaviour and the deliberate deviations from it.
 - Licence: Archi is licensed under the MIT licence (© Phillip Beauvoir, Jean-Baptiste Sarrodie, The Open Group). Ported code and assets, such as icons and figure geometry, keep the copyright and licence notice through `THIRD_PARTY_NOTICES.md`.
 - Trademarks: according to `archi-master/com.archimatetool.help/help/Text/intro.html`, "Archi®" is a registered trademark of Phillip Beauvoir, and "ArchiMate®" and "TOGAF®" are registered trademarks of The Open Group. See §12-F for the product name.
@@ -273,7 +273,7 @@ Examples of suitable slices: `model-tree`, `properties-panel`, `view-render-read
 ### CI and contracts
 
 - **CI jobs:**
-  - `checks`: install, typecheck, lint, formatting, architecture rules (depcruise), unit tests, and build. Planned additions: a generator check that the generated assets are current (from iteration 2) and the HealthyData contract check (from iteration 5);
+  - `checks`: checkout with the Archi submodule, install, generator check (`pnpm generate:check`), typecheck, lint, formatting, architecture rules (depcruise), unit tests, and build. Planned addition: the HealthyData contract check (from iteration 5);
   - `integration-smoke`: check HealthyData out at `main` (secret `HEALTHYDATA_REPO_TOKEN`), start the smoke stack, run the smoke suite, and keep `test-results/` as an artifact;
   - a scheduled daily run of `integration-smoke` (§10).
 - **OpenAPI:** the app-api publishes an OpenAPI contract. Contract changes are therefore visible in the diff, and the web client and mocks are derived from it.

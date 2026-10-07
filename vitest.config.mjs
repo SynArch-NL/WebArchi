@@ -4,6 +4,7 @@ export default defineConfig({
   test: {
     projects: [
       'apps/*',
+      'packages/*',
       {
         test: {
           name: 'scripts',

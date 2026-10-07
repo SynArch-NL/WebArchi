@@ -1,0 +1,265 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { describe, expect, it } from 'vitest';
+
+import {
+  buildMetamodel,
+  parseClassGroups,
+  parseEcore,
+  parseRelationships,
+  parseViewpointCollections,
+  parseViewpoints,
+  readArchiSources,
+} from './archi-metamodel.mjs';
+import { METAMODEL_MODULE_PATH, formatMetamodelModule } from './metamodel-typescript.mjs';
+
+const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const ECORE_STRING = 'ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString';
+
+const ECORE = `<?xml version="1.0" encoding="UTF-8"?>
+<ecore:EPackage xmi:version="2.0" xmlns:xmi="http://www.omg.org/XMI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+    xmlns:ecore="http://www.eclipse.org/emf/2002/Ecore" name="model" nsURI="http://www.archimatetool.com/archimate" nsPrefix="archimate">
+  <eClassifiers xsi:type="ecore:EEnum" name="FolderType">
+    <eLiterals name="user"/>
+    <eLiterals name="business" value="2"/>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EClass" name="Nameable" abstract="true" interface="true">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="name" eType="${ECORE_STRING}" defaultValueLiteral=""/>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EClass" name="Documentable" abstract="true" interface="true">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="documentation" eType="${ECORE_STRING}">
+      <eAnnotations source="http:///org/eclipse/emf/ecore/util/ExtendedMetaData">
+        <details key="kind" value="element"/>
+      </eAnnotations>
+    </eStructuralFeatures>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EClass" name="Folder">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="type" eType="#//FolderType"/>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EClass" name="ArchimateConcept" abstract="true" eSuperTypes="#//Nameable #//Documentable"/>
+  <eClassifiers xsi:type="ecore:EClass" name="ArchimateElement" abstract="true" eSuperTypes="#//ArchimateConcept"/>
+  <eClassifiers xsi:type="ecore:EClass" name="ArchimateRelationship" abstract="true" eSuperTypes="#//ArchimateConcept">
+    <eStructuralFeatures xsi:type="ecore:EReference" name="source" eType="#//ArchimateConcept" resolveProxies="false"/>
+  </eClassifiers>
+  <eClassifiers xsi:type="ecore:EClass" name="StructuralRelationship" abstract="true" interface="true" eSuperTypes="#//ArchimateRelationship"/>
+  <eClassifiers xsi:type="ecore:EClass" name="BusinessActor" eSuperTypes="#//ArchimateElement"/>
+  <eClassifiers xsi:type="ecore:EClass" name="BusinessRole" eSuperTypes="#//ArchimateElement"/>
+  <eClassifiers xsi:type="ecore:EClass" name="Junction" eSuperTypes="#//ArchimateElement"/>
+  <eClassifiers xsi:type="ecore:EClass" name="CompositionRelationship" eSuperTypes="#//StructuralRelationship"/>
+  <eClassifiers xsi:type="ecore:EClass" name="AssociationRelationship" eSuperTypes="#//ArchimateRelationship">
+    <eStructuralFeatures xsi:type="ecore:EAttribute" name="directed" eType="ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EBoolean"/>
+  </eClassifiers>
+</ecore:EPackage>`;
+
+const MODEL_UTILS = `
+    public static EClass[] getBusinessClasses() {
+        return new EClass[] {
+                IArchimatePackage.eINSTANCE.getBusinessActor(),
+                IArchimatePackage.eINSTANCE.getBusinessRole()
+        };
+    }
+    public static EClass[] getConnectorClasses() {
+        return new EClass[] {
+                IArchimatePackage.eINSTANCE.getJunction()
+        };
+    }
+    public static EClass[] getRelationsClasses() {
+        return new EClass[] {
+                IArchimatePackage.eINSTANCE.getCompositionRelationship(),
+                IArchimatePackage.eINSTANCE.getAssociationRelationship(),
+        };
+    }
+    public static EClass[] getAllArchimateClasses() {
+        ArrayList<EClass> list = new ArrayList<EClass>();
+        list.addAll(Arrays.asList(getBusinessClasses()));
+        return list.toArray(new EClass[list.size()]);
+    }
+`;
+
+const VIEWPOINT_MANAGER = `
+    private static final String BUSINESS_ELEMENTS = "$BusinessElements$"; //$NON-NLS-1$
+    private static final String STRUCTURAL_RELATIONSHIPS = "$StructuralRelationships$"; //$NON-NLS-1$
+        CONCEPTS_MAP.put(BUSINESS_ELEMENTS, ArchimateModelUtils.getBusinessClasses());
+        CONCEPTS_MAP.put(STRUCTURAL_RELATIONSHIPS, getTypedRelationships(IArchimatePackage.eINSTANCE.getStructuralRelationship()));
+`;
+
+const RELATIONSHIPS = `<?xml version="1.0" encoding="UTF-8"?>
+<relationships version="3.2">
+    <source concept="BusinessActor">
+        <target concept="BusinessRole" relations="co" />
+        <target concept="Relationship" relations="o" />
+    </source>
+    <source concept="Relationship">
+        <target concept="BusinessActor" relations="o" />
+    </source>
+</relationships>`;
+
+const VIEWPOINTS = `<?xml version="1.0" encoding="UTF-8"?>
+<viewpoints version="3.0">
+    <viewpoint id="actors">
+        <name xml:lang="en">Actors</name>
+        <concept>BusinessActor</concept>
+        <concept>$StructuralRelationships$</concept>
+    </viewpoint>
+    <viewpoint id="business">
+        <name xml:lang="en">Business</name>
+        <concept>$BusinessElements$</concept>
+        <concept>BusinessActor</concept>
+    </viewpoint>
+</viewpoints>`;
+
+/** @returns {import('./archi-metamodel.mjs').ArchiSources} */
+function sources() {
+  return {
+    archiCommit: 'abc123',
+    archiCopyright: 'Copyright (c) Test',
+    ecore: parseEcore(ECORE),
+    classGroups: parseClassGroups(MODEL_UTILS),
+    viewpointCollections: parseViewpointCollections(VIEWPOINT_MANAGER),
+    relationshipKeys: [
+      { letter: 'c', relationship: 'CompositionRelationship' },
+      { letter: 'o', relationship: 'AssociationRelationship' },
+    ],
+    relationships: parseRelationships(RELATIONSHIPS),
+    viewpoints: parseViewpoints(VIEWPOINTS),
+  };
+}
+
+describe('parsing the Archi sources', () => {
+  it('reads classes, supertypes, features, and enums from the ecore file', () => {
+    const ecore = parseEcore(ECORE);
+    expect(ecore.nsURI).toBe('http://www.archimatetool.com/archimate');
+    expect(ecore.enums).toEqual([
+      {
+        name: 'FolderType',
+        literals: [
+          { name: 'user', value: 0, literal: 'user' },
+          { name: 'business', value: 2, literal: 'business' },
+        ],
+      },
+    ]);
+    const concept = ecore.classes.find((eClass) => eClass.name === 'ArchimateConcept');
+    expect(concept).toMatchObject({ abstract: true, superTypes: ['Nameable', 'Documentable'] });
+    const documentation = ecore.classes.find((eClass) => eClass.name === 'Documentable')
+      ?.features[0];
+    expect(documentation).toMatchObject({ type: 'EString', xml: { kind: 'element' } });
+  });
+
+  it('reads the class groups and their order', () => {
+    const { groups, allElementGroups } = parseClassGroups(MODEL_UTILS);
+    expect(groups.get('Business')).toEqual(['BusinessActor', 'BusinessRole']);
+    expect(groups.get('Relations')).toEqual(['CompositionRelationship', 'AssociationRelationship']);
+    expect(allElementGroups).toEqual(['Business']);
+  });
+
+  it('fails when a class group is missing', () => {
+    expect(() => parseClassGroups(MODEL_UTILS.replace('getConnectorClasses', 'getOther'))).toThrow(
+      'getConnectorClasses() not found',
+    );
+  });
+
+  it('reads the viewpoint collections', () => {
+    expect(parseViewpointCollections(VIEWPOINT_MANAGER)).toEqual([
+      { token: '$BusinessElements$', group: 'Business' },
+      { token: '$StructuralRelationships$', relationshipSupertype: 'StructuralRelationship' },
+    ]);
+  });
+});
+
+describe('buildMetamodel', () => {
+  it('builds categories, relationship keys, matrix, and expanded viewpoints', () => {
+    const metamodel = buildMetamodel(sources());
+    expect(metamodel.elementCategories).toEqual([
+      { id: 'business', elementTypes: ['BusinessActor', 'BusinessRole'] },
+      { id: 'connector', elementTypes: ['Junction'] },
+    ]);
+    expect(metamodel.relationshipKeys).toEqual([
+      { letter: 'c', relationshipType: 'CompositionRelationship' },
+      { letter: 'o', relationshipType: 'AssociationRelationship' },
+    ]);
+    expect(metamodel.relationshipMatrix.sources[0]).toEqual({
+      source: 'BusinessActor',
+      targets: [
+        { target: 'BusinessRole', keys: 'co' },
+        { target: 'Relationship', keys: 'o' },
+      ],
+    });
+    expect(metamodel.viewpoints.list).toEqual([
+      {
+        id: 'actors',
+        name: 'Actors',
+        elementTypes: ['BusinessActor'],
+        relationshipTypes: ['CompositionRelationship'],
+      },
+      {
+        id: 'business',
+        name: 'Business',
+        elementTypes: ['BusinessActor', 'BusinessRole'],
+        relationshipTypes: [],
+      },
+    ]);
+  });
+
+  it('derives the EMF default values', () => {
+    const metamodel = buildMetamodel(sources());
+    const attribute = (/** @type {string} */ className) =>
+      metamodel.classes.find((eClass) => eClass.name === className)?.attributes[0];
+    expect(attribute('Nameable')?.defaultValue).toBe('');
+    expect(attribute('Documentable')).toMatchObject({ defaultValue: null, xmlKind: 'element' });
+    expect(attribute('Folder')?.defaultValue).toBe('user');
+    expect(attribute('AssociationRelationship')?.defaultValue).toBe(false);
+  });
+
+  it('rejects an element type that is missing from the categories', () => {
+    const input = sources();
+    input.classGroups.groups.set('Business', ['BusinessActor']);
+    expect(() => buildMetamodel(input)).toThrow('missing [BusinessRole]');
+  });
+
+  it('rejects unknown and duplicate key letters', () => {
+    const unknown = sources();
+    unknown.relationships = parseRelationships(
+      RELATIONSHIPS.replace('relations="co"', 'relations="cx"'),
+    );
+    expect(() => buildMetamodel(unknown)).toThrow(
+      'unknown key "x" for BusinessActor -> BusinessRole',
+    );
+
+    const duplicate = sources();
+    duplicate.relationships = parseRelationships(
+      RELATIONSHIPS.replace('relations="co"', 'relations="cC"'),
+    );
+    expect(() => buildMetamodel(duplicate)).toThrow('duplicate key "C"');
+  });
+
+  it('rejects unknown concepts in the matrix and the viewpoints', () => {
+    const matrix = sources();
+    matrix.relationships = parseRelationships(RELATIONSHIPS.replace('"BusinessRole"', '"Nobody"'));
+    expect(() => buildMetamodel(matrix)).toThrow('unknown target concept "Nobody"');
+
+    const viewpoint = sources();
+    viewpoint.viewpoints = parseViewpoints(VIEWPOINTS.replace('>BusinessActor<', '>Nobody<'));
+    expect(() => buildMetamodel(viewpoint)).toThrow(
+      'unknown concept "Nobody" in viewpoint "actors"',
+    );
+  });
+
+  it('rejects duplicate key letters in relationships-keys.xml', () => {
+    const input = sources();
+    input.relationshipKeys.push({ letter: 'C', relationship: 'AssociationRelationship' });
+    expect(() => buildMetamodel(input)).toThrow('duplicate key letter "C"');
+  });
+});
+
+describe('the generated module', () => {
+  it('is current with archi-master (run "pnpm generate:metamodel" if this fails)', async () => {
+    const target = join(REPO_ROOT, METAMODEL_MODULE_PATH);
+    const generated = await formatMetamodelModule(
+      buildMetamodel(readArchiSources(REPO_ROOT)),
+      target,
+    );
+    expect(generated === readFileSync(target, 'utf8')).toBe(true);
+  }, 30_000);
+});
