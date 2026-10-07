@@ -57,6 +57,36 @@ describe('loadArchimateFile (EditorModelManager.loadModel)', () => {
     ]);
   });
 
+  it.each([
+    'archisurance',
+    'copySnapshot',
+    'deleteHandler',
+    'findReplace',
+    'testModel1',
+    'importer',
+  ] as const)(
+    'finds no problem with the model checker in %s (ModelCheckerTests.checkAll)',
+    (name) => {
+      expect(loadArchimateFile(strToU8(readArchiTestModel(name))).modelCheck).toEqual([]);
+    },
+  );
+
+  it('reports the problems that the model checker finds', () => {
+    const xml = `<archimate:model ${NAMESPACES} name="Checked" id="m1" version="5.0.0">
+      <folder name="Business" id="b" type="business">
+        <element xsi:type="archimate:BusinessActor" id="a1"/>
+        <element xsi:type="archimate:AssociationRelationship" id="r1" source="a1" target="a1"/>
+      </folder>
+    </archimate:model>`;
+    expect(loadArchimateFile(strToU8(xml)).modelCheck).toEqual([
+      {
+        code: 'WrongFolder',
+        message: "Object is in wrong folder type: '' (r1) is in folder 'Business'",
+        objectId: 'r1',
+      },
+    ]);
+  });
+
   it('keeps the images and the archive flag of the file', () => {
     const loaded = loadArchimateFile(readArchiTestData('models/model_zipped.archimate'));
     expect(loaded.archive).toBe(true);

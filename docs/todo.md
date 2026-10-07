@@ -22,7 +22,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | 4 | New package `packages/archimate-io`: `.archimate` parser with saxes: `xsi:type` mapping including Archi's legacy names (`ConverterExtendedMetadata`), deferred ID references, Archi's error classes (unknown class, unresolved reference, and XML errors reject the file; unknown attributes are dropped with a warning), model version check | done | `commit-summary-iteration03-parser.md` |
 | 5 | Archive format: zipped `.archimate` with `model.xml` and `images/` (fflate), image names in Archi's format (`ArchiveManager`) | done | `commit-summary-iteration03-archive.md` |
 | 6 | Port of the five compatibility handlers in Archi's order (`FixDefaultSizesHandler`, `Archimate2To3Handler`, `DefaultTextAlignmentHandler`, `OutlineOpacityHandler`, `Archimate32Handler`) with the compatibility test models | done | `commit-summary-iteration03-compatibility.md` |
-| 7 | Port of `ModelChecker`; its report is part of the import result | todo | |
+| 7 | Port of `ModelChecker`; its report is part of the import result | done | `commit-summary-iteration03-model-checker.md` |
 | 8 | Deterministic serialiser in EMF's form (feature order, defaults left out, element and attribute kinds, `targetConnections`, escaping), compared byte for byte with models saved by Archi. The write order of `xmlFeatureOrder` (features without an XML kind first) is inferred from Archi's files; confirm it for `metadata`, which no reference model contains, for example with the Archi desktop installed locally | todo | |
 | 9 | Canonical comparison of two models; round-trip tests over all reference models; property-based round trip of generated models | todo | |
 | 10 | Kitchen sink model (decision R): written as `.archimate`, then opened, checked, and saved by the user in Archi 5.x desktop; the saved file becomes the frozen fixture | todo | |
@@ -35,7 +35,7 @@ Nothing at the moment.
 
 ## Next step
 
-Workset 7: port `ModelChecker` (`com.archimatetool.editor/…/model/ModelChecker.java`) to `packages/archimate-io` and translate `ModelCheckerTests`; `loadArchimateFile` runs it after the default folders and returns its report with the import result, as Archi checks every model it opens.
+Workset 8: the deterministic serialiser in `packages/archimate-io`. Study EMF's output in Archi's saved files (feature order of `xmlFeatureOrder`, defaults left out, escaping, line breaks and indentation, the XML declaration and namespaces) and `ArchiveManager.saveModel` (archive only with referenced images). Write the model as XML or as an archive, set the model version to `ARCHI_MODEL_VERSION`, and refuse a model with model-checker problems, as Archi's save does. Compare byte for byte with the Archi test models, and confirm the place of `metadata` (see row 8).
 
 ## Decisions taken
 
