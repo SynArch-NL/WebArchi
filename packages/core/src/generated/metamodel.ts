@@ -3,13 +3,17 @@
 //
 // Derived from Archi (https://github.com/archimatetool/archi), MIT licence:
 // Copyright (c) 2013-2026 Phillip Beauvoir, Jean-Baptiste Sarrodie, The Open Group.
-// The full notice is in THIRD_PARTY_NOTICES.md. Sources, relative to archi-master/com.archimatetool.model/:
-//   model/archimate.ecore
-//   model/relationships.xml
-//   model/relationships-keys.xml
-//   model/viewpoints.xml
-//   src/com/archimatetool/model/util/ArchimateModelUtils.java
-//   src/com/archimatetool/model/viewpoints/ViewpointManager.java
+// The full notice is in THIRD_PARTY_NOTICES.md. Sources, relative to archi-master/:
+//   com.archimatetool.model/model/archimate.ecore
+//   com.archimatetool.model/model/relationships.xml
+//   com.archimatetool.model/model/relationships-keys.xml
+//   com.archimatetool.model/model/viewpoints.xml
+//   com.archimatetool.model/src/com/archimatetool/model/util/ArchimateModelUtils.java
+//   com.archimatetool.model/src/com/archimatetool/model/viewpoints/ViewpointManager.java
+//   com.archimatetool.model/src/com/archimatetool/model/IAccessRelationship.java
+//   com.archimatetool.model/src/com/archimatetool/model/IJunction.java
+//   com.archimatetool.editor/src/com/archimatetool/editor/ui/factory/elements/messages.properties
+//   com.archimatetool.editor/src/com/archimatetool/editor/ui/factory/relationships/messages.properties
 
 /** Commit of the Archi source (`archi-master/`) that this module was generated from. */
 export const ARCHI_SOURCE_COMMIT = 'fbfa4474c414477ce88257c956999fb9efdf9e69';
@@ -181,6 +185,106 @@ export const RELATIONSHIP_TYPES = [
 export type RelationshipType = (typeof RELATIONSHIP_TYPES)[number];
 
 export type ConceptType = ElementType | RelationshipType;
+
+/** Archi's default name of a new concept per type (`<Type>UIProvider_0` in messages.properties). */
+export const DEFAULT_NAMES: Readonly<Record<ConceptType, string>> = {
+  Resource: 'Resource',
+  Capability: 'Capability',
+  ValueStream: 'Value Stream',
+  CourseOfAction: 'Course of Action',
+  BusinessActor: 'Business Actor',
+  BusinessRole: 'Business Role',
+  BusinessCollaboration: 'Business Collaboration',
+  BusinessInterface: 'Business Interface',
+  BusinessProcess: 'Business Process',
+  BusinessFunction: 'Business Function',
+  BusinessInteraction: 'Business Interaction',
+  BusinessEvent: 'Business Event',
+  BusinessService: 'Business Service',
+  BusinessObject: 'Business Object',
+  Contract: 'Contract',
+  Representation: 'Representation',
+  Product: 'Product',
+  ApplicationComponent: 'Application Component',
+  ApplicationCollaboration: 'Application Collaboration',
+  ApplicationInterface: 'Application Interface',
+  ApplicationFunction: 'Application Function',
+  ApplicationInteraction: 'Application Interaction',
+  ApplicationProcess: 'Application Process',
+  ApplicationEvent: 'Application Event',
+  ApplicationService: 'Application Service',
+  DataObject: 'Data Object',
+  Node: 'Node',
+  Device: 'Device',
+  SystemSoftware: 'System Software',
+  TechnologyCollaboration: 'Technology Collaboration',
+  TechnologyInterface: 'Technology Interface',
+  Path: 'Path',
+  CommunicationNetwork: 'Communication Network',
+  TechnologyFunction: 'Technology Function',
+  TechnologyProcess: 'Technology Process',
+  TechnologyInteraction: 'Technology Interaction',
+  TechnologyEvent: 'Technology Event',
+  TechnologyService: 'Technology Service',
+  Artifact: 'Artifact',
+  Equipment: 'Equipment',
+  Facility: 'Facility',
+  DistributionNetwork: 'Distribution Network',
+  Material: 'Material',
+  Stakeholder: 'Stakeholder',
+  Driver: 'Driver',
+  Assessment: 'Assessment',
+  Goal: 'Goal',
+  Outcome: 'Outcome',
+  Principle: 'Principle',
+  Requirement: 'Requirement',
+  Constraint: 'Constraint',
+  Meaning: 'Meaning',
+  Value: 'Value',
+  WorkPackage: 'Work Package',
+  Deliverable: 'Deliverable',
+  ImplementationEvent: 'Implementation Event',
+  Plateau: 'Plateau',
+  Gap: 'Gap',
+  Location: 'Location',
+  Grouping: 'Grouping',
+  Junction: 'Junction',
+  CompositionRelationship: 'Composition relation',
+  AggregationRelationship: 'Aggregation relation',
+  AssignmentRelationship: 'Assignment relation',
+  RealizationRelationship: 'Realization relation',
+  ServingRelationship: 'Serving relation',
+  AccessRelationship: 'Access relation',
+  InfluenceRelationship: 'Influence relation',
+  TriggeringRelationship: 'Triggering relation',
+  FlowRelationship: 'Flow relation',
+  SpecializationRelationship: 'Specialization relation',
+  AssociationRelationship: 'Association relation',
+};
+
+/**
+ * The values of `AccessRelationship.accessType` (`IAccessRelationship`); the first one is the
+ * default when the attribute is not set.
+ */
+export const ACCESS_TYPES = [
+  { name: 'write', value: 0 },
+  { name: 'read', value: 1 },
+  { name: 'unspecified', value: 2 },
+  { name: 'readWrite', value: 3 },
+] as const;
+
+export type AccessTypeName = (typeof ACCESS_TYPES)[number]['name'];
+
+/**
+ * The values of `Junction.type` (`IJunction`); the first one is the default when the attribute is
+ * not set.
+ */
+export const JUNCTION_TYPES = [
+  { name: 'and', value: '' },
+  { name: 'or', value: 'or' },
+] as const;
+
+export type JunctionTypeName = (typeof JUNCTION_TYPES)[number]['name'];
 
 /** Key letters of the relationship matrix (`relationships-keys.xml`), sorted by letter. */
 export const RELATIONSHIP_KEY_LETTERS = {

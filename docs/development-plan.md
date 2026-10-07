@@ -506,7 +506,7 @@ At the start of an iteration, the contents are refined into worksets and recorde
 
 ## 6. Design direction for the domain model in RDF
 
-This is a starting point for iterations 2 and 4. The vocabularies and namespaces are decided in [ADR-0005](adr/0005-rdf-namespaces.md); the details of the mapping are recorded in ADRs as they are worked out.
+This is a starting point for iterations 2 and 4. The vocabularies and namespaces are decided in [ADR-0005](adr/0005-rdf-namespaces.md), the metamodel in RDF (naming, rules and viewpoints as data, structural shapes) in [ADR-0006](adr/0006-metamodel-in-rdf.md); the details of the model mapping are recorded in ADRs as they are worked out in iteration 4.
 
 - **Two own vocabularies** ([ADR-0005](adr/0005-rdf-namespaces.md)):
   - `am:` (`https://synarch.nl/ns/archimate#`) for the ArchiMate language: element and relationship classes, abstract categories, relationship attributes, viewpoints, and the relationship rules as data (generated from `archimate.ecore`, `relationships.xml`, and `viewpoints.xml`), with alignment triples to `https://purl.org/archimate#`;

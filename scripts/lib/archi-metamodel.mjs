@@ -1,12 +1,16 @@
 // Reads Archi's metamodel sources and builds the neutral metamodel description that the
-// generator renders as TypeScript for packages/core.
+// generator renders as TypeScript for packages/core and as Turtle for packages/semantic-install.
 //
-// Archi sources (MIT, see THIRD_PARTY_NOTICES.md), relative to archi-master/com.archimatetool.model/:
-//   model/archimate.ecore                                          classes, supertypes, attributes, enums
-//   model/relationships.xml, model/relationships-keys.xml          relationship matrix (RelationshipsMatrix)
-//   model/viewpoints.xml                                           viewpoints (ViewpointManager, Viewpoint)
-//   src/com/archimatetool/model/util/ArchimateModelUtils.java      get*Classes(): categories and order
-//   src/com/archimatetool/model/viewpoints/ViewpointManager.java   viewpoint collections such as $BusinessElements$
+// Archi sources (MIT, see THIRD_PARTY_NOTICES.md), relative to archi-master/ (ARCHI_SOURCE_FILES):
+//   com.archimatetool.model/model/archimate.ecore             classes, supertypes, attributes, enums
+//   com.archimatetool.model/model/relationships.xml and
+//   com.archimatetool.model/model/relationships-keys.xml      relationship matrix (RelationshipsMatrix)
+//   com.archimatetool.model/model/viewpoints.xml              viewpoints (ViewpointManager, Viewpoint)
+//   …/model/util/ArchimateModelUtils.java                     get*Classes(): categories and order
+//   …/model/viewpoints/ViewpointManager.java                  viewpoint collections such as $BusinessElements$
+//   …/model/IAccessRelationship.java, …/model/IJunction.java  access types and junction types
+//   com.archimatetool.editor/…/ui/factory/{elements,relationships}/messages.properties
+//                                                             default names of the concept types
 //
 // Deviation from Archi: Archi logs and skips inconsistent entries when it loads these files at
 // runtime. This generator fails instead, so a change in the sources can never silently drop rules.
@@ -17,17 +21,25 @@ import { join } from 'node:path';
 
 import { childrenNamed, parseXml } from './xml.mjs';
 
-/** Directory of Archi's model plug-in, relative to the repository root. */
-export const ARCHI_MODEL_DIR = 'archi-master/com.archimatetool.model';
+/** The Archi reference source, relative to the repository root. */
+export const ARCHI_DIR = 'archi-master';
 
-/** The Archi source files the generator reads, relative to {@link ARCHI_MODEL_DIR}. */
+const MODEL = 'com.archimatetool.model';
+const MODEL_SRC = `${MODEL}/src/com/archimatetool/model`;
+const UI_FACTORY = 'com.archimatetool.editor/src/com/archimatetool/editor/ui/factory';
+
+/** The Archi source files the generator reads, relative to {@link ARCHI_DIR}. */
 export const ARCHI_SOURCE_FILES = {
-  ecore: 'model/archimate.ecore',
-  relationships: 'model/relationships.xml',
-  relationshipKeys: 'model/relationships-keys.xml',
-  viewpoints: 'model/viewpoints.xml',
-  modelUtils: 'src/com/archimatetool/model/util/ArchimateModelUtils.java',
-  viewpointManager: 'src/com/archimatetool/model/viewpoints/ViewpointManager.java',
+  ecore: `${MODEL}/model/archimate.ecore`,
+  relationships: `${MODEL}/model/relationships.xml`,
+  relationshipKeys: `${MODEL}/model/relationships-keys.xml`,
+  viewpoints: `${MODEL}/model/viewpoints.xml`,
+  modelUtils: `${MODEL_SRC}/util/ArchimateModelUtils.java`,
+  viewpointManager: `${MODEL_SRC}/viewpoints/ViewpointManager.java`,
+  accessRelationship: `${MODEL_SRC}/IAccessRelationship.java`,
+  junction: `${MODEL_SRC}/IJunction.java`,
+  elementNames: `${UI_FACTORY}/elements/messages.properties`,
+  relationshipNames: `${UI_FACTORY}/relationships/messages.properties`,
 };
 
 /** Name of the pseudo concept in relationships.xml that stands for every relationship type. */
@@ -336,6 +348,69 @@ export function parseViewpoints(source) {
   };
 }
 
+/**
+ * Reads a Java .properties file with simple `key=value` lines.
+ * @param {string} source
+ * @returns {Map<string, string>}
+ */
+export function parseProperties(source) {
+  /** @type {Map<string, string>} */
+  const result = new Map();
+  for (const rawLine of source.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (line === '' || line.startsWith('#') || line.startsWith('!')) {
+      continue;
+    }
+    const separator = line.search(/[=:]/);
+    if (separator < 0) {
+      throw new Error(`messages.properties: no separator in "${line}"`);
+    }
+    const value = line
+      .slice(separator + 1)
+      .trim()
+      .replace(/\\u([0-9a-fA-F]{4})/g, (_, code) => String.fromCharCode(parseInt(code, 16)));
+    result.set(line.slice(0, separator).trim(), value);
+  }
+  return result;
+}
+
+/** @param {string} constant for example `READ_WRITE` @returns {string} for example `readWrite` */
+function constantToName(constant) {
+  return constant.toLowerCase().replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
+}
+
+/**
+ * Reads the access types (`int WRITE_ACCESS = 0;`) of IAccessRelationship.java.
+ * @param {string} source
+ * @returns {{ name: string, value: number }[]}
+ */
+export function parseAccessTypes(source) {
+  const types = [...source.matchAll(/^\s*int (\w+)_ACCESS = (\d+);/gm)].map((match) => ({
+    name: constantToName(match[1] ?? ''),
+    value: Number(match[2]),
+  }));
+  if (types.length === 0) {
+    throw new Error('IAccessRelationship.java: no access types found');
+  }
+  return types;
+}
+
+/**
+ * Reads the junction types (`String OR_JUNCTION_TYPE = "or";`) of IJunction.java.
+ * Commented-out types are skipped.
+ * @param {string} source
+ * @returns {{ name: string, value: string }[]}
+ */
+export function parseJunctionTypes(source) {
+  const types = [...source.matchAll(/^\s*String (\w+)_JUNCTION_TYPE = "([^"]*)";/gm)].map(
+    (match) => ({ name: constantToName(match[1] ?? ''), value: match[2] ?? '' }),
+  );
+  if (types.length === 0) {
+    throw new Error('IJunction.java: no junction types found');
+  }
+  return types;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Building and validating the metamodel
 // ---------------------------------------------------------------------------------------------
@@ -356,6 +431,9 @@ export function parseViewpoints(source) {
  * @property {{ version: string, list: { id: string, name: string, elementTypes: string[], relationshipTypes: string[] }[] }} viewpoints
  * @property {MetamodelClass[]} classes
  * @property {EcoreEnum[]} enums
+ * @property {{ type: string, name: string }[]} defaultNames Archi's default name per concept type
+ * @property {{ name: string, value: number }[]} accessTypes the values of AccessRelationship.accessType
+ * @property {{ name: string, value: string }[]} junctionTypes the values of Junction.type
  */
 
 /**
@@ -405,6 +483,10 @@ export function parseViewpoints(source) {
  * @property {{ letter: string, relationship: string }[]} relationshipKeys
  * @property {RelationshipsSource} relationships
  * @property {ViewpointsSource} viewpoints
+ * @property {Map<string, string>} elementNames messages.properties of the element UI providers
+ * @property {Map<string, string>} relationshipNames messages.properties of the relationship UI providers
+ * @property {{ name: string, value: number }[]} accessTypes
+ * @property {{ name: string, value: string }[]} junctionTypes
  */
 
 /** @param {string} group for example `ImplementationMigration` */
@@ -580,6 +662,33 @@ export function buildMetamodel(sources) {
     };
   });
 
+  // Default names, as Archi's UI providers name new concepts (`<Type>UIProvider_0`).
+  const defaultNames = [...elementTypes, ...relationshipTypes].map((type) => {
+    const names = elementTypes.includes(type) ? sources.elementNames : sources.relationshipNames;
+    const name = names.get(`${type}UIProvider_0`);
+    if (!name) {
+      throw new Error(`messages.properties: no default name for ${type}`);
+    }
+    return { type, name };
+  });
+
+  expectUnique(
+    'access types',
+    sources.accessTypes.map((type) => type.name),
+  );
+  expectUnique(
+    'access type values',
+    sources.accessTypes.map((type) => String(type.value)),
+  );
+  expectUnique(
+    'junction types',
+    sources.junctionTypes.map((type) => type.name),
+  );
+  expectUnique(
+    'junction type values',
+    sources.junctionTypes.map((type) => type.value),
+  );
+
   return {
     archiCommit: sources.archiCommit,
     archiCopyright: sources.archiCopyright,
@@ -591,7 +700,21 @@ export function buildMetamodel(sources) {
     viewpoints: { version: sources.viewpoints.version, list: viewpointList },
     classes: ecore.classes.map((eClass) => toMetamodelClass(eClass, classesByName, enumsByName)),
     enums: ecore.enums,
+    defaultNames,
+    accessTypes: sources.accessTypes,
+    junctionTypes: sources.junctionTypes,
   };
+}
+
+/**
+ * @param {string} what
+ * @param {string[]} values
+ */
+function expectUnique(what, values) {
+  const duplicates = values.filter((value, index) => values.indexOf(value) !== index);
+  if (duplicates.length > 0) {
+    throw new Error(`Duplicate ${what}: ${duplicates.join(', ')}`);
+  }
 }
 
 /**
@@ -717,25 +840,24 @@ function expectSameSet(what, actual, expected) {
  * @returns {ArchiSources}
  */
 export function readArchiSources(repoRoot) {
-  const modelDir = join(repoRoot, ARCHI_MODEL_DIR);
+  const archiDir = join(repoRoot, ARCHI_DIR);
   const read = (/** @type {string} */ file) => {
     try {
-      return readFileSync(join(modelDir, file), 'utf8');
+      return readFileSync(join(archiDir, file), 'utf8');
     } catch (error) {
-      throw new Error(
-        `Cannot read ${ARCHI_MODEL_DIR}/${file}; run "git submodule update --init" first`,
-        { cause: error },
-      );
+      throw new Error(`Cannot read ${ARCHI_DIR}/${file}; run "git submodule update --init" first`, {
+        cause: error,
+      });
     }
   };
-  const licence = readFileSync(join(repoRoot, 'archi-master', 'License.txt'), 'utf8');
+  const licence = read('License.txt');
   const archiCopyright = /^Copyright .*$/m.exec(licence)?.[0];
   if (!archiCopyright) {
     throw new Error('archi-master/License.txt: no copyright line found');
   }
   return {
     archiCopyright,
-    archiCommit: execFileSync('git', ['-C', join(repoRoot, 'archi-master'), 'rev-parse', 'HEAD'], {
+    archiCommit: execFileSync('git', ['-C', archiDir, 'rev-parse', 'HEAD'], {
       encoding: 'utf8',
     }).trim(),
     ecore: parseEcore(read(ARCHI_SOURCE_FILES.ecore)),
@@ -744,5 +866,9 @@ export function readArchiSources(repoRoot) {
     relationshipKeys: parseRelationshipKeys(read(ARCHI_SOURCE_FILES.relationshipKeys)),
     relationships: parseRelationships(read(ARCHI_SOURCE_FILES.relationships)),
     viewpoints: parseViewpoints(read(ARCHI_SOURCE_FILES.viewpoints)),
+    elementNames: parseProperties(read(ARCHI_SOURCE_FILES.elementNames)),
+    relationshipNames: parseProperties(read(ARCHI_SOURCE_FILES.relationshipNames)),
+    accessTypes: parseAccessTypes(read(ARCHI_SOURCE_FILES.accessRelationship)),
+    junctionTypes: parseJunctionTypes(read(ARCHI_SOURCE_FILES.junction)),
   };
 }

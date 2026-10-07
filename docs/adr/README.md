@@ -9,6 +9,7 @@ Every architecture decision gets its own file `NNNN-<topic>.md` in this folder. 
 | [0003](0003-relationship-rules-as-data.md) | Relationship rules as data, enforced in the app-api | Accepted |
 | [0004](0004-commit-summaries-folder.md) | Commit summaries in `docs/commit-summaries/` | Accepted |
 | [0005](0005-rdf-namespaces.md) | RDF namespaces: own vocabularies under `https://synarch.nl/ns/`, aligned to `purl.org/archimate` | Accepted |
+| [0006](0006-metamodel-in-rdf.md) | The ArchiMate metamodel in RDF: naming, rules as data, and structural shapes | Accepted |
 
 The decisions that are still open are in [development-agreements.md](../development-agreements.md) §12.
 

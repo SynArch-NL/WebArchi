@@ -17,7 +17,7 @@ All tests, fixtures, and scripts live in the repository. Local prerequisites (Do
 
 | Layer | Where | Command | Requires |
 | --- | --- | --- | --- |
-| Generated code | `packages/core/src/generated/` | `pnpm generate:check` | the Archi submodule |
+| Generated code | `packages/core/src/generated/`, `packages/semantic-install/assets/generated/` | `pnpm generate:check` | the Archi submodule |
 | Unit | `apps/*/test`, `packages/*/test`, `scripts/**/*.test.mjs` | `pnpm test` | the Archi submodule |
 | Typecheck | all TypeScript workspaces | `pnpm typecheck` | nothing beyond Node |
 | Lint and formatting | whole repository | `pnpm lint`, `pnpm format:check` | nothing beyond Node |
@@ -35,7 +35,9 @@ The architecture rules guard, among others, these boundaries:
 - the isomorphic packages (`core`, `archimate-io`, `notation`) use no Node built-ins, and no package imports from `scripts/`;
 - production code imports no devDependencies.
 
-The generated metamodel in `packages/core/src/generated/` is committed. After changing the generator or moving the Archi submodule to another commit, run `pnpm generate:metamodel` and review the diff of the generated module like any other change. Three checks catch a module that is not current: `pnpm generate:check`, the generator test in `scripts/lib/archi-metamodel.test.mjs`, and the `packages/core` tests that compare the tables with the Archi XML files.
+The generated metamodel in `packages/core/src/generated/` and the generated Turtle in `packages/semantic-install/assets/generated/` are committed. After changing the generator or moving the Archi submodule to another commit, run `pnpm generate:metamodel` and review the diff of the generated module like any other change. Four checks catch generated output that is not current: `pnpm generate:check`, the generator test in `scripts/lib/archi-metamodel.test.mjs`, the `packages/core` tests that compare the tables with the Archi XML files, and the `packages/semantic-install` tests that compare the Turtle with the tables.
+
+The tests of `packages/semantic-install` validate the shapes the way HealthyData does: `shacl-engine` 1.1.2 with `@rdfjs/data-model` and `@rdfjs/dataset`, shapes and data in one graph. They also check the assets against HealthyData's storage contract: no language tags, only the supported literal datatypes, and blank nodes only in RDF lists.
 
 Route tests for the app-api build the Fastify instance once per file in `beforeAll` (with an explicit hook timeout), not inside each test: a cold start of Fastify with swagger can exceed the 5 s test timeout on a loaded machine. `afterAll` closes the instance only if it was built (`app?.close()`), so a failing `beforeAll` is reported on its own instead of being masked by a teardown error.
 

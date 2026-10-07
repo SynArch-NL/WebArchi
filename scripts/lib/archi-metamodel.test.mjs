@@ -6,14 +6,16 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildMetamodel,
+  parseAccessTypes,
   parseClassGroups,
   parseEcore,
+  parseJunctionTypes,
+  parseProperties,
   parseRelationships,
   parseViewpointCollections,
   parseViewpoints,
-  readArchiSources,
 } from './archi-metamodel.mjs';
-import { METAMODEL_MODULE_PATH, formatMetamodelModule } from './metamodel-typescript.mjs';
+import { generateAll } from './generate.mjs';
 
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const ECORE_STRING = 'ecore:EDataType http://www.eclipse.org/emf/2002/Ecore#//EString';
@@ -110,6 +112,28 @@ const VIEWPOINTS = `<?xml version="1.0" encoding="UTF-8"?>
     </viewpoint>
 </viewpoints>`;
 
+const ELEMENT_NAMES = `# Default names
+BusinessActorUIProvider_0=Business Actor
+BusinessRoleUIProvider_0 = Business Role
+JunctionUIProvider_0=Junction
+`;
+
+const RELATIONSHIP_NAMES = `CompositionRelationshipUIProvider_0=Composition relation
+AssociationRelationshipUIProvider_0=Association relation
+`;
+
+const ACCESS_RELATIONSHIP = `
+    int WRITE_ACCESS = 0; // Default
+    int READ_ACCESS = 1;
+    int READ_WRITE_ACCESS = 3;
+`;
+
+const JUNCTION = `
+    String AND_JUNCTION_TYPE = ""; //Default   //$NON-NLS-1$
+    String OR_JUNCTION_TYPE = "or";  //$NON-NLS-1$
+    //String XOR_JUNCTION_TYPE = "xor";  //$NON-NLS-1$
+`;
+
 /** @returns {import('./archi-metamodel.mjs').ArchiSources} */
 function sources() {
   return {
@@ -124,6 +148,10 @@ function sources() {
     ],
     relationships: parseRelationships(RELATIONSHIPS),
     viewpoints: parseViewpoints(VIEWPOINTS),
+    elementNames: parseProperties(ELEMENT_NAMES),
+    relationshipNames: parseProperties(RELATIONSHIP_NAMES),
+    accessTypes: parseAccessTypes(ACCESS_RELATIONSHIP),
+    junctionTypes: parseJunctionTypes(JUNCTION),
   };
 }
 
@@ -158,6 +186,29 @@ describe('parsing the Archi sources', () => {
     expect(() => parseClassGroups(MODEL_UTILS.replace('getConnectorClasses', 'getOther'))).toThrow(
       'getConnectorClasses() not found',
     );
+  });
+
+  it('reads default names, access types, and junction types', () => {
+    expect(parseProperties(ELEMENT_NAMES)).toEqual(
+      new Map([
+        ['BusinessActorUIProvider_0', 'Business Actor'],
+        ['BusinessRoleUIProvider_0', 'Business Role'],
+        ['JunctionUIProvider_0', 'Junction'],
+      ]),
+    );
+    // Java escapes non-ASCII characters in .properties files as \uXXXX.
+    expect(parseProperties(String.raw`NameUIProvider_0=Caf\u00e9`)).toEqual(
+      new Map([['NameUIProvider_0', 'Café']]),
+    );
+    expect(parseAccessTypes(ACCESS_RELATIONSHIP)).toEqual([
+      { name: 'write', value: 0 },
+      { name: 'read', value: 1 },
+      { name: 'readWrite', value: 3 },
+    ]);
+    expect(parseJunctionTypes(JUNCTION)).toEqual([
+      { name: 'and', value: '' },
+      { name: 'or', value: 'or' },
+    ]);
   });
 
   it('reads the viewpoint collections', () => {
@@ -246,6 +297,24 @@ describe('buildMetamodel', () => {
     );
   });
 
+  it('keeps the default names and value lists', () => {
+    const metamodel = buildMetamodel(sources());
+    expect(metamodel.defaultNames).toEqual([
+      { type: 'BusinessActor', name: 'Business Actor' },
+      { type: 'BusinessRole', name: 'Business Role' },
+      { type: 'Junction', name: 'Junction' },
+      { type: 'CompositionRelationship', name: 'Composition relation' },
+      { type: 'AssociationRelationship', name: 'Association relation' },
+    ]);
+    expect(metamodel.junctionTypes.map((type) => type.name)).toEqual(['and', 'or']);
+  });
+
+  it('rejects a concept type without a default name', () => {
+    const input = sources();
+    input.elementNames.delete('JunctionUIProvider_0');
+    expect(() => buildMetamodel(input)).toThrow('no default name for Junction');
+  });
+
   it('rejects duplicate key letters in relationships-keys.xml', () => {
     const input = sources();
     input.relationshipKeys.push({ letter: 'C', relationship: 'AssociationRelationship' });
@@ -253,13 +322,12 @@ describe('buildMetamodel', () => {
   });
 });
 
-describe('the generated module', () => {
-  it('is current with archi-master (run "pnpm generate:metamodel" if this fails)', async () => {
-    const target = join(REPO_ROOT, METAMODEL_MODULE_PATH);
-    const generated = await formatMetamodelModule(
-      buildMetamodel(readArchiSources(REPO_ROOT)),
-      target,
-    );
-    expect(generated === readFileSync(target, 'utf8')).toBe(true);
+describe('the generated files', () => {
+  it('are current with archi-master (run "pnpm generate:metamodel" if this fails)', async () => {
+    const { outputs } = await generateAll(REPO_ROOT);
+    const outdated = outputs
+      .filter(({ path, content }) => readFileSync(join(REPO_ROOT, path), 'utf8') !== content)
+      .map(({ path }) => path);
+    expect(outdated).toEqual([]);
   }, 30_000);
 });

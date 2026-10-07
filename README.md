@@ -49,7 +49,9 @@ These boundaries are enforced automatically with dependency-cruiser (`pnpm depcr
 apps/
   app-api/        Fastify + TypeBox, OpenAPI at /api/docs/openapi.json
   web/            React + Vite; production via nginx with an /api proxy
-packages/core/    isomorphic ArchiMate metamodel and rules, partly generated from Archi
+packages/
+  core/           isomorphic ArchiMate metamodel and rules, partly generated from Archi
+  semantic-install/  RDF vocabularies, rules, viewpoints, and shapes for OneDB
 infra/docker/     preview and smoke stacks, HealthyData image
 scripts/          metamodel generator, stack management, HealthyData sync and check
 tests/            integration and smoke tests
