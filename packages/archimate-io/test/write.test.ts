@@ -166,6 +166,30 @@ describe('writeArchimateFile', () => {
     }
   });
 
+  it('puts only images of the images folder in an archive', () => {
+    const model = parseArchimateXml(
+      `<archimate:model ${NAMESPACES} name="M" id="m" version="5.0.0">
+        <folder name="Views" id="f" type="diagrams">
+          <element xsi:type="archimate:ArchimateDiagramModel" id="v">
+            <child xsi:type="archimate:DiagramModelImage" id="i1" imagePath="model.xml"/>
+            <child xsi:type="archimate:DiagramModelImage" id="i2" imagePath="other/x.png"/>
+            <child xsi:type="archimate:DiagramModelImage" id="i3" imagePath="images/a.png"/>
+          </element>
+        </folder>
+      </archimate:model>`,
+    ).model;
+    const image = new Uint8Array([1, 2, 3]);
+    const images = new Map([
+      ['model.xml', image],
+      ['other/x.png', image],
+      ['images/a.png', image],
+    ]);
+    expect(Object.keys(unzipSync(writeArchimateFile(model, images)))).toEqual([
+      'model.xml',
+      'images/a.png',
+    ]);
+  });
+
   it('refuses a model with problems, as Archi refuses to save it', () => {
     const model = createModel('Broken', { newId: () => 'id' });
     let error: unknown;

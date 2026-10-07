@@ -1,5 +1,6 @@
 export * from './generated/metamodel.ts';
 export type * from './generated/model-types.ts';
+export * from './compare.ts';
 export * from './features.ts';
 export * from './ids.ts';
 export * from './metamodel.ts';

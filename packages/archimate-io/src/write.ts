@@ -27,6 +27,7 @@ import {
 } from '@webarchi/core';
 import { strToU8, zipSync, type Zippable } from 'fflate';
 
+import { IMAGES_FOLDER } from './images.ts';
 import { ARCHIVE_MODEL_ENTRY } from './read.ts';
 import { xmlFeatureOrder, xmlFormOf, xmlNameOf } from './xml-mapping.ts';
 
@@ -224,7 +225,7 @@ export function imagePathsOf(model: ArchimateModel): string[] {
 
 /**
  * A .archimate file of a model, as Archi saves it: a zip archive with `model.xml` and the images
- * that the model uses, or plain XML when it uses none of the given images. Throws
+ * in `images/` that the model uses, or plain XML when it uses none of the given images. Throws
  * {@link ArchimateWriteError} when the model checker finds a problem.
  */
 export function writeArchimateFile(
@@ -237,7 +238,11 @@ export function writeArchimateFile(
     throw new ArchimateWriteError(issues);
   }
   const xml = strToU8(serializeArchimateXml(model, options));
-  const used = imagePathsOf(model).filter((path) => images.has(path));
+  // Only paths in the images folder: Archi reads no others from an archive, and another path could
+  // clash with model.xml.
+  const used = imagePathsOf(model).filter(
+    (path) => path.startsWith(IMAGES_FOLDER) && !path.endsWith('/') && images.has(path),
+  );
   if (used.length === 0) {
     return xml;
   }

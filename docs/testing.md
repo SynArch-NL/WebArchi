@@ -39,6 +39,13 @@ The generated metamodel in `packages/core/src/generated/` and the generated Turt
 
 The tests of `packages/semantic-install` validate the shapes the way HealthyData does: `shacl-engine` 1.1.2 with `@rdfjs/data-model` and `@rdfjs/dataset`, shapes and data in one graph. They also check the assets against HealthyData's storage contract: no language tags, only the supported literal datatypes, and blank nodes only in RDF lists.
 
+The `.archimate` round trips run on three kinds of models:
+- the test models of `archi-master/tests`, compared byte for byte with what Archi saved;
+- the frozen fixtures that Archi 5.5 saved (`packages/archimate-io/test/fixtures/archi-5.5/`, with a README on how they were made);
+- generated models.
+
+`@webarchi/core/testing` exports fast-check arbitraries of complete, valid models (`archimateModel`), which pass the model checker and have random values for every attribute, with text that XML has to escape. Property tests compare models with `compareModels`, which names the path of every difference. They get an explicit timeout of 30 s, because a loaded machine can exceed the default 5 s.
+
 Route tests for the app-api build the Fastify instance once per file in `beforeAll` (with an explicit hook timeout), not inside each test: a cold start of Fastify with swagger can exceed the 5 s test timeout on a loaded machine. `afterAll` closes the instance only if it was built (`app?.close()`), so a failing `beforeAll` is reported on its own instead of being masked by a teardown error.
 
 ## Docker stacks
