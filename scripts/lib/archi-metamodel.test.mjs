@@ -12,6 +12,8 @@ import {
   parseDefaultFolderRules,
   parseDefaultFolders,
   parseJunctionTypes,
+  parseLegacyNames,
+  parseModelVersion,
   parseProperties,
   parseRelationships,
   parseViewpointCollections,
@@ -156,6 +158,22 @@ const ARCHIMATE_MODEL = `
 
 const MODEL_MESSAGES = 'FolderType_0=User\nFolderType_2=Business\n';
 
+const CONVERTER = `
+    private static final Map<String, EClassifier> TYPE_MAP = Map.ofEntries(
+        Map.entry("AndJunction", IArchimatePackage.Literals.JUNCTION),
+        Map.entry("UsedByRelationship", IArchimatePackage.Literals.ASSOCIATION_RELATIONSHIP)
+    );
+
+    public EStructuralFeature getAttribute(EClass eClass, String namespace, String name) {
+        if("isDirected".equals(name) && eClass == IArchimatePackage.eINSTANCE.getAssociationRelationship()) {
+            return IArchimatePackage.Literals.ASSOCIATION_RELATIONSHIP__DIRECTED;
+        }
+        return super.getAttribute(eClass, namespace, name);
+    }
+`;
+
+const MODEL_VERSION = 'public interface ModelVersion {\n    String VERSION = "5.0.0";\n}\n';
+
 function sources() {
   return {
     archiCommit: 'abc123',
@@ -176,6 +194,8 @@ function sources() {
     modelMessages: parseProperties(MODEL_MESSAGES),
     defaultFolders: parseDefaultFolders(ARCHIMATE_MODEL),
     defaultFolderRules: parseDefaultFolderRules(ARCHIMATE_MODEL),
+    legacyNames: parseLegacyNames(CONVERTER),
+    modelVersion: parseModelVersion(MODEL_VERSION),
   };
 }
 
@@ -242,6 +262,23 @@ describe('parsing the Archi sources', () => {
       { interfaceName: 'IArchimateRelationship', folderType: 'BUSINESS' },
     ]);
     expect(() => parseDefaultFolders('class ArchimateModel {}')).toThrow('no default folders');
+  });
+
+  it('reads the legacy names of ConverterExtendedMetadata.java and the model version', () => {
+    expect(parseLegacyNames(CONVERTER)).toEqual({
+      types: [
+        { legacyName: 'AndJunction', className: 'Junction' },
+        { legacyName: 'UsedByRelationship', className: 'AssociationRelationship' },
+      ],
+      attributes: [
+        { className: 'AssociationRelationship', xmlName: 'isDirected', featureName: 'directed' },
+      ],
+    });
+    expect(() => parseLegacyNames('class ConverterExtendedMetadata {}')).toThrow(
+      'no legacy type names',
+    );
+    expect(parseModelVersion(MODEL_VERSION)).toBe('5.0.0');
+    expect(() => parseModelVersion('interface ModelVersion {}')).toThrow('no VERSION');
   });
 
   it('reads the viewpoint collections', () => {
@@ -376,6 +413,59 @@ describe('buildMetamodel', () => {
     const input = sources();
     input.elementNames.delete('JunctionUIProvider_0');
     expect(() => buildMetamodel(input)).toThrow('no default name for Junction');
+  });
+
+  it('keeps the namespace, the model version, and the legacy names', () => {
+    const metamodel = buildMetamodel(sources());
+    expect(metamodel.namespace).toBe('http://www.archimatetool.com/archimate');
+    expect(metamodel.modelVersion).toBe('5.0.0');
+    expect(metamodel.legacyTypeNames).toContainEqual({
+      legacyName: 'UsedByRelationship',
+      className: 'AssociationRelationship',
+    });
+    expect(metamodel.legacyAttributeNames).toEqual([
+      { className: 'AssociationRelationship', xmlName: 'isDirected', featureName: 'directed' },
+    ]);
+  });
+
+  it('rejects legacy names of unknown or abstract classes and unknown features', () => {
+    const unknownClass = sources();
+    unknownClass.legacyNames.types.push({
+      legacyName: 'Network',
+      className: 'CommunicationNetwork',
+    });
+    expect(() => buildMetamodel(unknownClass)).toThrow(
+      'Network maps to unknown class CommunicationNetwork',
+    );
+
+    const abstractClass = sources();
+    abstractClass.legacyNames.types.push({ legacyName: 'Thing', className: 'ArchimateElement' });
+    expect(() => buildMetamodel(abstractClass)).toThrow('Thing maps to unknown class');
+
+    const unknownFeature = sources();
+    unknownFeature.legacyNames.attributes.push({
+      className: 'BusinessActor',
+      xmlName: 'relationship',
+      featureName: 'archimateRelationship',
+    });
+    expect(() => buildMetamodel(unknownFeature)).toThrow(
+      'unknown feature BusinessActor.archimateRelationship',
+    );
+  });
+
+  it('rejects an EObject reference without allowed classes', () => {
+    const input = sources();
+    input.ecore = parseEcore(
+      ECORE.replace(
+        '<eStructuralFeatures xsi:type="ecore:EAttribute" name="type" eType="#//FolderType"/>',
+        '<eStructuralFeatures xsi:type="ecore:EAttribute" name="type" eType="#//FolderType"/>' +
+          '<eStructuralFeatures xsi:type="ecore:EReference" name="things" upperBound="-1"' +
+          ' eType="ecore:EClass http://www.eclipse.org/emf/2002/Ecore#//EObject" containment="true"/>',
+      ),
+    );
+    expect(() => buildMetamodel(input)).toThrow(
+      'no allowed classes for the EObject reference Folder.things',
+    );
   });
 
   it('rejects duplicate key letters in relationships-keys.xml', () => {

@@ -16,9 +16,49 @@
 //   com.archimatetool.editor/src/com/archimatetool/editor/ui/factory/relationships/messages.properties
 //   com.archimatetool.model/src/com/archimatetool/model/messages.properties
 //   com.archimatetool.model/src/com/archimatetool/model/impl/ArchimateModel.java
+//   com.archimatetool.model/src/com/archimatetool/model/util/ConverterExtendedMetadata.java
+//   com.archimatetool.model/src/com/archimatetool/model/ModelVersion.java
 
 /** Commit of the Archi source (`archi-master/`) that this module was generated from. */
 export const ARCHI_SOURCE_COMMIT = 'fbfa4474c414477ce88257c956999fb9efdf9e69';
+
+/** The namespace URI of archimate.ecore, used by the `archimate:` prefix of `.archimate` files. */
+export const ARCHIMATE_FILE_NAMESPACE = 'http://www.archimatetool.com/archimate';
+
+/** The model version that Archi writes (`ModelVersion.VERSION`). */
+export const ARCHI_MODEL_VERSION = '5.0.0';
+
+/**
+ * Type names of older models and the classes that replace them (`ConverterExtendedMetadata`), for
+ * example `UsedByRelationship` for `ServingRelationship`.
+ */
+export const LEGACY_TYPE_NAMES: Readonly<Record<string, string>> = {
+  UsedByRelationship: 'ServingRelationship',
+  CommunicationPath: 'Path',
+  Network: 'CommunicationNetwork',
+  InfrastructureInterface: 'TechnologyInterface',
+  InfrastructureFunction: 'TechnologyFunction',
+  InfrastructureService: 'TechnologyService',
+  RealisationRelationship: 'RealizationRelationship',
+  SpecialisationRelationship: 'SpecializationRelationship',
+  DiagramModel: 'ArchimateDiagramModel',
+  AndJunction: 'Junction',
+  OrJunction: 'Junction',
+  BusinessActivity: 'BusinessProcess',
+};
+
+/** Attribute names of older models and the features that replace them (`ConverterExtendedMetadata`). */
+export const LEGACY_ATTRIBUTE_NAMES: readonly {
+  readonly className: string;
+  readonly xmlName: string;
+  readonly featureName: string;
+}[] = [
+  {
+    className: 'DiagramModelArchimateConnection',
+    xmlName: 'relationship',
+    featureName: 'archimateRelationship',
+  },
+];
 
 /**
  * ArchiMate element types per category, in Archi's preferred order
@@ -4854,6 +4894,8 @@ export interface MetamodelReference {
   readonly volatile?: true;
   readonly xmlName?: string;
   readonly xmlKind?: string;
+  /** For a reference typed `EObject`: the classes it may hold (a WebArchi decision). */
+  readonly allowedTypes?: readonly string[];
 }
 
 export interface MetamodelClass {
@@ -5084,6 +5126,7 @@ export const METAMODEL_CLASSES: readonly MetamodelClass[] = [
         containment: true,
         xmlName: 'element',
         xmlKind: 'element',
+        allowedTypes: ['ArchimateConcept', 'DiagramModel'],
       },
     ],
   },

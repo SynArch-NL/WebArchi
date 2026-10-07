@@ -14,9 +14,6 @@ import { ARCHI_DIR } from './archi-metamodel.mjs';
 /** Location of the generated module, relative to the repository root. */
 export const MODEL_TYPES_MODULE_PATH = 'packages/core/src/generated/model-types.ts';
 
-/** Containment references typed as `EObject` in the ecore, and what they may contain. */
-const EOBJECT_REFERENCES = new Map([['Folder.elements', 'AnyArchimateConcept | AnyDiagramModel']]);
-
 /**
  * @param {import('./archi-metamodel.mjs').Metamodel} metamodel
  */
@@ -49,19 +46,11 @@ export function renderModelTypesModule(metamodel) {
 
   /** The TypeScript type of the objects a reference may point to or contain. */
   const referenceType = (
-    /** @type {string} */ owner,
-    /** @type {string} */ name,
-    /** @type {string} */ type,
-  ) => {
-    const override = EOBJECT_REFERENCES.get(`${owner}.${name}`);
-    if (override) {
-      return override;
-    }
-    if (type === 'EObject') {
-      throw new Error(`model types: no type for the EObject reference ${owner}.${name}`);
-    }
-    return isAbstract(type) || concreteSubtypes(type).length > 1 ? `Any${type}` : type;
-  };
+    /** @type {import('./archi-metamodel.mjs').MetamodelReference} */ reference,
+  ) =>
+    (reference.allowedTypes ?? [reference.type])
+      .map((type) => (isAbstract(type) || concreteSubtypes(type).length > 1 ? `Any${type}` : type))
+      .join(' | ');
 
   /** @type {(attribute: import('./archi-metamodel.mjs').MetamodelAttribute) => string} */
   const attributeType = (attribute) => {
@@ -94,7 +83,7 @@ export function renderModelTypesModule(metamodel) {
         lines.push(`  readonly ${attribute.name}${optional ? '?' : ''}: ${value};`);
       } else if (reference !== undefined && !reference.transient) {
         if (reference.containment) {
-          const type = referenceType(eClass.name, reference.name, reference.type);
+          const type = referenceType(reference);
           lines.push(
             reference.many
               ? `  readonly ${reference.name}: readonly (${type})[];`

@@ -35,6 +35,9 @@ function optionalFeatureProperties(feature) {
   if (feature.xmlKind !== undefined) {
     properties.push(`xmlKind: ${literal(feature.xmlKind)}`);
   }
+  if ('allowedTypes' in feature && feature.allowedTypes !== undefined) {
+    properties.push(`allowedTypes: ${list(feature.allowedTypes)}`);
+  }
   return properties;
 }
 
@@ -157,6 +160,29 @@ ${sourceList}
 
 /** Commit of the Archi source (\`archi-master/\`) that this module was generated from. */
 export const ARCHI_SOURCE_COMMIT = ${literal(metamodel.archiCommit)};
+
+/** The namespace URI of archimate.ecore, used by the \`archimate:\` prefix of \`.archimate\` files. */
+export const ARCHIMATE_FILE_NAMESPACE = ${literal(metamodel.namespace)};
+
+/** The model version that Archi writes (\`ModelVersion.VERSION\`). */
+export const ARCHI_MODEL_VERSION = ${literal(metamodel.modelVersion)};
+
+/**
+ * Type names of older models and the classes that replace them (\`ConverterExtendedMetadata\`), for
+ * example \`UsedByRelationship\` for \`ServingRelationship\`.
+ */
+export const LEGACY_TYPE_NAMES: Readonly<Record<string, string>> = {
+${metamodel.legacyTypeNames.map(({ legacyName, className }) => `${legacyName}: ${literal(className)}`).join(',\n')},
+};
+
+/** Attribute names of older models and the features that replace them (\`ConverterExtendedMetadata\`). */
+export const LEGACY_ATTRIBUTE_NAMES: readonly {
+  readonly className: string;
+  readonly xmlName: string;
+  readonly featureName: string;
+}[] = [
+${metamodel.legacyAttributeNames.map(({ className, xmlName, featureName }) => `{ className: ${literal(className)}, xmlName: ${literal(xmlName)}, featureName: ${literal(featureName)} }`).join(',\n')},
+];
 
 /**
  * ArchiMate element types per category, in Archi's preferred order
@@ -298,6 +324,8 @@ export interface MetamodelReference {
   readonly volatile?: true;
   readonly xmlName?: string;
   readonly xmlKind?: string;
+  /** For a reference typed \`EObject\`: the classes it may hold (a WebArchi decision). */
+  readonly allowedTypes?: readonly string[];
 }
 
 export interface MetamodelClass {

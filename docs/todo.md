@@ -19,11 +19,11 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | 1 | Pull request reviews on GitHub: review posted as a comment review with inline comments, replies with the fix commit, threads resolved (`AGENTS.md`) | done | `commit-summary-iteration03-github-review.md` |
 | 2 | Refine iteration 3 into worksets (Archi sources, strategy per part, order) | done | `commit-summary-iteration03-refinement.md` |
 | 3 | `packages/core`: typed, immutable in-memory model (model, folders, concepts, profiles, properties, features, views, diagram objects, connections, bounds, bendpoints) with the feature order and EMF defaults of the generated metamodel; folder placement (`getDefaultFolderForObject`) and default folders | done | `commit-summary-iteration03-model.md` |
-| 4 | New package `packages/archimate-io`: `.archimate` parser with saxes: `xsi:type` mapping including Archi's legacy names (`ConverterExtendedMetadata`), deferred ID references, Archi's error classes (unknown class, unresolved reference, and XML errors reject the file; unknown attributes are dropped with a warning), model version check | todo | |
+| 4 | New package `packages/archimate-io`: `.archimate` parser with saxes: `xsi:type` mapping including Archi's legacy names (`ConverterExtendedMetadata`), deferred ID references, Archi's error classes (unknown class, unresolved reference, and XML errors reject the file; unknown attributes are dropped with a warning), model version check | done | `commit-summary-iteration03-parser.md` |
 | 5 | Archive format: zipped `.archimate` with `model.xml` and `images/` (fflate), image names in Archi's format (`ArchiveManager`) | todo | |
 | 6 | Port of the five compatibility handlers in Archi's order (`FixDefaultSizesHandler`, `Archimate2To3Handler`, `DefaultTextAlignmentHandler`, `OutlineOpacityHandler`, `Archimate32Handler`) with the compatibility test models | todo | |
 | 7 | Port of `ModelChecker`; its report is part of the import result | todo | |
-| 8 | Deterministic serialiser in EMF's form (feature order, defaults left out, element and attribute kinds, `targetConnections`, escaping), compared byte for byte with models saved by Archi | todo | |
+| 8 | Deterministic serialiser in EMF's form (feature order, defaults left out, element and attribute kinds, `targetConnections`, escaping), compared byte for byte with models saved by Archi. The write order of `xmlFeatureOrder` (features without an XML kind first) is inferred from Archi's files; confirm it for `metadata`, which no reference model contains, for example with the Archi desktop installed locally | todo | |
 | 9 | Canonical comparison of two models; round-trip tests over all reference models; property-based round trip of generated models | todo | |
 | 10 | Kitchen sink model (decision R): written as `.archimate`, then opened, checked, and saved by the user in Archi 5.x desktop; the saved file becomes the frozen fixture | todo | |
 | 11 | Generated large model and the import performance budget | todo | |
@@ -35,7 +35,7 @@ Nothing at the moment.
 
 ## Next step
 
-Workset 4: the new package `packages/archimate-io` with the `.archimate` parser: saxes (runtime dependency), the generated `METAMODEL_CLASSES` for `xsi:type`, XML names and kinds (`allFeatures`), the legacy names of `ConverterExtendedMetadata`, deferred ID references, and Archi's error classes (`ModelCompatibility.isCatastrophicException`). Test it on the Archi test models in `archi-master/tests` (Archisurance, testmodel1, the compatibility models).
+Workset 5: the archive format in `packages/archimate-io`. Study `ArchiveManager` and `ArchiveManagerTests`, then read a `.archimate` file from bytes: a zip archive (fflate) with `model.xml` and `images/`, or plain XML, decoded as UTF-8; image names in Archi's format. Test it on `model_zipped.archimate` from `archi-master/tests`.
 
 ## Decisions taken
 

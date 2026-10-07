@@ -13,6 +13,8 @@
 //                                                             default names of the concept types
 //   …/model/messages.properties                               folder type labels
 //   …/model/impl/ArchimateModel.java                          default folders and folder placement
+//   …/model/util/ConverterExtendedMetadata.java               legacy type and attribute names
+//   …/model/ModelVersion.java                                 the current model version
 //
 // Deviation from Archi: Archi logs and skips inconsistent entries when it loads these files at
 // runtime. This generator fails instead, so a change in the sources can never silently drop rules.
@@ -44,6 +46,8 @@ export const ARCHI_SOURCE_FILES = {
   relationshipNames: `${UI_FACTORY}/relationships/messages.properties`,
   modelMessages: `${MODEL_SRC}/messages.properties`,
   archimateModel: `${MODEL_SRC}/impl/ArchimateModel.java`,
+  converter: `${MODEL_SRC}/util/ConverterExtendedMetadata.java`,
+  modelVersion: `${MODEL_SRC}/ModelVersion.java`,
 };
 
 /** Name of the pseudo concept in relationships.xml that stands for every relationship type. */
@@ -448,6 +452,57 @@ export function parseDefaultFolderRules(source) {
   return rules;
 }
 
+/** `SERVING_RELATIONSHIP` -> `ServingRelationship`. */
+function literalToClassName(/** @type {string} */ literal) {
+  return literal.toLowerCase().replace(/(^|_)([a-z])/g, (_, __, letter) => letter.toUpperCase());
+}
+
+/**
+ * Reads the legacy names of ConverterExtendedMetadata.java: type names of older models
+ * (`Map.entry("UsedByRelationship", IArchimatePackage.Literals.SERVING_RELATIONSHIP)`) and
+ * attribute names (`"relationship".equals(name) && eClass == …`).
+ * @param {string} source
+ * @returns {{ types: { legacyName: string, className: string }[],
+ *   attributes: { className: string, xmlName: string, featureName: string }[] }}
+ */
+export function parseLegacyNames(source) {
+  const types = [
+    ...source.matchAll(/Map\.entry\("(\w+)",\s*IArchimatePackage\.Literals\.(\w+)\)/g),
+  ].map((match) => ({
+    legacyName: match[1] ?? '',
+    className: literalToClassName(match[2] ?? ''),
+  }));
+  const attributes = [
+    ...source.matchAll(
+      /"(\w+)"\.equals\(name\) && eClass == IArchimatePackage\.eINSTANCE\.get(\w+)\(\)\)\s*\{\s*return IArchimatePackage\.Literals\.(\w+)__(\w+);/g,
+    ),
+  ].map((match) => {
+    const featureName = literalToClassName(match[4] ?? '');
+    return {
+      xmlName: match[1] ?? '',
+      className: match[2] ?? '',
+      featureName: featureName.charAt(0).toLowerCase() + featureName.slice(1),
+    };
+  });
+  if (types.length === 0) {
+    throw new Error('ConverterExtendedMetadata.java: no legacy type names found');
+  }
+  return { types, attributes };
+}
+
+/**
+ * Reads `String VERSION = "5.0.0";` of ModelVersion.java.
+ * @param {string} source
+ * @returns {string}
+ */
+export function parseModelVersion(source) {
+  const version = /String VERSION = "([^"]+)"/.exec(source)?.[1];
+  if (!version) {
+    throw new Error('ModelVersion.java: no VERSION found');
+  }
+  return version;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Building and validating the metamodel
 // ---------------------------------------------------------------------------------------------
@@ -474,7 +529,22 @@ export function parseDefaultFolderRules(source) {
  * @property {{ name: string, value: number, label: string }[]} folderTypes the folder types with their labels
  * @property {string[]} defaultFolders the folder types of a new model, in Archi's order
  * @property {{ className: string, folderType: string }[]} defaultFolderRules folder placement, first match wins
+ * @property {string} namespace the namespace URI of archimate.ecore
+ * @property {string} modelVersion the model version that Archi writes (ModelVersion.VERSION)
+ * @property {{ legacyName: string, className: string }[]} legacyTypeNames type names of older models
+ * @property {{ className: string, xmlName: string, featureName: string }[]} legacyAttributeNames
  */
+
+/**
+ * The classes that a containment reference typed as `EObject` in archimate.ecore may contain.
+ * Archi's folders hold concepts and views (`IFolder.getElements`, and the folder rules of
+ * `ArchimateModel.getDefaultFolderForObject`), which WebArchi makes explicit so the model types,
+ * the parser, and the serialiser share one definition.
+ * @type {ReadonlyMap<string, string[]>}
+ */
+export const EOBJECT_REFERENCE_TYPES = new Map([
+  ['Folder.elements', ['ArchimateConcept', 'DiagramModel']],
+]);
 
 /**
  * @typedef {object} MetamodelClass
@@ -512,6 +582,7 @@ export function parseDefaultFolderRules(source) {
  * @property {boolean} volatile
  * @property {string | undefined} xmlName
  * @property {string | undefined} xmlKind
+ * @property {string[] | undefined} allowedTypes for an `EObject` reference: the classes it may hold
  */
 
 /**
@@ -531,6 +602,8 @@ export function parseDefaultFolderRules(source) {
  * @property {Map<string, string>} modelMessages messages.properties of the model plug-in
  * @property {string[]} defaultFolders FolderType constant names
  * @property {{ interfaceName: string, folderType: string }[]} defaultFolderRules
+ * @property {{ types: { legacyName: string, className: string }[], attributes: { className: string, xmlName: string, featureName: string }[] }} legacyNames
+ * @property {string} modelVersion
  */
 
 /** @param {string} group for example `ImplementationMigration` */
@@ -761,6 +834,23 @@ export function buildMetamodel(sources) {
     return { className, folderType: folderTypeOf(folderType) };
   });
 
+  // Legacy names must point to existing classes and features.
+  for (const { legacyName, className } of sources.legacyNames.types) {
+    const eClass = classesByName.get(className);
+    if (!eClass || eClass.abstract || eClass.interface) {
+      throw new Error(
+        `ConverterExtendedMetadata.java: ${legacyName} maps to unknown class ${className}`,
+      );
+    }
+  }
+  for (const { className, featureName } of sources.legacyNames.attributes) {
+    if (!classesByName.get(className)?.features.some((feature) => feature.name === featureName)) {
+      throw new Error(
+        `ConverterExtendedMetadata.java: unknown feature ${className}.${featureName}`,
+      );
+    }
+  }
+
   return {
     archiCommit: sources.archiCommit,
     archiCopyright: sources.archiCopyright,
@@ -778,6 +868,10 @@ export function buildMetamodel(sources) {
     folderTypes,
     defaultFolders,
     defaultFolderRules,
+    namespace: ecore.nsURI,
+    modelVersion: sources.modelVersion,
+    legacyTypeNames: sources.legacyNames.types,
+    legacyAttributeNames: sources.legacyNames.attributes,
   };
 }
 
@@ -825,12 +919,28 @@ function toMetamodelClass(eClass, classesByName, enumsByName) {
         id: feature.id,
       });
     } else {
-      if (feature.type !== 'EObject' && !classesByName.has(feature.type)) {
+      const allowedTypes =
+        feature.type === 'EObject'
+          ? EOBJECT_REFERENCE_TYPES.get(`${eClass.name}.${feature.name}`)
+          : [feature.type];
+      if (allowedTypes === undefined) {
         throw new Error(
-          `archimate.ecore: ${eClass.name}.${feature.name} refers to unknown class ${feature.type}`,
+          `archimate.ecore: no allowed classes for the EObject reference ${eClass.name}.${feature.name}`,
         );
       }
-      references.push({ ...common, containment: feature.containment, volatile: feature.volatile });
+      for (const type of allowedTypes) {
+        if (!classesByName.has(type)) {
+          throw new Error(
+            `archimate.ecore: ${eClass.name}.${feature.name} refers to unknown class ${type}`,
+          );
+        }
+      }
+      references.push({
+        ...common,
+        containment: feature.containment,
+        volatile: feature.volatile,
+        allowedTypes: feature.type === 'EObject' ? allowedTypes : undefined,
+      });
     }
   }
   return {
@@ -949,5 +1059,7 @@ export function readArchiSources(repoRoot) {
     modelMessages: parseProperties(read(ARCHI_SOURCE_FILES.modelMessages)),
     defaultFolders: parseDefaultFolders(read(ARCHI_SOURCE_FILES.archimateModel)),
     defaultFolderRules: parseDefaultFolderRules(read(ARCHI_SOURCE_FILES.archimateModel)),
+    legacyNames: parseLegacyNames(read(ARCHI_SOURCE_FILES.converter)),
+    modelVersion: parseModelVersion(read(ARCHI_SOURCE_FILES.modelVersion)),
   };
 }

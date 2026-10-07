@@ -1,0 +1,22 @@
+{
+  "name": "@webarchi/archimate-io",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Reads and writes Archi's .archimate files; isomorphic and independent of storage.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -b"
+  },
+  "dependencies": {
+    "@webarchi/core": "workspace:*",
+    "saxes": "^6.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "~6.0.2",
+    "vitest": "^5.0.0"
+  }
+}

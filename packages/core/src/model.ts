@@ -13,6 +13,7 @@
 import { createArchiId } from './ids.ts';
 import { isConceptType, isRelationshipType, isSubtypeOf } from './metamodel.ts';
 import {
+  ARCHI_MODEL_VERSION,
   DEFAULT_FOLDERS,
   DEFAULT_FOLDER_RULES,
   FOLDER_TYPES,
@@ -156,7 +157,7 @@ export function createModel(name: string, options: CreateOptions = {}): Archimat
     'ArchimateModel',
     {
       name,
-      version: '5.0.0',
+      version: ARCHI_MODEL_VERSION,
       folders: DEFAULT_FOLDERS.map((type) =>
         createObject('Folder', { type, name: folderTypeLabel(type) }, options),
       ),

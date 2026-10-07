@@ -11,7 +11,7 @@ All tests, fixtures, and scripts live in the repository. Local prerequisites (Do
 - Node.js 24 or later (`.nvmrc`), with pnpm through corepack: run `corepack enable pnpm` once.
 - Docker Desktop or a compatible runtime, with Docker Compose.
 - Git with read access to `git@github.com:SynArch-NL/HealthyData.git`. Set a different source with `HEALTHYDATA_REPO_URL`.
-- The Archi reference source: `git submodule update --init`. The unit tests of `packages/core` and the generator compare their output with the Archi source files, so `pnpm test` needs it.
+- The Archi reference source: `git submodule update --init`. The unit tests of `packages/core` and the generator compare their output with the Archi source files, and those of `packages/archimate-io` read the test models of `archi-master/tests`, so `pnpm test` needs it.
 
 ## Test layers
 
