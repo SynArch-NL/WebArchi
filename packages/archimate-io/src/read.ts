@@ -16,7 +16,7 @@ import {
   type ArchimateIssue,
   type ArchimateIssueCode,
 } from './issues.ts';
-import { parseArchimateXml } from './parse.ts';
+import { parseArchimateXml, type ParseOptions } from './parse.ts';
 
 /** The entry of the model in an archive. */
 export const ARCHIVE_MODEL_ENTRY = 'model.xml';
@@ -24,7 +24,7 @@ export const ARCHIVE_MODEL_ENTRY = 'model.xml';
 /** The default limit on the unpacked size of the entries read from an archive. */
 export const DEFAULT_MAX_UNPACKED_BYTES = 512 * 1024 * 1024;
 
-export interface ReadOptions {
+export interface ReadOptions extends ParseOptions {
   /**
    * The largest total size, in bytes, of the model and the images unpacked from an archive, as
    * their entries declare it; a larger archive is rejected before it is unpacked.
@@ -132,7 +132,7 @@ export function readArchimateFile(bytes: Uint8Array, options: ReadOptions = {}):
       issue('XmlError', error instanceof Error ? error.message : String(error)),
     ]);
   }
-  const { model, warnings } = parseArchimateXml(xml);
+  const { model, warnings } = parseArchimateXml(xml, options);
   return {
     model,
     warnings: [...warnings, ...missingImages(model, images)],

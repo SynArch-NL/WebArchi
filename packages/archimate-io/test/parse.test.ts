@@ -437,8 +437,11 @@ Line 2 &lt;b&gt; <![CDATA[<raw> & text]]></documentation>
     });
   });
 
-  it('reads an object without an ID with an empty ID, for the model checker to report', () => {
-    const { model } = parseArchimateXml(modelXml('<folder name="F"/>'));
-    expect(model.folders[0]?.id).toBe('');
+  it('gives an object without an ID a new one, as Archi does', () => {
+    const { model } = parseArchimateXml(modelXml('<folder name="F"/>'), { newId: () => 'new-id' });
+    expect(model.folders[0]?.id).toBe('new-id');
+    expect(parseArchimateXml(modelXml('<folder name="F"/>')).model.folders[0]?.id).toMatch(
+      /^id-[0-9a-f]{32}$/,
+    );
   });
 });

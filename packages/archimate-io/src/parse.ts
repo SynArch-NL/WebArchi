@@ -23,6 +23,7 @@ import {
   JUNCTION_TYPES,
   METAMODEL_ENUMS,
   createObject,
+  type CreateOptions,
   getMetamodelClass,
   isSubtypeOf,
   type ArchimateModel,
@@ -59,6 +60,11 @@ const XMLNS_NAMESPACE = 'http://www.w3.org/2000/xmlns/';
 const LEGACY_TYPE_VALUES: ReadonlyMap<string, Readonly<Record<string, unknown>>> = new Map([
   ['OrJunction', { type: JUNCTION_TYPES.find((junction) => junction.name === 'or')?.value }],
 ]);
+
+export interface ParseOptions {
+  /** Creates the ID of an object that has none in the file; the default is an Archi-style ID. */
+  readonly newId?: () => string;
+}
 
 export interface ParseResult {
   readonly model: ArchimateModel;
@@ -121,6 +127,7 @@ function attributeValue(attribute: MetamodelAttribute, text: string): unknown {
 }
 
 class ArchimateXmlReader {
+  readonly #createOptions: CreateOptions;
   readonly #parser = new SaxesParser({ xmlns: true, position: true });
   readonly #issues: ArchimateIssue[] = [];
   readonly #stack: Frame[] = [];
@@ -132,6 +139,10 @@ class ArchimateXmlReader {
   #model: MutableObject | undefined;
   /** Where the start tag of the model ends. */
   #modelPosition = { line: 0, column: 0 };
+
+  constructor(options: ParseOptions) {
+    this.#createOptions = options.newId === undefined ? {} : { newId: options.newId };
+  }
 
   read(xml: string): ParseResult {
     const parser = this.#parser;
@@ -294,11 +305,12 @@ class ArchimateXmlReader {
 
   /** Creates an object with its defaults, reads its attributes, and opens it. */
   #openObject(tag: SaxesTagNS, metamodelClass: MetamodelClass, typeName: string): MutableObject {
-    // Archi has no ID for an object without one; the model checker reports it.
+    // As in Archi, whose constructors give every identifiable object an ID, an object without an
+    // id attribute keeps a new one.
     const object = createObject(
       metamodelClass.name as ModelClassName,
       {},
-      { newId: () => '' },
+      this.#createOptions,
     ) as unknown as MutableObject;
     Object.assign(object, LEGACY_TYPE_VALUES.get(typeName));
     const features = xmlFeatures(metamodelClass.name);
@@ -390,6 +402,6 @@ class ArchimateXmlReader {
  * Reads a model from the XML of a .archimate file. Throws {@link ArchimateParseError} when Archi
  * would reject the file; otherwise returns the model with the warnings.
  */
-export function parseArchimateXml(xml: string): ParseResult {
-  return new ArchimateXmlReader().read(xml);
+export function parseArchimateXml(xml: string, options: ParseOptions = {}): ParseResult {
+  return new ArchimateXmlReader(options).read(xml);
 }

@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ELEMENT_TYPES,
   RELATIONSHIP_TYPES,
+  addDefaultFolders,
   allFeatures,
   allSuperTypes,
   createModel,
@@ -13,6 +14,7 @@ import {
   folderTypeLabel,
   indexModel,
   isValidRelationship,
+  mapModel,
   relationshipGraphOf,
   topFolder,
   visitModel,
@@ -187,6 +189,58 @@ describe('folders', () => {
       (type) => defaultFolderType(type) === undefined,
     );
     expect(withoutFolder).toEqual([]);
+  });
+});
+
+describe('addDefaultFolders (ArchimateModel.setDefaults)', () => {
+  it('inserts the missing default folders at their place and keeps the others', () => {
+    let next = 0;
+    const options = { newId: () => `id-${String(++next)}` };
+    const model = createObject('ArchimateModel', {
+      folders: [
+        createObject('Folder', { name: 'Mine', id: 'f1' }),
+        createObject('Folder', { name: 'Views', id: 'f2', type: 'diagrams' }),
+        createObject('Folder', { name: 'Business', id: 'f3', type: 'business' }),
+      ],
+    });
+    const result = addDefaultFolders(model, options);
+    expect(result.folders.map((folder) => [folder.type, folder.name, folder.id])).toEqual([
+      ['strategy', 'Strategy', 'id-1'],
+      ['user', 'Mine', 'f1'],
+      ['application', 'Application', 'id-2'],
+      ['technology', 'Technology & Physical', 'id-3'],
+      ['motivation', 'Motivation', 'id-4'],
+      ['implementation_migration', 'Implementation & Migration', 'id-5'],
+      ['other', 'Other', 'id-6'],
+      ['relations', 'Relations', 'id-7'],
+      ['diagrams', 'Views', 'f2'],
+      ['business', 'Business', 'f3'],
+    ]);
+  });
+
+  it('leaves a model with all default folders as it is', () => {
+    const model = createModel('Complete');
+    expect(addDefaultFolders(model)).toBe(model);
+  });
+});
+
+describe('mapModel', () => {
+  it('transforms children before their container and keeps unchanged parts', () => {
+    const model = createModel('Test', { newId: () => 'x' });
+    const visited: string[] = [];
+    const same = mapModel(model, (object) => {
+      visited.push(object.eClass);
+      return object;
+    });
+    expect(same).toBe(model);
+    expect(visited).toEqual([...Array<string>(9).fill('Folder'), 'ArchimateModel']);
+
+    const renamed = mapModel(model, (object) =>
+      object.eClass === 'Folder' && object.type === 'other' ? { ...object, name: 'Rest' } : object,
+    ) as ArchimateModel;
+    expect(renamed).not.toBe(model);
+    expect(renamed.folders.map((folder) => folder.name)).toContain('Rest');
+    expect(renamed.folders[0]).toBe(model.folders[0]);
   });
 });
 

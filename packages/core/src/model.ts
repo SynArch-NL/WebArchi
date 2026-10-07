@@ -179,6 +179,57 @@ export function topFolder(model: ArchimateModel, type: FolderTypeName): Folder |
   return model.folders.find((folder) => folder.type === type);
 }
 
+/**
+ * The model with the default folders it misses, each inserted at its place in Archi's order;
+ * existing folders keep theirs (Archi `ArchimateModel.setDefaults`, run on every model it opens).
+ */
+export function addDefaultFolders(
+  model: ArchimateModel,
+  options: CreateOptions = {},
+): ArchimateModel {
+  const folders = [...model.folders];
+  DEFAULT_FOLDERS.forEach((type, index) => {
+    if (!folders.some((folder) => folder.type === type)) {
+      folders.splice(
+        index,
+        0,
+        createObject('Folder', { type, name: folderTypeLabel(type) }, options),
+      );
+    }
+  });
+  return folders.length === model.folders.length ? model : { ...model, folders };
+}
+
+/**
+ * A copy of `object` in which every contained object, depth first and children before their
+ * container, is replaced by the result of `transform`. Unchanged parts stay the same objects.
+ */
+export function mapModel(
+  object: ModelObject,
+  transform: (object: ModelObject) => ModelObject,
+): ModelObject {
+  const values = object as unknown as Readonly<Record<string, unknown>>;
+  let copy: Record<string, unknown> | undefined;
+  for (const feature of allFeatures(object.eClass)) {
+    if (feature.kind !== 'reference' || feature.containment !== true) {
+      continue;
+    }
+    const value = values[feature.name];
+    let mapped: unknown = value;
+    if (Array.isArray(value)) {
+      const children = (value as ModelObject[]).map((child) => mapModel(child, transform));
+      mapped = children.some((child, index) => child !== value[index]) ? children : value;
+    } else if (value !== undefined) {
+      mapped = mapModel(value as ModelObject, transform);
+    }
+    if (mapped !== value) {
+      copy ??= { ...values };
+      copy[feature.name] = mapped;
+    }
+  }
+  return transform((copy ?? object) as ModelObject);
+}
+
 /** The objects that `object` contains directly, in the order of its features. */
 export function containedObjects(object: ModelObject): ModelObject[] {
   const values = object as unknown as Readonly<Record<string, unknown>>;
@@ -197,7 +248,10 @@ export function containedObjects(object: ModelObject): ModelObject[] {
   return result;
 }
 
-/** Visits `object` and everything it contains, depth first, in the order of the file. */
+/**
+ * Visits `object` and everything it contains, depth first, in the order of the features (as
+ * EMF's `eAllContents`; files list features without an XML kind, such as `bounds`, first).
+ */
 export function visitModel(
   object: ModelObject,
   visit: (object: ModelObject, parent: ModelObject | undefined) => void,
