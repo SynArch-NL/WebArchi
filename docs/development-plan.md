@@ -152,6 +152,12 @@ At the start of an iteration, the contents are refined into worksets and recorde
     - a new "kitchen sink" model with specializations and images, all figure types, features, legends, groups, notes, view references, junctions, connections to connections, bendpoints, Manhattan routing, viewpoints, and label expressions. Made with the hybrid approach (decision R): written as an `.archimate` file, then opened, checked, and saved again by the user in Archi 5.x desktop; the file saved by Archi becomes the frozen fixture.
   - **Generated large model** for performance tests.
 - **Archi sources:** `ArchimateResourceFactory`, `ArchimateXMLProcessor`, `ArchiveManager`, `model/compatibility/**`, `ModelChecker`, `ModelVersion`; tests `ArchiveManagerTests`, `ModelCompatibilityTests`, `ModelCheckerTests`, and the compatibility models.
+- **Refinement (2026-10-07):** twelve worksets in `docs/todo.md`. Findings from the Archi sources that shape them:
+  - Archi reads with EMF's extended metadata and `ConverterExtendedMetadata`, which maps legacy type names (`UsedByRelationship`, `AndJunction`, `InfrastructureService`, `DiagramModel`, …) and the legacy `relationship` attribute of connections; the parser does the same.
+  - `ModelCompatibility` rejects a file for an unknown package or class, an unresolved reference, or an XML parse error, and accepts unknown attributes (they are dropped). WebArchi follows that and reports the dropped attributes as warnings.
+  - The five compatibility handlers run in the order of Archi's `plugin.xml`: `FixDefaultSizesHandler` (before 3.0.0), `Archimate2To3Handler` (before 4.0.0), `DefaultTextAlignmentHandler` (before 4.4.0), `OutlineOpacityHandler` (4.0.1 and 4.4.0), `Archimate32Handler` (before 5.0.0). `ModelVersion` is `5.0.0`.
+  - EMF writes the features of a class in the order of its supertypes and leaves unset values and defaults out; the generated `METAMODEL_CLASSES` holds that order, the defaults, and the XML names and kinds, so the serialiser needs no hand-written lists.
+  - Canvas models use a separate package (`canvas.ecore`). Like Archi without the canvas plug-in, WebArchi rejects such files with a clear message until iteration 19.
 - **Acceptance:**
   - For all reference models: import → export → import produces a canonically equal model.
   - Exporting an unchanged, current model produces XML that Archi opens without any message. This is checked once by hand in Archi desktop; afterwards the frozen output serves as the reference.

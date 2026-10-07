@@ -17,7 +17,17 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | # | Workset | Status | Commit summary |
 | --- | --- | --- | --- |
 | 1 | Pull request reviews on GitHub: review posted as a comment review with inline comments, replies with the fix commit, threads resolved (`AGENTS.md`) | done | `commit-summary-iteration03-github-review.md` |
-| 2 | Refine iteration 3 into worksets (Archi sources, strategy per part, order) | todo | |
+| 2 | Refine iteration 3 into worksets (Archi sources, strategy per part, order) | done | `commit-summary-iteration03-refinement.md` |
+| 3 | `packages/core`: typed, immutable in-memory model (model, folders, concepts, profiles, properties, features, views, diagram objects, connections, bounds, bendpoints) with the feature order and EMF defaults of the generated metamodel; folder placement (`getDefaultFolderForObject`) and default folders | todo | |
+| 4 | New package `packages/archimate-io`: `.archimate` parser with saxes: `xsi:type` mapping including Archi's legacy names (`ConverterExtendedMetadata`), deferred ID references, Archi's error classes (unknown class, unresolved reference, and XML errors reject the file; unknown attributes are dropped with a warning), model version check | todo | |
+| 5 | Archive format: zipped `.archimate` with `model.xml` and `images/` (fflate), image names in Archi's format (`ArchiveManager`) | todo | |
+| 6 | Port of the five compatibility handlers in Archi's order (`FixDefaultSizesHandler`, `Archimate2To3Handler`, `DefaultTextAlignmentHandler`, `OutlineOpacityHandler`, `Archimate32Handler`) with the compatibility test models | todo | |
+| 7 | Port of `ModelChecker`; its report is part of the import result | todo | |
+| 8 | Deterministic serialiser in EMF's form (feature order, defaults left out, element and attribute kinds, `targetConnections`, escaping), compared byte for byte with models saved by Archi | todo | |
+| 9 | Canonical comparison of two models; round-trip tests over all reference models; property-based round trip of generated models | todo | |
+| 10 | Kitchen sink model (decision R): written as `.archimate`, then opened, checked, and saved by the user in Archi 5.x desktop; the saved file becomes the frozen fixture | todo | |
+| 11 | Generated large model and the import performance budget | todo | |
+| 12 | Iteration close: plan update, pull request with GitHub review | todo | |
 
 ## Waiting for the user
 
@@ -25,7 +35,7 @@ Nothing at the moment.
 
 ## Next step
 
-Workset 2: read `docs/development-plan.md` iteration 3, `docs/archi-analysis.md` §3, §5, §7, and §10, and the Archi sources it names (`ArchimateResourceFactory`, `ArchimateXMLProcessor`, `ArchiveManager`, `model/compatibility/**`, `ModelChecker`, `ModelVersion`, and their tests); refine iteration 3 into worksets in this file, starting with the in-memory model types in `packages/core`.
+Workset 3: the in-memory model in `packages/core`. Start from the feature lists of `METAMODEL_CLASSES` (feature order including inherited features, EMF defaults, containment) and `ArchimateModel.getDefaultFolderForObject`/`addDefaultFolders`; typed interfaces per Archi class, immutable values, generic features kept as name/value pairs.
 
 ## Decisions taken
 
