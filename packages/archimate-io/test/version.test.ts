@@ -63,6 +63,8 @@ describe('Java and EMF values', () => {
     expect(parseJavaInt('-7')).toBe(-7);
     expect(parseJavaInt('+7')).toBe(7);
     expect(parseJavaInt('007')).toBe(7);
+    // Java has no negative zero.
+    expect(Object.is(parseJavaInt('-0'), 0)).toBe(true);
     expect(parseJavaInt('2147483647')).toBe(2147483647);
     expect(parseJavaInt('-2147483648')).toBe(-2147483648);
     for (const text of ['', ' 1', '1 ', '1.0', '1e3', '0x10', '2147483648', '-', '٣']) {

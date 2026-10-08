@@ -340,11 +340,15 @@ export function fixCompatibility(
   model: ArchimateModel,
   createOptions: CreateOptions = {},
 ): CompatibilityResult {
+  const handlers = COMPATIBILITY_HANDLERS.filter((handler) => handler.appliesTo(model.version));
+  if (handlers.length === 0) {
+    // Every current model: nothing to do, so no index either.
+    return { model, applied: [] };
+  }
   const context: HandlerContext = {
     classById: new Map([...indexModel(model).byId].map(([id, object]) => [id, object.eClass])),
     createOptions,
   };
-  const handlers = COMPATIBILITY_HANDLERS.filter((handler) => handler.appliesTo(model.version));
   return {
     model: handlers.reduce((current, handler) => handler.fix(current, context), model),
     applied: handlers.map((handler) => handler.name),

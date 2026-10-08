@@ -20,6 +20,7 @@ import { containedObjects, defaultFolderType, indexModel, type ModelIndex } from
 export type ModelCheckCode =
   | 'MissingIdentifier'
   | 'DuplicateIdentifier'
+  | 'InvalidIdentifier'
   | 'MissingRelationshipSource'
   | 'OrphanedRelationshipSource'
   | 'MissingRelationshipTarget'
@@ -77,12 +78,12 @@ class ModelChecker {
   readonly issues: ModelCheckIssue[] = [];
   readonly #model: ArchimateModel;
   readonly #index: ModelIndex;
-  readonly #profileIds: ReadonlySet<string>;
+  readonly #profiles: ReadonlyMap<string, ArchimateModel['profiles'][number]>;
 
   constructor(model: ArchimateModel) {
     this.#model = model;
     this.#index = indexModel(model);
-    this.#profileIds = new Set(model.profiles.map((profile) => profile.id));
+    this.#profiles = new Map(model.profiles.map((profile) => [profile.id, profile]));
   }
 
   check(): readonly ModelCheckIssue[] {
@@ -136,8 +137,18 @@ class ModelChecker {
   }
 
   #checkIdentifier(object: ModelObject) {
-    if ('id' in object && object.id === '') {
+    if (!('id' in object)) {
+      return;
+    }
+    if (object.id === '') {
       this.#add('MissingIdentifier', `No identifier set on '${label(object)}'`);
+    } else if (/\s/.test(object.id)) {
+      // References are written as IDs separated by white space, so such an ID breaks them.
+      this.#add(
+        'InvalidIdentifier',
+        `Identifier '${object.id}' of '${label(object)}' contains white space`,
+        object.id,
+      );
     }
   }
 
@@ -317,12 +328,12 @@ class ModelChecker {
       this.#add('MultipleProfiles', `Concept has more than one Specialization Profile: ${id}`, id);
     }
     for (const profileId of profiles) {
-      if (!this.#profileIds.has(profileId)) {
+      const profile = this.#profiles.get(profileId);
+      if (profile === undefined) {
         this.#add('OrphanedProfile', `Profile reference is orphaned: ${profileId}`, id);
         continue;
       }
-      const profile = this.#model.profiles.find((item) => item.id === profileId);
-      if (profile?.conceptType !== concept.eClass) {
+      if (profile.conceptType !== concept.eClass) {
         this.#add('WrongProfileConceptType', `Profile has wrong concept type: ${profileId}`, id);
       }
     }
@@ -331,7 +342,8 @@ class ModelChecker {
 
 /**
  * The integrity problems of a model, as Archi's ModelChecker finds them, plus identifiers that
- * more than one object uses. Archi refuses to save a model with any of them.
+ * more than one object uses or that contain white space. Archi refuses to save a model with any
+ * of them.
  */
 export function checkModel(model: ArchimateModel): readonly ModelCheckIssue[] {
   return new ModelChecker(model).check();

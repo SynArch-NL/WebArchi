@@ -14,7 +14,11 @@ export function parseJavaInt(text: string): number | undefined {
     return undefined;
   }
   const value = Number(text);
-  return value >= JAVA_INT_MIN && value <= JAVA_INT_MAX ? value : undefined;
+  if (value < JAVA_INT_MIN || value > JAVA_INT_MAX) {
+    return undefined;
+  }
+  // Java has no negative zero: "-0" is 0.
+  return value === 0 ? 0 : value;
 }
 
 /** A boolean as EMF reads it: `true` or `false` in any case; anything else is `undefined`. */

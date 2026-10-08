@@ -66,6 +66,21 @@ describe('checkModel (ModelCheckerTests)', () => {
     expect(messages(unnamed)).toEqual(["No identifier set on 'Business Object'"]);
   });
 
+  it('reports identifiers with white space, which break the references of a file', () => {
+    const model = addElements(
+      newModel(),
+      'business',
+      createObject('BusinessActor', { id: 'an actor', name: 'Actor' }),
+    );
+    expect(checkModel(model)).toEqual([
+      {
+        code: 'InvalidIdentifier',
+        message: "Identifier 'an actor' of 'Actor' contains white space",
+        objectId: 'an actor',
+      },
+    ]);
+  });
+
   it('reports identifiers that more than one object uses', () => {
     const model = addElements(
       newModel(),

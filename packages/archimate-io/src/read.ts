@@ -5,11 +5,11 @@
 // ArchiveManager.loadImagesFromModelFile (archi-master/com.archimatetool.editor/src/com/
 // archimatetool/editor/model/IArchiveManager.java and model/impl/ArchiveManager.java).
 
-import { visitModel, type ArchimateModel } from '@webarchi/core';
+import type { ArchimateModel } from '@webarchi/core';
 import { unzipSync, type UnzipFileInfo } from 'fflate';
 
 import { decodeXml } from './decode.ts';
-import { IMAGES_FOLDER } from './images.ts';
+import { IMAGES_FOLDER, imagePathsOf } from './images.ts';
 import {
   ArchimateParseError,
   issueSeverity,
@@ -46,9 +46,18 @@ function issue(code: ArchimateIssueCode, message: string): ArchimateIssue {
   return { code, severity: issueSeverity(code), message };
 }
 
-/** Whether the bytes start like a zip archive. */
+/**
+ * Whether the bytes start like a zip archive: a local file header, an empty archive, or the marker
+ * of a split archive in one part (PK 3 4, PK 5 6, PK 7 8).
+ */
 export function isZip(bytes: Uint8Array): boolean {
-  return bytes[0] === 0x50 && bytes[1] === 0x4b && (bytes[2] === 3 || bytes[2] === 5);
+  return (
+    bytes[0] === 0x50 &&
+    bytes[1] === 0x4b &&
+    ((bytes[2] === 3 && bytes[3] === 4) ||
+      (bytes[2] === 5 && bytes[3] === 6) ||
+      (bytes[2] === 7 && bytes[3] === 8))
+  );
 }
 
 /** The model and the images of an archive; throws {@link ArchimateParseError} if it cannot. */
@@ -103,16 +112,9 @@ function missingImages(
   model: ArchimateModel,
   images: ReadonlyMap<string, Uint8Array>,
 ): ArchimateIssue[] {
-  const missing = new Set<string>();
-  visitModel(model, (object) => {
-    const { imagePath } = object as { readonly imagePath?: unknown };
-    if (typeof imagePath === 'string' && imagePath !== '' && !images.has(imagePath)) {
-      missing.add(imagePath);
-    }
-  });
-  return [...missing].map((path) =>
-    issue('MissingImage', `The image '${path}' is not in the file.`),
-  );
+  return imagePathsOf(model)
+    .filter((path) => !images.has(path))
+    .map((path) => issue('MissingImage', `The image '${path}' is not in the file.`));
 }
 
 /**

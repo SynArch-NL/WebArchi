@@ -194,6 +194,20 @@ describe('FixDefaultSizesHandler', () => {
 });
 
 describe('Archimate2To3Handler', () => {
+  it('keeps a Connectors folder that is itself the target folder, where Archi loses it', () => {
+    const result = fixed(
+      model(
+        '3.1.1',
+        `<folder name="Connectors" id="c" type="other">
+           <element xsi:type="archimate:Junction" id="junction"/>
+         </folder>`,
+      ),
+    );
+    const other = result.folders.filter((folder) => folder.type === 'other');
+    expect(other.map((folder) => [folder.id, folder.name])).toEqual([['c', 'Connectors']]);
+    expect(other[0]?.elements.map((element) => element.id)).toEqual(['junction']);
+  });
+
   it('converts the folders of an ArchiMate 2 model', () => {
     const result = fixed(
       model(

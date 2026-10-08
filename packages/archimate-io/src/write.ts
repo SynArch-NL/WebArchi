@@ -20,14 +20,13 @@ import {
   ARCHI_MODEL_VERSION,
   checkModel,
   getMetamodelClass,
-  visitModel,
   type ArchimateModel,
   type ModelCheckIssue,
   type ModelObject,
 } from '@webarchi/core';
 import { strToU8, zipSync, type Zippable } from 'fflate';
 
-import { IMAGES_FOLDER } from './images.ts';
+import { IMAGES_FOLDER, imagePathsOf } from './images.ts';
 import { ARCHIVE_MODEL_ENTRY } from './read.ts';
 import { xmlFeatureOrder, xmlFormOf, xmlNameOf } from './xml-mapping.ts';
 
@@ -230,18 +229,6 @@ export function serializeArchimateXml(model: ArchimateModel, options: WriteOptio
     ...model,
     version: ARCHI_MODEL_VERSION,
   });
-}
-
-/** The image paths of a model in the order in which they are first used. */
-export function imagePathsOf(model: ArchimateModel): string[] {
-  const paths = new Set<string>();
-  visitModel(model, (object) => {
-    const { imagePath } = object as { readonly imagePath?: unknown };
-    if (typeof imagePath === 'string' && imagePath !== '') {
-      paths.add(imagePath);
-    }
-  });
-  return [...paths];
 }
 
 /**

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ArchimateParseError,
   imageFormat,
+  isZip,
   readArchimateFile,
   type ArchimateIssue,
   type ReadOptions,
@@ -102,6 +103,15 @@ describe('readArchimateFile', () => {
       expect(errorsOf(zipSync({ 'images/a.png': PNG }))).toEqual([
         ['ArchiveError', 'The zip archive has no model.xml.'],
       ]);
+    });
+
+    it('recognises the three signatures that a zip archive starts with', () => {
+      expect(isZip(new Uint8Array([0x50, 0x4b, 3, 4]))).toBe(true);
+      expect(isZip(new Uint8Array([0x50, 0x4b, 5, 6]))).toBe(true);
+      expect(isZip(new Uint8Array([0x50, 0x4b, 7, 8]))).toBe(true);
+      expect(isZip(new Uint8Array([0x50, 0x4b, 3, 3]))).toBe(false);
+      expect(isZip(strToU8('<?xml version="1.0"?>'))).toBe(false);
+      expect(isZip(new Uint8Array(0))).toBe(false);
     });
 
     it('rejects an archive that cannot be read', () => {

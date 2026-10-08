@@ -491,6 +491,9 @@ export function parseLegacyNames(source) {
   if (types.length === 0) {
     throw new Error('ConverterExtendedMetadata.java: no legacy type names found');
   }
+  if (attributes.length === 0) {
+    throw new Error('ConverterExtendedMetadata.java: no legacy attribute names found');
+  }
   return { types, attributes };
 }
 
@@ -509,15 +512,20 @@ export function parseModelVersion(source) {
 
 /**
  * Reads the `int` constants of Java interfaces, such as
- * `int CONNECTION_TEXT_POSITION_MIDDLE = 1;` of IDiagramModelConnection.java.
+ * `int CONNECTION_TEXT_POSITION_MIDDLE = 1;` of IDiagramModelConnection.java. A name that two
+ * interfaces define with different values maps to `null`: a default must not use it unqualified.
  * @param {string[]} sources
- * @returns {Map<string, string>}
+ * @returns {Map<string, string | null>}
  */
 export function parseJavaConstants(sources) {
+  /** @type {Map<string, string | null>} */
   const constants = new Map();
   for (const source of sources) {
     for (const match of source.matchAll(/^\s*int (\w+) = (-?\d+);/gm)) {
-      constants.set(match[1] ?? '', match[2] ?? '');
+      const name = match[1] ?? '';
+      const value = match[2] ?? '';
+      const known = constants.get(name);
+      constants.set(name, known === undefined || known === value ? value : null);
     }
   }
   return constants;
@@ -526,8 +534,9 @@ export function parseJavaConstants(sources) {
 /**
  * Reads the default values of an implementation class (`protected static final int
  * TEXT_POSITION_EDEFAULT = 0;`) by feature name, with constants resolved.
+ * A constant may be qualified by its interface (`IDiagramModelConnection.CONNECTION_TEXT_POSITION_MIDDLE`).
  * @param {string} source
- * @param {Map<string, string>} constants
+ * @param {Map<string, string | null>} constants
  * @returns {Map<string, string>} the Java literal of the default by feature name, such as `textPosition`
  */
 export function parseJavaDefaults(source, constants) {
@@ -537,7 +546,14 @@ export function parseJavaDefaults(source, constants) {
       .toLowerCase()
       .replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
     const literal = (match[2] ?? '').trim();
-    defaults.set(featureName, constants.get(literal) ?? literal);
+    const constantName = literal.replace(/^I\w+\./, '');
+    const constant = constants.get(constantName);
+    if (constant === null) {
+      throw new Error(
+        `Java default of ${featureName}: the constant ${constantName} has more than one value`,
+      );
+    }
+    defaults.set(featureName, constant ?? literal);
   }
   return defaults;
 }
@@ -565,9 +581,18 @@ function javaDefaultValue(literal, type, enumsByName) {
   switch (type) {
     case 'EString':
       return JSON.parse(literal);
-    case 'EInt':
-      return Number(literal);
+    case 'EInt': {
+      // An unresolved constant is not a number; it must not become a default silently.
+      const value = Number(literal);
+      if (!/^-?\d+$/.test(literal) || !Number.isInteger(value)) {
+        throw new Error(`Java default ${literal} is not an integer`);
+      }
+      return value;
+    }
     case 'EBoolean':
+      if (literal !== 'true' && literal !== 'false') {
+        throw new Error(`Java default ${literal} is not a boolean`);
+      }
       return literal === 'true';
     default:
       throw new Error(`Java default ${literal} of unsupported type ${type}`);

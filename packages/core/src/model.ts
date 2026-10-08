@@ -2,9 +2,12 @@
 // list them, the default folders of a new model, the folder of a concept or view, and an index
 // over a model.
 //
-// Based on Archi (MIT, see THIRD_PARTY_NOTICES.md): ArchimateModel.addDefaultFolders and
-// getDefaultFolderForObject (archi-master/com.archimatetool.model/src/com/archimatetool/model/impl/
-// ArchimateModel.java), through the generated DEFAULT_FOLDERS and DEFAULT_FOLDER_RULES.
+// Based on Archi (MIT, see THIRD_PARTY_NOTICES.md):
+// - ArchimateModel.setDefaults, addDefaultFolders, and getDefaultFolderForObject (archi-master/
+//   com.archimatetool.model/src/com/archimatetool/model/impl/ArchimateModel.java), through the
+//   generated DEFAULT_FOLDERS and DEFAULT_FOLDER_RULES;
+// - the delegated getName and setName of DiagramModelArchimateObject and
+//   DiagramModelArchimateConnection (same folder), as DELEGATED_FEATURES.
 //
 // The feature order follows the behaviour of EMF's EClass.getEAllSuperTypes and
 // getEAllStructuralFeatures, which decides the order of attributes and elements in .archimate

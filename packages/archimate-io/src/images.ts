@@ -6,7 +6,7 @@
 // names images with EMF's EcoreUtil.generateUUID; WebArchi builds a name of the same form from
 // random bytes, without EMF (EPL) code.
 
-import { randomUuid } from '@webarchi/core';
+import { randomUuid, visitModel, type ArchimateModel } from '@webarchi/core';
 
 /** The folder of the images in an archive and the start of every image path. */
 export const IMAGES_FOLDER = 'images/';
@@ -15,6 +15,18 @@ export const IMAGES_FOLDER = 'images/';
 const IMAGE_NAME = /^_[A-Za-z0-9+_/-]{22}.*$/;
 
 const BASE64URL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+
+/** The image paths of a model in the order in which they are first used. */
+export function imagePathsOf(model: ArchimateModel): string[] {
+  const paths = new Set<string>();
+  visitModel(model, (object) => {
+    const { imagePath } = object as { readonly imagePath?: unknown };
+    if (typeof imagePath === 'string' && imagePath !== '') {
+      paths.add(imagePath);
+    }
+  });
+  return [...paths];
+}
 
 /** Whether a file name has the form of the image names that Archi generates. */
 export function isImageName(name: string | undefined): boolean {

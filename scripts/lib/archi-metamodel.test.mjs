@@ -279,6 +279,9 @@ describe('parsing the Archi sources', () => {
     expect(() => parseLegacyNames('class ConverterExtendedMetadata {}')).toThrow(
       'no legacy type names',
     );
+    expect(() =>
+      parseLegacyNames(CONVERTER.replace('"isDirected".equals(name)', 'name.equals("isDirected")')),
+    ).toThrow('no legacy attribute names');
     expect(parseModelVersion(MODEL_VERSION)).toBe('5.0.0');
     expect(() => parseModelVersion('interface ModelVersion {}')).toThrow('no VERSION');
   });
@@ -305,6 +308,21 @@ describe('parsing the Archi sources', () => {
         ['type', 'FolderType.USER'],
       ]),
     );
+  });
+
+  it('resolves qualified constants and refuses ambiguous ones', () => {
+    const constants = parseJavaConstants([
+      'interface IOne {\n    int MIDDLE = 1;\n    int SAME = 3;\n}',
+      'interface ITwo {\n    int MIDDLE = 2;\n    int SAME = 3;\n}',
+    ]);
+    expect(constants.get('MIDDLE')).toBeNull();
+    expect(constants.get('SAME')).toBe('3');
+    expect(
+      parseJavaDefaults('static final int TEXT_POSITION_EDEFAULT = IOne.SAME;', constants),
+    ).toEqual(new Map([['textPosition', '3']]));
+    expect(() =>
+      parseJavaDefaults('static final int TEXT_POSITION_EDEFAULT = MIDDLE;', constants),
+    ).toThrow('the constant MIDDLE has more than one value');
   });
 
   it('reads the viewpoint collections', () => {
@@ -515,6 +533,16 @@ describe('buildMetamodel', () => {
     expect(attribute('Folder', 'type')?.defaultValue).toBe('business');
     // The ecore of the inherited feature is unchanged.
     expect(attribute('Nameable', 'name')?.defaultValue).toBe('');
+  });
+
+  it('rejects a Java default that is not a value of its type', () => {
+    const constant = sources();
+    constant.javaDefaults = new Map([
+      ['AssociationRelationship', new Map([['directed', 'IAssociation.UNKNOWN']])],
+    ]);
+    expect(() => buildMetamodel(constant)).toThrow(
+      'Java default IAssociation.UNKNOWN is not a boolean',
+    );
   });
 
   it('rejects a different Java default for an inherited feature or an unknown feature', () => {

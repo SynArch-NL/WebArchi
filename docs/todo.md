@@ -8,7 +8,7 @@ Last updated: 2026-10-07
 
 - **Iteration:** 3, `.archimate` import/export and reference models ([development-plan.md](development-plan.md) §4)
 - **Branch:** `iteration03` (from `main` at `2af7ab5`, after the merge of iteration 2 in pull request #3)
-- **Pull request:** not yet opened
+- **Pull request:** [#4](https://github.com/SynArch-NL/WebArchi/pull/4), reviewed (Claude comment review with inline comments; fixes in `commit-summary-iteration03-review-fixes.md`)
 
 ## Worksets of iteration 3
 
@@ -27,15 +27,15 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | 9 | Canonical comparison of two models; round-trip tests over all reference models; property-based round trip of generated models | done | `commit-summary-iteration03-round-trips.md` |
 | 10 | Kitchen sink model (decision R): written as `.archimate`, then opened, checked, and saved by the user in Archi 5.x desktop; the saved file becomes the frozen fixture | done | `commit-summary-iteration03-kitchen-sink.md` |
 | 11 | Generated large model and the import performance budget | done | `commit-summary-iteration03-large-model.md` |
-| 12 | Iteration close: plan update, pull request with GitHub review | in progress | |
+| 12 | Iteration close: plan update, pull request with GitHub review | done | `commit-summary-iteration03-close.md`, `commit-summary-iteration03-review-fixes.md` |
 
 ## Waiting for the user
 
-Nothing at the moment.
+- **Merge pull request #4** once CI is green, by the user or on the user's request.
 
 ## Next step
 
-Workset 12, second part: open the pull request of `iteration03` to `main`, review the complete diff (code review skill), post the review on GitHub as a comment review with inline comments, fix the real findings in a separate commit with `commit-summary-iteration03-review-fixes.md`, reply to every inline comment, and resolve the fixed threads. Then mark workset 12 done; merging waits for green CI and the user.
+After the merge of pull request #4: start iteration 4 (RDF mapping and storage spike) on a new branch when the user asks for it. Read its part of `docs/development-plan.md`, refine it into worksets in this file, and start with the mapping of the in-memory model to triples, using `compareModels`, the kitchen sink, and `buildLargeModel` from iteration 3.
 
 ## Decisions taken
 
