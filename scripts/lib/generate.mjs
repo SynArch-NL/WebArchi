@@ -6,6 +6,8 @@ import { buildMetamodel, readArchiSources } from './archi-metamodel.mjs';
 import { TURTLE_ASSET_DIR, renderTurtleAssets } from './metamodel-turtle.mjs';
 import { METAMODEL_MODULE_PATH, formatMetamodelModule } from './metamodel-typescript.mjs';
 import { MODEL_TYPES_MODULE_PATH, formatModelTypesModule } from './model-types-typescript.mjs';
+import { renderModellingAssets } from './modelling-turtle.mjs';
+import { RDF_MAPPING_MODULE_PATH, formatRdfMappingModule } from './rdf-mapping-typescript.mjs';
 
 /** Directories whose files are all generated, relative to the repository root. */
 export const GENERATED_DIRS = ['packages/core/src/generated', TURTLE_ASSET_DIR];
@@ -26,7 +28,14 @@ export async function generateAll(repoRoot) {
       path: MODEL_TYPES_MODULE_PATH,
       content: await formatModelTypesModule(metamodel, join(repoRoot, MODEL_TYPES_MODULE_PATH)),
     },
-    ...Object.entries(renderTurtleAssets(metamodel)).map(([file, content]) => ({
+    {
+      path: RDF_MAPPING_MODULE_PATH,
+      content: await formatRdfMappingModule(metamodel, join(repoRoot, RDF_MAPPING_MODULE_PATH)),
+    },
+    ...Object.entries({
+      ...renderTurtleAssets(metamodel),
+      ...renderModellingAssets(metamodel),
+    }).map(([file, content]) => ({
       path: `${TURTLE_ASSET_DIR}/${file}`,
       content,
     })),

@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-10-07
 - Builds on: [ADR-0003](0003-relationship-rules-as-data.md) (relationship rules as data) and [ADR-0005](0005-rdf-namespaces.md) (namespaces)
+- Amended by: [ADR-0007](0007-rdf-mapping-of-models.md), which generates the `mdl:` vocabulary as well and adds the shapes of the tool structure
 
 ## Context
 

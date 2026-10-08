@@ -82,6 +82,8 @@ await step('HealthyData offers SHACL Core 1.0 validation', async () => {
 });
 
 const AM = 'https://synarch.nl/ns/archimate#';
+const MDL = 'https://synarch.nl/ns/modelling#';
+const SHAPES = 'https://synarch.nl/ns/shapes#';
 
 await step('the semantic assets are installed', async () => {
   const response = await fetch(`${HEALTHYDATA_URL}/triples/subjects/search`, {
@@ -108,7 +110,28 @@ await step('the semantic assets are installed', async () => {
   );
   const keys = json.items.find((triple) => triple.predicate.rawValue === `${AM}relationshipKeys`);
   assert(keys?.object.rawValue === 'fiotv', `unexpected relationship keys for ${rule}`);
-  return `${viewpoints} viewpoints, BusinessActor -> BusinessRole "${keys.object.rawValue}"`;
+
+  // The mdl: vocabulary and the shapes of the tool structure (ADR-0007).
+  const objectOf = async (subject, predicate) => {
+    const { json: triples } = await getJson(
+      `${HEALTHYDATA_URL}/triples?${new URLSearchParams({ subjectType: 'uri', subjectValue: subject, limit: '100' })}`,
+    );
+    return triples.items.find((triple) => triple.predicate.rawValue === predicate)?.object.rawValue;
+  };
+  const folderType = await objectOf(
+    `${MDL}FolderType-business`,
+    'http://www.w3.org/2004/02/skos/core#notation',
+  );
+  assert(folderType === 'business', `unexpected notation ${folderType} of mdl:FolderType-business`);
+  const positionPath = await objectOf(
+    `${SHAPES}ListMember-position`,
+    'http://www.w3.org/ns/shacl#path',
+  );
+  assert(
+    positionPath === `${MDL}position`,
+    `unexpected path ${positionPath} of the position shape`,
+  );
+  return `${viewpoints} viewpoints, BusinessActor -> BusinessRole "${keys.object.rawValue}", mdl: vocabulary and model shapes`;
 });
 
 await step('the dataset conforms to the shapes', async () => {

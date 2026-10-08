@@ -11,7 +11,7 @@ Iteration 3 delivered the in-memory model of an Archi model (`packages/core`) an
 - no blank nodes, language tags, or named graphs;
 - a fixed set of literal datatypes, including `xsd:int`, `xsd:boolean`, `xsd:string`, `xsd:dateTime`, and `xsd:hexBinary`;
 - SHACL Core over the whole graph on every write, within 30 seconds;
-- 250,000 stored triples for the whole dataset, of which the semantic assets take about 16,000;
+- 250,000 stored triples for the whole dataset, of which the semantic assets take about 16,000 (about 17,000 with the vocabulary and shapes of this ADR);
 - request bodies of 8 MiB by default (up to 64 MiB), and no transaction across requests.
 
 The development agreements fix identity (§6: IRIs with model scope, the Archi ID as a literal) and order (§3: explicit). Decision K was taken for this iteration: images are stored in OneDB as `xsd:hexBinary`.
@@ -66,6 +66,16 @@ Every resource has `mdl:model` (except the model) and, when it has an Archi ID, 
 
 **Diagram storage (decision A).** This mapping stores everything as triples, option (1) of decision A, as the development agreements prefer while the budgets allow it. The geometry and style of diagram components are plain predicates of one resource each, so a compact form (option 2) would change only those predicates.
 
+**The generated table, vocabulary, and shapes** (workset 3).
+
+- `packages/core/src/generated/rdf-mapping.ts` holds the table: `RDF_CLASSES` (the RDF class and IRI kind of every stored class), `RDF_FEATURES` (per feature of each declaring class: a literal with its datatype, a value from a value list, a reference, contained resources with the IRI segment of objects without an Archi ID, inlined, derived, or omitted), and `RDF_TERMS` (the structure terms).
+- The whole `mdl:` vocabulary is generated (`assets/generated/modelling.ttl`); the hand-written `assets/modelling.ttl` of ADR-0006 is gone. Every class of `archimate.ecore` outside the language that a stored class is or inherits from gets an `mdl:` class with its supertypes, except Archi's Java interfaces `Adapter` and `Cloneable`; `ArchimateModel` is `mdl:Model`. A feature of a class that no concrete class inherits (`Lockable.locked`) is not mapped. A predicate has `rdfs:domain` only when a single tool class uses it.
+- Three predicates are shared by features with one meaning: `mdl:value` (the value of a property or feature), `mdl:textPosition` (the place of the text in a figure or along a connection), and `mdl:imagePath` (diagram objects, profiles, and `mdl:Image`). The name of a feature (`Feature.name`) is `rdfs:label`, as every name. The folder types are the SKOS scheme `mdl:FolderTypes` with Archi's labels.
+- The shapes of the tool structure (`assets/generated/modelling-shapes.ttl`) come in two kinds:
+  - **On classes**, what every resource must have: one `mdl:model` (an `mdl:Model`); one `mdl:container` (an IRI) for every contained resource and one `mdl:position` (an `xsd:int` from 0) for every resource in a list, concepts included; one non-empty `mdl:archiId` for every `mdl:Identifier`; the element or relationship, both ends, and the `mdl:targetPosition` of diagram components, as Archi's model checker requires; the path and bytes of an image; and at most one name and documentation, as strings.
+  - **On predicates** (`sh:targetSubjectsOf`), the other values: at most one, of the right datatype, value list, or class. Such a shape sees only the resources that store its predicate, so values left at their default add no focus nodes. In a measurement with shacl-engine on 20,000 diagram objects with bounds (200,000 triples), validation took 0.56 s without shapes; fifteen predicate shapes added 1.05 s, the same constraints on classes 2.7 s, and predicate shapes that also check the class of the resource 2.3 s. The predicate shapes therefore do not check the domain.
+- SHACL does not check that positions are unique within a list or that a container holds the right classes; the app-api guarantees both.
+
 ## Consequences
 
 - Triple counts under this mapping, from a count over the in-memory models:
@@ -76,7 +86,7 @@ Every resource has `mdl:model` (except the model) and, when it has an Archi ID, 
   | Kitchen sink (with four small images) | about 460 | about 3,900 |
   | Large model of iteration 3 | about 74,600 | about 593,000 |
 
-  With the default limit (250,000 triples, about 234,000 left after the semantic assets), a model can have about 40 % of the large model, roughly 4,000 elements with their relationships and views. The measurements of workset 10 and the ADRs for A and E decide whether that is acceptable, or whether diagram storage, the rules, or the limit change.
+  With the default limit (250,000 triples, about 233,000 left after the semantic assets), a model can have about 40 % of the large model, roughly 4,000 elements with their relationships and views. The measurements of workset 10 and the ADRs for A and E decide whether that is acceptable, or whether diagram storage, the rules, or the limit change.
 - Every resource carries `mdl:model`, `mdl:container`, and `mdl:position` (one triple each), which makes reading a model, deleting it, and showing a folder or view simple queries.
 - Positions in IRIs (`property/0`) keep imports deterministic; an edit that reorders a list changes positions, not IRIs.
 - The mapping table and the shapes come from the generator, so a new Archi version extends the mapping without hand work.
