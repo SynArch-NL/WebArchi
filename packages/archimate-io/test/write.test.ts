@@ -54,7 +54,7 @@ describe('serializeArchimateXml', () => {
     expect(firstDifference(text, written)).toBeUndefined();
   });
 
-  it.each(['edge-cases', 'legacy-names', 'text-escaping'])(
+  it.each(['edge-cases', 'legacy-names', 'text-escaping', 'archimate2', 'version-4.4'])(
     'writes what Archi 5.5 saved for the %s fixture',
     (name) => {
       const saved = fixture(`${name}.saved.archimate`);
@@ -140,6 +140,7 @@ describe('serializeArchimateXml', () => {
 });
 
 describe('large models', () => {
+  // 150,000 objects: more than the default 5 seconds on a loaded machine.
   it('writes a folder with more objects than a function call takes arguments', () => {
     const base = createModel('Big', { newId: () => 'unused' });
     const elements = Array.from({ length: 150_000 }, (_, index) =>
@@ -156,7 +157,7 @@ describe('large models', () => {
     // elements, and the empty text after the last line end.
     expect(xml.split('\n')).toHaveLength(150_000 + 14);
     expect(parseArchimateXml(xml).model.folders[1]?.elements).toHaveLength(150_000);
-  });
+  }, 30_000);
 });
 
 describe('writeArchimateFile', () => {

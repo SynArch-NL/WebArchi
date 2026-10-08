@@ -27,7 +27,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | 9 | Canonical comparison of two models; round-trip tests over all reference models; property-based round trip of generated models | done | `commit-summary-iteration03-round-trips.md` |
 | 10 | Kitchen sink model (decision R): written as `.archimate`, then opened, checked, and saved by the user in Archi 5.x desktop; the saved file becomes the frozen fixture | done | `commit-summary-iteration03-kitchen-sink.md` |
 | 11 | Generated large model and the import performance budget | done | `commit-summary-iteration03-large-model.md` |
-| 12 | Iteration close: plan update, pull request with GitHub review | todo | |
+| 12 | Iteration close: plan update, pull request with GitHub review | in progress | |
 
 ## Waiting for the user
 
@@ -35,7 +35,7 @@ Nothing at the moment.
 
 ## Next step
 
-Workset 12: close iteration 3. Update `docs/development-plan.md` (iteration 3 done, what it delivered, and what iteration 4 inherits: `compareModels`, the large model, the import budget, the open points), check the acceptance criteria of iteration 3 one by one, run `pnpm check` and the full smoke suite on a clean smoke stack with HealthyData at `origin/main` (`pnpm healthydata:check`), roll out the preview if anything there changed, open the pull request of `iteration03` to `main`, and review it on GitHub as `AGENTS.md` describes.
+Workset 12, second part: open the pull request of `iteration03` to `main`, review the complete diff (code review skill), post the review on GitHub as a comment review with inline comments, fix the real findings in a separate commit with `commit-summary-iteration03-review-fixes.md`, reply to every inline comment, and resolve the fixed threads. Then mark workset 12 done; merging waits for green CI and the user.
 
 ## Decisions taken
 

@@ -22,9 +22,10 @@ All tests, fixtures, and scripts live in the repository. Local prerequisites (Do
 | Typecheck | all TypeScript workspaces | `pnpm typecheck` | nothing beyond Node |
 | Lint and formatting | whole repository | `pnpm lint`, `pnpm format:check` | nothing beyond Node |
 | Architecture rules | `.dependency-cruiser.cjs` | `pnpm depcruise` | nothing beyond Node |
+| Performance budgets | `packages/*/test/**/*.performance.ts` | `pnpm test:performance` | nothing beyond Node |
 | Smoke / integration | `tests/integration` | `pnpm smoke:integration` | a running `webarchi-smoke` stack |
 
-`pnpm check` runs all layers except the smoke tests, in sequence.
+`pnpm check` runs all layers except the smoke tests, in sequence. The performance budgets run after the unit tests, alone and one file at a time (`vitest.performance.config.mjs`): measured next to the parallel unit tests, the import of the large model took up to 5.3 s instead of about 1 s.
 
 The architecture rules guard, among others, these boundaries:
 
@@ -54,7 +55,7 @@ Route tests for the app-api build the Fastify instance once per file in `beforeA
 - 10,000 elements of every type in nested folders and 20,000 valid relationships;
 - 400 views with 40 related elements each, their connections, nesting, notes, groups, and bendpoints.
 
-That is about 63,000 identifiable objects and 10.4 MB of XML. The model is frozen through its fingerprint, the SHA-256 of its XML, in `packages/archimate-io/test/performance.test.ts`; a change of the generator or the serialiser has to update that fingerprint deliberately.
+That is about 63,000 identifiable objects and 10.4 MB of XML. The model is frozen through its fingerprint, the SHA-256 of its XML, in `packages/archimate-io/test/large-model.performance.ts`; a change of the generator or the serialiser has to update that fingerprint deliberately.
 
 The test holds the import budget of iteration 3:
 

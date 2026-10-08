@@ -169,6 +169,39 @@ At the start of an iteration, the contents are refined into worksets and recorde
   - performance: import of the large model within a budget set in this iteration.
 - **Depends on:** 2.
 - **Size:** L.
+- **Result (done 2026-10-08, twelve worksets, commit summaries `commit-summary-iteration03-*.md`):**
+  - **Delivered:**
+    - the model types in `core`;
+    - `packages/archimate-io`:
+      - the parser, with Archi's error classes and legacy names;
+      - the archive format;
+      - the five compatibility handlers;
+      - the load sequence of `EditorModelManager` (`loadArchimateFile`);
+      - the deterministic serialiser (`writeArchimateFile`);
+    - in `core`: the model checker (`checkModel`), the canonical comparison (`compareModels`), and `@webarchi/core/testing` with fast-check arbitraries and the generated large model.
+  - **Acceptance:**
+    - All reference models give a canonically equal model through import, export, and import: the six readable test models of Archi, `compatibility_test1`, `model_zipped`, the kitchen sink, and seven fixtures saved by Archi. So do generated models, as XML with LF and CRLF and as archives.
+    - Archi opens the exported XML without any message. The user opened the kitchen sink model in Archi 5.5 desktop, checked every view, and saved it; Archi wrote the same model and images. The test models of Archi and the fixtures are written byte for byte as Archi saved them.
+    - Older models are migrated with the same outcome as Archi's handlers. A model of version 2.6.0 and one of version 4.4.0, migrated by the command line of Archi 5.5, give exactly WebArchi's output.
+  - **Performance:** the generated large model (10,000 elements, 20,000 relationships, 400 views; 10.4 MB, about 63,000 objects) is imported in 0.7 s against a budget of 5 s. Writing takes 0.25 s (budget 3 s) and checking 0.1 s (budget 2 s); import and writing grow linearly up to 53 MB (development agreements §9).
+  - **Method:** the command line of the locally installed Archi 5.5 served as a black box for the exact XML form, and its saved files are frozen fixtures.
+  - **Findings in Archi that the refinement did not foresee:**
+    - features without an XML kind (`bounds`, `metadata`) are written first;
+    - Archi's Java code sets a different default than the ecore for the text position of connections;
+    - the names of ArchiMate diagram objects and connections are their concepts' names and are not stored;
+    - every identifiable object gets an ID from its constructor;
+    - the model checker runs before saving, not on opening.
+  - **Deviations from the plan:**
+    - unknown features are left out with a warning, as Archi does, instead of being kept generically;
+    - the model checker is in `core`, so that the app-api can use it, and runs at import as well as before export;
+    - WebArchi writes LF line ends (CRLF on request) and always XML 1.0, leaves out characters that XML 1.0 forbids, writes only images in `images/` into an archive, and makes archives deterministic;
+    - an `OrJunction` of an old model stays an or-junction.
+  - **Iteration 4 inherits:**
+    - `loadArchimateFile`, whose `modelCheck` lets the import refuse a broken model;
+    - `writeArchimateFile` for the export;
+    - `compareModels` for the round trip through OneDB;
+    - the kitchen sink model and `buildLargeModel` for the measurements;
+    - `DELEGATED_FEATURES`, which hold no data and need no triples.
 
 #### Iteration 4: RDF mapping and storage spike (decisions A, B, and E)
 

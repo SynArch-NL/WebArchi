@@ -40,6 +40,7 @@ jobs:
       - run: pnpm format:check
       - run: pnpm depcruise
       - run: pnpm test
+      - run: pnpm test:performance
       - run: pnpm build
 
   integration-smoke:

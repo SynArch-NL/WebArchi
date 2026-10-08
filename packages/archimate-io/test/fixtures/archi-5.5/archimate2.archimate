@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<archimate:model xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:archimate="http://www.archimatetool.com/archimate" name="ArchiMate 2 model" id="m2" version="2.6.0">
+  <folder name="Business" id="fb" type="business">
+    <folder name="Places" id="fp">
+      <element xsi:type="archimate:Location" name="Head office" id="loc2"/>
+    </folder>
+    <element xsi:type="archimate:BusinessActor" name="Customer" id="actor"/>
+    <element xsi:type="archimate:Location" name="Branch" id="loc1"/>
+    <element xsi:type="archimate:Meaning" name="Meaning" id="meaning"/>
+    <element xsi:type="archimate:Value" name="Value" id="value"/>
+    <element xsi:type="archimate:BusinessObject" name="Policy" id="object"/>
+    <element xsi:type="archimate:BusinessActivity" name="Handle claim" id="process"/>
+  </folder>
+  <folder name="Application" id="fa" type="application">
+    <element xsi:type="archimate:ApplicationComponent" name="CRM" id="crm"/>
+  </folder>
+  <folder name="Technology" id="ft" type="technology">
+    <element xsi:type="archimate:InfrastructureService" name="Hosting" id="hosting"/>
+    <element xsi:type="archimate:Network" name="LAN" id="lan"/>
+  </folder>
+  <folder name="Relations" id="fr" type="relations">
+    <element xsi:type="archimate:UsedByRelationship" id="r1" source="crm" target="process"/>
+    <element xsi:type="archimate:AccessRelationship" id="r2" source="process" target="object"/>
+  </folder>
+  <folder name="Connectors" id="fc">
+    <element xsi:type="archimate:AndJunction" id="j1"/>
+  </folder>
+  <folder name="Derived Relations" id="fd">
+    <element xsi:type="archimate:AssociationRelationship" id="r3" source="actor" target="crm"/>
+  </folder>
+  <folder name="Views" id="fv" type="diagrams">
+    <element xsi:type="archimate:DiagramModel" name="Old view" id="v1">
+      <child xsi:type="archimate:Group" name="Group" id="g1">
+        <bounds x="10" y="10" width="-1" height="-1"/>
+        <child xsi:type="archimate:DiagramObject" id="d1" archimateElement="actor">
+          <bounds x="20" y="30" width="-1" height="-1"/>
+        </child>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="d2" archimateElement="object">
+        <bounds x="300" y="10" width="-1" height="-1"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="d3" archimateElement="crm" type="1">
+        <bounds x="300" y="200" width="150" height="-1"/>
+        <sourceConnection xsi:type="archimate:Connection" id="c1" source="d3" target="d4" relationship="r1"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="d4" archimateElement="process" targetConnections="c1">
+        <bounds x="600" y="200"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="d5" archimateElement="j1">
+        <bounds x="600" y="400" width="-1" height="-1"/>
+      </child>
+      <child xsi:type="archimate:Note" id="n1">
+        <bounds x="10" y="400" width="-1" height="-1"/>
+        <content>A note</content>
+      </child>
+      <child xsi:type="archimate:DiagramModelReference" id="ref" model="v1">
+        <bounds x="300" y="400" width="-1" height="-1"/>
+      </child>
+    </element>
+  </folder>
+</archimate:model>

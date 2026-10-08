@@ -226,13 +226,14 @@ describe('addDefaultFolders (ArchimateModel.setDefaults)', () => {
 });
 
 describe('containedObjects', () => {
+  // 150,000 objects: more than the default 5 seconds on a loaded machine.
   it('handles a folder with more objects than a function call takes arguments', () => {
     const elements = Array.from({ length: 150_000 }, (_, index) =>
       createObject('BusinessActor', { id: `a${String(index)}` }),
     );
     const folder = createObject('Folder', { id: 'big', elements });
     expect(containedObjects(folder)).toHaveLength(150_000);
-  });
+  }, 30_000);
 });
 
 describe('mapModel', () => {

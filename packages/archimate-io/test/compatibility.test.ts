@@ -248,6 +248,7 @@ describe('Archimate2To3Handler', () => {
 });
 
 describe('Archimate2To3Handler on large folders', () => {
+  // 150,000 objects: more than the default 5 seconds on a loaded machine.
   it('moves more elements than a function call takes arguments', () => {
     const base = model(
       '3.0.0',
@@ -268,7 +269,7 @@ describe('Archimate2To3Handler on large folders', () => {
     expect(result.folders.find((folder) => folder.type === 'other')?.elements).toHaveLength(
       150_000,
     );
-  });
+  }, 30_000);
 });
 
 describe('DefaultTextAlignmentHandler', () => {

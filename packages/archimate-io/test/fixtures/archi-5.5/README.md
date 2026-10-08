@@ -7,6 +7,8 @@ Frozen fixtures for the serialiser and the load pipeline of `packages/archimate-
 | `edge-cases.archimate` | Escaping in attributes and text, non-ASCII characters, explicit defaults, empty strings, metadata, profiles, properties, features, nested folders, every kind of diagram object, connections with bendpoints, a sketch view; model version 4.9.0, so `Archimate32Handler` runs |
 | `legacy-names.archimate` | `UsedByRelationship`, `DiagramModel`, the `relationship` attribute of connections, empty metadata, and the connection default `textPosition` (1 in Archi's Java code, 0 in the ecore) |
 | `text-escaping.archimate` | `]]>` in an attribute and in text; a model without `xsi:type`, so without the xsi namespace |
+| `archimate2.archimate` | A model of version 2.6.0: Archi migrates it with `FixDefaultSizesHandler` (sizes of -1), `Archimate2To3Handler` (default folders, the Connectors and Derived Relations folders, the Technology folder, locations, meanings, and values), `DefaultTextAlignmentHandler`, and `Archimate32Handler`, and with the legacy names of ArchiMate 2 |
+| `version-4.4.archimate` | A model of version 4.4.0: `OutlineOpacityHandler` and `Archimate32Handler` |
 
 ## How the saved files were made
 

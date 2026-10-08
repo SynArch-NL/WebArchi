@@ -37,7 +37,7 @@ const REFERENCE_FILES: readonly [string, () => Uint8Array][] = [
     ] as const satisfies readonly ArchiTestModel[]
   ).map((name): [string, () => Uint8Array] => [name, () => strToU8(readArchiTestModel(name))]),
   ['model_zipped', () => readArchiTestData('models/model_zipped.archimate')],
-  ...['edge-cases', 'legacy-names', 'text-escaping'].flatMap(
+  ...['edge-cases', 'legacy-names', 'text-escaping', 'archimate2', 'version-4.4'].flatMap(
     (name): [string, () => Uint8Array][] => [
       [
         `${name} (input)`,
