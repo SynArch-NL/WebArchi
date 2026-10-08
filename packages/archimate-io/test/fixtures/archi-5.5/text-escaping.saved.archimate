@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<archimate:model xmlns:archimate="http://www.archimatetool.com/archimate" name="x]]>y" id="m4" version="5.0.0">
+  <folder name="Strategy" id="id-487f2f671bf44cb38767f595b9677c9c" type="strategy"/>
+  <folder name="Business" id="id-5354afe0c27343a2af7853de730dec9f" type="business"/>
+  <folder name="Application" id="id-41e9080c25714200b29f79c20d9ab88b" type="application"/>
+  <folder name="Technology &amp; Physical" id="id-abaa4a83c53d478b85c94bc5ad3248d9" type="technology"/>
+  <folder name="Motivation" id="id-6c8e87ec4171491092d3cbfdc3753c32" type="motivation"/>
+  <folder name="Implementation &amp; Migration" id="id-36140b59f793463bbc59090384afcd00" type="implementation_migration"/>
+  <folder name="Other" id="id-951a6c5ed429483ba6a76b5116838b45" type="other"/>
+  <folder name="Relations" id="id-f3c23f7d3b0c48df97565dcf69e20563" type="relations"/>
+  <folder name="Views" id="id-06f7f7450faf44d8b4c01eede3e3b3e4" type="diagrams"/>
+  <purpose>a]]&gt;b ]> c></purpose>
+</archimate:model>

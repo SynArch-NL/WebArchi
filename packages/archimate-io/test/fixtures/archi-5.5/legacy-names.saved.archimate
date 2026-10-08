@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<archimate:model xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:archimate="http://www.archimatetool.com/archimate" name="Probe 3" id="m3" version="5.0.0">
+  <metadata/>
+  <folder name="Strategy" id="id-7eb9a3d073964548a3fa6a1bd71d3ca8" type="strategy"/>
+  <folder name="Business" id="fb" type="business">
+    <element xsi:type="archimate:BusinessActor" name="A" id="a1"/>
+    <element xsi:type="archimate:BusinessActor" name="B" id="a2"/>
+  </folder>
+  <folder name="Application" id="id-82572537130f4a56b744f194f7b801ea" type="application"/>
+  <folder name="Technology &amp; Physical" id="id-1669a6780a3d42718d677e7824be4532" type="technology"/>
+  <folder name="Motivation" id="id-ed1ca27a0c654f44978c1982d62a6957" type="motivation"/>
+  <folder name="Implementation &amp; Migration" id="id-5fec7cba17fb41669511c0df747c4839" type="implementation_migration"/>
+  <folder name="Other" id="id-159906169d99495298b4937640c0d5c3" type="other"/>
+  <folder name="Relations" id="fr" type="relations">
+    <element xsi:type="archimate:ServingRelationship" id="r1" source="a1" target="a2"/>
+  </folder>
+  <folder name="Views" id="fv" type="diagrams">
+    <element xsi:type="archimate:ArchimateDiagramModel" name="Old view" id="v1">
+      <child xsi:type="archimate:DiagramObject" id="d1" archimateElement="a1">
+        <bounds width="120" height="55"/>
+        <sourceConnection xsi:type="archimate:Connection" id="c1" textPosition="0" source="d1" target="d2" archimateRelationship="r1"/>
+        <sourceConnection xsi:type="archimate:Connection" id="c2" source="d1" target="d2" archimateRelationship="r1"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="d2" targetConnections="c1 c2 c3" archimateElement="a2">
+        <bounds x="300" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:Note" id="n1">
+        <bounds y="200" width="185" height="80"/>
+        <sourceConnection id="c3" source="n1" target="d2" type="1">
+          <bendpoint startX="10" startY="20" endX="30" endY="40"/>
+        </sourceConnection>
+      </child>
+    </element>
+  </folder>
+</archimate:model>

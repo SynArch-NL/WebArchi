@@ -152,6 +152,12 @@ At the start of an iteration, the contents are refined into worksets and recorde
     - a new "kitchen sink" model with specializations and images, all figure types, features, legends, groups, notes, view references, junctions, connections to connections, bendpoints, Manhattan routing, viewpoints, and label expressions. Made with the hybrid approach (decision R): written as an `.archimate` file, then opened, checked, and saved again by the user in Archi 5.x desktop; the file saved by Archi becomes the frozen fixture.
   - **Generated large model** for performance tests.
 - **Archi sources:** `ArchimateResourceFactory`, `ArchimateXMLProcessor`, `ArchiveManager`, `model/compatibility/**`, `ModelChecker`, `ModelVersion`; tests `ArchiveManagerTests`, `ModelCompatibilityTests`, `ModelCheckerTests`, and the compatibility models.
+- **Refinement (2026-10-07):** twelve worksets in `docs/todo.md`. Findings from the Archi sources that shape them:
+  - Archi reads with EMF's extended metadata and `ConverterExtendedMetadata`, which maps legacy type names (`UsedByRelationship`, `AndJunction`, `InfrastructureService`, `DiagramModel`, …) and the legacy `relationship` attribute of connections; the parser does the same.
+  - `ModelCompatibility` rejects a file for an unknown package or class, an unresolved reference, or an XML parse error, and accepts unknown attributes (they are dropped). WebArchi follows that and reports the dropped attributes as warnings.
+  - The five compatibility handlers run in the order of Archi's `plugin.xml`: `FixDefaultSizesHandler` (before 3.0.0), `Archimate2To3Handler` (before 4.0.0), `DefaultTextAlignmentHandler` (before 4.4.0), `OutlineOpacityHandler` (4.0.1 and 4.4.0), `Archimate32Handler` (before 5.0.0). `ModelVersion` is `5.0.0`.
+  - EMF writes the features of a class in the order of its supertypes and leaves unset values and defaults out; the generated `METAMODEL_CLASSES` holds that order, the defaults, and the XML names and kinds, so the serialiser needs no hand-written lists.
+  - Canvas models use a separate package (`canvas.ecore`). Like Archi without the canvas plug-in, WebArchi rejects such files with a clear message until iteration 19.
 - **Acceptance:**
   - For all reference models: import → export → import produces a canonically equal model.
   - Exporting an unchanged, current model produces XML that Archi opens without any message. This is checked once by hand in Archi desktop; afterwards the frozen output serves as the reference.
@@ -163,6 +169,39 @@ At the start of an iteration, the contents are refined into worksets and recorde
   - performance: import of the large model within a budget set in this iteration.
 - **Depends on:** 2.
 - **Size:** L.
+- **Result (done 2026-10-08, twelve worksets, commit summaries `commit-summary-iteration03-*.md`):**
+  - **Delivered:**
+    - the model types in `core`;
+    - `packages/archimate-io`:
+      - the parser, with Archi's error classes and legacy names;
+      - the archive format;
+      - the five compatibility handlers;
+      - the load sequence of `EditorModelManager` (`loadArchimateFile`);
+      - the deterministic serialiser (`writeArchimateFile`);
+    - in `core`: the model checker (`checkModel`), the canonical comparison (`compareModels`), and `@webarchi/core/testing` with fast-check arbitraries and the generated large model.
+  - **Acceptance:**
+    - All reference models give a canonically equal model through import, export, and import: the six readable test models of Archi, `compatibility_test1`, `model_zipped`, the kitchen sink, and seven fixtures saved by Archi. So do generated models, as XML with LF and CRLF and as archives.
+    - Archi opens the exported XML without any message. The user opened the kitchen sink model in Archi 5.5 desktop, checked every view, and saved it; Archi wrote the same model and images. The test models of Archi and the fixtures are written byte for byte as Archi saved them.
+    - Older models are migrated with the same outcome as Archi's handlers. A model of version 2.6.0 and one of version 4.4.0, migrated by the command line of Archi 5.5, give exactly WebArchi's output.
+  - **Performance:** the generated large model (10,000 elements, 20,000 relationships, 400 views; 10.4 MB, about 63,000 objects) is imported in 0.7 s against a budget of 5 s. Writing takes 0.25 s (budget 3 s) and checking 0.1 s (budget 2 s); import and writing grow linearly up to 53 MB (development agreements §9).
+  - **Method:** the command line of the locally installed Archi 5.5 served as a black box for the exact XML form, and its saved files are frozen fixtures.
+  - **Findings in Archi that the refinement did not foresee:**
+    - features without an XML kind (`bounds`, `metadata`) are written first;
+    - Archi's Java code sets a different default than the ecore for the text position of connections;
+    - the names of ArchiMate diagram objects and connections are their concepts' names and are not stored;
+    - every identifiable object gets an ID from its constructor;
+    - the model checker runs before saving, not on opening.
+  - **Deviations from the plan:**
+    - unknown features are left out with a warning, as Archi does, instead of being kept generically;
+    - the model checker is in `core`, so that the app-api can use it, and runs at import as well as before export;
+    - WebArchi writes LF line ends (CRLF on request) and always XML 1.0, leaves out characters that XML 1.0 forbids, writes only images in `images/` into an archive, and makes archives deterministic;
+    - an `OrJunction` of an old model stays an or-junction.
+  - **Iteration 4 inherits:**
+    - `loadArchimateFile`, whose `modelCheck` lets the import refuse a broken model;
+    - `writeArchimateFile` for the export;
+    - `compareModels` for the round trip through OneDB;
+    - the kitchen sink model and `buildLargeModel` for the measurements;
+    - `DELEGATED_FEATURES`, which hold no data and need no triples.
 
 #### Iteration 4: RDF mapping and storage spike (decisions A, B, and E)
 

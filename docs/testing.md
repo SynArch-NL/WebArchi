@@ -11,7 +11,7 @@ All tests, fixtures, and scripts live in the repository. Local prerequisites (Do
 - Node.js 24 or later (`.nvmrc`), with pnpm through corepack: run `corepack enable pnpm` once.
 - Docker Desktop or a compatible runtime, with Docker Compose.
 - Git with read access to `git@github.com:SynArch-NL/HealthyData.git`. Set a different source with `HEALTHYDATA_REPO_URL`.
-- The Archi reference source: `git submodule update --init`. The unit tests of `packages/core` and the generator compare their output with the Archi source files, so `pnpm test` needs it.
+- The Archi reference source: `git submodule update --init`. The unit tests of `packages/core` and the generator compare their output with the Archi source files, and those of `packages/archimate-io` read the test models of `archi-master/tests`, so `pnpm test` needs it.
 
 ## Test layers
 
@@ -22,9 +22,10 @@ All tests, fixtures, and scripts live in the repository. Local prerequisites (Do
 | Typecheck | all TypeScript workspaces | `pnpm typecheck` | nothing beyond Node |
 | Lint and formatting | whole repository | `pnpm lint`, `pnpm format:check` | nothing beyond Node |
 | Architecture rules | `.dependency-cruiser.cjs` | `pnpm depcruise` | nothing beyond Node |
+| Performance budgets | `packages/*/test/**/*.performance.ts` | `pnpm test:performance` | nothing beyond Node |
 | Smoke / integration | `tests/integration` | `pnpm smoke:integration` | a running `webarchi-smoke` stack |
 
-`pnpm check` runs all layers except the smoke tests, in sequence.
+`pnpm check` runs all layers except the smoke tests, in sequence. The performance budgets run after the unit tests, alone and one file at a time (`vitest.performance.config.mjs`): measured next to the parallel unit tests, the import of the large model took up to 5.3 s instead of about 1 s.
 
 The architecture rules guard, among others, these boundaries:
 
@@ -39,7 +40,32 @@ The generated metamodel in `packages/core/src/generated/` and the generated Turt
 
 The tests of `packages/semantic-install` validate the shapes the way HealthyData does: `shacl-engine` 1.1.2 with `@rdfjs/data-model` and `@rdfjs/dataset`, shapes and data in one graph. They also check the assets against HealthyData's storage contract: no language tags, only the supported literal datatypes, and blank nodes only in RDF lists.
 
+The `.archimate` round trips run on three kinds of models:
+- the test models of `archi-master/tests`, compared byte for byte with what Archi saved;
+- the frozen fixtures that Archi 5.5 saved (`packages/archimate-io/test/fixtures/archi-5.5/`, with a README on how they were made), and the kitchen sink model that the user checked and saved in Archi 5.5 desktop (`packages/archimate-io/test/fixtures/kitchen-sink/`);
+- generated models.
+
+`@webarchi/core/testing` exports fast-check arbitraries of complete, valid models (`archimateModel`), which pass the model checker and have random values for every attribute, with text that XML has to escape. Property tests compare models with `compareModels`, which names the path of every difference. They get an explicit timeout of 30 s, because a loaded machine can exceed the default 5 s.
+
 Route tests for the app-api build the Fastify instance once per file in `beforeAll` (with an explicit hook timeout), not inside each test: a cold start of Fastify with swagger can exceed the 5 s test timeout on a loaded machine. `afterAll` closes the instance only if it was built (`app?.close()`), so a failing `beforeAll` is reported on its own instead of being masked by a teardown error.
+
+### Large model and import performance budget
+
+`buildLargeModel` in `@webarchi/core/testing` builds a deterministic large model with a fixed seed:
+- 10,000 elements of every type in nested folders and 20,000 valid relationships;
+- 400 views with 40 related elements each, their connections, nesting, notes, groups, and bendpoints.
+
+That is about 63,000 identifiable objects and 10.4 MB of XML. The model is frozen through its fingerprint, the SHA-256 of its XML, in `packages/archimate-io/test/large-model.performance.ts`; a change of the generator or the serialiser has to update that fingerprint deliberately.
+
+The test holds the import budget of iteration 3:
+
+| Step | Budget | Measured on the development machine |
+| --- | --- | --- |
+| Import (`loadArchimateFile`: read, compatibility, default folders, model checker) | 5 s | 0.7 s alone, 1.1 s under the load of `pnpm check` |
+| Write (`writeArchimateFile`) | 3 s | 0.25 s |
+| Model checker (`checkModel`) | 2 s | 0.1 s |
+
+The budgets leave room for slower CI runners. They catch costs that grow faster than the model, not a few per cent. Import and writing grow linearly: twice and five times the model (21 MB and 53 MB) took 1.4 s and 3.9 s to import.
 
 ## Docker stacks
 

@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<archimate:model xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:archimate="http://www.archimatetool.com/archimate" name="Probe &amp; &lt;1&gt; &quot;q&quot; 'a' é ☕ 𝄞" id="m1" version="4.9.0">
+  <purpose>Purpose &amp; &lt;b&gt; "q" 'a' &#xD;&#xA;line2&#x9;tab
+  indented  </purpose>
+  <metadata>
+    <entry key="mk" value="mv"/>
+    <entry key="" value=""/>
+  </metadata>
+  <profile name="Customer" id="p1" conceptType="BusinessActor" imagePath="images/_ad8YQI9BEfCZHKJivCqCyg.png"/>
+  <profile name="Plain" id="p2" conceptType="BusinessRole" specialization="true"/>
+  <property key="k1" value="v1 &amp; &lt; &gt; &quot; ' &#xA;&#xD;&#x9;"/>
+  <property key="k2"/>
+  <property/>
+  <feature name="f1" value="x"/>
+  <folder name="Business" id="fb" type="business">
+    <documentation>Folder doc</documentation>
+    <folder name="" id="fs" type="user">
+      <element xsi:type="archimate:BusinessActor" name="Actor" id="a1" profiles="p1">
+        <documentation>  leading and trailing  </documentation>
+        <property key="pk" value="pv"/>
+        <feature name="fe" value="fv"/>
+      </element>
+    </folder>
+    <element xsi:type="archimate:BusinessRole" name="" id="a2" profiles="p2"/>
+    <element xsi:type="archimate:Junction" id="j1" type="or"/>
+    <element xsi:type="archimate:Junction" id="j2" type=""/>
+    <element xsi:type="archimate:Location" name="Loc" id="loc"/>
+    <element xsi:type="archimate:BusinessObject" name="Obj" id="bo"/>
+  </folder>
+  <folder name="Relations" id="fr" type="relations">
+    <element xsi:type="archimate:AssignmentRelationship" id="r1" source="a1" target="a2"/>
+    <element xsi:type="archimate:AccessRelationship" id="r2" source="a1" target="bo" accessType="1"/>
+    <element xsi:type="archimate:AccessRelationship" id="r2b" source="a1" target="bo" accessType="0"/>
+    <element xsi:type="archimate:AssociationRelationship" id="r3" source="a1" target="a2" directed="true"/>
+    <element xsi:type="archimate:AssociationRelationship" id="r3b" source="a1" target="a2" directed="false"/>
+    <element xsi:type="archimate:InfluenceRelationship" id="r4" source="a1" target="a2" strength="+"/>
+    <element xsi:type="archimate:TriggeringRelationship" id="r5" source="r1" target="a2"/>
+  </folder>
+  <folder name="Views" id="fv" type="diagrams">
+    <element xsi:type="archimate:ArchimateDiagramModel" name="View" id="v1" viewpoint="application_cooperation" connectionRouterType="2">
+      <documentation>View doc</documentation>
+      <child xsi:type="archimate:DiagramObject" id="d1" targetConnections="c3" fillColor="" alpha="255" lineWidth="1" textAlignment="2" archimateElement="a1" type="1">
+        <bounds x="10" y="20" width="120" height="55"/>
+        <sourceConnection xsi:type="archimate:Connection" id="c1" source="d1" target="d2" archimateRelationship="r1" textPosition="1" lineWidth="2" font="1|Segoe UI|9.0|1|WINDOWS|1|-12|0|0|0|700|0|0|0|0|3|2|1|34|Segoe UI" fontColor="#ff0000" lineColor="#00ff00">
+          <bendpoint startX="5" startY="-5" endX="0"/>
+          <bendpoint/>
+          <feature name="lineStyle" value="1"/>
+        </sourceConnection>
+        <child xsi:type="archimate:DiagramObject" id="d3" archimateElement="bo" alpha="100" lineColor="#123456" textPosition="2" imagePosition="3" gradient="1">
+          <bounds x="0" y="0" width="-1" height="-1"/>
+          <feature name="lineAlpha" value="50"/>
+        </child>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="d2" targetConnections="c1 c2" archimateElement="a2">
+        <bounds x="200" y="20"/>
+      </child>
+      <child xsi:type="archimate:Group" name="Group" id="g1" textAlignment="1" borderType="1" fillColor="#fafafa">
+        <bounds x="0" y="200" width="400" height="140"/>
+        <documentation>Group doc</documentation>
+        <property key="gk" value="gv"/>
+        <sourceConnection id="c2" source="g1" target="d2" textPosition="2">
+          <documentation>Connection doc</documentation>
+        </sourceConnection>
+        <child xsi:type="archimate:Note" id="n1" textAlignment="1" borderType="2">
+          <bounds x="10" y="10" width="185" height="80"/>
+          <content>Note &amp; text&#xD;&#xA;second line</content>
+          <feature name="legend" value="x"/>
+        </child>
+      </child>
+      <child xsi:type="archimate:DiagramModelReference" id="ref1" model="v2" textPosition="1">
+        <bounds x="500" y="20" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:DiagramModelImage" id="img1" imagePath="images/_ad8YQI9BEfCZHKJivCqCyg.png" borderColor="#000000">
+        <bounds x="500" y="200" width="-1" height="-1"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="d4" archimateElement="j1">
+        <bounds x="300" y="300" width="15" height="15"/>
+        <sourceConnection xsi:type="archimate:Connection" id="c3" source="d4" target="d1" archimateRelationship="r4"/>
+      </child>
+    </element>
+    <element xsi:type="archimate:SketchModel" name="Sketch" id="v2" background="0">
+      <child xsi:type="archimate:SketchModelSticky" name="Sticky" id="s1" fillColor="#ffff00">
+        <bounds x="10" y="10" width="135" height="70"/>
+        <content>Sticky</content>
+      </child>
+      <child xsi:type="archimate:SketchModelActor" name="Actor" id="s2">
+        <bounds x="200" y="10" width="75" height="100"/>
+      </child>
+    </element>
+  </folder>
+</archimate:model>

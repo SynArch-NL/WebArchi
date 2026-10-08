@@ -35,6 +35,9 @@ function optionalFeatureProperties(feature) {
   if (feature.xmlKind !== undefined) {
     properties.push(`xmlKind: ${literal(feature.xmlKind)}`);
   }
+  if ('allowedTypes' in feature && feature.allowedTypes !== undefined) {
+    properties.push(`allowedTypes: ${list(feature.allowedTypes)}`);
+  }
   return properties;
 }
 
@@ -66,6 +69,7 @@ function renderClass(eClass) {
     `abstract: ${literal(eClass.abstract)}`,
     `interface: ${literal(eClass.interface)}`,
     `superTypes: ${list(eClass.superTypes)}`,
+    `featureOrder: ${list(eClass.featureOrder)}`,
     ...(eClass.xmlName === undefined ? [] : [`xmlName: ${literal(eClass.xmlName)}`]),
     `attributes: [${attributes.join(', ')}]`,
     `references: [${references.join(', ')}]`,
@@ -128,6 +132,20 @@ export function renderMetamodelModule(metamodel) {
     .map(({ name, value }) => `{ name: ${literal(name)}, value: ${literal(value)} }`)
     .join(',\n');
 
+  const folderTypes = metamodel.folderTypes
+    .map(
+      ({ name, value, label }) =>
+        `{ name: ${literal(name)}, value: ${literal(value)}, label: ${literal(label)} }`,
+    )
+    .join(',\n');
+
+  const folderRules = metamodel.defaultFolderRules
+    .map(
+      ({ className, folderType }) =>
+        `{ className: ${literal(className)}, folderType: ${literal(folderType)} }`,
+    )
+    .join(',\n');
+
   const junctionTypes = metamodel.junctionTypes
     .map(({ name, value }) => `{ name: ${literal(name)}, value: ${literal(value)} }`)
     .join(',\n');
@@ -142,6 +160,29 @@ ${sourceList}
 
 /** Commit of the Archi source (\`archi-master/\`) that this module was generated from. */
 export const ARCHI_SOURCE_COMMIT = ${literal(metamodel.archiCommit)};
+
+/** The namespace URI of archimate.ecore, used by the \`archimate:\` prefix of \`.archimate\` files. */
+export const ARCHIMATE_FILE_NAMESPACE = ${literal(metamodel.namespace)};
+
+/** The model version that Archi writes (\`ModelVersion.VERSION\`). */
+export const ARCHI_MODEL_VERSION = ${literal(metamodel.modelVersion)};
+
+/**
+ * Type names of older models and the classes that replace them (\`ConverterExtendedMetadata\`), for
+ * example \`UsedByRelationship\` for \`ServingRelationship\`.
+ */
+export const LEGACY_TYPE_NAMES: Readonly<Record<string, string>> = {
+${metamodel.legacyTypeNames.map(({ legacyName, className }) => `${legacyName}: ${literal(className)}`).join(',\n')},
+};
+
+/** Attribute names of older models and the features that replace them (\`ConverterExtendedMetadata\`). */
+export const LEGACY_ATTRIBUTE_NAMES: readonly {
+  readonly className: string;
+  readonly xmlName: string;
+  readonly featureName: string;
+}[] = [
+${metamodel.legacyAttributeNames.map(({ className, xmlName, featureName }) => `{ className: ${literal(className)}, xmlName: ${literal(xmlName)}, featureName: ${literal(featureName)} }`).join(',\n')},
+];
 
 /**
  * ArchiMate element types per category, in Archi's preferred order
@@ -189,6 +230,27 @@ ${junctionTypes},
 ] as const;
 
 export type JunctionTypeName = (typeof JUNCTION_TYPES)[number]['name'];
+
+/** The folder types (\`FolderType\`) with Archi's labels (\`FolderType_<value>\` in messages.properties). */
+export const FOLDER_TYPES = [
+${folderTypes},
+] as const;
+
+export type FolderTypeName = (typeof FOLDER_TYPES)[number]['name'];
+
+/** The folder types of a new model, in Archi's order (\`ArchimateModel.addDefaultFolders()\`). */
+export const DEFAULT_FOLDERS = ${list(metamodel.defaultFolders)} as const satisfies readonly FolderTypeName[];
+
+/**
+ * The top folder of a concept or view (\`ArchimateModel.getDefaultFolderForObject()\`): the first rule
+ * whose class the object's class is or inherits from decides.
+ */
+export const DEFAULT_FOLDER_RULES: readonly {
+  readonly className: string;
+  readonly folderType: FolderTypeName;
+}[] = [
+${folderRules},
+];
 
 /** Key letters of the relationship matrix (\`relationships-keys.xml\`), sorted by letter. */
 export const RELATIONSHIP_KEY_LETTERS = {
@@ -262,6 +324,8 @@ export interface MetamodelReference {
   readonly volatile?: true;
   readonly xmlName?: string;
   readonly xmlKind?: string;
+  /** For a reference typed \`EObject\`: the classes it may hold (a WebArchi decision). */
+  readonly allowedTypes?: readonly string[];
 }
 
 export interface MetamodelClass {
@@ -270,6 +334,8 @@ export interface MetamodelClass {
   readonly interface: boolean;
   /** Direct supertypes, in declaration order. */
   readonly superTypes: readonly string[];
+  /** Names of the own features in declaration order, attributes and references mixed. */
+  readonly featureOrder: readonly string[];
   readonly xmlName?: string;
   readonly attributes: readonly MetamodelAttribute[];
   readonly references: readonly MetamodelReference[];

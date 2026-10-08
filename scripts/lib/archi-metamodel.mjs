@@ -11,12 +11,18 @@
 //   …/model/IAccessRelationship.java, …/model/IJunction.java  access types and junction types
 //   com.archimatetool.editor/…/ui/factory/{elements,relationships}/messages.properties
 //                                                             default names of the concept types
+//   …/model/messages.properties                               folder type labels
+//   …/model/impl/ArchimateModel.java                          default folders and folder placement
+//   …/model/util/ConverterExtendedMetadata.java               legacy type and attribute names
+//   …/model/ModelVersion.java                                 the current model version
+//   …/model/impl/*.java and …/model/I*.java                   defaults of the Java implementation
+//                                                             (*_EDEFAULT), which win over the ecore
 //
 // Deviation from Archi: Archi logs and skips inconsistent entries when it loads these files at
 // runtime. This generator fails instead, so a change in the sources can never silently drop rules.
 
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { childrenNamed, parseXml } from './xml.mjs';
@@ -40,6 +46,12 @@ export const ARCHI_SOURCE_FILES = {
   junction: `${MODEL_SRC}/IJunction.java`,
   elementNames: `${UI_FACTORY}/elements/messages.properties`,
   relationshipNames: `${UI_FACTORY}/relationships/messages.properties`,
+  modelMessages: `${MODEL_SRC}/messages.properties`,
+  archimateModel: `${MODEL_SRC}/impl/ArchimateModel.java`,
+  converter: `${MODEL_SRC}/util/ConverterExtendedMetadata.java`,
+  modelVersion: `${MODEL_SRC}/ModelVersion.java`,
+  javaImplementation: `${MODEL_SRC}/impl/*.java`,
+  javaInterfaces: `${MODEL_SRC}/I*.java`,
 };
 
 /** Name of the pseudo concept in relationships.xml that stands for every relationship type. */
@@ -411,6 +423,231 @@ export function parseJunctionTypes(source) {
   return types;
 }
 
+/**
+ * Reads the default folders of `ArchimateModel.addDefaultFolders()`, in their order.
+ * @param {string} source contents of ArchimateModel.java
+ * @returns {string[]} FolderType constant names, for example `IMPLEMENTATION_MIGRATION`
+ */
+export function parseDefaultFolders(source) {
+  const method = /void addDefaultFolders\(\)\s*\{([\s\S]*?)\n\s*\}/.exec(source);
+  const folders = [...(method?.[1] ?? '').matchAll(/createDefaultFolder\(FolderType\.(\w+),/g)].map(
+    (match) => match[1] ?? '',
+  );
+  if (folders.length === 0) {
+    throw new Error('ArchimateModel.java: no default folders found in addDefaultFolders()');
+  }
+  return folders;
+}
+
+/**
+ * Reads the folder placement of `ArchimateModel.getDefaultFolderForObject()`, in its order: the
+ * first rule whose class matches decides.
+ * @param {string} source contents of ArchimateModel.java
+ * @returns {{ interfaceName: string, folderType: string }[]}
+ */
+export function parseDefaultFolderRules(source) {
+  const method = /getDefaultFolderForObject\(EObject object\)\s*\{([\s\S]*?)\n\s*\}/.exec(source);
+  const rules = [
+    ...(method?.[1] ?? '').matchAll(/case (I\w+) e -> getFolder\(FolderType\.(\w+)\)/g),
+  ].map((match) => ({ interfaceName: match[1] ?? '', folderType: match[2] ?? '' }));
+  if (rules.length === 0) {
+    throw new Error('ArchimateModel.java: no folder rules found in getDefaultFolderForObject()');
+  }
+  return rules;
+}
+
+/** `SERVING_RELATIONSHIP` -> `ServingRelationship`. */
+function literalToClassName(/** @type {string} */ literal) {
+  return literal.toLowerCase().replace(/(^|_)([a-z])/g, (_, __, letter) => letter.toUpperCase());
+}
+
+/**
+ * Reads the legacy names of ConverterExtendedMetadata.java: type names of older models
+ * (`Map.entry("UsedByRelationship", IArchimatePackage.Literals.SERVING_RELATIONSHIP)`) and
+ * attribute names (`"relationship".equals(name) && eClass == …`).
+ * @param {string} source
+ * @returns {{ types: { legacyName: string, className: string }[],
+ *   attributes: { className: string, xmlName: string, featureName: string }[] }}
+ */
+export function parseLegacyNames(source) {
+  const types = [
+    ...source.matchAll(/Map\.entry\("(\w+)",\s*IArchimatePackage\.Literals\.(\w+)\)/g),
+  ].map((match) => ({
+    legacyName: match[1] ?? '',
+    className: literalToClassName(match[2] ?? ''),
+  }));
+  const attributes = [
+    ...source.matchAll(
+      /"(\w+)"\.equals\(name\) && eClass == IArchimatePackage\.eINSTANCE\.get(\w+)\(\)\)\s*\{\s*return IArchimatePackage\.Literals\.(\w+)__(\w+);/g,
+    ),
+  ].map((match) => {
+    const featureName = literalToClassName(match[4] ?? '');
+    return {
+      xmlName: match[1] ?? '',
+      className: match[2] ?? '',
+      featureName: featureName.charAt(0).toLowerCase() + featureName.slice(1),
+    };
+  });
+  if (types.length === 0) {
+    throw new Error('ConverterExtendedMetadata.java: no legacy type names found');
+  }
+  if (attributes.length === 0) {
+    throw new Error('ConverterExtendedMetadata.java: no legacy attribute names found');
+  }
+  return { types, attributes };
+}
+
+/**
+ * Reads `String VERSION = "5.0.0";` of ModelVersion.java.
+ * @param {string} source
+ * @returns {string}
+ */
+export function parseModelVersion(source) {
+  const version = /String VERSION = "([^"]+)"/.exec(source)?.[1];
+  if (!version) {
+    throw new Error('ModelVersion.java: no VERSION found');
+  }
+  return version;
+}
+
+/**
+ * Reads the `int` constants of Java interfaces, such as
+ * `int CONNECTION_TEXT_POSITION_MIDDLE = 1;` of IDiagramModelConnection.java. A name that two
+ * interfaces define with different values maps to `null`: a default must not use it unqualified.
+ * @param {string[]} sources
+ * @returns {Map<string, string | null>}
+ */
+export function parseJavaConstants(sources) {
+  /** @type {Map<string, string | null>} */
+  const constants = new Map();
+  for (const source of sources) {
+    for (const match of source.matchAll(/^\s*int (\w+) = (-?\d+);/gm)) {
+      const name = match[1] ?? '';
+      const value = match[2] ?? '';
+      const known = constants.get(name);
+      constants.set(name, known === undefined || known === value ? value : null);
+    }
+  }
+  return constants;
+}
+
+/**
+ * Reads the default values of an implementation class (`protected static final int
+ * TEXT_POSITION_EDEFAULT = 0;`) by feature name, with constants resolved.
+ * A constant may be qualified by its interface (`IDiagramModelConnection.CONNECTION_TEXT_POSITION_MIDDLE`).
+ * @param {string} source
+ * @param {Map<string, string | null>} constants
+ * @returns {Map<string, string>} the Java literal of the default by feature name, such as `textPosition`
+ */
+export function parseJavaDefaults(source, constants) {
+  const defaults = new Map();
+  for (const match of source.matchAll(/static final \w+ (\w+)_EDEFAULT = ([^;]+);/g)) {
+    const featureName = (match[1] ?? '')
+      .toLowerCase()
+      .replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
+    const literal = (match[2] ?? '').trim();
+    const constantName = literal.replace(/^I\w+\./, '');
+    const constant = constants.get(constantName);
+    if (constant === null) {
+      throw new Error(
+        `Java default of ${featureName}: the constant ${constantName} has more than one value`,
+      );
+    }
+    defaults.set(featureName, constant ?? literal);
+  }
+  return defaults;
+}
+
+/**
+ * The value of a Java default literal for an attribute of the given type.
+ * @param {string} literal
+ * @param {string} type
+ * @param {Map<string, Ecore['enums'][number]>} enumsByName
+ * @returns {MetamodelValue}
+ */
+function javaDefaultValue(literal, type, enumsByName) {
+  if (literal === 'null') {
+    return null;
+  }
+  const eEnum = enumsByName.get(type);
+  if (eEnum) {
+    const name = /^\w+\.(\w+)$/.exec(literal)?.[1]?.toLowerCase();
+    const match = eEnum.literals.find((item) => item.name.toLowerCase() === name);
+    if (!match) {
+      throw new Error(`Java default ${literal} is not a literal of ${type}`);
+    }
+    return match.literal;
+  }
+  switch (type) {
+    case 'EString':
+      return JSON.parse(literal);
+    case 'EInt': {
+      // An unresolved constant is not a number; it must not become a default silently.
+      const value = Number(literal);
+      if (!/^-?\d+$/.test(literal) || !Number.isInteger(value)) {
+        throw new Error(`Java default ${literal} is not an integer`);
+      }
+      return value;
+    }
+    case 'EBoolean':
+      if (literal !== 'true' && literal !== 'false') {
+        throw new Error(`Java default ${literal} is not a boolean`);
+      }
+      return literal === 'true';
+    default:
+      throw new Error(`Java default ${literal} of unsupported type ${type}`);
+  }
+}
+
+/**
+ * Applies the defaults of Archi's Java implementation where they differ from the ecore: Archi runs
+ * that code, so its default is what a file without the attribute means. Only a class's own
+ * features are supported; a different default for an inherited feature fails.
+ * @param {MetamodelClass[]} classes
+ * @param {Map<string, Map<string, string>>} javaDefaults by class name
+ * @param {Map<string, Ecore['enums'][number]>} enumsByName
+ * @returns {MetamodelClass[]}
+ */
+function applyJavaDefaults(classes, javaDefaults, enumsByName) {
+  const byName = new Map(classes.map((eClass) => [eClass.name, eClass]));
+  /** @type {(className: string, featureName: string) => MetamodelAttribute | undefined} */
+  const findAttribute = (className, featureName) => {
+    const eClass = byName.get(className);
+    if (!eClass) {
+      return undefined;
+    }
+    return (
+      eClass.attributes.find((attribute) => attribute.name === featureName) ??
+      eClass.superTypes.map((superType) => findAttribute(superType, featureName)).find(Boolean)
+    );
+  };
+  return classes.map((eClass) => {
+    const defaults = javaDefaults.get(eClass.name);
+    if (!defaults) {
+      return eClass;
+    }
+    const attributes = eClass.attributes.map((attribute) => ({ ...attribute }));
+    for (const [featureName, literal] of defaults) {
+      const own = attributes.find((attribute) => attribute.name === featureName);
+      const attribute = own ?? findAttribute(eClass.name, featureName);
+      if (!attribute) {
+        throw new Error(`impl/${eClass.name}.java: default for unknown feature ${featureName}`);
+      }
+      const value = javaDefaultValue(literal, attribute.type, enumsByName);
+      if (value === attribute.defaultValue) {
+        continue;
+      }
+      if (!own) {
+        throw new Error(
+          `impl/${eClass.name}.java: the inherited feature ${featureName} has another default`,
+        );
+      }
+      own.defaultValue = value;
+    }
+    return { ...eClass, attributes };
+  });
+}
+
 // ---------------------------------------------------------------------------------------------
 // Building and validating the metamodel
 // ---------------------------------------------------------------------------------------------
@@ -434,7 +671,25 @@ export function parseJunctionTypes(source) {
  * @property {{ type: string, name: string }[]} defaultNames Archi's default name per concept type
  * @property {{ name: string, value: number }[]} accessTypes the values of AccessRelationship.accessType
  * @property {{ name: string, value: string }[]} junctionTypes the values of Junction.type
+ * @property {{ name: string, value: number, label: string }[]} folderTypes the folder types with their labels
+ * @property {string[]} defaultFolders the folder types of a new model, in Archi's order
+ * @property {{ className: string, folderType: string }[]} defaultFolderRules folder placement, first match wins
+ * @property {string} namespace the namespace URI of archimate.ecore
+ * @property {string} modelVersion the model version that Archi writes (ModelVersion.VERSION)
+ * @property {{ legacyName: string, className: string }[]} legacyTypeNames type names of older models
+ * @property {{ className: string, xmlName: string, featureName: string }[]} legacyAttributeNames
  */
+
+/**
+ * The classes that a containment reference typed as `EObject` in archimate.ecore may contain.
+ * Archi's folders hold concepts and views (`IFolder.getElements`, and the folder rules of
+ * `ArchimateModel.getDefaultFolderForObject`), which WebArchi makes explicit so the model types,
+ * the parser, and the serialiser share one definition.
+ * @type {ReadonlyMap<string, string[]>}
+ */
+export const EOBJECT_REFERENCE_TYPES = new Map([
+  ['Folder.elements', ['ArchimateConcept', 'DiagramModel']],
+]);
 
 /**
  * @typedef {object} MetamodelClass
@@ -442,6 +697,7 @@ export function parseJunctionTypes(source) {
  * @property {boolean} abstract
  * @property {boolean} interface
  * @property {string[]} superTypes
+ * @property {string[]} featureOrder the names of the own features in declaration order
  * @property {string | undefined} xmlName
  * @property {MetamodelAttribute[]} attributes
  * @property {MetamodelReference[]} references
@@ -471,6 +727,7 @@ export function parseJunctionTypes(source) {
  * @property {boolean} volatile
  * @property {string | undefined} xmlName
  * @property {string | undefined} xmlKind
+ * @property {string[] | undefined} allowedTypes for an `EObject` reference: the classes it may hold
  */
 
 /**
@@ -487,6 +744,12 @@ export function parseJunctionTypes(source) {
  * @property {Map<string, string>} relationshipNames messages.properties of the relationship UI providers
  * @property {{ name: string, value: number }[]} accessTypes
  * @property {{ name: string, value: string }[]} junctionTypes
+ * @property {Map<string, string>} modelMessages messages.properties of the model plug-in
+ * @property {string[]} defaultFolders FolderType constant names
+ * @property {{ interfaceName: string, folderType: string }[]} defaultFolderRules
+ * @property {{ types: { legacyName: string, className: string }[], attributes: { className: string, xmlName: string, featureName: string }[] }} legacyNames
+ * @property {string} modelVersion
+ * @property {Map<string, Map<string, string>>} [javaDefaults] the defaults of impl/<Class>.java by class
  */
 
 /** @param {string} group for example `ImplementationMigration` */
@@ -689,6 +952,51 @@ export function buildMetamodel(sources) {
     sources.junctionTypes.map((type) => type.value),
   );
 
+  // Folder types with Archi's labels (`FolderType_<value>`), default folders, and folder placement.
+  const folderTypeEnum = ecore.enums.find((eEnum) => eEnum.name === 'FolderType');
+  if (!folderTypeEnum) {
+    throw new Error('archimate.ecore: no FolderType enum');
+  }
+  const folderTypes = folderTypeEnum.literals.map(({ name, value }) => {
+    const label = sources.modelMessages.get(`FolderType_${value}`);
+    if (!label) {
+      throw new Error(`messages.properties: no label for folder type ${name}`);
+    }
+    return { name, value, label };
+  });
+  const folderTypeOf = (/** @type {string} */ constant) => {
+    const name = constant.toLowerCase();
+    if (!folderTypes.some((type) => type.name === name)) {
+      throw new Error(`ArchimateModel.java: unknown folder type ${constant}`);
+    }
+    return name;
+  };
+  const defaultFolders = sources.defaultFolders.map(folderTypeOf);
+  const defaultFolderRules = sources.defaultFolderRules.map(({ interfaceName, folderType }) => {
+    const className = interfaceName.slice(1);
+    if (!classesByName.has(className)) {
+      throw new Error(`ArchimateModel.java: folder rule for unknown class ${className}`);
+    }
+    return { className, folderType: folderTypeOf(folderType) };
+  });
+
+  // Legacy names must point to existing classes and features.
+  for (const { legacyName, className } of sources.legacyNames.types) {
+    const eClass = classesByName.get(className);
+    if (!eClass || eClass.abstract || eClass.interface) {
+      throw new Error(
+        `ConverterExtendedMetadata.java: ${legacyName} maps to unknown class ${className}`,
+      );
+    }
+  }
+  for (const { className, featureName } of sources.legacyNames.attributes) {
+    if (!classesByName.get(className)?.features.some((feature) => feature.name === featureName)) {
+      throw new Error(
+        `ConverterExtendedMetadata.java: unknown feature ${className}.${featureName}`,
+      );
+    }
+  }
+
   return {
     archiCommit: sources.archiCommit,
     archiCopyright: sources.archiCopyright,
@@ -698,11 +1006,22 @@ export function buildMetamodel(sources) {
     relationshipKeys,
     relationshipMatrix: { version: sources.relationships.version, sources: matrixSources },
     viewpoints: { version: sources.viewpoints.version, list: viewpointList },
-    classes: ecore.classes.map((eClass) => toMetamodelClass(eClass, classesByName, enumsByName)),
+    classes: applyJavaDefaults(
+      ecore.classes.map((eClass) => toMetamodelClass(eClass, classesByName, enumsByName)),
+      sources.javaDefaults ?? new Map(),
+      enumsByName,
+    ),
     enums: ecore.enums,
     defaultNames,
     accessTypes: sources.accessTypes,
     junctionTypes: sources.junctionTypes,
+    folderTypes,
+    defaultFolders,
+    defaultFolderRules,
+    namespace: ecore.nsURI,
+    modelVersion: sources.modelVersion,
+    legacyTypeNames: sources.legacyNames.types,
+    legacyAttributeNames: sources.legacyNames.attributes,
   };
 }
 
@@ -750,12 +1069,28 @@ function toMetamodelClass(eClass, classesByName, enumsByName) {
         id: feature.id,
       });
     } else {
-      if (feature.type !== 'EObject' && !classesByName.has(feature.type)) {
+      const allowedTypes =
+        feature.type === 'EObject'
+          ? EOBJECT_REFERENCE_TYPES.get(`${eClass.name}.${feature.name}`)
+          : [feature.type];
+      if (allowedTypes === undefined) {
         throw new Error(
-          `archimate.ecore: ${eClass.name}.${feature.name} refers to unknown class ${feature.type}`,
+          `archimate.ecore: no allowed classes for the EObject reference ${eClass.name}.${feature.name}`,
         );
       }
-      references.push({ ...common, containment: feature.containment, volatile: feature.volatile });
+      for (const type of allowedTypes) {
+        if (!classesByName.has(type)) {
+          throw new Error(
+            `archimate.ecore: ${eClass.name}.${feature.name} refers to unknown class ${type}`,
+          );
+        }
+      }
+      references.push({
+        ...common,
+        containment: feature.containment,
+        volatile: feature.volatile,
+        allowedTypes: feature.type === 'EObject' ? allowedTypes : undefined,
+      });
     }
   }
   return {
@@ -763,6 +1098,7 @@ function toMetamodelClass(eClass, classesByName, enumsByName) {
     abstract: eClass.abstract,
     interface: eClass.interface,
     superTypes: eClass.superTypes,
+    featureOrder: eClass.features.map((feature) => feature.name),
     xmlName: eClass.xml.name,
     attributes,
     references,
@@ -870,5 +1206,34 @@ export function readArchiSources(repoRoot) {
     relationshipNames: parseProperties(read(ARCHI_SOURCE_FILES.relationshipNames)),
     accessTypes: parseAccessTypes(read(ARCHI_SOURCE_FILES.accessRelationship)),
     junctionTypes: parseJunctionTypes(read(ARCHI_SOURCE_FILES.junction)),
+    modelMessages: parseProperties(read(ARCHI_SOURCE_FILES.modelMessages)),
+    defaultFolders: parseDefaultFolders(read(ARCHI_SOURCE_FILES.archimateModel)),
+    defaultFolderRules: parseDefaultFolderRules(read(ARCHI_SOURCE_FILES.archimateModel)),
+    legacyNames: parseLegacyNames(read(ARCHI_SOURCE_FILES.converter)),
+    modelVersion: parseModelVersion(read(ARCHI_SOURCE_FILES.modelVersion)),
+    javaDefaults: readJavaDefaults(archiDir),
   };
+}
+
+/**
+ * The defaults of every implementation class in impl/, by class name.
+ * @param {string} archiDir
+ * @returns {Map<string, Map<string, string>>}
+ */
+function readJavaDefaults(archiDir) {
+  const modelDir = join(archiDir, MODEL_SRC);
+  const constants = parseJavaConstants(
+    readdirSync(modelDir)
+      .filter((file) => /^I\w+\.java$/.test(file))
+      .map((file) => readFileSync(join(modelDir, file), 'utf8')),
+  );
+  const implDir = join(modelDir, 'impl');
+  return new Map(
+    readdirSync(implDir)
+      .filter((file) => file.endsWith('.java'))
+      .map((file) => [
+        file.slice(0, -'.java'.length),
+        parseJavaDefaults(readFileSync(join(implDir, file), 'utf8'), constants),
+      ]),
+  );
 }

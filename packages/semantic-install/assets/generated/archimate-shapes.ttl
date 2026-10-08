@@ -16,6 +16,12 @@
 #   com.archimatetool.model/src/com/archimatetool/model/IJunction.java
 #   com.archimatetool.editor/src/com/archimatetool/editor/ui/factory/elements/messages.properties
 #   com.archimatetool.editor/src/com/archimatetool/editor/ui/factory/relationships/messages.properties
+#   com.archimatetool.model/src/com/archimatetool/model/messages.properties
+#   com.archimatetool.model/src/com/archimatetool/model/impl/ArchimateModel.java
+#   com.archimatetool.model/src/com/archimatetool/model/util/ConverterExtendedMetadata.java
+#   com.archimatetool.model/src/com/archimatetool/model/ModelVersion.java
+#   com.archimatetool.model/src/com/archimatetool/model/impl/*.java
+#   com.archimatetool.model/src/com/archimatetool/model/I*.java
 
 @prefix am: <https://synarch.nl/ns/archimate#> .
 @prefix dcterms: <http://purl.org/dc/terms/> .

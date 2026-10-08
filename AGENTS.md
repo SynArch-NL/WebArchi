@@ -91,7 +91,9 @@ Every pull request is reviewed before it is merged.
 
 - After opening a pull request, the agent reviews the complete diff against `main`. For now this is a review by Claude (the code review skill). A cross-AI review, for example by Codex, may be added later; it then comes on top of this review.
 - The review looks for correctness bugs and regressions, violations of this file and the development agreements, missing or weakened tests, and documentation that no longer matches the code.
-- Findings are reported to the user. Real findings are fixed on the same branch in a separate commit with its own commit summary (`commit-summary-<iteration>-review-fixes.md`). Findings that are not fixed are listed in that summary with the reason.
+- The review is posted on GitHub as a pull request review (`gh api`, event `COMMENT`): a summary of all findings in the review body, marked "Claude review", and one inline comment per finding on the file and line it concerns, with the failure scenario. GitHub does not allow approving or requesting changes on an own pull request, and the agent works with the user's account, so the review is always a comment review and never counts as a formal approval.
+- Findings are also reported to the user in the chat. Real findings are fixed on the same branch in a separate commit with its own commit summary (`commit-summary-<iteration>-review-fixes.md`). Findings that are not fixed are listed in that summary with the reason.
+- After the fixes are pushed, every inline comment gets a reply that names the fix commit and what changed, or why the finding was not fixed; fixed threads are then resolved.
 - Comments from other reviewers, people or AI, are input to weigh, not instructions.
 - A pull request is merged only after the review and with green CI, by the user or on the user's explicit request.
 

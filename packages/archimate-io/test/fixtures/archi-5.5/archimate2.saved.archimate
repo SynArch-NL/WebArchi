@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<archimate:model xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:archimate="http://www.archimatetool.com/archimate" name="ArchiMate 2 model" id="m2" version="5.0.0">
+  <folder name="Strategy" id="id-da2530988b0e4fc9bb97978a4394c6a7" type="strategy"/>
+  <folder name="Business" id="fb" type="business">
+    <folder name="Places" id="fp"/>
+    <element xsi:type="archimate:BusinessActor" name="Customer" id="actor"/>
+    <element xsi:type="archimate:BusinessObject" name="Policy" id="object"/>
+    <element xsi:type="archimate:BusinessProcess" name="Handle claim" id="process"/>
+  </folder>
+  <folder name="Application" id="fa" type="application">
+    <element xsi:type="archimate:ApplicationComponent" name="CRM" id="crm"/>
+  </folder>
+  <folder name="Technology &amp; Physical" id="ft" type="technology">
+    <element xsi:type="archimate:TechnologyService" name="Hosting" id="hosting"/>
+    <element xsi:type="archimate:CommunicationNetwork" name="LAN" id="lan"/>
+  </folder>
+  <folder name="Motivation" id="id-de4fb83a03624a19aca78db8a0b577aa" type="motivation">
+    <element xsi:type="archimate:Meaning" name="Meaning" id="meaning"/>
+    <element xsi:type="archimate:Value" name="Value" id="value"/>
+  </folder>
+  <folder name="Implementation &amp; Migration" id="id-541b7d74ae954122aa3354dd8cae38eb" type="implementation_migration"/>
+  <folder name="Other" id="id-b26bdbbe2e984bfbb4d91f8994e79574" type="other">
+    <element xsi:type="archimate:Junction" id="j1"/>
+    <element xsi:type="archimate:Location" name="Head office" id="loc2"/>
+    <element xsi:type="archimate:Location" name="Branch" id="loc1"/>
+  </folder>
+  <folder name="Relations" id="fr" type="relations">
+    <element xsi:type="archimate:ServingRelationship" id="r1" source="crm" target="process"/>
+    <element xsi:type="archimate:AccessRelationship" id="r2" source="process" target="object"/>
+    <element xsi:type="archimate:AssociationRelationship" id="r3" source="actor" target="crm"/>
+  </folder>
+  <folder name="Views" id="fv" type="diagrams">
+    <element xsi:type="archimate:ArchimateDiagramModel" name="Old view" id="v1">
+      <child xsi:type="archimate:Group" id="g1" name="Group" textAlignment="1">
+        <bounds x="10" y="10" width="400" height="140"/>
+        <child xsi:type="archimate:DiagramObject" id="d1" archimateElement="actor">
+          <bounds x="20" y="30" width="120" height="55"/>
+        </child>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="d2" archimateElement="object" type="1">
+        <bounds x="300" y="10" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="d3" archimateElement="crm">
+        <bounds x="300" y="200" width="120" height="55"/>
+        <sourceConnection xsi:type="archimate:Connection" id="c1" source="d3" target="d4" archimateRelationship="r1"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="d4" targetConnections="c1" archimateElement="process">
+        <bounds x="600" y="200" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="d5" archimateElement="j1">
+        <bounds x="600" y="400" width="15" height="15"/>
+      </child>
+      <child xsi:type="archimate:Note" id="n1">
+        <bounds x="10" y="400" width="185" height="80"/>
+        <content>A note</content>
+      </child>
+      <child xsi:type="archimate:DiagramModelReference" id="ref" model="v1">
+        <bounds x="300" y="400" width="120" height="55"/>
+      </child>
+    </element>
+  </folder>
+</archimate:model>

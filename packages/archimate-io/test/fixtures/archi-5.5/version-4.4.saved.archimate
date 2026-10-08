@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<archimate:model xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:archimate="http://www.archimatetool.com/archimate" name="Version 4.4 model" id="m4" version="5.0.0">
+  <folder name="Strategy" id="f1" type="strategy"/>
+  <folder name="Business" id="f2" type="business">
+    <element xsi:type="archimate:BusinessObject" name="Policy" id="object"/>
+    <element xsi:type="archimate:BusinessActor" name="Customer" id="actor"/>
+  </folder>
+  <folder name="Application" id="f3" type="application"/>
+  <folder name="Technology &amp; Physical" id="f4" type="technology">
+    <element xsi:type="archimate:Node" name="Server" id="node"/>
+  </folder>
+  <folder name="Motivation" id="f5" type="motivation"/>
+  <folder name="Implementation &amp; Migration" id="f6" type="implementation_migration"/>
+  <folder name="Other" id="f7" type="other">
+    <element xsi:type="archimate:Grouping" name="Scope" id="grouping"/>
+  </folder>
+  <folder name="Relations" id="f8" type="relations"/>
+  <folder name="Views" id="f9" type="diagrams">
+    <element xsi:type="archimate:ArchimateDiagramModel" name="View" id="v1">
+      <child xsi:type="archimate:DiagramObject" id="d1" alpha="100" archimateElement="object" type="1">
+        <bounds x="10" y="10" width="120" height="55"/>
+        <feature name="lineAlpha" value="100"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="d2" alpha="200" archimateElement="actor" type="1">
+        <bounds x="200" y="10" width="120" height="55"/>
+        <feature name="lineAlpha" value="200"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="d3" archimateElement="node" type="1">
+        <bounds x="400" y="10" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="d4" archimateElement="grouping" type="1">
+        <bounds x="10" y="200" width="400" height="140"/>
+      </child>
+      <child xsi:type="archimate:Group" id="g1" name="Group" alpha="0">
+        <bounds x="500" y="200" width="400" height="140"/>
+        <feature name="lineAlpha" value="0"/>
+      </child>
+    </element>
+  </folder>
+</archimate:model>

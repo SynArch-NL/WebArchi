@@ -6,33 +6,36 @@ Last updated: 2026-10-07
 
 ## Current
 
-- **Iteration:** 2, semantic foundation and ArchiMate rules ([development-plan.md](development-plan.md) §4)
-- **Branch:** `iteration02`
-- **Pull request:** opened at the end of workset 7 (`iteration02` → `main`); see the "Waiting for the user" section
+- **Iteration:** 3, `.archimate` import/export and reference models ([development-plan.md](development-plan.md) §4)
+- **Branch:** `iteration03` (from `main` at `2af7ab5`, after the merge of iteration 2 in pull request #3)
+- **Pull request:** [#4](https://github.com/SynArch-NL/WebArchi/pull/4), reviewed (Claude comment review with inline comments; fixes in `commit-summary-iteration03-review-fixes.md`)
 
-## Worksets of iteration 2
+## Worksets of iteration 3
 
 All commit summaries are in [commit-summaries/](commit-summaries/).
 
 | # | Workset | Status | Commit summary |
 | --- | --- | --- | --- |
-| 1 | Research existing ArchiMate ontologies; decision NS recorded as ADR-0005 | done | `commit-summary-iteration02-ontology-research.md` |
-| 2 | Generator: Archi sources → generated metamodel tables in `packages/core` (concept types, layers and order, attributes, relationship matrix, viewpoints), tested against the XML sources; type-level matrix queries (port of `RelationshipsMatrix`); `THIRD_PARTY_NOTICES.md`; CI generator check | done | `commit-summary-iteration02-metamodel-generator.md` |
-| 3 | `packages/core` rules: port relationship validation with junction rules, `hasDirectRelationship`, `getValidRelationships`, viewpoint checks, Archi-style IDs; translated Archi tests and property-based tests | done | `commit-summary-iteration02-core-rules.md` |
-| 4 | RDF vocabularies `am:` and `mdl:` and TTL generation (ADR-0005, ADR-0006); SHACL shapes for structural rules, validated in unit tests with `shacl-engine` | done | `commit-summary-iteration02-rdf-vocabulary.md` |
-| 5 | `packages/semantic-install`: Turtle to batch writes with skolemisation, profiles `empty` and `demo`, capability check, installation on the stacks | done | `commit-summary-iteration02-semantic-install.md` |
-| 6 | App-api `GET /api/metamodel` read from OneDB, with `@webarchi/core` in the app-api image; the rule functions take the matrix built from the installed rules (ADR-0003); smoke test | done | `commit-summary-iteration02-metamodel-route.md` |
-| 7 | Iteration close: full smoke suite, preview update, plan update, pull request | done | `commit-summary-iteration02-close.md` |
-| 8 | Pull request review rule in `AGENTS.md`; review of pull request #3 and fixes for all fifteen findings | done | `commit-summary-iteration02-pr-review-rule.md`, `commit-summary-iteration02-review-fixes.md` |
+| 1 | Pull request reviews on GitHub: review posted as a comment review with inline comments, replies with the fix commit, threads resolved (`AGENTS.md`) | done | `commit-summary-iteration03-github-review.md` |
+| 2 | Refine iteration 3 into worksets (Archi sources, strategy per part, order) | done | `commit-summary-iteration03-refinement.md` |
+| 3 | `packages/core`: typed, immutable in-memory model (model, folders, concepts, profiles, properties, features, views, diagram objects, connections, bounds, bendpoints) with the feature order and EMF defaults of the generated metamodel; folder placement (`getDefaultFolderForObject`) and default folders | done | `commit-summary-iteration03-model.md` |
+| 4 | New package `packages/archimate-io`: `.archimate` parser with saxes: `xsi:type` mapping including Archi's legacy names (`ConverterExtendedMetadata`), deferred ID references, Archi's error classes (unknown class, unresolved reference, and XML errors reject the file; unknown attributes are dropped with a warning), model version check | done | `commit-summary-iteration03-parser.md` |
+| 5 | Archive format: zipped `.archimate` with `model.xml` and `images/` (fflate), image names in Archi's format (`ArchiveManager`) | done | `commit-summary-iteration03-archive.md` |
+| 6 | Port of the five compatibility handlers in Archi's order (`FixDefaultSizesHandler`, `Archimate2To3Handler`, `DefaultTextAlignmentHandler`, `OutlineOpacityHandler`, `Archimate32Handler`) with the compatibility test models | done | `commit-summary-iteration03-compatibility.md` |
+| 7 | Port of `ModelChecker`; its report is part of the import result | done | `commit-summary-iteration03-model-checker.md` |
+| 8 | Deterministic serialiser in EMF's form (feature order, defaults left out, element and attribute kinds, `targetConnections`, escaping), compared byte for byte with models saved by Archi. The write order of `xmlFeatureOrder` (features without an XML kind first) is inferred from Archi's files; confirm it for `metadata`, which no reference model contains, for example with the Archi desktop installed locally | done | `commit-summary-iteration03-serialiser.md` |
+| 9 | Canonical comparison of two models; round-trip tests over all reference models; property-based round trip of generated models | done | `commit-summary-iteration03-round-trips.md` |
+| 10 | Kitchen sink model (decision R): written as `.archimate`, then opened, checked, and saved by the user in Archi 5.x desktop; the saved file becomes the frozen fixture | done | `commit-summary-iteration03-kitchen-sink.md` |
+| 11 | Generated large model and the import performance budget | done | `commit-summary-iteration03-large-model.md` |
+| 12 | Iteration close: plan update, pull request with GitHub review | done | `commit-summary-iteration03-close.md`, `commit-summary-iteration03-review-fixes.md` |
 
 ## Waiting for the user
 
-- **Review and merge** the pull request of iteration 2.
-- **Start iteration 3** on a new branch `iteration03` once the pull request is merged.
+- **Merge pull request #4** once CI is green, by the user or on the user's request.
 
 ## Next step
 
-Iteration 2 is done. After the merge: create branch `iteration03` from `main`, read `docs/development-plan.md` iteration 3 and `docs/archi-analysis.md` §5 and §10, refine iteration 3 into worksets here, and start with the in-memory model types in `packages/core`.
+After the merge of pull request #4: start iteration 4 (RDF mapping and storage spike) on a new branch when the user asks for it. Read its part of `docs/development-plan.md`, refine it into worksets in this file, and start with the mapping of the in-memory model to triples, using `compareModels`, the kitchen sink, and `buildLargeModel` from iteration 3.
 
 ## Decisions taken
 
