@@ -67,7 +67,7 @@ Additional rules:
 | RDF has no order | Order is recorded explicitly: properties (ordered, possibly with duplicate keys), folder contents, z-order in diagrams, bendpoints. |
 | No named graphs (`Triples` only has subject/predicate/object) | Models are separated through the IRI namespace plus an explicit model relation per resource. |
 | SHACL validates the entire final graph on every write; by default 30 s per mutation and `SHACL_MAX_DATA_TRIPLES=250000` | The editor makes many small writes and large models get large. So we measure the cost early (§12-A, §13). |
-| Request bodies are limited to 8 MiB by default, and `xsd:hexBinary` doubles the size | Images (`DiagramModelImage`, profile images) need a separate decision (§12-K). |
+| Request bodies are limited to 8 MiB by default, and `xsd:hexBinary` doubles the size | Images (`DiagramModelImage`, profile images) are stored as `xsd:hexBinary` resources, at most 2 MiB each (§12-K, [ADR-0007](adr/0007-rdf-mapping-of-models.md)). |
 | SQL writes outside the API bypass validation and the transaction lock | Forbidden, also in tests: test data goes through the app-api or the HealthyData API. |
 
 As an indication: the Archisurance example model contains 313 concepts (including relationships), 17 views, 249 diagram objects, and 199 diagram connections. That is an estimated few thousand triples. Production models can be tens of times larger.
@@ -296,7 +296,7 @@ When each decision is taken, and on what basis, is described in [development-pla
 | H | Authentication and multiple users | single-user first, or RBAC right away | Single-user first with an actor ID for provenance; RBAC as a later slice. Optimistic concurrency from the start. |
 | I | Location of commit summaries | `docs/commit-summary-*.md` or `docs/commit-summaries/` | **Decided:** `docs/commit-summaries/`, see [ADR-0004](adr/0004-commit-summaries-folder.md). |
 | J | Archi source | zip copy in `archi-master/`, or a git submodule at an upstream commit | **Decided:** submodule at `fbfa447`, see [ADR-0001](adr/0001-archi-source-as-submodule.md). |
-| K | Images (images, profile images) | `xsd:hexBinary` in OneDB, or outside OneDB | Defer until after the first phase. Storage outside OneDB requires an explicit architecture decision, because it departs from "OneDB is the central storage". |
+| K | Images (images, profile images) | `xsd:hexBinary` in OneDB, or outside OneDB | **Decided (iteration 4):** `xsd:hexBinary` resources in OneDB, at most 2 MiB per image, see [ADR-0007](adr/0007-rdf-mapping-of-models.md). |
 | L | Package manager | pnpm workspaces; npm workspaces | **Decided:** pnpm, see [ADR-0002](adr/0002-pnpm-workspaces.md). |
 | NS | RDF namespaces and base vocabulary | reuse an existing ArchiMate ontology; or own vocabularies aligned to one | **Decided:** own vocabularies `am:` and `mdl:` under `https://synarch.nl/ns/`, aligned to `purl.org/archimate`, see [ADR-0005](adr/0005-rdf-namespaces.md). |
 

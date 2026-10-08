@@ -17,7 +17,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | # | Workset | Status | Commit summary |
 | --- | --- | --- | --- |
 | 1 | Refine iteration 4 into worksets (HealthyData limits and routes, mapping questions, order, open decisions) | done | `commit-summary-iteration04-refinement.md` |
-| 2 | ADR-0007: the RDF mapping of models: IRIs with model scope per kind (model, folder, concept, profile, view, diagram component, and the objects without an Archi ID: bounds, bendpoints, properties, features, metadata entries), which predicates (`am:` for concepts, a generated `mdl:` vocabulary for the tool structure, derived from `METAMODEL_CLASSES`), explicit order, defaults left out, delegated features not stored, provenance, images (decision K), and an estimate of the triples per model | todo | |
+| 2 | ADR-0007: the RDF mapping of models: IRIs with model scope per kind (model, folder, concept, profile, view, diagram component, and the objects without an Archi ID: bounds, bendpoints, properties, features, metadata entries), which predicates (`am:` for concepts, a generated `mdl:` vocabulary for the tool structure, derived from `METAMODEL_CLASSES`), explicit order, defaults left out, delegated features not stored, provenance, images (decision K), and an estimate of the triples per model | done | `commit-summary-iteration04-mapping-adr.md` |
 | 3 | Generator and assets: the `mdl:` vocabulary of the tool structure and the SHACL shapes of model data, generated; the installer installs them; tests validate mapped models with `shacl-engine` as HealthyData does | todo | |
 | 4 | New isomorphic package `packages/model-rdf`: `modelToTriples` and `triplesToModel`, no HealthyData; round trips of all reference models, the kitchen sink, generated models (fast-check), and the large model with `compareModels`; triple counts per model | todo | |
 | 5 | App-api storage layer: HealthyData client for atomic writes (`POST /triples/transaction` with the mutation token in the app-api configuration only, or `POST /triples/batch` all-or-nothing) and for reading all subjects of one model; the request body limit of the WebArchi stacks raised so that one model is one atomic write; a capacity check against the triple limit before writing | todo | |
@@ -31,15 +31,11 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 
 ## Waiting for the user
 
-- **Decision K for this iteration (images):** the kitchen sink and `model_zipped` contain images. Options:
-  1. store images in OneDB as `xsd:hexBinary` resources, with a size limit per image;
-  2. keep K deferred: the import keeps the image paths, the export writes no images, and the import reports the images it does not store.
-
-  Recommendation: 1. It keeps OneDB the only storage, `xsd:hexBinary` is one of HealthyData's datatypes, and the round trip stays lossless. The cost is about twice the image size per request, within the raised body limit. This is needed before workset 2 decides the mapping of images.
+Nothing at the moment.
 
 ## Next step
 
-Workset 2: write ADR-0007, the RDF mapping of models. Start from ADR-0005 and ADR-0006 (`am:` for concepts, `mdl:model`, `mdl:archiId`), the identity rules of the development agreements §6 (`<SEMANTIC_BASE_IRI>model/<modelId>/<kind>/<archiId>`), and HealthyData's storage contract. Derive the tool predicates from `METAMODEL_CLASSES`, as the parser and serialiser do, and estimate the triples of Archisurance, the kitchen sink, and the large model under the chosen mapping.
+Workset 3: generate the mapping table of ADR-0007 into `packages/core` (classes, predicates, datatypes, the renames, clash detection), the `mdl:` vocabulary of the tool structure, and the SHACL shapes of model data into `packages/semantic-install`. Keep the shapes few: every shape adds focus nodes to each validation. Test them with `shacl-engine` on hand-made model triples until `packages/model-rdf` (workset 4) maps real models.
 
 ## Decisions taken
 
@@ -47,6 +43,7 @@ Workset 2: write ADR-0007, the RDF mapping of models. Start from ADR-0005 and AD
 | --- | --- | --- |
 | D | Relationship rules as data in OneDB, enforced in the app-api | [ADR-0003](adr/0003-relationship-rules-as-data.md) |
 | NS | Own vocabularies `am:` and `mdl:` under `https://synarch.nl/ns/`, aligned to `purl.org/archimate`; instance base configurable, default `https://synarch.nl/id/` | [ADR-0005](adr/0005-rdf-namespaces.md) |
+| K | Images in OneDB as `xsd:hexBinary` resources, at most 2 MiB each | [ADR-0007](adr/0007-rdf-mapping-of-models.md) |
 | R | Hybrid kitchen sink model: written by the agent, opened, checked, and saved again by the user in Archi 5.x desktop | development plan §5, iteration 3 |
 | I | Commit summaries in `docs/commit-summaries/` | [ADR-0004](adr/0004-commit-summaries-folder.md) |
 

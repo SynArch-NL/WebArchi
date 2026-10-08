@@ -1,0 +1,82 @@
+# 0007. The RDF mapping of models
+
+- Status: Accepted
+- Date: 2026-10-08
+- Builds on: [ADR-0005](0005-rdf-namespaces.md) (namespaces) and [ADR-0006](0006-metamodel-in-rdf.md) (the metamodel in RDF); the measurements of iteration 4 decide A, B, and E on top of it
+
+## Context
+
+Iteration 3 delivered the in-memory model of an Archi model (`packages/core`) and reads and writes it as `.archimate` without loss (`packages/archimate-io`). Iteration 4 stores that model in OneDB and reads it back, within HealthyData's storage contract:
+
+- no blank nodes, language tags, or named graphs;
+- a fixed set of literal datatypes, including `xsd:int`, `xsd:boolean`, `xsd:string`, `xsd:dateTime`, and `xsd:hexBinary`;
+- SHACL Core over the whole graph on every write, within 30 seconds;
+- 250,000 stored triples for the whole dataset, of which the semantic assets take about 16,000;
+- request bodies of 8 MiB by default (up to 64 MiB), and no transaction across requests.
+
+The development agreements fix identity (§6: IRIs with model scope, the Archi ID as a literal) and order (§3: explicit). Decision K was taken for this iteration: images are stored in OneDB as `xsd:hexBinary`.
+
+The IRIs and predicates end up in every stored triple, so their naming is effectively permanent.
+
+## Decision
+
+**One mapping, generated where possible.** The mapping is driven by `METAMODEL_CLASSES`, as the parser and the serialiser are. The table of classes, predicates, datatypes, and the few renames below is generated into `packages/core`; the vocabulary and shapes (workset 3) and the package `packages/model-rdf` (workset 4) use it. No hand-written list of features exists next to it.
+
+**Identity.**
+
+| Resource | IRI |
+| --- | --- |
+| Model | `<SEMANTIC_BASE_IRI>model/<modelId>`; `modelId` is a new random ID per import, so the same file imported twice gives two models. It is the model's `id` in the app-api |
+| Folder, concept, profile, view, diagram component (object or connection) | `<model IRI>/<kind>/<archiId>`, with the kinds `folder`, `concept`, `profile`, `view`, and `component`; the Archi ID is percent-encoded (everything but unreserved characters) |
+| Objects without an Archi ID | `<owner IRI>/<list>/<index>`: `property`, `feature`, `bendpoint`, and `entry` (metadata); `<model IRI>/metadata` for the metadata |
+| Image | `<model IRI>/image/<percent-encoded image path>` |
+
+Every resource has `mdl:model` (except the model) and, when it has an Archi ID, `mdl:archiId` with the ID as stored. The app-api translates between IRIs and route IDs in one identity helper only.
+
+**Classes.** Concepts keep their `am:` classes (ADR-0006). The tool classes get `mdl:` classes named after `archimate.ecore`, such as `mdl:Folder`, `mdl:Profile`, `mdl:ArchimateDiagramModel`, `mdl:DiagramModelArchimateObject`, and `mdl:DiagramModelBendpoint`, plus `mdl:Model` and `mdl:Image`. Their abstract supertypes (`mdl:DiagramModel`, `mdl:DiagramModelObject`, `mdl:Connectable`, …) appear as `rdfs:subClassOf`, so shapes can target them.
+
+**Predicates.**
+
+- Names are `rdfs:label` and documentation is `dcterms:description` on every resource, as for concepts in ADR-0006. The other concept attributes keep their `am:` predicates.
+- Every other attribute or reference of the tool structure is `mdl:` plus the feature name of `archimate.ecore`, such as `mdl:fillColor`, `mdl:textAlignment`, `mdl:archimateElement`, `mdl:viewpoint`, and `mdl:purpose`. Where one feature name means different things in different classes, it is qualified: `Folder.type` becomes `mdl:folderType`, the figure of `DiagramModelArchimateObject.type` `mdl:figure`, `DiagramModelConnection.type` `mdl:connectionStyle`, and the diagram ends `DiagramModelConnection.source` and `target` `mdl:connectionSource` and `mdl:connectionTarget`. The generator fails on any other clash.
+- The bounds of a diagram object are its own attributes: `mdl:x`, `mdl:y`, `mdl:width`, and `mdl:height`.
+- Datatypes: `EString` is `xsd:string` (an empty string is a value of its own), `EInt` is `xsd:int`, and `EBoolean` is `xsd:boolean`. `FolderType` values are SKOS concepts (`mdl:FolderType-business`), as the value lists of ADR-0006 are.
+- References point to the IRI of the resource. The profiles of a concept use `mdl:profile`.
+
+**Structure and order.**
+
+- Every contained resource has `mdl:container` with the IRI of what contains it. The list it belongs to follows from its class. A folder holds subfolders, and concepts and views; a view or diagram object holds diagram objects; a diagram object holds the connections that start at it.
+- Every resource in a list has `mdl:position`, an `xsd:int` from 0. Positions record the order of folder contents, diagram children (the z-order), connections, bendpoints, properties (which may repeat a key), features, and metadata entries. RDF lists were rejected: they cost two triples per item and make edits rewrite a chain.
+- `targetConnections`, which Archi stores but which follows from the connection targets, is not stored as a list. Each connection has `mdl:targetPosition`, its place in the list of its target, and reading rebuilds the lists from that. A file whose lists disagree with the connection targets is not round-tripped exactly; Archi never writes one.
+
+**What is left out.**
+
+- Values equal to their default, as in Archi's files; reading fills in the defaults.
+- The delegated features (`DELEGATED_FEATURES`), which hold no data.
+- The model version: the stored model is the migrated model, and the export writes the version that Archi writes.
+
+**Images (decision K).** Each image is an `mdl:Image` with `mdl:model`, `mdl:imagePath` (the path in the archive, as `imagePath` attributes use it), and `mdl:imageData` as `xsd:hexBinary`. An image larger than 2 MiB is refused with a reason; the hexadecimal form doubles its size in the request.
+
+**Provenance.** The model resource gets `prov:wasAttributedTo` (the actor; a single local actor until decision H is worked out), `prov:generatedAtTime` (`xsd:dateTime`), and `dcterms:source` (the file name). How later changes are recorded is decision B.
+
+**Writing and reading.**
+
+- An import is one atomic write. The app-api checks before writing that the model fits within the triple limit and the request body limit, and the WebArchi stacks raise that body limit (workset 5).
+- Reading a model takes all subjects with `mdl:model` set to the model IRI, plus the model resource itself.
+
+**Diagram storage (decision A).** This mapping stores everything as triples, option (1) of decision A, as the development agreements prefer while the budgets allow it. The geometry and style of diagram components are plain predicates of one resource each, so a compact form (option 2) would change only those predicates.
+
+## Consequences
+
+- Triple counts under this mapping, from a count over the in-memory models:
+
+  | Model | Resources | Triples |
+  | --- | --- | --- |
+  | Archisurance | about 830 | about 7,100 |
+  | Kitchen sink (with four small images) | about 460 | about 3,900 |
+  | Large model of iteration 3 | about 74,600 | about 593,000 |
+
+  With the default limit (250,000 triples, about 234,000 left after the semantic assets), a model can have about 40 % of the large model, roughly 4,000 elements with their relationships and views. The measurements of workset 10 and the ADRs for A and E decide whether that is acceptable, or whether diagram storage, the rules, or the limit change.
+- Every resource carries `mdl:model`, `mdl:container`, and `mdl:position` (one triple each), which makes reading a model, deleting it, and showing a folder or view simple queries.
+- Positions in IRIs (`property/0`) keep imports deterministic; an edit that reorders a list changes positions, not IRIs.
+- The mapping table and the shapes come from the generator, so a new Archi version extends the mapping without hand work.

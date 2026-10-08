@@ -10,6 +10,7 @@ Every architecture decision gets its own file `NNNN-<topic>.md` in this folder. 
 | [0004](0004-commit-summaries-folder.md) | Commit summaries in `docs/commit-summaries/` | Accepted |
 | [0005](0005-rdf-namespaces.md) | RDF namespaces: own vocabularies under `https://synarch.nl/ns/`, aligned to `purl.org/archimate` | Accepted |
 | [0006](0006-metamodel-in-rdf.md) | The ArchiMate metamodel in RDF: naming, rules as data, and structural shapes | Accepted |
+| [0007](0007-rdf-mapping-of-models.md) | The RDF mapping of models: IRIs with model scope, generated predicates, explicit order, images as `xsd:hexBinary` | Accepted |
 
 The decisions that are still open are in [development-agreements.md](../development-agreements.md) §12.
 
