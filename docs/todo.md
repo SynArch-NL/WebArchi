@@ -26,7 +26,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | 8 | Deterministic serialiser in EMF's form (feature order, defaults left out, element and attribute kinds, `targetConnections`, escaping), compared byte for byte with models saved by Archi. The write order of `xmlFeatureOrder` (features without an XML kind first) is inferred from Archi's files; confirm it for `metadata`, which no reference model contains, for example with the Archi desktop installed locally | done | `commit-summary-iteration03-serialiser.md` |
 | 9 | Canonical comparison of two models; round-trip tests over all reference models; property-based round trip of generated models | done | `commit-summary-iteration03-round-trips.md` |
 | 10 | Kitchen sink model (decision R): written as `.archimate`, then opened, checked, and saved by the user in Archi 5.x desktop; the saved file becomes the frozen fixture | done | `commit-summary-iteration03-kitchen-sink.md` |
-| 11 | Generated large model and the import performance budget | todo | |
+| 11 | Generated large model and the import performance budget | done | `commit-summary-iteration03-large-model.md` |
 | 12 | Iteration close: plan update, pull request with GitHub review | todo | |
 
 ## Waiting for the user
@@ -35,7 +35,7 @@ Nothing at the moment.
 
 ## Next step
 
-Workset 11: a generated large model and the import performance budget. Build a deterministic large model from the generator of `@webarchi/core/testing` (or a dedicated builder) at a size that a large real Archi model reaches, measure parse, load, check, and write in Node, set a budget with a margin, and test it so that a regression fails. Record the measurements and the budget in the commit summary and in `docs/testing.md`.
+Workset 12: close iteration 3. Update `docs/development-plan.md` (iteration 3 done, what it delivered, and what iteration 4 inherits: `compareModels`, the large model, the import budget, the open points), check the acceptance criteria of iteration 3 one by one, run `pnpm check` and the full smoke suite on a clean smoke stack with HealthyData at `origin/main` (`pnpm healthydata:check`), roll out the preview if anything there changed, open the pull request of `iteration03` to `main`, and review it on GitHub as `AGENTS.md` describes.
 
 ## Decisions taken
 

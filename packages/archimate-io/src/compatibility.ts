@@ -180,8 +180,13 @@ function takeMovedElements(folder: Folder): {
   // EMF lists the subfolders before the elements of a folder.
   const folders = folder.folders.map((subfolder) => {
     const taken = takeMovedElements(subfolder);
-    other.push(...taken.other);
-    motivation.push(...taken.motivation);
+    // One push per element: a folder can hold more elements than a spread allows.
+    for (const element of taken.other) {
+      other.push(element);
+    }
+    for (const element of taken.motivation) {
+      motivation.push(element);
+    }
     return taken.folder;
   });
   const elements = folder.elements.filter((element) => {

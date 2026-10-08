@@ -112,7 +112,11 @@ class XmlWriter {
   }
 
   write(model: ArchimateModel): string {
-    const rootLines = this.#object(
+    // All lines go into one list: a model can hold far more objects than a spread or a call
+    // with one argument per line allows.
+    const lines = ['<?xml version="1.0" encoding="UTF-8"?>'];
+    this.#object(
+      lines,
       model,
       `${ARCHIMATE_PREFIX}:${xmlNameOf(getClass('ArchimateModel'))}`,
       undefined,
@@ -122,37 +126,37 @@ class XmlWriter {
       ...(this.#usesXsi ? [`xmlns:xsi="${XSI_NAMESPACE}"`] : []),
       `xmlns:${ARCHIMATE_PREFIX}="${ARCHIMATE_FILE_NAMESPACE}"`,
     ].join(' ');
-    // The namespaces go first in the start tag of the model.
-    const [first = '', ...rest] = rootLines;
-    const withNamespaces = first.replace(/^<([\w:]+)/, (start) => `${start} ${namespaces}`);
-    return (
-      ['<?xml version="1.0" encoding="UTF-8"?>', withNamespaces, ...rest].join(
-        this.#lineSeparator,
-      ) + this.#lineSeparator
-    );
+    // The namespaces go first in the start tag of the model; whether xsi is used is only known
+    // at the end.
+    lines[1] = (lines[1] ?? '').replace(/^<([\w:]+)/, (start) => `${start} ${namespaces}`);
+    return lines.join(this.#lineSeparator) + this.#lineSeparator;
   }
 
-  /** The lines of an object's element, with its contents, at the given depth. */
-  #object(object: ModelObject, tag: string, xsiType: string | undefined, depth: number): string[] {
+  /** Adds the lines of an object's element, with its contents, at the given depth. */
+  #object(
+    lines: string[],
+    object: ModelObject,
+    tag: string,
+    xsiType: string | undefined,
+    depth: number,
+  ): void {
     const indent = '  '.repeat(depth);
     const values = object as unknown as Readonly<Record<string, unknown>>;
+    const features = xmlFeatureOrder(object.eClass);
     const attributes: string[] = xsiType === undefined ? [] : [`xsi:type="${xsiType}"`];
-    const children: string[] = [];
-    for (const feature of xmlFeatureOrder(object.eClass)) {
+    let hasContent = false;
+    for (const feature of features) {
       const value = values[feature.name];
-      const name = xmlNameOf(feature);
       if (feature.kind === 'attribute') {
         if (value === undefined || value === feature.defaultValue) {
           continue;
         }
         if (xmlFormOf(feature) === 'attribute') {
           attributes.push(
-            `${name}="${escapeAttribute(attributeText(value as string | number | boolean))}"`,
+            `${xmlNameOf(feature)}="${escapeAttribute(attributeText(value as string | number | boolean))}"`,
           );
         } else {
-          children.push(
-            `${indent}  <${name}>${escapeText(attributeText(value as string), this.#lineSeparator)}</${name}>`,
-          );
+          hasContent = true;
         }
       } else if (feature.containment !== true) {
         const ids = Array.isArray(value)
@@ -161,25 +165,42 @@ class XmlWriter {
             ? []
             : [value as string];
         if (ids.length > 0) {
-          attributes.push(`${name}="${escapeAttribute(ids.join(' '))}"`);
+          attributes.push(`${xmlNameOf(feature)}="${escapeAttribute(ids.join(' '))}"`);
         }
-      } else {
-        const contained = Array.isArray(value)
-          ? (value as ModelObject[])
-          : value === undefined
-            ? []
-            : [value as ModelObject];
-        for (const child of contained) {
-          children.push(
-            ...this.#object(child, name, this.#xsiType(child, feature.type), depth + 1),
-          );
-        }
+      } else if (Array.isArray(value) ? value.length > 0 : value !== undefined) {
+        hasContent = true;
       }
     }
     const start = `${indent}<${[tag, ...attributes].join(' ')}`;
-    return children.length === 0
-      ? [`${start}/>`]
-      : [`${start}>`, ...children, `${indent}</${tag}>`];
+    if (!hasContent) {
+      lines.push(`${start}/>`);
+      return;
+    }
+    lines.push(`${start}>`);
+    for (const feature of features) {
+      if (xmlFormOf(feature) !== 'element') {
+        continue;
+      }
+      const value = values[feature.name];
+      const name = xmlNameOf(feature);
+      if (feature.kind === 'attribute') {
+        if (value !== undefined && value !== feature.defaultValue) {
+          lines.push(
+            `${indent}  <${name}>${escapeText(attributeText(value as string), this.#lineSeparator)}</${name}>`,
+          );
+        }
+        continue;
+      }
+      const contained = Array.isArray(value)
+        ? (value as ModelObject[])
+        : value === undefined
+          ? []
+          : [value as ModelObject];
+      for (const child of contained) {
+        this.#object(lines, child, name, this.#xsiType(child, feature.type), depth + 1);
+      }
+    }
+    lines.push(`${indent}</${tag}>`);
   }
 
   /** The `xsi:type` of a contained object, if its class is not the type of its feature. */

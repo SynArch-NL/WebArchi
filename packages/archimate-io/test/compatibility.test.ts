@@ -1,7 +1,7 @@
 // Archi's compatibility handlers, with the cases of FixDefaultSizesHandlerTests,
 // ArchiMate2To3HandlerTests, and OutlineOpacityHandlerTests, and models of older versions.
 
-import { indexModel, type ArchimateModel, type ModelObject } from '@webarchi/core';
+import { createObject, indexModel, type ArchimateModel, type ModelObject } from '@webarchi/core';
 import { describe, expect, it } from 'vitest';
 
 import { COMPATIBILITY_HANDLERS, fixCompatibility, parseArchimateXml } from '../src/index.ts';
@@ -244,6 +244,30 @@ describe('Archimate2To3Handler', () => {
     expect(folder('added-4')?.folders.map((item) => item.id)).toEqual(['cs']);
     expect(folder('added-2')?.elements.map((element) => element.id)).toEqual(['meaning', 'value']);
     expect(folder('r')?.elements.map((element) => element.id)).toEqual(['rel1', 'rel2']);
+  });
+});
+
+describe('Archimate2To3Handler on large folders', () => {
+  it('moves more elements than a function call takes arguments', () => {
+    const base = model(
+      '3.0.0',
+      '<folder name="Business" id="b" type="business"><folder name="Sub" id="s"/></folder>',
+    );
+    const locations = Array.from({ length: 150_000 }, (_, index) =>
+      createObject('Location', { id: `l${String(index)}` }),
+    );
+    const big: ArchimateModel = {
+      ...base,
+      folders: base.folders.map((folder) =>
+        folder.type === 'business'
+          ? { ...folder, folders: folder.folders.map((sub) => ({ ...sub, elements: locations })) }
+          : folder,
+      ),
+    };
+    const result = fixCompatibility(big).model;
+    expect(result.folders.find((folder) => folder.type === 'other')?.elements).toHaveLength(
+      150_000,
+    );
   });
 });
 

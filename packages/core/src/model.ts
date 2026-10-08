@@ -240,7 +240,10 @@ export function containedObjects(object: ModelObject): ModelObject[] {
     }
     const value = values[feature.name];
     if (Array.isArray(value)) {
-      result.push(...(value as ModelObject[]));
+      // One push per object: a folder can hold more objects than a spread allows.
+      for (const item of value as ModelObject[]) {
+        result.push(item);
+      }
     } else if (value !== undefined) {
       result.push(value as ModelObject);
     }

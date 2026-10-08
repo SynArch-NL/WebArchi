@@ -48,6 +48,24 @@ The `.archimate` round trips run on three kinds of models:
 
 Route tests for the app-api build the Fastify instance once per file in `beforeAll` (with an explicit hook timeout), not inside each test: a cold start of Fastify with swagger can exceed the 5 s test timeout on a loaded machine. `afterAll` closes the instance only if it was built (`app?.close()`), so a failing `beforeAll` is reported on its own instead of being masked by a teardown error.
 
+### Large model and import performance budget
+
+`buildLargeModel` in `@webarchi/core/testing` builds a deterministic large model with a fixed seed:
+- 10,000 elements of every type in nested folders and 20,000 valid relationships;
+- 400 views with 40 related elements each, their connections, nesting, notes, groups, and bendpoints.
+
+That is about 63,000 identifiable objects and 10.4 MB of XML. The model is frozen through its fingerprint, the SHA-256 of its XML, in `packages/archimate-io/test/performance.test.ts`; a change of the generator or the serialiser has to update that fingerprint deliberately.
+
+The test holds the import budget of iteration 3:
+
+| Step | Budget | Measured on the development machine |
+| --- | --- | --- |
+| Import (`loadArchimateFile`: read, compatibility, default folders, model checker) | 5 s | 0.7 s alone, 1.1 s under the load of `pnpm check` |
+| Write (`writeArchimateFile`) | 3 s | 0.25 s |
+| Model checker (`checkModel`) | 2 s | 0.1 s |
+
+The budgets leave room for slower CI runners. They catch costs that grow faster than the model, not a few per cent. Import and writing grow linearly: twice and five times the model (21 MB and 53 MB) took 1.4 s and 3.9 s to import.
+
 ## Docker stacks
 
 | Stack | Web | App-api | HealthyData | PostgreSQL |

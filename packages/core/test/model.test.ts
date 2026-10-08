@@ -8,6 +8,7 @@ import {
   addDefaultFolders,
   allFeatures,
   allSuperTypes,
+  containedObjects,
   createModel,
   createObject,
   defaultFolderType,
@@ -221,6 +222,16 @@ describe('addDefaultFolders (ArchimateModel.setDefaults)', () => {
   it('leaves a model with all default folders as it is', () => {
     const model = createModel('Complete');
     expect(addDefaultFolders(model)).toBe(model);
+  });
+});
+
+describe('containedObjects', () => {
+  it('handles a folder with more objects than a function call takes arguments', () => {
+    const elements = Array.from({ length: 150_000 }, (_, index) =>
+      createObject('BusinessActor', { id: `a${String(index)}` }),
+    );
+    const folder = createObject('Folder', { id: 'big', elements });
+    expect(containedObjects(folder)).toHaveLength(150_000);
   });
 });
 

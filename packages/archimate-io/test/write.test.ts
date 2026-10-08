@@ -139,6 +139,26 @@ describe('serializeArchimateXml', () => {
   });
 });
 
+describe('large models', () => {
+  it('writes a folder with more objects than a function call takes arguments', () => {
+    const base = createModel('Big', { newId: () => 'unused' });
+    const elements = Array.from({ length: 150_000 }, (_, index) =>
+      createObject('BusinessActor', { id: `a${String(index)}` }),
+    );
+    const model: ArchimateModel = {
+      ...base,
+      folders: base.folders.map((folder) =>
+        folder.type === 'business' ? { ...folder, elements } : folder,
+      ),
+    };
+    const xml = serializeArchimateXml(model);
+    // The declaration, the model, nine folders (Business with a start and an end tag), the
+    // elements, and the empty text after the last line end.
+    expect(xml.split('\n')).toHaveLength(150_000 + 14);
+    expect(parseArchimateXml(xml).model.folders[1]?.elements).toHaveLength(150_000);
+  });
+});
+
 describe('writeArchimateFile', () => {
   it('writes plain XML when the model uses none of the images', () => {
     const text = lf(readArchiTestModel('archisurance'));

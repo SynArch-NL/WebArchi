@@ -6,7 +6,7 @@
   "description": "Isomorphic ArchiMate metamodel, relationship rules, and viewpoints, partly generated from Archi.",
   "exports": {
     ".": "./src/index.ts",
-    "./testing": "./testing/model-arbitrary.ts"
+    "./testing": "./testing/index.ts"
   },
   "scripts": {
     "typecheck": "tsc -b"
