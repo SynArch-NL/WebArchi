@@ -25,7 +25,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | 7 | Port of `ModelChecker`; its report is part of the import result | done | `commit-summary-iteration03-model-checker.md` |
 | 8 | Deterministic serialiser in EMF's form (feature order, defaults left out, element and attribute kinds, `targetConnections`, escaping), compared byte for byte with models saved by Archi. The write order of `xmlFeatureOrder` (features without an XML kind first) is inferred from Archi's files; confirm it for `metadata`, which no reference model contains, for example with the Archi desktop installed locally | done | `commit-summary-iteration03-serialiser.md` |
 | 9 | Canonical comparison of two models; round-trip tests over all reference models; property-based round trip of generated models | done | `commit-summary-iteration03-round-trips.md` |
-| 10 | Kitchen sink model (decision R): written as `.archimate`, then opened, checked, and saved by the user in Archi 5.x desktop; the saved file becomes the frozen fixture | todo | |
+| 10 | Kitchen sink model (decision R): written as `.archimate`, then opened, checked, and saved by the user in Archi 5.x desktop; the saved file becomes the frozen fixture | done | `commit-summary-iteration03-kitchen-sink.md` |
 | 11 | Generated large model and the import performance budget | todo | |
 | 12 | Iteration close: plan update, pull request with GitHub review | todo | |
 
@@ -35,7 +35,7 @@ Nothing at the moment.
 
 ## Next step
 
-Workset 10, part 1: write the kitchen sink model (decision R) as `.archimate` with the serialiser: specializations with images, every figure type of every element (the alternative figures included), features, legends, groups, notes, view references, junctions, connections to connections, bendpoints, Manhattan routing, viewpoints, label expressions, and a sketch view. Check it with the model checker and with the Archi 5.5 command line as in workset 8. Part 2 is an action for the user: open the file in Archi 5.x desktop, check how it looks, and save it; the saved file becomes the frozen fixture. While waiting for that, workset 11 can start.
+Workset 11: a generated large model and the import performance budget. Build a deterministic large model from the generator of `@webarchi/core/testing` (or a dedicated builder) at a size that a large real Archi model reaches, measure parse, load, check, and write in Node, set a budget with a margin, and test it so that a regression fails. Record the measurements and the budget in the commit summary and in `docs/testing.md`.
 
 ## Decisions taken
 

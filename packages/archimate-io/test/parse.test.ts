@@ -122,6 +122,19 @@ Line 2 &lt;b&gt; <![CDATA[<raw> & text]]></documentation>
     );
   });
 
+  it('ignores the name of ArchiMate diagram objects and connections, as Archi does', () => {
+    const xml = viewXml(
+      `<child xsi:type="archimate:DiagramObject" id="d1" name="Not stored" archimateElement="a1">
+         <sourceConnection xsi:type="archimate:Connection" id="c1" name="Not stored" source="d1" target="d1" archimateRelationship="r1"/>
+       </child>
+       <child xsi:type="archimate:Note" id="n1" name="Stored"/>`,
+    );
+    expect(warningsOf(xml)).toEqual([]);
+    expect(objectById(xml, 'd1')).toMatchObject({ name: '' });
+    expect(objectById(xml, 'c1')).toMatchObject({ name: '' });
+    expect(objectById(xml, 'n1')).toMatchObject({ name: 'Stored' });
+  });
+
   it('reads a line end in an attribute as a space, as XML prescribes', () => {
     expect(
       objectById(folderXml('<element xsi:type="archimate:Node" name="a\nb" id="n1"/>'), 'n1'),

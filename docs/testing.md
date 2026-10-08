@@ -41,7 +41,7 @@ The tests of `packages/semantic-install` validate the shapes the way HealthyData
 
 The `.archimate` round trips run on three kinds of models:
 - the test models of `archi-master/tests`, compared byte for byte with what Archi saved;
-- the frozen fixtures that Archi 5.5 saved (`packages/archimate-io/test/fixtures/archi-5.5/`, with a README on how they were made);
+- the frozen fixtures that Archi 5.5 saved (`packages/archimate-io/test/fixtures/archi-5.5/`, with a README on how they were made), and the kitchen sink model that the user checked and saved in Archi 5.5 desktop (`packages/archimate-io/test/fixtures/kitchen-sink/`);
 - generated models.
 
 `@webarchi/core/testing` exports fast-check arbitraries of complete, valid models (`archimateModel`), which pass the model checker and have random values for every attribute, with text that XML has to escape. Property tests compare models with `compareModels`, which names the path of every difference. They get an explicit timeout of 30 s, because a loaded machine can exceed the default 5 s.

@@ -10,7 +10,7 @@
 // to its profile by ID.
 
 import type { ArchimateModel, ModelObject } from './generated/model-types.ts';
-import { allFeatures, type ModelFeature } from './model.ts';
+import { allFeatures, isDelegatedFeature, type ModelFeature } from './model.ts';
 
 export interface ModelDifference {
   /** The path of features and IDs (or positions) to the difference. */
@@ -89,7 +89,8 @@ class Comparison {
     const leftValues = left as unknown as Values;
     const rightValues = right as unknown as Values;
     for (const feature of allFeatures(left.eClass)) {
-      if (feature.transient === true) {
+      // Delegated features hold no data of their own.
+      if (feature.transient === true || isDelegatedFeature(left.eClass, feature.name)) {
         continue;
       }
       const featurePath = path === '' ? feature.name : `${path}.${feature.name}`;

@@ -14,6 +14,7 @@ import {
   METAMODEL_CLASSES,
   allFeatures,
   getMetamodelClass,
+  isDelegatedFeature,
   type MetamodelClass,
   type ModelFeature,
 } from '@webarchi/core';
@@ -63,14 +64,17 @@ const featureOrderCache = new Map<string, readonly ModelFeature[]>();
  * The features of a class in the order in which Archi writes them: first the features without an
  * XML kind in their ecore annotation, then those with one, each group in the order of
  * `allFeatures`. Files saved by Archi show this order, for example `bounds` (no kind) before
- * `feature`, `sourceConnection`, and `child` (kind `element`). Transient features are left out.
+ * `feature`, `sourceConnection`, and `child` (kind `element`). Transient and delegated features
+ * (`DELEGATED_FEATURES`) are left out.
  */
 export function xmlFeatureOrder(className: string): readonly ModelFeature[] {
   const cached = featureOrderCache.get(className);
   if (cached !== undefined) {
     return cached;
   }
-  const features = allFeatures(className).filter((feature) => feature.transient !== true);
+  const features = allFeatures(className).filter(
+    (feature) => feature.transient !== true && !isDelegatedFeature(className, feature.name),
+  );
   const result = [
     ...features.filter((feature) => feature.xmlKind === undefined),
     ...features.filter((feature) => feature.xmlKind !== undefined),

@@ -263,6 +263,23 @@ export function visitModel(
   }
 }
 
+/**
+ * Features, as `Class.feature`, that Archi takes from another object instead of storing them: the
+ * name of an ArchiMate diagram object or connection is the name of its element or relationship
+ * (`getName` and `setName` of DiagramModelArchimateObject and DiagramModelArchimateConnection in
+ * archi-master/com.archimatetool.model/src/com/archimatetool/model/impl/). Archi ignores them in
+ * a file and never writes them, so they hold no data of their own.
+ */
+export const DELEGATED_FEATURES: ReadonlySet<string> = new Set([
+  'DiagramModelArchimateObject.name',
+  'DiagramModelArchimateConnection.name',
+]);
+
+/** Whether a feature of a class is one of the {@link DELEGATED_FEATURES}. */
+export function isDelegatedFeature(className: string, featureName: string): boolean {
+  return DELEGATED_FEATURES.has(`${className}.${featureName}`);
+}
+
 /** An identifiable object of the model (everything but bounds, bendpoints, properties, …). */
 export type IdentifiableObject = Extract<ModelObject, { readonly id: string }>;
 

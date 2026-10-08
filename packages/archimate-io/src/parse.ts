@@ -25,6 +25,7 @@ import {
   createObject,
   type CreateOptions,
   getMetamodelClass,
+  isDelegatedFeature,
   isSubtypeOf,
   type ArchimateModel,
   type MetamodelAttribute,
@@ -319,6 +320,10 @@ class ArchimateXmlReader {
         continue;
       }
       const feature = attribute.uri === '' ? features.attributes.get(attribute.local) : undefined;
+      if (feature === undefined && isDelegatedFeature(metamodelClass.name, attribute.local)) {
+        // Archi ignores it as well: the value belongs to the element or relationship.
+        continue;
+      }
       if (feature === undefined) {
         this.#report('UnknownFeature', `Feature '${attribute.name}' not found.`);
       } else if (feature.kind === 'attribute') {

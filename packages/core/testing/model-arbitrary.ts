@@ -52,6 +52,9 @@ const FIXED_ATTRIBUTES: ReadonlySet<string> = new Set([
   'Folder.type',
   'Profile.conceptType',
   'ArchimateModel.version',
+  // Delegated to the element or relationship; Archi stores none.
+  'DiagramModelArchimateObject.name',
+  'DiagramModelArchimateConnection.name',
 ]);
 
 function valueArbitrary(
