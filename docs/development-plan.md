@@ -228,6 +228,12 @@ At the start of an iteration, the contents are refined into worksets and recorde
     - B: current state with a provenance log;
     - E: several models per dataset.
   - Installation profile `demo` (Archisurance).
+- **Refinement (2026-10-08):** twelve worksets in `docs/todo.md`. Findings from HealthyData `main` (`e4bbfa1`) and iteration 3 that shape them:
+  - The limit of 250,000 stored triples covers the whole dataset, including the semantic assets (about 16,000). The large model of iteration 3 (about 63,000 objects) needs several hundred thousand triples, so it cannot be stored whole under the default limit. Its import measures the behaviour at the limit and must be refused with a clear reason.
+  - HealthyData has no transaction across requests, and a request body is limited to 8 MiB by default (up to 64 MiB). For an atomic import, one model should be one write, so the WebArchi stacks raise the body limit. A model that does not fit is refused before writing.
+  - `POST /triples/transaction` requires the mutation token; `POST /triples` and `POST /triples/batch` do not (backlog for production hosting).
+  - Iteration 3 delivers what the mapping builds on: the generated metamodel tables drive it as they drive the parser and serialiser; `compareModels` judges the round trip; the kitchen sink, the reference models, and `buildLargeModel` are the measurement inputs; `DELEGATED_FEATURES` need no triples.
+  - The kitchen sink and `model_zipped` contain images, so decision K has to be settled for this iteration.
 - **Acceptance:**
   - The round trip `.archimate` → OneDB → `.archimate` is canonically equal for all reference models.
   - Measurements and decisions are recorded as ADRs, with concrete performance budgets (development agreements §9).
