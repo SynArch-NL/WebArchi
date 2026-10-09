@@ -1,9 +1,10 @@
-// POST /api/models/import (ADR-0007): an .archimate file becomes a stored model with its
-// provenance, and every refusal answers with a reason code in the error shape of the app-api.
+// The model routes (ADR-0007): an .archimate file becomes a stored model with its provenance,
+// stored models are listed and exported as Archi saves them, and every refusal answers with a
+// reason code in the error shape of the app-api.
 
 import { readFileSync } from 'node:fs';
 
-import { loadArchimateFile, serializeArchimateXml } from '@webarchi/archimate-io';
+import { isZip, loadArchimateFile, serializeArchimateXml } from '@webarchi/archimate-io';
 import {
   ARCHI_MODEL_VERSION,
   compareModels,
@@ -18,8 +19,10 @@ import type { AppInstance } from '../src/app-instance.ts';
 import { buildApp } from '../src/app.ts';
 import { HealthyDataError, type HealthyDataClient } from '../src/healthydata/client.ts';
 import { createMetamodelService } from '../src/metamodel/service.ts';
+import { createModelCatalog } from '../src/models/catalog.ts';
 import { PROVENANCE, createModelImporter, localActorIri } from '../src/models/import.ts';
 import { createModelStore } from '../src/models/model-store.ts';
+import { attachment } from '../src/routes/models.ts';
 import { fakeHealthyData } from './fake-healthydata.ts';
 
 const BASE = 'https://synarch.nl/id/';
@@ -40,12 +43,15 @@ const EDGE_CASES = new URL('archi-5.5/edge-cases.archimate', FIXTURES);
 const healthyData = fakeHealthyData();
 /** A failure that the next writes meet, set by a test. */
 let writeFailure: Error | undefined;
+let writes = 0;
 const client: HealthyDataClient = {
   ...healthyData,
-  insertAll: (items, options) =>
-    writeFailure === undefined
+  insertAll: (items, options) => {
+    writes++;
+    return writeFailure === undefined
       ? healthyData.insertAll(items, options)
-      : Promise.reject(writeFailure),
+      : Promise.reject(writeFailure);
+  },
 };
 const store = createModelStore(client, {
   writeTimeoutMs: 1000,
@@ -74,6 +80,7 @@ beforeAll(async () => {
       newModelId: () => `m${String(++modelIds)}`,
       now: () => new Date(NOW),
     }),
+    catalog: createModelCatalog({ client, store, baseIri: BASE }),
   });
   await app.ready();
 }, 30_000);
@@ -262,5 +269,130 @@ describe('refused imports', () => {
     const response = await appUnderTest().inject({ method: 'GET', url: '/api/unknown' });
     expect(response.statusCode).toBe(404);
     expect(errorOf(response)).toMatchObject({ statusCode: 404, code: 'NotFound' });
+  });
+});
+
+describe('stored models', () => {
+  async function importFile(url: URL, fileName?: string) {
+    const response = await postFile(
+      new Uint8Array(readFileSync(url)),
+      fileName === undefined ? '' : `?fileName=${fileName}`,
+    );
+    expect(response.statusCode).toBe(201);
+    return response.json<{ id: string; iri: string }>();
+  }
+
+  function get(url: string) {
+    return appUnderTest().inject({ method: 'GET', url });
+  }
+
+  it('lists the models under the base IRI with their provenance', async () => {
+    const { id } = await importFile(ARCHISURANCE, 'Archisurance.archimate');
+    await healthyData.insertAll([
+      {
+        subject: { termType: 'iri', value: 'https://example.org/model/elsewhere' },
+        predicate: { termType: 'iri', value: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type' },
+        object: { termType: 'iri', value: 'https://synarch.nl/ns/modelling#Model' },
+      },
+    ]);
+
+    const response = await get('/api/models');
+    expect(response.statusCode).toBe(200);
+    const items = response.json<{ items: { id: string; iri: string }[] }>().items;
+    expect(items).toContainEqual({
+      id,
+      iri: modelIri(BASE, id),
+      name: 'Archisurance',
+      source: 'Archisurance.archimate',
+      importedAt: NOW,
+    });
+    expect(items.every((item) => item.iri.startsWith(BASE))).toBe(true);
+  });
+
+  it('exports a model as the file that Archi saves, under its imported name', async () => {
+    const { id } = await importFile(ARCHISURANCE, 'Archisurance.archimate');
+    const response = await get(`/api/models/${id}/export`);
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-type']).toBe('application/octet-stream');
+    expect(response.headers['content-disposition']).toBe(
+      `attachment; filename="Archisurance.archimate"; filename*=UTF-8''Archisurance.archimate`,
+    );
+    const exported = new Uint8Array(response.rawPayload);
+    expect(isZip(exported)).toBe(false);
+    const original = loadArchimateFile(new Uint8Array(readFileSync(ARCHISURANCE))).model;
+    expect(
+      compareModels(
+        { ...original, version: ARCHI_MODEL_VERSION },
+        loadArchimateFile(exported).model,
+      ),
+    ).toEqual([]);
+  });
+
+  it('exports a model with images as an archive, named after the model without a file name', async () => {
+    const { id } = await importFile(ZIPPED);
+    const response = await get(`/api/models/${id}/export`);
+
+    expect(response.statusCode).toBe(200);
+    const exported = new Uint8Array(response.rawPayload);
+    expect(isZip(exported)).toBe(true);
+    const original = loadArchimateFile(new Uint8Array(readFileSync(ZIPPED)));
+    const reread = loadArchimateFile(exported);
+    expect(
+      compareModels({ ...original.model, version: ARCHI_MODEL_VERSION }, reread.model),
+    ).toEqual([]);
+    expect([...reread.images.keys()].sort()).toEqual([...original.images.keys()].sort());
+    expect(response.headers['content-disposition']).toContain(
+      `filename="${original.model.name}.archimate"`,
+    );
+  });
+
+  it('writes nothing while listing or exporting', async () => {
+    const { id } = await importFile(ARCHISURANCE);
+    const before = { writes, stored: healthyData.stored().length };
+    await get('/api/models');
+    await get(`/api/models/${id}/export`);
+    expect({ writes, stored: healthyData.stored().length }).toEqual(before);
+  });
+
+  it('answers 404 for an unknown model and 400 for an ID that cannot be one', async () => {
+    const unknown = await get('/api/models/no-such-model/export');
+    expect(unknown.statusCode).toBe(404);
+    expect(unknown.json<{ code: string }>().code).toBe('ModelNotFound');
+
+    const invalid = await get('/api/models/a%20b/export');
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.json<{ code: string }>().code).toBe('InvalidRequest');
+  });
+
+  it('answers 500 with a reason when the stored triples do not form a model', async () => {
+    const broken = modelIri(BASE, 'broken');
+    const term = (value: string) => ({ termType: 'iri' as const, value });
+    await healthyData.insertAll([
+      {
+        subject: term(broken),
+        predicate: term('http://www.w3.org/1999/02/22-rdf-syntax-ns#type'),
+        object: term('https://synarch.nl/ns/modelling#Model'),
+      },
+      {
+        subject: term(broken),
+        predicate: term('https://synarch.nl/ns/modelling#archiId'),
+        object: { termType: 'literal', value: 'broken', datatype: 'xsd:string' },
+      },
+      {
+        subject: term(`${broken}/folder/lost`),
+        predicate: term('https://synarch.nl/ns/modelling#model'),
+        object: term(broken),
+      },
+    ]);
+    const response = await get('/api/models/broken/export');
+    expect(response.statusCode).toBe(500);
+    expect(response.json<{ code: string }>().code).toBe('StoredModelInvalid');
+  });
+
+  it('names a download with an ASCII fallback and the UTF-8 name', () => {
+    expect(attachment('Café "x".archimate')).toBe(
+      `attachment; filename="Caf_ _x_.archimate"; filename*=UTF-8''Caf%C3%A9%20%22x%22.archimate`,
+    );
   });
 });

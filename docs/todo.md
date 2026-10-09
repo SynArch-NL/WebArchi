@@ -23,7 +23,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | 5 | App-api storage layer: HealthyData client for atomic writes (`POST /triples/transaction` with the mutation token in the app-api configuration only, or `POST /triples/batch` all-or-nothing) and for reading all subjects of one model; the request body limit of the WebArchi stacks raised so that one model is one atomic write; a capacity check against the triple limit before writing | done | `commit-summary-iteration04-storage-layer.md` |
 | 5a | Images as SVG text (decision K revised by the user: SVG images as `xsd:string`, raster images as `xsd:hexBinary`), and HealthyData `main` `993c2da` taken over (PR #20: large values, error codes) | done | `commit-summary-iteration04-svg-images.md` |
 | 6 | `POST /api/models/import`: load (`loadArchimateFile`), refuse a file with model-checker problems, map, write atomically with provenance (`prov:wasAttributedTo`, `prov:generatedAtTime`); the result holds the model ID, the counts, the warnings, and the check report; reason codes for an invalid file, a model above the capacity, and HealthyData's validation errors | done | `commit-summary-iteration04-model-import.md` |
-| 7 | `GET /api/models` and `GET /api/models/:id/export`: read a model back from OneDB and write it as `.archimate`; GET routes stay free of side effects | todo | |
+| 7 | `GET /api/models` and `GET /api/models/:id/export`: read a model back from OneDB and write it as `.archimate`; GET routes stay free of side effects | done | `commit-summary-iteration04-model-export.md` |
 | 8 | Smoke test on `webarchi-smoke`: import, export, and round trip of Archisurance and the kitchen sink, canonically equal | todo | |
 | 9 | Installation profile `demo`: Archisurance through the same mapping | todo | |
 | 10 | Measurements on `webarchi-smoke`: triples per model (Archisurance, kitchen sink, large model), import duration, the duration of one small mutation through `/triples/transaction` at 0, 50k, 150k, and 250k triples, and the behaviour at the SHACL limit | todo | |
@@ -36,12 +36,12 @@ Nothing at the moment.
 
 ## Next step
 
-Workset 7: `GET /api/models` and `GET /api/models/:id/export`.
+Workset 8: the smoke test of import, export, and round trip on `webarchi-smoke` (`tests/integration/smoke-suite.mjs`).
 
-- `GET /api/models` lists the stored models: their ID, name, source file, and import time, from the subjects of type `mdl:Model` with their provenance.
-- `GET /api/models/:id/export` reads the model through the model store, maps it back (`triplesToModel`, with `dcterms:source` and the provenance read through the `extra` kinds), and writes it with `writeArchimateFile`: an archive when the model has images, plain XML otherwise. It answers 404 `ModelNotFound` for an unknown ID.
-- GET routes stay free of side effects and heavy work. The export of a large model reads many pages from HealthyData, so measure it against the read budget of §9 (10 s), and keep the IDs of the route and the IRIs apart through one helper.
-- Route tests with the fake HealthyData. A round trip through the smoke stack (import, export, import) is checked by hand here and becomes the smoke test of workset 8.
+- Import Archisurance and the kitchen sink through `POST /api/models/import`, list them through `GET /api/models`, and export them through `GET /api/models/:id/export`.
+- Compare canonically with the original (`loadArchimateFile` and `compareModels`, as the probe of workset 7 did by hand), including the images of the kitchen sink. Then import the export again and check that its export is byte for byte the first.
+- Check `POST /validation/dataset` afterwards, and a refused file (the Archi 5.5 edge cases, `ModelCheckFailed`).
+- Record the durations in the smoke report. The smoke stack may keep the models; the suite runs on a clean stack before a merge (`pnpm stack:test:down` and `up`).
 
 ## Decisions taken
 

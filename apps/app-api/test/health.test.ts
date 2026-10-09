@@ -23,6 +23,10 @@ beforeAll(async () => {
   app = await buildApp({
     config: { logLevel: 'silent', revision: 'test-revision', importMaxBytes: 1024 * 1024 },
     models: { importFile: () => Promise.reject(new Error('unused')) },
+    catalog: {
+      list: () => Promise.reject(new Error('unused')),
+      exportFile: () => Promise.reject(new Error('unused')),
+    },
     healthyData: { ...fakeHealthyData(), probeHealth: () => Promise.resolve(probe) },
     metamodel: {
       ...createMetamodelService(() => Promise.reject(new Error('unused'))),
@@ -93,6 +97,8 @@ describe('GET /api/docs/openapi.json', () => {
     expect(Object.keys(document.paths)).toEqual([
       '/api/health',
       '/api/metamodel',
+      '/api/models',
+      '/api/models/{id}/export',
       '/api/models/import',
     ]);
   });

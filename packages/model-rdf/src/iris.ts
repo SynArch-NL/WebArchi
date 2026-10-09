@@ -42,6 +42,21 @@ export function modelIri(baseIri: string, modelId: string): string {
   return `${baseIri}model/${modelId}`;
 }
 
+/** The model ID of a model IRI under the base, or `undefined` for any other IRI. */
+export function modelIdOf(baseIri: string, iri: string): string | undefined {
+  const prefix = `${baseIri}model/`;
+  if (!iri.startsWith(prefix)) {
+    return undefined;
+  }
+  const id = iri.slice(prefix.length);
+  return MODEL_ID.test(id) ? id : undefined;
+}
+
+/** Whether a text can be a model ID: unreserved characters only. */
+export function isModelId(text: string): boolean {
+  return MODEL_ID.test(text);
+}
+
 /** The IRI of an object with an Archi ID. */
 export function resourceIri(model: string, kind: Exclude<RdfIriKind, 'model'>, archiId: string) {
   return `${model}/${kind}/${encodeIriSegment(archiId)}`;

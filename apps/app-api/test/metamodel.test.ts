@@ -59,6 +59,10 @@ beforeAll(async () => {
   app = await buildApp({
     config: { logLevel: 'silent', revision: 'test-revision', importMaxBytes: 1024 * 1024 },
     models: { importFile: () => Promise.reject(new Error('unused')) },
+    catalog: {
+      list: () => Promise.reject(new Error('unused')),
+      exportFile: () => Promise.reject(new Error('unused')),
+    },
     healthyData: fakeHealthyData(),
     metamodel: {
       get: () => service.get(),

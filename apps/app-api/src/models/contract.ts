@@ -70,3 +70,35 @@ export const ModelImportErrorResponse = Type.Object(
 );
 
 export type ModelImportErrorResponse = Static<typeof ModelImportErrorResponse>;
+
+export const ModelIdParams = Type.Object({
+  id: Type.String({
+    pattern: '^[A-Za-z0-9._~-]+$',
+    maxLength: 200,
+    description: 'The ID of a stored model, as the import answered it.',
+  }),
+});
+
+export const ModelListResponse = Type.Object({
+  items: Type.Array(
+    Type.Object({
+      id: Type.String(),
+      iri: Type.String(),
+      name: Type.String(),
+      source: Type.Optional(Type.String({ description: 'The name of the imported file.' })),
+      importedAt: Type.Optional(Type.String({ format: 'date-time' })),
+    }),
+    { description: 'The stored models, by name and then by import time.' },
+  ),
+});
+
+export type ModelListResponse = Static<typeof ModelListResponse>;
+
+/** The .archimate file: plain XML, or a zip archive with the images that the model uses. */
+export const ModelFileResponse = Type.Unsafe<Uint8Array>({
+  type: 'string',
+  format: 'binary',
+  description:
+    'The .archimate file as Archi saves it: plain XML, or an archive with model.xml and the ' +
+    'images that the model uses.',
+});

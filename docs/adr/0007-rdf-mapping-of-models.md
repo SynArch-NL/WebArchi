@@ -74,6 +74,13 @@ New images in WebArchi are preferably SVG. A shape (`sh:xone`) requires exactly 
   - `507`: `DatasetFull`;
   - `503`: `ValidationTimeout` or `StorageUnavailable`.
 
+**The list and the export** (workset 7) only read.
+- `GET /api/models` lists the models under the base IRI of the installation: the subjects of type `mdl:Model`, with their ID, name, source file, and import time.
+- `GET /api/models/:id/export` reads the model through the model store and maps it back. It writes the model as Archi saves it (`writeArchimateFile`): an archive when the model uses images, plain XML otherwise. The download is named after the imported file, or the model name.
+- It answers `404` `ModelNotFound` for an unknown ID, and `500` `StoredModelInvalid` when the stored triples do not form a model that Archi would save.
+- Route IDs and model IRIs are translated in one place: `modelIri` and `modelIdOf` of `packages/model-rdf`.
+- Measured on the smoke stack, the exports of Archisurance, the kitchen sink, and `model_zipped` take 23–180 ms. Each export imports again as the same model, and its second export is byte for byte the first.
+
 **Writing and reading.**
 
 - An import is one atomic write: `POST /triples/batch` in `all-or-nothing` mode. HealthyData validates the resulting dataset once and commits every triple or none, without the mutation token. `POST /triples/transaction` (a dry run and a commit, so two validations, and the token) stays for changes that delete triples.

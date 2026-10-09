@@ -1,9 +1,17 @@
 import type { AppInstance } from '../app-instance.ts';
-import { errorBody } from '../errors.ts';
+import { ErrorResponse, errorBody } from '../errors.ts';
 import {
+  ModelCatalogError,
+  type ModelCatalog,
+  type ModelCatalogErrorCode,
+} from '../models/catalog.ts';
+import {
+  ModelFileResponse,
+  ModelIdParams,
   ModelImportErrorResponse,
   ModelImportQuery,
   ModelImportResponse,
+  ModelListResponse,
 } from '../models/contract.ts';
 import {
   ModelImportError,
@@ -14,6 +22,7 @@ import {
 
 export interface ModelRouteDependencies {
   readonly importer: ModelImporter;
+  readonly catalog: ModelCatalog;
   /** The largest `.archimate` file that an import accepts, in bytes. */
   readonly importMaxBytes: number;
 }
@@ -39,7 +48,95 @@ export const IMPORT_ERROR_STATUS: Readonly<Record<ModelImportErrorCode, 400 | 41
   StorageUnavailable: 503,
 };
 
+const CATALOG_ERROR_STATUS: Readonly<Record<ModelCatalogErrorCode, 404 | 500 | 503>> = {
+  ModelNotFound: 404,
+  StoredModelInvalid: 500,
+  StorageUnavailable: 503,
+};
+
+/** A Content-Disposition for a download, with an ASCII fallback and the UTF-8 name (RFC 6266). */
+export function attachment(fileName: string): string {
+  const ascii = fileName.replace(/[^\x20-\x7e]|["\\]/g, '_');
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
+}
+
 export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependencies): void {
+  app.get(
+    '/api/models',
+    {
+      schema: {
+        summary: 'The stored models',
+        description: 'The models under the base IRI of this installation, with their provenance.',
+        tags: ['models'],
+        response: { 200: ModelListResponse, 503: ErrorResponse },
+      },
+    },
+    async (request, reply) => {
+      try {
+        const items = await deps.catalog.list();
+        const response: ModelListResponse = {
+          items: items.map(({ source, importedAt, ...rest }) => ({
+            ...rest,
+            ...(source === undefined ? {} : { source }),
+            ...(importedAt === undefined ? {} : { importedAt }),
+          })),
+        };
+        return response;
+      } catch (error: unknown) {
+        if (error instanceof ModelCatalogError) {
+          return reply.code(503).send(errorBody(request, 503, error.message, error.code));
+        }
+        throw error;
+      }
+    },
+  );
+
+  app.get(
+    '/api/models/:id/export',
+    {
+      schema: {
+        summary: 'Export a stored model as an .archimate file',
+        description:
+          'Reads the model from HealthyData and writes it as Archi saves it. The file name is the ' +
+          'imported file, or the model name.',
+        tags: ['models'],
+        params: ModelIdParams,
+        produces: ['application/octet-stream'],
+        response: {
+          200: ModelFileResponse,
+          404: ErrorResponse,
+          500: ErrorResponse,
+          503: ErrorResponse,
+        },
+      },
+    },
+    async (request, reply) => {
+      let file;
+      try {
+        file = await deps.catalog.exportFile(request.params.id);
+      } catch (error: unknown) {
+        if (!(error instanceof ModelCatalogError)) {
+          throw error;
+        }
+        const statusCode = CATALOG_ERROR_STATUS[error.code];
+        if (statusCode === 500) {
+          request.log.error(
+            { err: error, modelId: request.params.id },
+            'stored model not readable',
+          );
+        }
+        return reply
+          .code(statusCode)
+          .send(errorBody(request, statusCode, error.message, error.code));
+      }
+      return reply
+        .code(200)
+        .header('content-type', 'application/octet-stream')
+        .header('content-disposition', attachment(file.fileName))
+        .send(file.bytes);
+    },
+  );
+
   // The body of an import is the file itself.
   app.addContentTypeParser(
     'application/octet-stream',

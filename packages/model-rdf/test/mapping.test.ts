@@ -18,6 +18,8 @@ import {
   decodeIriSegment,
   encodeIriSegment,
   fromHex,
+  isModelId,
+  modelIdOf,
   modelIri,
   modelToTriples,
   toHex,
@@ -140,6 +142,15 @@ describe('IRIs', () => {
     expect(errorCode(() => modelIri('id/', 'm1'))).toBe('InvalidModelIri');
     expect(errorCode(() => modelIri(BASE, 'a b'))).toBe('InvalidModelIri');
     expect(errorCode(() => modelIri(BASE, 'a/b'))).toBe('InvalidModelIri');
+  });
+
+  it('give back the model ID of a model IRI, and nothing for another IRI', () => {
+    expect(modelIdOf(BASE, M)).toBe('m1');
+    expect(modelIdOf(BASE, `${M}/concept/actor`)).toBeUndefined();
+    expect(modelIdOf('https://example.org/', M)).toBeUndefined();
+    expect(isModelId('3f2a-b.c_d~e')).toBe(true);
+    expect(isModelId('a/b')).toBe(false);
+    expect(isModelId('')).toBe(false);
   });
 
   it('percent-encode everything but the unreserved characters', () => {
