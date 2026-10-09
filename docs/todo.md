@@ -7,7 +7,7 @@ Last updated: 2026-10-09
 ## Current
 
 - **Iteration:** follow-up of iteration 4, after its merge in pull request [#5](https://github.com/SynArch-NL/WebArchi/pull/5) (`bb70da0`, 2026-10-09)
-- **Branch:** `iteration04`, brought up to `main` at `bb70da0`; follow-up pull request [#6](https://github.com/SynArch-NL/WebArchi/pull/6)
+- **Branch:** `iteration04`, brought up to `main` at `c742718` (the merge of follow-up pull request [#6](https://github.com/SynArch-NL/WebArchi/pull/6)); a pull request for F6 follows
 - **HealthyData:** the user approved the improvements that the measurements call for, including a look at database indexes (2026-10-09). They are done on HealthyData branches with their own pull requests, as `AGENTS.md` describes.
 
 ## Worksets of iteration 4
@@ -45,16 +45,16 @@ The user's answers at the iteration close (2026-10-09):
 | F2 | HealthyData: a configurable heap for the validation worker, one validation per commit, and an index analysis with `EXPLAIN ANALYZE` on a filled dataset, with the indexes it calls for; its own pull request | done: HealthyData pull request #22 (`e2fc7be`) | HealthyData `docs/commits/2026-10-09-validation-performance.md` (summarised in `commit-summary-iteration04-followup-capacity.md`) |
 | F3 | WebArchi on the new HealthyData `main`: the capacity check against the budget of ADR-0010, the measurements again, and the budgets updated | done | `commit-summary-iteration04-followup-capacity.md` |
 | F4 | HealthyData: an analysis of incremental validation (only the subjects that a write touches, and what depends on them), then an implementation if it can keep SHACL's guarantee; the stacks enable it with a worker heap of 2048 MB, and the measurements, budgets, and ADR-0010 are updated | done: HealthyData pull requests #23 (`94b4380`) and #24 (`a896b3c`) | `commit-summary-iteration04-followup-incremental.md` |
-| F5 | Follow-up pull request from `iteration04` to `main`, with a GitHub review and its fixes | done up to the merge: pull request #6 reviewed (8 findings) and fixed; the merge is the user's | `commit-summary-iteration04-followup-review-fixes.md` |
+| F5 | Follow-up pull request from `iteration04` to `main`, with a GitHub review and its fixes | done: pull request #6 reviewed (8 findings), fixed, and merged by the user (`c742718`) | `commit-summary-iteration04-followup-review-fixes.md` |
+| F6 | The capacity budget of ADR-0010 raised to 200,000 triples (the user's decision, 2026-10-09), with the large measurement again | done; its pull request with a GitHub review follows | `commit-summary-iteration04-followup-budget.md` |
 
 ## Waiting for the user
 
-- **Merge of pull request #6:** after green CI, by the user or on the user's explicit request.
-- **The capacity budget of ADR-0010 (120,000 triples):** it can be raised, since full validations fit up to 250,000 triples with the heap of 2048 MB. The app-api enforces it for a model on its own. Enforcing it for the whole dataset needs either a count in HealthyData or `SHACL_MAX_DATA_TRIPLES` set to the budget.
+Nothing at the moment.
 
 ## Next step
 
-Wait for the user on pull request #6 and the capacity budget. After the merge, start iteration 5 (read models and model library) from `docs/development-plan.md`, on a branch that the user asks for.
+Open the pull request of workset F6 from `iteration04` to `main`, review its complete diff with the code review skill, post the review on GitHub, and fix the findings on this branch. The merge is the user's. After the merge, start iteration 5 (read models and model library) from `docs/development-plan.md`, on a branch that the user asks for.
 
 ## Decisions taken
 
@@ -62,7 +62,7 @@ Wait for the user on pull request #6 and the capacity budget. After the merge, s
 | --- | --- | --- |
 | A | Diagrams stored as triples, as ADR-0007 maps them | [ADR-0008](adr/0008-diagram-storage.md) |
 | B | The current state with provenance as the last change; no history in the validated dataset | [ADR-0009](adr/0009-current-state-with-provenance.md) |
-| E | Several models per dataset within a budget of 120,000 triples, revisited before the editing iterations | [ADR-0010](adr/0010-models-per-dataset.md) |
+| E | Several models per dataset within a capacity budget of 200,000 triples (raised from 120,000 by the user on 2026-10-09); option 1 stays since HealthyData validates incrementally | [ADR-0010](adr/0010-models-per-dataset.md) |
 | D | Relationship rules as data in OneDB, enforced in the app-api | [ADR-0003](adr/0003-relationship-rules-as-data.md) |
 | NS | Own vocabularies `am:` and `mdl:` under `https://synarch.nl/ns/`, aligned to `purl.org/archimate`; instance base configurable, default `https://synarch.nl/id/` | [ADR-0005](adr/0005-rdf-namespaces.md) |
 | K | Images in OneDB, at most 2 MiB each: SVG images as their SVG source (`xsd:string`), other images as `xsd:hexBinary`; new images preferably SVG (revised by the user on 2026-10-09) | [ADR-0007](adr/0007-rdf-mapping-of-models.md) |

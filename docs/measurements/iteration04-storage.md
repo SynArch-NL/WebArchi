@@ -184,3 +184,21 @@ The script and setup are the same as before, on a clean smoke stack.
 - **Editor mutation:** a small change now takes well below the budget of 1 s, at every dataset size up to the limit.
 - **Cost of a write:** it depends on what the write touches, no longer on the other models in the dataset. That is the condition under which ADR-0010 keeps several models per dataset.
 - **Capacity:** with a heap of 2048 MB, full validations fit up to HealthyData's limit of 250,000 triples. The app-api enforces the capacity budget of ADR-0010 (120,000 triples) only for a model on its own. As this scenario shows, the dataset as a whole is bounded by HealthyData's limit. Raising the budget, or enforcing it for the whole dataset, is the user's decision.
+
+## Addendum: a capacity budget of 200,000 triples
+
+On 2026-10-09 the user raised the capacity budget of ADR-0010 from 120,000 to 200,000 triples. The default of `WEBARCHI_DATASET_TRIPLE_BUDGET` changed accordingly. The large scenario ran again on a clean smoke stack, at HealthyData `main` `a896b3c` with incremental validation and a worker heap of 2048 MB.
+
+**Scenario `large`:**
+
+- **Import:** the model of 197,051 triples now passes the budget check. It imports in 47.2 s next to the 24,167 triples of the profile `demo`, which gives a dataset of 221,218 triples.
+- **Export:** 4.4 s (3.4 MB), within the hard limit of 10 s for a read.
+- **Rename:** 126 ms for the dry run and 133 ms for the commit.
+- **Audit (full validation):** 10.0 s, valid.
+- **Large model of iteration 3** (593,472 triples): still refused with 413 `ModelAboveCapacity`, in 1.1 s.
+- **Memory:** the HealthyData container used 2.7 GB after the import and the audit.
+
+**Conclusions:**
+
+- **Import:** a model near the budget imports within the app-api's write timeout of 120 s. That import is slow, as described in the previous addendum.
+- **Reads and changes** in such a model stay within their budgets.

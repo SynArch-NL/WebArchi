@@ -47,6 +47,11 @@ Option 1 for now, within a capacity budget and with a fixed moment to revisit it
 ## Consequences
 
 - Models remain separated by IRI scope and `mdl:model` (ADR-0007). Every model operation stays within one model.
-- The capacity budget goes into the development agreements §9 and into the app-api's capacity check. Since the follow-up of iteration 4, the app-api refuses a model above `WEBARCHI_DATASET_TRIPLE_BUDGET` (120,000 by default) with `ModelAboveCapacity`.
-- **Update after iteration 4:** HealthyData validates incrementally since `main` `a896b3c`, and the WebArchi stacks enable it. The cost of a write no longer depends on the other models, so option 1 stays, as the revisit condition above foresaw. A small change takes below 0.1 s per step at every dataset size up to 250,000 triples ([measurements](../measurements/iteration04-storage.md)). With a worker heap of 2048 MB, full validations also fit up to that limit; raising the capacity budget of 120,000 triples is the user's decision.
+- The capacity budget goes into the development agreements §9 and into the app-api's capacity check. Since the follow-up of iteration 4, the app-api refuses a model above `WEBARCHI_DATASET_TRIPLE_BUDGET` with `ModelAboveCapacity`. It checks a model on its own: HealthyData does not report how many triples the dataset holds, so the dataset as a whole is bounded by HealthyData's limit of 250,000.
+- **Update after iteration 4:** HealthyData validates incrementally since `main` `a896b3c`, and the WebArchi stacks enable it. The cost of a write no longer depends on the other models, so option 1 stays, as the revisit condition above foresaw. A small change takes below 0.1 s per step at every dataset size up to 250,000 triples ([measurements](../measurements/iteration04-storage.md)). With a worker heap of 2048 MB, full validations also fit up to that limit.
+- **Budget raised to 200,000 triples** by the user on 2026-10-09, on those measurements; it is the default of `WEBARCHI_DATASET_TRIPLE_BUDGET`. Measured on the smoke stack at HealthyData `a896b3c`:
+  - a model of 197,051 triples imports in 47 s next to the assets, which gives a dataset of 221,218 triples;
+  - it exports in 4.4 s, within the hard limit of 10 s for a read;
+  - a rename in it takes 0.13 s for the dry run and 0.13 s for the commit, and an audit of the dataset 10.0 s;
+  - the HealthyData container used up to 2.7 GB.
 - Before that, the editor's mutation budget (below 1 s) was not met by any option on HealthyData. Meeting it is a precondition for the editing iterations (from iteration 9) and depends on HealthyData work, which the user decides on.
