@@ -40,7 +40,7 @@ Option 1 for now, within a capacity budget and with a fixed moment to revisit it
   - an instance and a database per model;
   - an installation of the assets per model;
   - a registry of which model lives where.
-- **Revisit before the editing phase (milestone M2), together with the HealthyData improvements** that the measurements call for: incremental validation of the touched subjects, one validation per commit, and a configurable worker heap.
+- **Revisit before the editing iterations (iteration 9, the model edits API, on the way to milestone M2), together with the HealthyData improvements** that the measurements call for: incremental validation of the touched subjects, one validation per commit, and a configurable worker heap.
   - If HealthyData validates incrementally, the cost of a write no longer depends on the other models, and option 1 stays.
   - If not, one dataset per model or per small group of models is the fallback, with the routing in the app-api.
 
@@ -48,4 +48,4 @@ Option 1 for now, within a capacity budget and with a fixed moment to revisit it
 
 - Models remain separated by IRI scope and `mdl:model` (ADR-0007). Every model operation stays within one model.
 - The capacity budget goes into the development agreements §9 and into the app-api's capacity check.
-- The editor's mutation budget (below 1 s) is not met by any option on the current HealthyData. Meeting it is a precondition for the editing phase and depends on HealthyData work, which the user decides on.
+- The editor's mutation budget (below 1 s) is not met by any option on the current HealthyData. Meeting it is a precondition for the editing iterations (from iteration 9) and depends on HealthyData work, which the user decides on.

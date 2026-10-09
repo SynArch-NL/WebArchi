@@ -244,6 +244,45 @@ At the start of an iteration, the contents are refined into worksets and recorde
   - more compact geometry storage;
   - more validation in the app-api and less in SHACL;
   - a generic proposal for HealthyData (only with approval).
+- **Result (done 2026-10-09, twelve worksets plus 5a, commit summaries `commit-summary-iteration04-*.md`):**
+  - **Delivered:**
+    - [ADR-0007](adr/0007-rdf-mapping-of-models.md), the RDF mapping of models, and from the generator: the `mdl:` vocabulary, the shapes of model data, and the generated mapping table in `core`;
+    - `packages/model-rdf`, isomorphic: `modelToTriples`, `triplesToModel`, the object kinds for reading without metadata, and the provenance predicates;
+    - the app-api storage layer: atomic writes of one model through `POST /triples/batch`, reads without metadata, and HealthyData's reason codes mapped to its own;
+    - the routes `POST /api/models/import`, `GET /api/models`, and `GET /api/models/:id/export`;
+    - the installation profile `demo` with Archisurance under a fixed model ID;
+    - `pnpm measure:storage` with its report [measurements/iteration04-storage.md](measurements/iteration04-storage.md);
+    - [ADR-0008](adr/0008-diagram-storage.md), [ADR-0009](adr/0009-current-state-with-provenance.md), and [ADR-0010](adr/0010-models-per-dataset.md) for decisions A, B, and E, proposed.
+  - **Acceptance:**
+    - Every reference model that Archi's model checker accepts makes the round trip `.archimate` → OneDB → `.archimate` canonically equal. That is eleven models in the smoke suite on top of Archisurance, the demo model, and the kitchen sink, with images byte for byte. The edge cases fixture is refused with the checker report, as Archi would refuse to save it.
+    - The export of the kitchen sink imports again and exports to the same bytes.
+    - The measurements and decisions are recorded in the report and in three ADRs, and the budgets in the development agreements §9 are calibrated. The ADRs await the user's acceptance.
+    - The smoke suite (22 steps) performs the import, list, export, and round trips on `webarchi-smoke`, and CI runs it.
+  - **Findings that the refinement did not foresee:**
+    - Every write validates the whole dataset, and a small change validates it three times. The budget for an editor mutation (below 1 s) is not met at any size: 2.4 s next to the assets and one model, and 24.8 s at 147,000 triples.
+    - The validation worker's heap of 512 MB limits a dataset in practice to about 160,000 triples, not 250,000.
+    - Reads scale with the model: an export of Archisurance takes about 0.2 s at every size, and one of 138,545 triples 4.1 s.
+    - rdf-validation 0.1.1, which shacl-engine uses, refuses `xsd:string` values with characters outside the Basic Multilingual Plane, so text shapes check only for a literal. This was reported upstream with the user's approval.
+  - **HealthyData**, generic changes with the user's approval:
+    - pull request #20 (`993c2da`): large values, and error codes in responses;
+    - pull request #21 (`45f1402`): bulk writes and ID lists as array parameters, which removes the limit of 21,845 triples per batch.
+  - **Deviations from the plan:**
+    - decision K was revised by the user: SVG images are stored as text, other images as `xsd:hexBinary`;
+    - an import is one atomic batch, not a write in chunks;
+    - the model's provenance has no log, as ADR-0009 proposes;
+    - the large model of iteration 3 is refused before writing (`ModelAboveCapacity`);
+    - the level of 250,000 triples was not reached, because validation runs out of memory first;
+    - of the alternatives of the risk paragraph:
+      - more compact geometry storage was weighed and rejected (ADR-0008);
+      - moving validation from SHACL to the app-api would make each validation cheaper, but every write would still validate the whole dataset and HealthyData's guarantee would weaken;
+      - a generic proposal for HealthyData is open with the user.
+  - **Iteration 5 inherits:**
+    - stored models that are read through `mdl:model` without metadata, cheaply at any dataset size;
+    - the demo model `demo-archisurance` on the smoke stack;
+    - follow-up work:
+      - the app-api's capacity check against the budget of ADR-0010;
+      - the predicates of the last change (ADR-0009);
+      - the HealthyData improvements that the editing iterations need, from iteration 9 (incremental validation, one validation per commit, a configurable worker heap), each to be agreed with the user.
 
 #### Iteration 5: Read models and model library
 
@@ -552,7 +591,7 @@ At the start of an iteration, the contents are refined into worksets and recorde
 | D | Relationship rules as data plus enforcement in the app-api | **Decided** 2026-10-06 | [ADR-0003](adr/0003-relationship-rules-as-data.md) |
 | NS | RDF namespaces and base vocabulary | **Decided** 2026-10-07 | [ADR-0005](adr/0005-rdf-namespaces.md): own vocabularies under `https://synarch.nl/ns/`, aligned to `purl.org/archimate`; research in [research/archimate-ontologies.md](research/archimate-ontologies.md) |
 | R | Who makes the kitchen sink reference model in Archi desktop | **Decided** 2026-10-06 | Hybrid: written by the agent as an `.archimate` file, opened, checked, and saved again by the user in Archi 5.x desktop |
-| A, B, E | Diagram storage, state or history, models per dataset | **Proposed** at the end of iteration 4, for the user to accept; E is revisited before the editing phase (M2) | [Measurements](measurements/iteration04-storage.md); [ADR-0008](adr/0008-diagram-storage.md), [ADR-0009](adr/0009-current-state-with-provenance.md), [ADR-0010](adr/0010-models-per-dataset.md) |
+| A, B, E | Diagram storage, state or history, models per dataset | **Proposed** at the end of iteration 4, for the user to accept; E is revisited before the editing iterations (from iteration 9) | [Measurements](measurements/iteration04-storage.md); [ADR-0008](adr/0008-diagram-storage.md), [ADR-0009](adr/0009-current-state-with-provenance.md), [ADR-0010](adr/0010-models-per-dataset.md) |
 | C | Diagram engine | End of iteration 6 | Prototypes |
 | G | UI language | Start of iteration 7 | |
 | F | Product name | Before any publication outside the own organisation, at the latest M1 | |

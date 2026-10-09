@@ -12,6 +12,10 @@ import { join } from 'node:path';
 import { loadArchimateFile } from '../../packages/archimate-io/src/index.ts';
 import { ARCHI_MODEL_VERSION, compareModels } from '../../packages/core/src/index.ts';
 import {
+  REFERENCE_FILES,
+  loadReferenceModel,
+} from '../../packages/model-rdf/test/reference-models.ts';
+import {
   DEMO_MODEL_FILE_NAME,
   DEMO_MODEL_ID,
   HealthyDataClient,
@@ -258,6 +262,45 @@ async function exportModel(id) {
   return { response, bytes, durationMs: performance.now() - started };
 }
 
+/**
+ * The opened model with the IDs that its stored copy gave the default folders. Opening a file
+ * that lacks a default folder adds it with a new ID, as Archi does, so the app-api's copy and
+ * the one opened here differ only there. There is one top folder per type.
+ */
+function withStoredFolderIds(model, stored) {
+  const storedIds = new Set(stored.folders.map((folder) => folder.id));
+  const storedIdByType = new Map(stored.folders.map((folder) => [folder.type, folder.id]));
+  return {
+    ...model,
+    folders: model.folders.map((folder) =>
+      storedIds.has(folder.id) || !storedIdByType.has(folder.type)
+        ? folder
+        : { ...folder, id: storedIdByType.get(folder.type) },
+    ),
+  };
+}
+
+/**
+ * What differs between an opened file and the export of its stored model: the model, as Archi
+ * saves it with the current version, and the bytes of every exported image.
+ */
+function exportDifferences(original, bytes) {
+  const exported = loadArchimateFile(bytes);
+  const problems = compareModels(
+    { ...withStoredFolderIds(original.model, exported.model), version: ARCHI_MODEL_VERSION },
+    exported.model,
+  )
+    .slice(0, 3)
+    .map((difference) => JSON.stringify(difference));
+  for (const [path, image] of exported.images) {
+    const source = original.images.get(path);
+    if (source === undefined || Buffer.compare(image, source) !== 0) {
+      problems.push(`image ${path} differs`);
+    }
+  }
+  return { problems, images: exported.images.size };
+}
+
 await step('app-api lists and exports the demo model', async () => {
   const { json } = await getJson(`${APP_API_URL}/api/models`);
   const demo = json.items.find((item) => item.id === DEMO_MODEL_ID);
@@ -274,14 +317,8 @@ await step('app-api lists and exports the demo model', async () => {
     `the demo model downloads as ${disposition}`,
   );
   const original = loadArchimateFile(readFileSync(MODEL_FILES.archisurance.path));
-  const differences = compareModels(
-    { ...original.model, version: ARCHI_MODEL_VERSION },
-    loadArchimateFile(bytes).model,
-  );
-  assert(
-    differences.length === 0,
-    `the demo model differs: ${JSON.stringify(differences.slice(0, 3))}`,
-  );
+  const { problems } = exportDifferences(original, bytes);
+  assert(problems.length === 0, `the demo model differs: ${problems.join('; ')}`);
   return `${bytes.length} bytes in ${Math.round(durationMs)} ms`;
 });
 
@@ -335,26 +372,51 @@ await step('the exports equal the imported files', async () => {
       `${key} downloads as ${disposition}`,
     );
     const original = loadArchimateFile(readFileSync(MODEL_FILES[key].path));
-    const exported = loadArchimateFile(bytes);
-    const differences = compareModels(
-      { ...original.model, version: ARCHI_MODEL_VERSION },
-      exported.model,
-    );
-    assert(differences.length === 0, `${key} differs: ${JSON.stringify(differences.slice(0, 3))}`);
-    for (const [path, image] of exported.images) {
-      const source = original.images.get(path);
-      assert(
-        source !== undefined && Buffer.compare(image, source) === 0,
-        `${key}: image ${path} differs`,
-      );
-    }
-    assert(
-      exported.images.size === model.counts.images,
-      `${key}: ${exported.images.size} images exported`,
-    );
+    const { problems, images } = exportDifferences(original, bytes);
+    assert(problems.length === 0, `${key} differs: ${problems.join('; ')}`);
+    assert(images === model.counts.images, `${key}: ${images} images exported`);
   }
   return durations.join(', ');
 });
+
+/** The reference models that the steps above already import, by their name in REFERENCE_FILES. */
+const COVERED_REFERENCE_MODELS = new Set(['Archisurance', 'kitchen sink']);
+
+await step(
+  "the other reference models make the round trip, or Archi's checker refuses them",
+  async () => {
+    const roundTrips = [];
+    const refusals = [];
+    for (const [name, url] of REFERENCE_FILES) {
+      if (COVERED_REFERENCE_MODELS.has(name)) {
+        continue;
+      }
+      const original = loadReferenceModel(url);
+      const { response, json } = await importModel(readFileSync(url), `${name}.archimate`);
+      if (original.modelCheck.length > 0) {
+        assert(
+          response.status === 400 && json.code === 'ModelCheckFailed',
+          `${name}: Archi's checker refuses it, but the import answered HTTP ${response.status} ${json.code ?? ''}`,
+        );
+        refusals.push(name);
+        continue;
+      }
+      assert(
+        response.status === 201,
+        `${name}: import answered HTTP ${response.status} ${json.code ?? ''}`,
+      );
+      const { bytes } = await exportModel(json.id);
+      const { problems, images } = exportDifferences(original, bytes);
+      assert(problems.length === 0, `${name} differs: ${problems.join('; ')}`);
+      assert(
+        images === original.usedImages.size,
+        `${name}: ${images} of ${original.usedImages.size} images exported`,
+      );
+      roundTrips.push(name);
+    }
+    return `${roundTrips.length} round trips, ${refusals.length} refused (${refusals.join(', ')})`;
+  },
+);
 
 await step('an exported model imports and exports again to the same bytes', async () => {
   const model = imported.get('kitchenSink');

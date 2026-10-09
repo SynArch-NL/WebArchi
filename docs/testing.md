@@ -181,6 +181,7 @@ PostgreSQL does not follow automatically: a PostgreSQL major upgrade requires an
 | import | `POST /api/models/import` of Archisurance (296 concepts, 17 views) and the kitchen sink (4 images): `201` with a `location` |
 | list | `GET /api/models` lists both, with their file names |
 | export | `GET /api/models/:id/export` gives a file that is canonically equal to the imported one (`loadArchimateFile` and `compareModels`), with byte-equal images and the imported file name |
+| reference models | every other reference model of `packages/model-rdf/test/reference-models.ts` that Archi's model checker accepts (eleven) imports, and its export is canonically equal to its file, with byte-equal images; one that the checker refuses is refused with `400` `ModelCheckFailed`. A file without a default folder gets one with a new ID at every opening, as in Archi, so the comparison takes the IDs of the stored copy for those folders |
 | round trip | the export of the kitchen sink imports again, and its export is byte for byte the first |
 | refusal | the Archi 5.5 edge cases are refused with `400` `ModelCheckFailed` and the checker report |
 | unknown model | an export of an unknown ID answers `404` `ModelNotFound` |
