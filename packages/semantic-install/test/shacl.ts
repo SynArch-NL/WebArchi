@@ -9,7 +9,7 @@ import { Validator } from 'shacl-engine';
 
 import type { RdfTriple } from '@webarchi/model-rdf';
 
-import { SEMANTIC_ASSETS, parseAsset } from '../src/index.ts';
+import { SEMANTIC_ASSETS, parseAsset, toQuads as toQuadsWith } from '../src/index.ts';
 
 const SH = 'http://www.w3.org/ns/shacl#';
 
@@ -92,15 +92,7 @@ export async function validate(turtle: string): Promise<Violation[]> {
 
 /** The quads of triples that packages/model-rdf maps a model to. */
 export function toQuads(triples: readonly RdfTriple[]): Quad[] {
-  return triples.map(({ subject, predicate, object }) =>
-    factory.quad(
-      factory.namedNode(subject),
-      factory.namedNode(predicate),
-      object.termType === 'iri'
-        ? factory.namedNode(object.value)
-        : factory.literal(object.value, factory.namedNode(object.datatype)),
-    ),
-  );
+  return toQuadsWith(triples, factory);
 }
 
 /** Validates the assets plus the given quads of model data and returns the violations. */

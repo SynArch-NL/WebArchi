@@ -216,7 +216,19 @@ export class HealthyDataClient {
    * All triples of the subjects that have the given `rdf:type`. With `objectKind`, HealthyData
    * returns no metadata and the object kinds come from `objectKind` instead.
    */
-  async triplesOfSubjectsOfType(type: string, objectKind?: ObjectKind): Promise<StoredTriple[]> {
+  triplesOfSubjectsOfType(type: string, objectKind?: ObjectKind): Promise<StoredTriple[]> {
+    return this.triplesOfSubjectsWith(RDF_TYPE, type, objectKind);
+  }
+
+  /**
+   * All triples of the subjects that have the given IRI as object of the given predicate, such as
+   * every resource of a model (`mdl:model`). `objectKind` as for {@link triplesOfSubjectsOfType}.
+   */
+  async triplesOfSubjectsWith(
+    predicate: string,
+    objectIri: string,
+    objectKind?: ObjectKind,
+  ): Promise<StoredTriple[]> {
     const result: StoredTriple[] = [];
     let cursor: string | undefined;
     do {
@@ -226,8 +238,8 @@ export class HealthyDataClient {
       }>('POST', '/triples/subjects/search', {
         patterns: [
           {
-            predicate: { termType: 'iri', value: RDF_TYPE },
-            objects: [{ termType: 'iri', value: type }],
+            predicate: { termType: 'iri', value: predicate },
+            objects: [{ termType: 'iri', value: objectIri }],
           },
         ],
         limit: PAGE_SIZE,

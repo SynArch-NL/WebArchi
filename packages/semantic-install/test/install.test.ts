@@ -1,18 +1,32 @@
+import { DEFAULT_SEMANTIC_BASE_IRI, RDF_TERMS } from '@webarchi/core';
+import { modelIri } from '@webarchi/model-rdf';
 import { describe, expect, it } from 'vitest';
 
 import {
+  DEMO_MODEL_ID,
   HealthyDataClient,
+  demoModelTriples,
   installProfile,
   isCurrent,
   profileTriples,
   readInstallationState,
   toBatches,
+  toQuads,
   toTripleInput,
+  uniqueQuads,
 } from '../src/index.ts';
 import { FakeHealthyData } from './fake-healthydata.ts';
 
 const TOKEN = 'test-token';
 const EXPECTED = profileTriples('empty');
+const DEMO = uniqueQuads(toQuads(demoModelTriples(DEFAULT_SEMANTIC_BASE_IRI)));
+const DEMO_MODEL = modelIri(DEFAULT_SEMANTIC_BASE_IRI, DEMO_MODEL_ID);
+const RDFS_LABEL = 'http://www.w3.org/2000/01/rdf-schema#label';
+const RETIRED_VIEWPOINT = {
+  subject: { termType: 'iri', value: 'https://synarch.nl/ns/archimate#Viewpoint-retired' },
+  predicate: { termType: 'iri', value: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type' },
+  object: { termType: 'iri', value: 'https://synarch.nl/ns/archimate#Viewpoint' },
+} as const;
 
 function setup(options: ConstructorParameters<typeof FakeHealthyData>[0] = {}, token?: string) {
   const healthyData = new FakeHealthyData({ mutationToken: TOKEN, ...options });
@@ -69,17 +83,9 @@ describe('installProfile', { timeout: 30_000 }, () => {
   it('needs the mutation token to replace stale triples of older assets', async () => {
     const { healthyData, client } = setup();
     healthyData.add(EXPECTED.map(toTripleInput));
-    healthyData.add([
-      {
-        subject: { termType: 'iri', value: 'https://synarch.nl/ns/archimate#Viewpoint-retired' },
-        predicate: { termType: 'iri', value: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type' },
-        object: { termType: 'iri', value: 'https://synarch.nl/ns/archimate#Viewpoint' },
-      },
-    ]);
+    healthyData.add([RETIRED_VIEWPOINT]);
 
-    await expect(installProfile(client, 'empty')).rejects.toThrow(
-      '1 installed asset triples are stale',
-    );
+    await expect(installProfile(client, 'empty')).rejects.toThrow('1 installed triples are stale');
     expect(writes(healthyData)).toEqual([]);
   });
 
@@ -88,13 +94,7 @@ describe('installProfile', { timeout: 30_000 }, () => {
     // Leave out a label: its subject keeps its type, so the triple is found missing.
     const label = EXPECTED.find((quad) => quad.predicate.value.endsWith('rdf-schema#label'));
     healthyData.add(EXPECTED.filter((quad) => quad !== label).map(toTripleInput));
-    healthyData.add([
-      {
-        subject: { termType: 'iri', value: 'https://synarch.nl/ns/archimate#Viewpoint-retired' },
-        predicate: { termType: 'iri', value: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type' },
-        object: { termType: 'iri', value: 'https://synarch.nl/ns/archimate#Viewpoint' },
-      },
-    ]);
+    healthyData.add([RETIRED_VIEWPOINT]);
 
     const result = await installProfile(client, 'empty');
     expect(result).toMatchObject({ outcome: 'updated', inserted: 1, deleted: 1 });
@@ -113,7 +113,8 @@ describe('installProfile', { timeout: 30_000 }, () => {
     ]);
 
     const state = await readInstallationState(client, 'empty');
-    expect(state.stale).toEqual([]);
+    expect(state.assets.stale).toEqual([]);
+    expect(state.demoModel).toBeUndefined();
     await installProfile(client, 'empty');
     expect(healthyData.triples.size).toBe(EXPECTED.length + 1);
   });
@@ -125,6 +126,118 @@ describe('installProfile', { timeout: 30_000 }, () => {
     await expect(installProfile(setup({ maxDataTriples: 1000 }).client, 'empty')).rejects.toThrow(
       'HealthyData allows 1000 triples',
     );
+  });
+});
+
+describe('installProfile with the demo model', { timeout: 60_000 }, () => {
+  it('installs the assets and then the demo model, each in a batch of its own', async () => {
+    const { healthyData, client } = setup();
+    const result = await installProfile(client, 'demo');
+
+    expect(result).toEqual({
+      outcome: 'installed',
+      profile: 'demo',
+      triples: EXPECTED.length + DEMO.length,
+      inserted: EXPECTED.length + DEMO.length,
+      deleted: 0,
+    });
+    expect(healthyData.triples.size).toBe(EXPECTED.length + DEMO.length);
+    expect(writes(healthyData)).toEqual(['POST /triples/batch', 'POST /triples/batch']);
+    expect(isCurrent(await readInstallationState(client, 'demo'))).toBe(true);
+  });
+
+  it('recognises the installed demo model and writes no second copy', async () => {
+    const { healthyData, client } = setup();
+    await installProfile(client, 'demo');
+    healthyData.requests.length = 0;
+
+    const result = await installProfile(client, 'demo');
+    expect(result).toMatchObject({ outcome: 'current', inserted: 0, deleted: 0 });
+    expect(writes(healthyData)).toEqual([]);
+    expect(healthyData.triples.size).toBe(EXPECTED.length + DEMO.length);
+  });
+
+  it('adds the demo model to installed assets without the mutation token', async () => {
+    const { healthyData, client } = setup();
+    await installProfile(client, 'empty');
+    healthyData.requests.length = 0;
+
+    const result = await installProfile(client, 'demo');
+    expect(result).toMatchObject({ outcome: 'installed', inserted: DEMO.length });
+    expect(writes(healthyData)).toEqual(['POST /triples/batch']);
+  });
+
+  it('replaces a stale demo model and stale assets in one transaction', async () => {
+    // An older installation: the model had another name, one of its resources a property that
+    // the mapping no longer writes, and the assets a viewpoint that no longer exists.
+    const label = DEMO.find(
+      (quad) => quad.subject.value === DEMO_MODEL && quad.predicate.value === RDFS_LABEL,
+    );
+    const resource = DEMO.find((quad) => quad.predicate.value === RDF_TERMS.model)?.subject.value;
+    expect(label).toBeDefined();
+    expect(resource).toBeDefined();
+    const older = (healthyData: FakeHealthyData) => {
+      healthyData.add(EXPECTED.map(toTripleInput));
+      healthyData.add(DEMO.filter((quad) => quad !== label).map(toTripleInput));
+      healthyData.add([
+        RETIRED_VIEWPOINT,
+        {
+          subject: { termType: 'iri', value: DEMO_MODEL },
+          predicate: { termType: 'iri', value: RDFS_LABEL },
+          object: { termType: 'literal', value: 'Archisurance (old)', datatype: 'xsd:string' },
+        },
+        {
+          subject: { termType: 'iri', value: resource ?? '' },
+          predicate: { termType: 'iri', value: 'http://www.w3.org/2004/02/skos/core#note' },
+          object: { termType: 'literal', value: 'retired', datatype: 'xsd:string' },
+        },
+      ]);
+    };
+
+    const withoutToken = setup();
+    older(withoutToken.healthyData);
+    await expect(installProfile(withoutToken.client, 'demo')).rejects.toThrow(
+      '3 installed triples are stale',
+    );
+    expect(writes(withoutToken.healthyData)).toEqual([]);
+
+    const { healthyData, client } = setup({}, TOKEN);
+    older(healthyData);
+    const state = await readInstallationState(client, 'demo');
+    expect(state.assets).toMatchObject({ missing: [], stale: [expect.anything()] });
+    expect(state.demoModel?.missing).toEqual([label]);
+    expect(state.demoModel?.stale).toHaveLength(2);
+
+    const result = await installProfile(client, 'demo');
+    expect(result).toMatchObject({ outcome: 'updated', inserted: 1, deleted: 3 });
+    expect(writes(healthyData)).toEqual(['POST /triples/transaction', 'POST /triples/transaction']);
+    expect(isCurrent(await readInstallationState(client, 'demo'))).toBe(true);
+    expect(healthyData.triples.size).toBe(EXPECTED.length + DEMO.length);
+  });
+
+  it('stores the demo model under the configured base IRI', async () => {
+    const { healthyData, client } = setup();
+    const semanticBaseIri = 'https://example.org/data/';
+    await installProfile(client, 'demo', { semanticBaseIri });
+
+    expect(isCurrent(await readInstallationState(client, 'demo', { semanticBaseIri }))).toBe(true);
+    const underDefault = await readInstallationState(client, 'demo');
+    expect(underDefault.demoModel?.missing).toHaveLength(DEMO.length);
+    expect(
+      [...healthyData.triples.values()].some((triple) =>
+        triple.subject.rawValue.startsWith(`${semanticBaseIri}model/${DEMO_MODEL_ID}`),
+      ),
+    ).toBe(true);
+  });
+
+  it('leaves the demo model alone when installing the profile empty', async () => {
+    const { healthyData, client } = setup();
+    await installProfile(client, 'demo');
+    healthyData.requests.length = 0;
+
+    expect(await installProfile(client, 'empty')).toMatchObject({ outcome: 'current' });
+    expect(writes(healthyData)).toEqual([]);
+    expect(healthyData.triples.size).toBe(EXPECTED.length + DEMO.length);
   });
 });
 

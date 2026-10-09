@@ -172,10 +172,12 @@ PostgreSQL does not follow automatically: a PostgreSQL major upgrade requires an
 | HealthyData is healthy | `GET /health` |
 | SHACL Core 1.0 | `GET /validation/capabilities` reports the profile `SHACL Core 1.0` |
 | semantic assets | the viewpoints, a relationship rule, the `mdl:` vocabulary, and the model shapes are installed |
+| installation profile | the installer's read-only comparison (`readInstallationState`) finds the assets and the demo model of the profile `demo` current |
 | dataset audit | `POST /validation/dataset` is valid, before and after the imports |
 | app-api | `GET /api/health`: `status: ok`, HealthyData `up`, `Server-Timing` header present |
 | OpenAPI | `GET /api/docs/openapi.json` contains `/api/health` and the model routes |
 | metamodel | `GET /api/metamodel`: 72 concept types, 25 viewpoints, a relationship rule |
+| demo model | `GET /api/models` lists `demo-archisurance` with the source `Archisurance.archimate` and no import time; its export is canonically equal to Archisurance |
 | import | `POST /api/models/import` of Archisurance (296 concepts, 17 views) and the kitchen sink (4 images): `201` with a `location` |
 | list | `GET /api/models` lists both, with their file names |
 | export | `GET /api/models/:id/export` gives a file that is canonically equal to the imported one (`loadArchimateFile` and `compareModels`), with byte-equal images and the imported file name |
@@ -185,7 +187,7 @@ PostgreSQL does not follow automatically: a PostgreSQL major upgrade requires an
 | web | the application shell is served |
 | proxy | `GET /api/health` through the web container reaches the app-api |
 
-The model steps write: the smoke stack keeps the imported models, which its data may hold (`AGENTS.md`), and the suite also passes on a stack that has them. A run before a merge starts from a clean stack (`pnpm stack:test:down` and `pnpm stack:test:up`). An import has 30 seconds, including HealthyData's validation of the dataset; every read request has a hard limit of 10 seconds. The result is written to `test-results/smoke/stack-smoke.json`. Set other base URLs with `WEBARCHI_SMOKE_WEB_URL`, `WEBARCHI_SMOKE_APP_API_URL`, and `WEBARCHI_SMOKE_HEALTHYDATA_URL`.
+The smoke stack installs the profile `demo` (`WEBARCHI_INSTALL_PROFILE` in `infra/docker/docker-compose.test.yml`); the preview installs `empty`. The model steps write: the smoke stack keeps the imported models, which its data may hold (`AGENTS.md`), and the suite also passes on a stack that has them. A run before a merge starts from a clean stack (`pnpm stack:test:down` and `pnpm stack:test:up`). An import has 30 seconds, including HealthyData's validation of the dataset; every read request has a hard limit of 10 seconds. The result is written to `test-results/smoke/stack-smoke.json`. Set other base URLs with `WEBARCHI_SMOKE_WEB_URL`, `WEBARCHI_SMOKE_APP_API_URL`, and `WEBARCHI_SMOKE_HEALTHYDATA_URL`.
 
 ## Local development
 

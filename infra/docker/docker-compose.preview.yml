@@ -95,6 +95,7 @@ services:
     environment:
       HEALTHYDATA_API_BASE_URL: http://healthydata-api:3000
       HEALTHYDATA_MUTATION_TOKEN: ${WEBARCHI_MUTATION_TOKEN:?start via pnpm stack:preview:update}
+      # `demo` would also store Archisurance; the preview stays empty until the user decides.
       WEBARCHI_INSTALL_PROFILE: empty
     restart: 'no'
 

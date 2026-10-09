@@ -17,8 +17,6 @@ interface StoredTriple {
   readonly object: StoredValue;
 }
 
-const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
-
 function toStoredValue(term: TermInput): StoredValue {
   return term.termType === 'iri'
     ? { rawValue: term.value, dataType: 'dtString', rdfTermType: 'iri' }
@@ -118,16 +116,18 @@ export class FakeHealthyData {
     }
     if (method === 'POST' && url.pathname === '/triples/subjects/search') {
       const { patterns, limit, cursor } = body as {
-        patterns: { objects: { value: string }[] }[];
+        patterns: { predicate: { value: string }; objects: { value: string }[] }[];
         limit: number;
         cursor?: string;
       };
-      const type = patterns[0]?.objects[0]?.value;
+      const predicate = patterns[0]?.predicate.value;
+      const object = patterns[0]?.objects[0]?.value;
       const subjects = [
         ...new Set(
           [...this.triples.values()]
             .filter(
-              (triple) => triple.predicate.rawValue === RDF_TYPE && triple.object.rawValue === type,
+              (triple) =>
+                triple.predicate.rawValue === predicate && triple.object.rawValue === object,
             )
             .map((triple) => triple.subject.rawValue),
         ),

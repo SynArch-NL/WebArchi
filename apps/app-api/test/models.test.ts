@@ -12,7 +12,7 @@ import {
   createObject,
   type ArchimateModel,
 } from '@webarchi/core';
-import { modelIri, triplesToModel } from '@webarchi/model-rdf';
+import { PROVENANCE, modelIri, triplesToModel } from '@webarchi/model-rdf';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
@@ -20,7 +20,7 @@ import { buildApp } from '../src/app.ts';
 import { HealthyDataError, type HealthyDataClient } from '../src/healthydata/client.ts';
 import { createMetamodelService } from '../src/metamodel/service.ts';
 import { createModelCatalog } from '../src/models/catalog.ts';
-import { PROVENANCE, createModelImporter, localActorIri } from '../src/models/import.ts';
+import { createModelImporter, localActorIri } from '../src/models/import.ts';
 import { createModelStore } from '../src/models/model-store.ts';
 import { attachment } from '../src/routes/models.ts';
 import { fakeHealthyData } from './fake-healthydata.ts';

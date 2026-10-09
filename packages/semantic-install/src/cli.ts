@@ -7,10 +7,18 @@
 //   HEALTHYDATA_API_BASE_URL     HealthyData API, for example http://healthydata-api:3000 (required)
 //   HEALTHYDATA_MUTATION_TOKEN   needed only to replace stale triples of older assets
 //   WEBARCHI_INSTALL_PROFILE     default profile when --profile is not given (default: empty)
+//   WEBARCHI_SEMANTIC_BASE_IRI   base of instance IRIs, as for the app-api (default: https://synarch.nl/id/)
 
 import { USAGE, parseCliArguments } from './cli-args.ts';
 import { HealthyDataClient } from './healthydata.ts';
-import { checkCapabilities, installProfile, isCurrent, readInstallationState } from './install.ts';
+import {
+  checkCapabilities,
+  describeState,
+  expectedTriples,
+  installProfile,
+  isCurrent,
+  readInstallationState,
+} from './install.ts';
 
 const parsed = parseCliArguments(process.argv.slice(2), process.env);
 if ('error' in parsed) {
@@ -18,25 +26,27 @@ if ('error' in parsed) {
   console.error(USAGE);
   process.exit(2);
 }
-const { command, profile, baseUrl, mutationToken } = parsed;
+const { command, profile, baseUrl, mutationToken, semanticBaseIri } = parsed;
 const client = new HealthyDataClient(baseUrl, { mutationToken });
 
 try {
   if (command === 'install') {
-    const result = await installProfile(client, profile, (message) => {
-      console.log(message);
+    const result = await installProfile(client, profile, {
+      semanticBaseIri,
+      log: (message) => {
+        console.log(message);
+      },
     });
     console.log(
       `Semantic assets ${result.outcome}: profile ${result.profile}, ${result.triples} triples ` +
         `(${result.inserted} inserted, ${result.deleted} deleted).`,
     );
   } else {
-    const state = await readInstallationState(client, profile);
-    checkCapabilities(await client.capabilities(), state.expected);
-    console.log(
-      `Profile ${profile}: ${state.expected} triples expected, ${state.installed} installed, ` +
-        `${state.missing.length} missing, ${state.stale.length} stale.`,
-    );
+    const state = await readInstallationState(client, profile, { semanticBaseIri });
+    checkCapabilities(await client.capabilities(), expectedTriples(state));
+    for (const line of describeState(state)) {
+      console.log(line);
+    }
     process.exitCode = isCurrent(state) ? 0 : 1;
   }
 } catch (error) {

@@ -1,9 +1,11 @@
 // Installs the semantic assets of a profile in HealthyData and verifies that the installed triples
-// equal the assets (ADR-0003, ADR-0006). A repeated installation changes nothing; an installation
-// over older assets replaces the stale triples in one transaction.
+// equal the assets (ADR-0003, ADR-0006). The profile `demo` also stores the demo model (ADR-0007).
+// A repeated installation changes nothing; an installation over older assets or an older demo
+// model replaces the stale triples in one transaction.
 
 import type { Quad } from '@rdfjs/types';
-import { VOCABULARY_BASE, amIri } from '@webarchi/core';
+import { DEFAULT_SEMANTIC_BASE_IRI, RDF_TERMS, VOCABULARY_BASE, amIri } from '@webarchi/core';
+import { modelIri } from '@webarchi/model-rdf';
 
 import {
   type HealthyDataClient,
@@ -13,8 +15,9 @@ import {
   type StoredTriple,
   type TripleInput,
 } from './healthydata.ts';
+import { DEMO_MODEL_ID, MODEL_OBJECT_KIND, demoModelTriples } from './demo-model.ts';
 import { SKOLEM_BASE } from './skolemize.ts';
-import { profileTriples, quadKey, type InstallProfile } from './triples.ts';
+import { profileTriples, quadKey, toQuads, uniqueQuads, type InstallProfile } from './triples.ts';
 
 /** HealthyData must validate with this SHACL profile (development agreements §3). */
 export const REQUIRED_SHACL_PROFILE = 'SHACL Core 1.0';
@@ -68,21 +71,45 @@ export function isAssetIri(iri: string): boolean {
   return ASSET_NAMESPACES.some((namespace) => iri.startsWith(namespace));
 }
 
-/** The difference between the installed assets and the assets of a profile. */
-export interface InstallationState {
-  readonly profile: InstallProfile;
-  /** Number of triples in the profile. */
+/** The difference between the installed triples and the triples of one part of a profile. */
+export interface PartState {
+  /** Number of triples of the part. */
   readonly expected: number;
-  /** Number of asset triples found in HealthyData. */
+  /** Number of the part's triples found in HealthyData, current or stale. */
   readonly installed: number;
-  /** Triples of the profile that HealthyData does not have. */
+  /** Triples of the part that HealthyData does not have. */
   readonly missing: readonly Quad[];
-  /** Asset triples in HealthyData that the profile does not have. */
+  /** Triples in HealthyData that belong to the part but that the profile does not have. */
   readonly stale: readonly StoredTriple[];
 }
 
+/** The difference between HealthyData and a profile: its assets and, for `demo`, the demo model. */
+export interface InstallationState {
+  readonly profile: InstallProfile;
+  readonly assets: PartState;
+  /** `undefined` for a profile without a demo model. */
+  readonly demoModel: PartState | undefined;
+}
+
+function partsOf(state: InstallationState): PartState[] {
+  return state.demoModel === undefined ? [state.assets] : [state.assets, state.demoModel];
+}
+
+/** Number of triples of the profile. */
+export function expectedTriples(state: InstallationState): number {
+  return partsOf(state).reduce((sum, part) => sum + part.expected, 0);
+}
+
 export function isCurrent(state: InstallationState): boolean {
-  return state.missing.length === 0 && state.stale.length === 0;
+  return partsOf(state).every((part) => part.missing.length === 0 && part.stale.length === 0);
+}
+
+export interface InstallOptions {
+  /**
+   * The base of instance IRIs (`WEBARCHI_SEMANTIC_BASE_IRI`), under which the demo model is
+   * stored; the same as the app-api's. Default `DEFAULT_SEMANTIC_BASE_IRI`.
+   */
+  readonly semanticBaseIri?: string;
 }
 
 async function readInstalledAssetTriples(
@@ -130,22 +157,47 @@ async function readInstalledAssetTriples(
   return [...byId.values()];
 }
 
-/** Compares the asset triples in HealthyData with the triples of a profile. */
-export async function readInstallationState(
+/**
+ * The stored triples of the demo model: those of the model resource, and those of every resource
+ * whose `mdl:model` is the model. The latter are read without metadata, as the app-api does.
+ */
+async function readInstalledDemoModel(
   client: HealthyDataClient,
-  profile: InstallProfile,
-): Promise<InstallationState> {
-  const expected = profileTriples(profile);
+  model: string,
+): Promise<StoredTriple[]> {
+  const [own, resources] = await Promise.all([
+    client.triplesOfSubject(model),
+    client.triplesOfSubjectsWith(RDF_TERMS.model, model, MODEL_OBJECT_KIND),
+  ]);
+  return [...own, ...resources];
+}
+
+function compare(expected: readonly Quad[], installed: readonly StoredTriple[]): PartState {
   const expectedKeys = new Set(expected.map(quadKey));
-  const installed = await readInstalledAssetTriples(client, expected);
   const installedKeys = new Set(installed.map((triple) => triple.key));
   return {
-    profile,
     expected: expected.length,
     installed: installed.length,
     missing: expected.filter((quad) => !installedKeys.has(quadKey(quad))),
     stale: installed.filter((triple) => !expectedKeys.has(triple.key)),
   };
+}
+
+/** Compares the triples in HealthyData with the triples of a profile. */
+export async function readInstallationState(
+  client: HealthyDataClient,
+  profile: InstallProfile,
+  options: InstallOptions = {},
+): Promise<InstallationState> {
+  const expectedAssets = profileTriples(profile);
+  const assets = compare(expectedAssets, await readInstalledAssetTriples(client, expectedAssets));
+  if (profile !== 'demo') {
+    return { profile, assets, demoModel: undefined };
+  }
+  const baseIri = options.semanticBaseIri ?? DEFAULT_SEMANTIC_BASE_IRI;
+  const expectedModel = uniqueQuads(toQuads(demoModelTriples(baseIri)));
+  const installedModel = await readInstalledDemoModel(client, modelIri(baseIri, DEMO_MODEL_ID));
+  return { profile, assets, demoModel: compare(expectedModel, installedModel) };
 }
 
 /** Fails unless HealthyData offers SHACL Core 1.0 with room for the assets. */
@@ -190,55 +242,83 @@ export interface InstallResult {
   /** `current`: nothing to do; `installed`: missing triples added; `updated`: stale triples replaced. */
   readonly outcome: 'current' | 'installed' | 'updated';
   readonly profile: InstallProfile;
+  /** Number of triples of the profile, the demo model included. */
   readonly triples: number;
   readonly inserted: number;
   readonly deleted: number;
 }
 
+/** One line per part: its triples, and how many are missing and stale. */
+export function describeState(state: InstallationState): string[] {
+  const line = (name: string, part: PartState) =>
+    `Profile ${state.profile}, ${name}: ${part.expected} triples expected, ` +
+    `${part.installed} installed, ${part.missing.length} missing, ${part.stale.length} stale.`;
+  return state.demoModel === undefined
+    ? [line('assets', state.assets)]
+    : [line('assets', state.assets), line('demo model', state.demoModel)];
+}
+
 /**
  * Installs a profile: adds the missing triples, replaces stale ones (which needs the mutation
- * token), then verifies that the installed assets equal the profile and that the whole dataset
+ * token), then verifies that the installed triples equal the profile and that the whole dataset
  * conforms to the shapes. When nothing changed, HealthyData's own validation of every write
  * already guarantees conformance, so the audit is skipped.
+ *
+ * Stale triples of the assets and of the demo model are replaced in one transaction, so that new
+ * shapes and the demo model that conforms to them arrive together. Missing triples of the demo
+ * model are added in one batch of their own: HealthyData validates every batch, and a model split
+ * over two batches could refer to resources that the first batch does not have yet.
  */
 export async function installProfile(
   client: HealthyDataClient,
   profile: InstallProfile,
-  log: (message: string) => void = () => undefined,
+  options: InstallOptions & { readonly log?: (message: string) => void } = {},
 ): Promise<InstallResult> {
-  const before = await readInstallationState(client, profile);
-  checkCapabilities(await client.capabilities(), before.expected);
-  log(
-    `Profile ${profile}: ${before.expected} triples, ${before.missing.length} missing, ` +
-      `${before.stale.length} stale.`,
-  );
+  const log = options.log ?? (() => undefined);
+  const before = await readInstallationState(client, profile, options);
+  const expected = expectedTriples(before);
+  checkCapabilities(await client.capabilities(), expected);
+  describeState(before).forEach((line) => {
+    log(line);
+  });
 
+  const parts = partsOf(before);
+  const stale = parts.flatMap((part) => part.stale);
+  const missing = parts.flatMap((part) => part.missing);
   let outcome: InstallResult['outcome'] = 'current';
-  if (before.stale.length > 0) {
+  if (stale.length > 0) {
     if (!client.canReplace) {
       throw new Error(
-        `${before.stale.length} installed asset triples are stale; replacing them needs the ` +
+        `${stale.length} installed triples are stale; replacing them needs the ` +
           'HealthyData mutation token (HEALTHYDATA_MUTATION_TOKEN)',
       );
     }
     await client.replace(
-      before.stale.map((triple) => triple.tripleId),
-      before.missing.map(toTripleInput),
+      stale.map((triple) => triple.tripleId),
+      missing.map(toTripleInput),
     );
     outcome = 'updated';
-  } else if (before.missing.length > 0) {
-    for (const batch of toBatches(before.missing.map(toTripleInput))) {
+  } else if (missing.length > 0) {
+    const batches = toBatches(before.assets.missing.map(toTripleInput));
+    const modelMissing = before.demoModel?.missing ?? [];
+    if (modelMissing.length > 0) {
+      const modelBatches = toBatches(modelMissing.map(toTripleInput));
+      if (modelBatches.length > 1) {
+        throw new Error('The demo model does not fit in one batch below the request body limit');
+      }
+      batches.push(...modelBatches);
+    }
+    for (const batch of batches) {
       await client.insertBatch(batch);
     }
     outcome = 'installed';
   }
 
   if (outcome !== 'current') {
-    const after = await readInstallationState(client, profile);
+    const after = await readInstallationState(client, profile, options);
     if (!isCurrent(after)) {
       throw new Error(
-        `After the installation ${after.missing.length} triples are missing and ` +
-          `${after.stale.length} are stale`,
+        `After the installation the triples still differ. ${describeState(after).join(' ')}`,
       );
     }
     const validation = await client.validateDataset();
@@ -251,8 +331,8 @@ export async function installProfile(
   return {
     outcome,
     profile,
-    triples: before.expected,
-    inserted: outcome === 'current' ? 0 : before.missing.length,
-    deleted: outcome === 'updated' ? before.stale.length : 0,
+    triples: expected,
+    inserted: outcome === 'current' ? 0 : missing.length,
+    deleted: outcome === 'updated' ? stale.length : 0,
   };
 }

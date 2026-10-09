@@ -102,10 +102,10 @@ A frontend prototype is allowed, but is afterwards brought back to contracts and
 
 - The metamodel, shapes, value lists, relationship rules, and viewpoints are Turtle files in the repository. Where they are derived from Archi source files, they are generated (§8).
 - The installation reads Turtle, skolemizes blank nodes into stable IRIs under `SEMANTIC_BASE_IRI`, and writes in chunks through `POST /triples/batch`.
-- Order: first the metamodel and the fixed concepts, then any profile data, and the complete SHACL shape set atomically as the last step. The installation is only complete after a successful dataset validation.
+- Order: the metamodel, the fixed concepts, and the complete SHACL shape set in one atomic batch, then any profile data in a batch of its own, which HealthyData validates against those shapes. Stale triples of older assets and of the profile data are replaced together in one transaction, so that new shapes and the data that conforms to them arrive together. The installation is only complete after a successful dataset validation.
 - Installation profiles:
   - `empty`: metamodel, shapes, relationship rules, and viewpoints;
-  - `demo`: additionally the Archisurance example model.
+  - `demo`: additionally the Archisurance example model, stored through the same mapping as an import under the fixed model ID `demo-archisurance` (ADR-0007). The smoke stack installs `demo`; the preview installs `empty`.
 - The contract catalogue (concept types, attributes, rules) is derived from the assets. There is no second, hand-maintained list in TypeScript.
 
 ## 5. Monorepo and stack

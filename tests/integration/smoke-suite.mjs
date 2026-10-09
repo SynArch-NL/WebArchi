@@ -1,8 +1,8 @@
 // Smoke suite against the webarchi-smoke stack (docs/testing.md).
-// Checks that HealthyData runs the current origin/main, that the stack installed the semantic
-// assets and the dataset conforms to their shapes, and that the chain web -> app-api ->
-// HealthyData works. It imports Archisurance and the kitchen sink, exports them, and compares
-// them with their files; the smoke stack keeps those models.
+// Checks that HealthyData runs the current origin/main, that the stack installed the profile
+// `demo` (the semantic assets and the demo model) and the dataset conforms to the shapes, and that
+// the chain web -> app-api -> HealthyData works. It imports Archisurance and the kitchen sink,
+// exports them, and compares them with their files; the smoke stack keeps those models.
 //
 //   pnpm stack:test:up && pnpm smoke:integration && pnpm stack:test:down
 
@@ -11,6 +11,14 @@ import { join } from 'node:path';
 
 import { loadArchimateFile } from '../../packages/archimate-io/src/index.ts';
 import { ARCHI_MODEL_VERSION, compareModels } from '../../packages/core/src/index.ts';
+import {
+  DEMO_MODEL_FILE_NAME,
+  DEMO_MODEL_ID,
+  HealthyDataClient,
+  describeState,
+  isCurrent,
+  readInstallationState,
+} from '../../packages/semantic-install/src/index.ts';
 import { waitForMetamodel } from '../../scripts/lib/app-api-readiness.mjs';
 import { REPO_ROOT, checkStack } from '../../scripts/lib/healthydata.mjs';
 
@@ -137,6 +145,13 @@ await step('the semantic assets are installed', async () => {
   return `${viewpoints} viewpoints, BusinessActor -> BusinessRole "${keys.object.rawValue}", mdl: vocabulary and model shapes`;
 });
 
+await step('the installation profile demo is current', async () => {
+  // Read-only: the installer's own comparison of the stored triples with the profile.
+  const state = await readInstallationState(new HealthyDataClient(HEALTHYDATA_URL), 'demo');
+  assert(isCurrent(state), describeState(state).join(' '));
+  return `${state.assets.expected} asset triples, ${state.demoModel?.expected} demo model triples`;
+});
+
 /** Validates the whole dataset against the installed shapes (`POST /validation/dataset`). */
 async function auditDataset() {
   const started = performance.now();
@@ -242,6 +257,33 @@ async function exportModel(id) {
   const bytes = new Uint8Array(await response.arrayBuffer());
   return { response, bytes, durationMs: performance.now() - started };
 }
+
+await step('app-api lists and exports the demo model', async () => {
+  const { json } = await getJson(`${APP_API_URL}/api/models`);
+  const demo = json.items.find((item) => item.id === DEMO_MODEL_ID);
+  assert(demo !== undefined, `the demo model ${DEMO_MODEL_ID} is not listed`);
+  assert(
+    demo.source === DEMO_MODEL_FILE_NAME,
+    `the demo model is listed with source ${demo.source}`,
+  );
+  assert(demo.importedAt === undefined, 'the demo model has an import time');
+  const { response, bytes, durationMs } = await exportModel(DEMO_MODEL_ID);
+  const disposition = response.headers.get('content-disposition') ?? '';
+  assert(
+    disposition.includes(`filename="${DEMO_MODEL_FILE_NAME}"`),
+    `the demo model downloads as ${disposition}`,
+  );
+  const original = loadArchimateFile(readFileSync(MODEL_FILES.archisurance.path));
+  const differences = compareModels(
+    { ...original.model, version: ARCHI_MODEL_VERSION },
+    loadArchimateFile(bytes).model,
+  );
+  assert(
+    differences.length === 0,
+    `the demo model differs: ${JSON.stringify(differences.slice(0, 3))}`,
+  );
+  return `${bytes.length} bytes in ${Math.round(durationMs)} ms`;
+});
 
 for (const [key, counts] of [
   ['archisurance', { concepts: 296, views: 17, images: 0 }],

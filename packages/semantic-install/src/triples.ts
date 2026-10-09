@@ -1,7 +1,9 @@
 // The triples of an installation profile, and their canonical form for comparing them with the
 // triples that HealthyData returns.
 
-import type { Quad, Term } from '@rdfjs/types';
+import type { DataFactory, Quad, Term } from '@rdfjs/types';
+import type { RdfTriple } from '@webarchi/model-rdf';
+import { DataFactory as N3DataFactory } from 'n3';
 
 import { SEMANTIC_ASSETS, parseAsset, type SemanticAsset } from './assets.ts';
 import { skolemize } from './skolemize.ts';
@@ -9,8 +11,8 @@ import { skolemize } from './skolemize.ts';
 export type InstallProfile = 'empty' | 'demo';
 
 /**
- * The assets per installation profile. `demo` gets its example model in iteration 4; until then it
- * equals `empty`.
+ * The assets per installation profile. `demo` has the same assets as `empty`; the installation
+ * adds its demo model (`demo-model.ts`).
  */
 export const INSTALL_PROFILES: Readonly<Record<InstallProfile, readonly SemanticAsset[]>> = {
   empty: SEMANTIC_ASSETS,
@@ -43,6 +45,27 @@ export function quadKey(quad: Quad): string {
   return `${termKey(quad.subject)} ${termKey(quad.predicate)} ${termKey(quad.object)}`;
 }
 
+/** The quads of plain triples (packages/model-rdf), such as those of a mapped model. */
+export function toQuads(
+  triples: readonly RdfTriple[],
+  factory: DataFactory = N3DataFactory,
+): Quad[] {
+  return triples.map(({ subject, predicate, object }) =>
+    factory.quad(
+      factory.namedNode(subject),
+      factory.namedNode(predicate),
+      object.termType === 'iri'
+        ? factory.namedNode(object.value)
+        : factory.literal(object.value, factory.namedNode(object.datatype)),
+    ),
+  );
+}
+
+/** The quads without duplicates, in their first order. */
+export function uniqueQuads(quads: readonly Quad[]): Quad[] {
+  return [...new Map(quads.map((quad) => [quadKey(quad), quad])).values()];
+}
+
 const profileCache = new Map<InstallProfile, readonly Quad[]>();
 
 /**
@@ -53,7 +76,7 @@ export function profileTriples(profile: InstallProfile): readonly Quad[] {
   let triples = profileCache.get(profile);
   if (triples === undefined) {
     const quads = skolemize(INSTALL_PROFILES[profile].flatMap((asset) => parseAsset(asset)));
-    triples = [...new Map(quads.map((quad) => [quadKey(quad), quad])).values()];
+    triples = uniqueQuads(quads);
     profileCache.set(profile, triples);
   }
   return triples;

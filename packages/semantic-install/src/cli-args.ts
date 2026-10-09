@@ -1,5 +1,7 @@
 // Command-line arguments of cli.ts, kept apart so that they can be tested.
 
+import { DEFAULT_SEMANTIC_BASE_IRI } from '@webarchi/core';
+
 import { isInstallProfile, type InstallProfile } from './triples.ts';
 
 export interface CliArguments {
@@ -7,11 +9,14 @@ export interface CliArguments {
   readonly profile: InstallProfile;
   readonly baseUrl: string;
   readonly mutationToken: string | undefined;
+  /** The base of instance IRIs, under which the profile `demo` stores its demo model. */
+  readonly semanticBaseIri: string;
 }
 
 export const USAGE =
   'Usage: node packages/semantic-install/src/cli.ts <install|check> [--profile empty|demo]\n' +
-  'Environment: HEALTHYDATA_API_BASE_URL (required), HEALTHYDATA_MUTATION_TOKEN, WEBARCHI_INSTALL_PROFILE';
+  'Environment: HEALTHYDATA_API_BASE_URL (required), HEALTHYDATA_MUTATION_TOKEN, ' +
+  'WEBARCHI_INSTALL_PROFILE, WEBARCHI_SEMANTIC_BASE_IRI';
 
 /** The arguments, or the reason they are not usable. */
 export function parseCliArguments(
@@ -42,6 +47,20 @@ export function parseCliArguments(
   if (!baseUrl) {
     return { error: 'HEALTHYDATA_API_BASE_URL must be set' };
   }
+  // The same rule as the app-api's configuration: both must find the demo model at the same IRI.
+  const configuredBaseIri = env.WEBARCHI_SEMANTIC_BASE_IRI?.trim() ?? '';
+  const semanticBaseIri = configuredBaseIri === '' ? DEFAULT_SEMANTIC_BASE_IRI : configuredBaseIri;
+  if (!/^[a-z][a-z0-9+.-]*:\S+\/$/i.test(semanticBaseIri)) {
+    return {
+      error: `WEBARCHI_SEMANTIC_BASE_IRI must be an absolute IRI that ends with a slash, got "${semanticBaseIri}"`,
+    };
+  }
   const token = env.HEALTHYDATA_MUTATION_TOKEN?.trim();
-  return { command, profile, baseUrl, mutationToken: token === '' ? undefined : token };
+  return {
+    command,
+    profile,
+    baseUrl,
+    mutationToken: token === '' ? undefined : token,
+    semanticBaseIri,
+  };
 }

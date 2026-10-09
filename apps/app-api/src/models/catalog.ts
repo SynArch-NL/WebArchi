@@ -7,20 +7,18 @@ import { ArchimateWriteError, writeArchimateFile } from '@webarchi/archimate-io'
 import { RDF_FEATURES, RDF_TERMS } from '@webarchi/core';
 import {
   ModelRdfError,
+  PROVENANCE,
   isModelId,
-  literal,
   modelIdOf,
   modelIri,
+  provenanceObject,
   triplesToModel,
-  type RdfObject,
 } from '@webarchi/model-rdf';
 
 import { HealthyDataError, type HealthyDataClient } from '../healthydata/client.ts';
-import { PROVENANCE } from './import.ts';
 import { ModelStoreError, type ModelStore } from './model-store.ts';
 
 const RDFS_LABEL = 'http://www.w3.org/2000/01/rdf-schema#label';
-const XSD_STRING = 'http://www.w3.org/2001/XMLSchema#string';
 
 export type ModelCatalogErrorCode =
   /** No model with this ID is stored. */
@@ -79,11 +77,6 @@ const ARCHI_ID = (() => {
   }
   return mapping.predicate;
 })();
-
-/** Reads the provenance with a model, beside the predicates of the mapping. */
-function provenanceObject(predicate: string, raw: string): RdfObject | undefined {
-  return predicate === PROVENANCE.source ? literal(raw, XSD_STRING) : undefined;
-}
 
 /** A file name without the characters that file systems or headers do not take. */
 function safeFileName(name: string): string {

@@ -20,6 +20,9 @@ import {
 } from '@webarchi/core';
 import {
   ModelRdfError,
+  PROVENANCE,
+  XSD_DATE_TIME,
+  XSD_STRING,
   iri,
   literal,
   modelIri,
@@ -29,16 +32,6 @@ import {
 
 import type { HealthyDataViolation } from '../healthydata/client.ts';
 import { ModelStoreError, type ModelStore, type ModelStoreErrorCode } from './model-store.ts';
-
-const PROV = 'http://www.w3.org/ns/prov#';
-const XSD = 'http://www.w3.org/2001/XMLSchema#';
-
-/** The provenance of a stored model (ADR-0007): who imported it, when, and from which file. */
-export const PROVENANCE = {
-  attributedTo: `${PROV}wasAttributedTo`,
-  generatedAt: `${PROV}generatedAtTime`,
-  source: 'http://purl.org/dc/terms/source',
-} as const;
 
 export type ModelImportErrorCode =
   /** The file is no `.archimate` file that Archi opens. */
@@ -217,14 +210,14 @@ export function createModelImporter(options: ModelImporterOptions): ModelImporte
         {
           subject: model,
           predicate: PROVENANCE.generatedAt,
-          object: literal(importedAt, `${XSD}dateTime`),
+          object: literal(importedAt, XSD_DATE_TIME),
         },
       );
       if (importOptions.fileName !== undefined) {
         triples.push({
           subject: model,
           predicate: PROVENANCE.source,
-          object: literal(importOptions.fileName, `${XSD}string`),
+          object: literal(importOptions.fileName, XSD_STRING),
         });
       }
 

@@ -80,8 +80,10 @@ services:
       retries: 30
       start_period: 10s
 
-  # Installs the semantic assets (vocabularies, rules, viewpoints, shapes) on every start;
-  # a repeated installation changes nothing (packages/semantic-install).
+  # Installs the semantic assets (vocabularies, rules, viewpoints, shapes) and the demo model
+  # Archisurance on every start; a repeated installation changes nothing
+  # (packages/semantic-install). The installer and the app-api use the same default
+  # WEBARCHI_SEMANTIC_BASE_IRI; set it on both or on neither.
   semantic-install:
     build:
       context: ../..
@@ -92,7 +94,7 @@ services:
     environment:
       HEALTHYDATA_API_BASE_URL: http://healthydata-api:3000
       HEALTHYDATA_MUTATION_TOKEN: webarchi-smoke-mutation-token-not-secret
-      WEBARCHI_INSTALL_PROFILE: empty
+      WEBARCHI_INSTALL_PROFILE: demo
     restart: 'no'
 
   app-api:

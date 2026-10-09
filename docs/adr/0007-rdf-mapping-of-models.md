@@ -26,7 +26,7 @@ The IRIs and predicates end up in every stored triple, so their naming is effect
 
 | Resource | IRI |
 | --- | --- |
-| Model | `<SEMANTIC_BASE_IRI>model/<modelId>`; `modelId` is a new random ID per import, so the same file imported twice gives two models. It is the model's `id` in the app-api |
+| Model | `<SEMANTIC_BASE_IRI>model/<modelId>`; `modelId` is a new random ID per import, so the same file imported twice gives two models. It is the model's `id` in the app-api. The demo model of the installation has the fixed ID `demo-archisurance` |
 | Folder, concept, profile, view, diagram component (object or connection) | `<model IRI>/<kind>/<archiId>`, with the kinds `folder`, `concept`, `profile`, `view`, and `component`; the Archi ID is percent-encoded (everything but unreserved characters) |
 | Objects without an Archi ID | `<owner IRI>/<list>/<index>`: `property`, `feature`, `bendpoint`, and `entry` (metadata); `<model IRI>/metadata` for the metadata |
 | Image | `<model IRI>/image/<percent-encoded image path>` |
@@ -80,6 +80,12 @@ New images in WebArchi are preferably SVG. A shape (`sh:xone`) requires exactly 
 - It answers `404` `ModelNotFound` for an unknown ID, and `500` `StoredModelInvalid` when the stored triples do not form a model that Archi would save.
 - Route IDs and model IRIs are translated in one place: `modelIri` and `modelIdOf` of `packages/model-rdf`.
 - Measured on the smoke stack, the exports of Archisurance, the kitchen sink, and `model_zipped` take 23–180 ms. Each export imports again as the same model, and its second export is byte for byte the first.
+
+**The demo model** (installation profile `demo`, workset 9) is Archisurance, stored by `packages/semantic-install` through the same mapping as an import (`modelToTriples` of `packages/model-rdf`).
+- Its model ID is fixed (`demo-archisurance`), so that a repeated installation finds it. The installer compares the stored triples of the model with the expected ones, as it does for the assets: it adds what is missing and replaces what is stale, and changes nothing when the model is current.
+- Its provenance is `prov:wasAttributedTo <SEMANTIC_BASE_IRI>actor/installation` and `dcterms:source "Archisurance.archimate"`, without `prov:generatedAtTime`: a time would differ at every installation and make the model stale.
+- The installer and the app-api must use the same `WEBARCHI_SEMANTIC_BASE_IRI`; otherwise the app-api does not list the demo model.
+- It is listed and exported like an imported model. An import of the same file gives a second, separate model under a random ID.
 
 **Writing and reading.**
 

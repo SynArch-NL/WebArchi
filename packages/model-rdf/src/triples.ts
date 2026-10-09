@@ -29,6 +29,7 @@ export const XSD_STRING = `${XSD}string`;
 export const XSD_INT = `${XSD}int`;
 export const XSD_BOOLEAN = `${XSD}boolean`;
 export const XSD_HEX_BINARY = `${XSD}hexBinary`;
+export const XSD_DATE_TIME = `${XSD}dateTime`;
 
 export function iri(value: string): RdfIri {
   return { termType: 'iri', value };

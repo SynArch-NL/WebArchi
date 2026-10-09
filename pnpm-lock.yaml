@@ -329,9 +329,15 @@ importers:
 
   packages/semantic-install:
     dependencies:
+      '@webarchi/archimate-io':
+        specifier: workspace:*
+        version: link:../archimate-io
       '@webarchi/core':
         specifier: workspace:*
         version: link:../core
+      '@webarchi/model-rdf':
+        specifier: workspace:*
+        version: link:../model-rdf
       n3:
         specifier: ^1.26.0
         version: 1.26.0
@@ -351,12 +357,6 @@ importers:
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.1
-      '@webarchi/archimate-io':
-        specifier: workspace:*
-        version: link:../archimate-io
-      '@webarchi/model-rdf':
-        specifier: workspace:*
-        version: link:../model-rdf
       fast-check:
         specifier: ^4.10.2
         version: 4.10.2
