@@ -92,10 +92,6 @@ export function toTripleInput(triple: RdfTriple): TripleInput {
   };
 }
 
-/** Messages of HealthyData's 503 answers; its error payload does not carry their codes. */
-const TRIPLE_LIMIT_MESSAGE = /triple limit/i;
-const TIME_LIMIT_MESSAGE = /time limit/i;
-
 function storeError(error: unknown): ModelStoreError {
   if (!(error instanceof HealthyDataError)) {
     return new ModelStoreError(
@@ -103,17 +99,16 @@ function storeError(error: unknown): ModelStoreError {
       error instanceof Error ? error.message : String(error),
     );
   }
-  const detail = error.detail ?? '';
   if (error.status === 413) {
     return new ModelStoreError('RequestTooLarge', error.message);
   }
   if (error.status === 400 && error.violations.length > 0) {
     return new ModelStoreError('ValidationFailed', error.message, error.violations);
   }
-  if (error.status === 503 && TRIPLE_LIMIT_MESSAGE.test(detail)) {
+  if (error.code === 'ValidationResourceLimit') {
     return new ModelStoreError('DatasetFull', error.message);
   }
-  if (error.status === 503 && TIME_LIMIT_MESSAGE.test(detail)) {
+  if (error.code === 'ValidationTimeout') {
     return new ModelStoreError('ValidationTimeout', error.message);
   }
   return new ModelStoreError('StorageUnavailable', error.message);

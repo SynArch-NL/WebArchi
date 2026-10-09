@@ -53,25 +53,30 @@ export interface HealthyDataViolation {
   readonly sourceShape?: string;
 }
 
+export interface HealthyDataErrorDetails {
+  /** The HTTP status, or `undefined` when HealthyData was not reached. */
+  readonly status?: number;
+  /** The message of HealthyData's error payload, if it sent one. */
+  readonly detail?: string;
+  /** The machine-readable reason, such as `ValidationResourceLimit` or `ValidationTimeout`. */
+  readonly code?: string;
+  /** The SHACL violations of a refused write. */
+  readonly violations?: readonly HealthyDataViolation[];
+}
+
 export class HealthyDataError extends Error {
   override readonly name = 'HealthyDataError';
-  /** The HTTP status, or `undefined` when HealthyData was not reached. */
   readonly status: number | undefined;
-  /** The message of HealthyData's error payload, if it sent one. */
   readonly detail: string | undefined;
-  /** The SHACL violations of a refused write. */
+  readonly code: string | undefined;
   readonly violations: readonly HealthyDataViolation[];
 
-  constructor(
-    message: string,
-    status?: number,
-    detail?: string,
-    violations: readonly HealthyDataViolation[] = [],
-  ) {
+  constructor(message: string, details: HealthyDataErrorDetails = {}) {
     super(message);
-    this.status = status;
-    this.detail = detail;
-    this.violations = violations;
+    this.status = details.status;
+    this.detail = details.detail;
+    this.code = details.code;
+    this.violations = details.violations ?? [];
   }
 }
 
@@ -113,6 +118,7 @@ interface TripleResponse {
 
 interface ErrorPayload {
   readonly message?: unknown;
+  readonly code?: unknown;
   readonly errors?: unknown;
 }
 
@@ -181,9 +187,12 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
       const detail = typeof payload?.message === 'string' ? payload.message : undefined;
       throw new HealthyDataError(
         `HealthyData ${route} answered HTTP ${response.status}${detail ? `: ${detail}` : ''}`,
-        response.status,
-        detail,
-        toViolations(payload?.errors),
+        {
+          status: response.status,
+          ...(detail === undefined ? {} : { detail }),
+          ...(typeof payload?.code === 'string' ? { code: payload.code } : {}),
+          violations: toViolations(payload?.errors),
+        },
       );
     }
     return (await response.json()) as T;
@@ -291,7 +300,7 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
       if (insertOptions.maxBodyBytes !== undefined && size > insertOptions.maxBodyBytes) {
         throw new HealthyDataError(
           `HealthyData triples/batch: the request has ${String(size)} bytes, more than the ${String(insertOptions.maxBodyBytes)} that HealthyData accepts`,
-          PAYLOAD_TOO_LARGE,
+          { status: PAYLOAD_TOO_LARGE },
         );
       }
       const result = await request<{ succeeded: number }>(

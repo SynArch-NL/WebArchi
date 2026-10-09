@@ -55,7 +55,11 @@ Every resource has `mdl:model` (except the model) and, when it has an Archi ID, 
 - The delegated features (`DELEGATED_FEATURES`), which hold no data.
 - The model version: the stored model is the migrated model, and the export writes the version that Archi writes.
 
-**Images (decision K).** Each image is an `mdl:Image` with `mdl:model`, `mdl:imagePath` (the path in the archive, as `imagePath` attributes use it), and `mdl:imageData` as `xsd:hexBinary`. An image larger than 2 MiB is refused with a reason; the hexadecimal form doubles its size in the request.
+**Images (decision K).** Each image is an `mdl:Image` with `mdl:model` and `mdl:imagePath` (the path in the archive, as `imagePath` attributes use it). Since the user's revision of 2026-10-09, it holds one of two forms:
+- an SVG image (a path ending with `.svg`), as its SVG source in `mdl:imageSvg` (`xsd:string`), so that it reads and compares as code. That applies only when the UTF-8 encoding of the text gives back the exact bytes of the file and the text holds no U+0000, which PostgreSQL text cannot store;
+- any other image (PNG, JPEG, GIF, BMP, TIFF, ICO, the formats that Archi's image manager accepts besides SVG), and an SVG that fails those conditions, as its bytes in `mdl:imageData` (`xsd:hexBinary`). Archi models carry such images, and the export must give back their exact bytes.
+
+New images in WebArchi are preferably SVG. A shape (`sh:xone`) requires exactly one of the two forms. An image larger than 2 MiB is refused with a reason; the hexadecimal form doubles its size in the request.
 
 **Provenance.** The model resource gets `prov:wasAttributedTo` (the actor; a single local actor until decision H is worked out), `prov:generatedAtTime` (`xsd:dateTime`), and `dcterms:source` (the file name). How later changes are recorded is decision B.
 
@@ -67,7 +71,11 @@ Every resource has `mdl:model` (except the model) and, when it has an Archi ID, 
   - that the request fits within the body limit. The WebArchi stacks raise that limit to HealthyData's maximum of 64 MiB (`HTTP_BODY_LIMIT_BYTES`, and `HEALTHYDATA_BODY_LIMIT_BYTES` for the app-api). Archisurance is about 1.5 MB as a request; a model near the triple limit about 50 MB.
 - Reading a model takes all subjects with `mdl:model` set to the model IRI, plus the model resource itself, without RDF metadata, which HealthyData returns faster. The kind of each object (IRI, or literal of which datatype) follows from its predicate in the mapping (`objectKindOf` of `packages/model-rdf`). Without metadata, HealthyData returns IRIs and text from the same table.
 - Measured on the smoke stack (HealthyData `main` `e4bbfa1`), Archisurance is written in 1.9 s, read back in 0.13–0.22 s, and canonically equal. An empty string is stored and returned unchanged.
-- HealthyData `main` `e4bbfa1` refuses a value whose stored size is above about 2.7 KB, with HTTP 500. Every OneDB value table has a `UNIQUE ("value")` constraint, and PostgreSQL limits a btree index entry to 2,704 bytes. Text that compresses well gets further, but 100,000 characters of prose fail as well. This blocks images (the kitchen sink has one of 21 KB) and long documentation; see `docs/todo.md`.
+- HealthyData `main` `e4bbfa1` refused a value whose stored size was above about 2.7 KB, with HTTP 500. Every OneDB value table had a `UNIQUE ("value")` btree constraint, and PostgreSQL limits a btree index entry to 2,704 bytes.
+  - That blocked images and long documentation.
+  - HealthyData pull request #20 (`main` `993c2da`) keeps variable-length values unique with an exclusion constraint over a hash index, and passes the `code` of an error on.
+  - On it, the kitchen sink (an image of 21 KB), `model_zipped` (26 KB and 6.5 KB), and Archisurance with a documentation of 60,000 characters are written and read back equal.
+  - The model store recognises the triple limit and the time limit by that `code`.
 - `packages/model-rdf` holds both directions (`modelToTriples` and `triplesToModel`), without HealthyData. Reading back:
   - fills in the defaults, sets the model version that Archi writes, and orders lists by `mdl:position`;
   - rebuilds `targetConnections` from the connection targets and `mdl:targetPosition`;

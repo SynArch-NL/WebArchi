@@ -18,6 +18,7 @@ import {
 
 import { ModelRdfError } from './errors.ts';
 import { fromHex } from './hex.ts';
+import { svgBytes } from './images.ts';
 import { featurePlan } from './plan.ts';
 import {
   XSD_BOOLEAN,
@@ -443,11 +444,24 @@ class Reader {
       }
       const path = this.#literal(subject, RDF_TERMS.imagePath, XSD_STRING);
       const data = this.#literal(subject, RDF_TERMS.imageData, XSD_HEX_BINARY);
-      const bytes = typeof data === 'string' ? fromHex(data) : undefined;
+      const source = this.#literal(subject, RDF_TERMS.imageSvg, XSD_STRING);
+      if (data !== undefined && source !== undefined) {
+        throw new ModelRdfError(
+          'TooManyValues',
+          `<${subject}> is an image with both bytes and an SVG source`,
+          subject,
+        );
+      }
+      const bytes =
+        typeof data === 'string'
+          ? fromHex(data)
+          : typeof source === 'string'
+            ? svgBytes(source)
+            : undefined;
       if (typeof path !== 'string' || bytes === undefined) {
         throw new ModelRdfError(
           'MissingValue',
-          `<${subject}> is an image without its path or data`,
+          `<${subject}> is an image without its path, bytes, or SVG source`,
           subject,
         );
       }

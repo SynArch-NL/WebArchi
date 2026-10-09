@@ -249,6 +249,26 @@ describe('writing triples', () => {
     });
   });
 
+  it('passes on the machine-readable code of a refused write', async () => {
+    const { client } = clientAnswering(
+      () =>
+        new Response(
+          JSON.stringify({
+            statusCode: 503,
+            message: 'SHACL dataset triple limit exceeded',
+            code: 'ValidationResourceLimit',
+            retryable: false,
+          }),
+          { status: 503 },
+        ),
+    );
+    await expect(client.insertAll(items)).rejects.toMatchObject({
+      status: 503,
+      code: 'ValidationResourceLimit',
+      detail: 'SHACL dataset triple limit exceeded',
+    });
+  });
+
   it('reads the limits of the validation engine', async () => {
     const { client } = clientAnswering(
       () =>

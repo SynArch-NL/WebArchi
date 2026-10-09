@@ -21,6 +21,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | 3 | Generator and assets: the `mdl:` vocabulary of the tool structure and the SHACL shapes of model data, generated; the installer installs them; tests validate mapped models with `shacl-engine` as HealthyData does | done | `commit-summary-iteration04-mapping-assets.md` |
 | 4 | New isomorphic package `packages/model-rdf`: `modelToTriples` and `triplesToModel`, no HealthyData; round trips of all reference models, the kitchen sink, generated models (fast-check), and the large model with `compareModels`; triple counts per model | done | `commit-summary-iteration04-model-rdf.md` (and the fix `commit-summary-iteration04-string-shapes.md`) |
 | 5 | App-api storage layer: HealthyData client for atomic writes (`POST /triples/transaction` with the mutation token in the app-api configuration only, or `POST /triples/batch` all-or-nothing) and for reading all subjects of one model; the request body limit of the WebArchi stacks raised so that one model is one atomic write; a capacity check against the triple limit before writing | done | `commit-summary-iteration04-storage-layer.md` |
+| 5a | Images as SVG text (decision K revised by the user: SVG images as `xsd:string`, raster images as `xsd:hexBinary`), and HealthyData `main` `993c2da` taken over (PR #20: large values, error codes) | done | `commit-summary-iteration04-svg-images.md` |
 | 6 | `POST /api/models/import`: load (`loadArchimateFile`), refuse a file with model-checker problems, map, write atomically with provenance (`prov:wasAttributedTo`, `prov:generatedAtTime`); the result holds the model ID, the counts, the warnings, and the check report; reason codes for an invalid file, a model above the capacity, and HealthyData's validation errors | todo | |
 | 7 | `GET /api/models` and `GET /api/models/:id/export`: read a model back from OneDB and write it as `.archimate`; GET routes stay free of side effects | todo | |
 | 8 | Smoke test on `webarchi-smoke`: import, export, and round trip of Archisurance and the kitchen sink, canonically equal | todo | |
@@ -31,11 +32,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 
 ## Waiting for the user
 
-- **Approval for a change in HealthyData**, found in workset 5 (`commit-summary-iteration04-storage-layer.md`):
-  - Every OneDB value table has a `UNIQUE ("value")` btree index. PostgreSQL limits an index entry to 2,704 bytes, so a text or binary value whose stored size is above about 2.7 KB is refused with HTTP 500 ("Database query failed").
-  - This blocks images (the kitchen sink has one of 21 KB, `model_zipped` two of 26 KB and 6.5 KB) and long documentation. It applies to every consumer of HealthyData.
-  - Proposed generic fix: keep values unique through a SHA-256 hash of the value (a generated column with a unique index) instead of the value itself, with a migration in the idempotent OneDB schema.
-  - Smaller, at the same time: HealthyData's error payload drops the `code` of a 503 (`ValidationResourceLimit`, `ValidationTimeout`), so the app-api has to recognise them by their message.
+Nothing at the moment.
 
 ## Next step
 
@@ -45,7 +42,6 @@ Workset 6: `POST /api/models/import`.
 - Map with a new random model ID, add the provenance (`prov:wasAttributedTo`, `prov:generatedAtTime`, `dcterms:source`), and write through the model store of workset 5. The store is not wired into the app yet; this workset does that, with the base IRI as configuration.
 - The result holds the model ID, the counts, the warnings, and the check report.
 - Reason codes for an invalid file, a model above the capacity, HealthyData's validation errors, and the other codes of `ModelStoreError`.
-- Until HealthyData stores large values, models with images or long texts are refused with a clear reason instead of an HTTP 500.
 
 
 ## Decisions taken
@@ -54,7 +50,7 @@ Workset 6: `POST /api/models/import`.
 | --- | --- | --- |
 | D | Relationship rules as data in OneDB, enforced in the app-api | [ADR-0003](adr/0003-relationship-rules-as-data.md) |
 | NS | Own vocabularies `am:` and `mdl:` under `https://synarch.nl/ns/`, aligned to `purl.org/archimate`; instance base configurable, default `https://synarch.nl/id/` | [ADR-0005](adr/0005-rdf-namespaces.md) |
-| K | Images in OneDB as `xsd:hexBinary` resources, at most 2 MiB each | [ADR-0007](adr/0007-rdf-mapping-of-models.md) |
+| K | Images in OneDB, at most 2 MiB each: SVG images as their SVG source (`xsd:string`), other images as `xsd:hexBinary`; new images preferably SVG (revised by the user on 2026-10-09) | [ADR-0007](adr/0007-rdf-mapping-of-models.md) |
 | R | Hybrid kitchen sink model: written by the agent, opened, checked, and saved again by the user in Archi 5.x desktop | development plan §5, iteration 3 |
 | I | Commit summaries in `docs/commit-summaries/` | [ADR-0004](adr/0004-commit-summaries-folder.md) |
 

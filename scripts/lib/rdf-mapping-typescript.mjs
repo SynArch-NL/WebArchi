@@ -91,6 +91,7 @@ export const RDF_TERMS = {
   targetPosition: ${iri(STRUCTURE.targetPosition)},
   imagePath: ${iri(STRUCTURE.imagePath)},
   imageData: ${iri(STRUCTURE.imageData)},
+  imageSvg: ${iri(STRUCTURE.imageSvg)},
 } as const;
 
 /** The kind of resource in the IRI of an object with an Archi ID: \`<model IRI>/<kind>/<archiId>\`. */

@@ -15,6 +15,7 @@ import {
 
 import { ModelRdfError } from './errors.ts';
 import { toHex } from './hex.ts';
+import { svgSource } from './images.ts';
 import { imageIri, modelIri as modelIriOf, resourceIri } from './iris.ts';
 import { featurePlan } from './plan.ts';
 import {
@@ -299,7 +300,12 @@ export function modelToTriples(model: ArchimateModel, options: ModelToTriplesOpt
     add(subject, RDF_TERMS.type, iri(RDF_TERMS.imageClass));
     add(subject, RDF_TERMS.model, iri(root));
     add(subject, RDF_TERMS.imagePath, literal(path, XSD_STRING));
-    add(subject, RDF_TERMS.imageData, literal(toHex(bytes), XSD_HEX_BINARY));
+    const source = svgSource(path, bytes);
+    if (source === undefined) {
+      add(subject, RDF_TERMS.imageData, literal(toHex(bytes), XSD_HEX_BINARY));
+    } else {
+      add(subject, RDF_TERMS.imageSvg, literal(source, XSD_STRING));
+    }
   }
   return triples;
 }

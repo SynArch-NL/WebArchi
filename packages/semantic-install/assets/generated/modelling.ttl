@@ -272,7 +272,7 @@ mdl:SketchModelActor
 mdl:Image
     a owl:Class ;
     rdfs:label "Image" ;
-    rdfs:comment "An image of a model, as a file in the images/ folder of an .archimate archive. Diagram objects and profiles refer to it with mdl:imagePath." .
+    rdfs:comment "An image of a model, as a file in the images/ folder of an .archimate archive. Diagram objects and profiles refer to it with mdl:imagePath. An SVG image is stored as its SVG source (mdl:imageSvg), any other image as its bytes (mdl:imageData)." .
 
 # Properties
 
@@ -540,9 +540,16 @@ mdl:targetPosition
 mdl:imageData
     a owl:DatatypeProperty ;
     rdfs:label "image data" ;
-    rdfs:comment "The bytes of an image." ;
+    rdfs:comment "The bytes of an image other than SVG, such as PNG or JPEG." ;
     rdfs:domain mdl:Image ;
     rdfs:range xsd:hexBinary .
+
+mdl:imageSvg
+    a owl:DatatypeProperty ;
+    rdfs:label "image svg" ;
+    rdfs:comment "The source of an SVG image, as text that reads and compares as SVG code. Its UTF-8 encoding gives back the bytes of the file." ;
+    rdfs:domain mdl:Image ;
+    rdfs:range xsd:string .
 
 # Value lists
 

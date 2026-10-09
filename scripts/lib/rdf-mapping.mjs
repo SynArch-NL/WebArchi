@@ -106,6 +106,7 @@ export const STRUCTURE = {
   targetPosition: 'mdl:targetPosition',
   imagePath: 'mdl:imagePath',
   imageData: 'mdl:imageData',
+  imageSvg: 'mdl:imageSvg',
 };
 
 /** The class of the connections that `mdl:targetPosition` orders, by the derived feature. */
@@ -493,6 +494,7 @@ export function buildRdfMapping(metamodel) {
     [STRUCTURE.targetPosition, 'xsd:int', classTerm(targetPositionClass ?? '')],
     [STRUCTURE.imagePath, 'xsd:string', STRUCTURE.imageClass],
     [STRUCTURE.imageData, 'xsd:hexBinary', STRUCTURE.imageClass],
+    [STRUCTURE.imageSvg, 'xsd:string', STRUCTURE.imageClass],
   ]) {
     addPredicate({
       term: /** @type {string} */ (term),

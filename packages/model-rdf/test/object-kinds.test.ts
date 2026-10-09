@@ -34,6 +34,11 @@ describe('object kinds', () => {
       value: 'true',
       datatype: 'http://www.w3.org/2001/XMLSchema#boolean',
     });
+    expect(storedObject('https://synarch.nl/ns/modelling#imageSvg', '<svg/>')).toEqual({
+      termType: 'literal',
+      value: '<svg/>',
+      datatype: 'http://www.w3.org/2001/XMLSchema#string',
+    });
     expect(objectKindOf('http://www.w3.org/ns/prov#generatedAtTime')).toBeUndefined();
     expect(storedObject('http://www.w3.org/ns/prov#generatedAtTime', 'x')).toBeUndefined();
   });

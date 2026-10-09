@@ -22,6 +22,8 @@ p:customer a mdl:Profile ; mdl:model models:m1 ; mdl:container models:m1 ; mdl:p
     mdl:specialization false ; mdl:imagePath "images/customer.png" .
 <${M}/image/images%2Fcustomer.png> a mdl:Image ; mdl:model models:m1 ;
     mdl:imagePath "images/customer.png" ; mdl:imageData "89504E470D0A1A0A"^^xsd:hexBinary .
+<${M}/image/images%2Flogo.svg> a mdl:Image ; mdl:model models:m1 ;
+    mdl:imagePath "images/logo.svg" ; mdl:imageSvg "<svg xmlns='http://www.w3.org/2000/svg'/>" .
 
 f:business a mdl:Folder ; mdl:model models:m1 ; mdl:container models:m1 ; mdl:position ${int(0)} ;
     mdl:archiId "business" ; rdfs:label "Business" ; mdl:folderType mdl:FolderType-business .

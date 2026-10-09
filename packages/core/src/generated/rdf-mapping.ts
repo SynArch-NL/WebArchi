@@ -34,6 +34,7 @@ export const RDF_TERMS = {
   targetPosition: 'https://synarch.nl/ns/modelling#targetPosition',
   imagePath: 'https://synarch.nl/ns/modelling#imagePath',
   imageData: 'https://synarch.nl/ns/modelling#imageData',
+  imageSvg: 'https://synarch.nl/ns/modelling#imageSvg',
 } as const;
 
 /** The kind of resource in the IRI of an object with an Archi ID: `<model IRI>/<kind>/<archiId>`. */

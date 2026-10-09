@@ -12,7 +12,8 @@ const CLASS_COMMENTS = new Map([
   [
     STRUCTURE.imageClass,
     'An image of a model, as a file in the images/ folder of an .archimate archive. Diagram ' +
-      'objects and profiles refer to it with mdl:imagePath.',
+      'objects and profiles refer to it with mdl:imagePath. An SVG image is stored as its SVG ' +
+      'source (mdl:imageSvg), any other image as its bytes (mdl:imageData).',
   ],
 ]);
 
@@ -50,7 +51,12 @@ const PROPERTY_COMMENTS = new Map([
       'Archi keeps that list (targetConnections); it is rebuilt from this position.',
   ],
   [STRUCTURE.imagePath, 'The path of an image in the archive, for example images/ab12.png.'],
-  [STRUCTURE.imageData, 'The bytes of an image.'],
+  [STRUCTURE.imageData, 'The bytes of an image other than SVG, such as PNG or JPEG.'],
+  [
+    STRUCTURE.imageSvg,
+    'The source of an SVG image, as text that reads and compares as SVG code. Its UTF-8 ' +
+      'encoding gives back the bytes of the file.',
+  ],
   ['mdl:folderType', 'The type of a folder (FolderType); user folders have none.'],
   ['mdl:figure', 'The alternative figure of an ArchiMate diagram object (type in Archi).'],
   ['mdl:connectionStyle', 'The line style of a connection (type in Archi).'],
@@ -294,7 +300,17 @@ function renderShapes(metamodel) {
     add(targetPosition.domain, targetPosition, true);
   }
   add(STRUCTURE.imageClass, { ...predicateOf(STRUCTURE.imagePath), domain: undefined }, true);
-  add(STRUCTURE.imageClass, predicateOf(STRUCTURE.imageData), true);
+  add(STRUCTURE.imageClass, predicateOf(STRUCTURE.imageData), false);
+  add(STRUCTURE.imageClass, predicateOf(STRUCTURE.imageSvg), false);
+  // An image has its bytes or its SVG source, not both (ADR-0007, decision K).
+  const imageForms = [STRUCTURE.imageData, STRUCTURE.imageSvg].map((term) => ({
+    shape: `shape:Image-with${localName(term).slice('image'.length)}`,
+    predicate: predicateOf(term),
+  }));
+  /** @type {Map<string, [string, string | string[]][]>} */
+  const nodeConstraints = new Map([
+    [STRUCTURE.imageClass, [['sh:xone', `( ${imageForms.map(({ shape }) => shape).join(' ')} )`]]],
+  ]);
 
   for (const [classTerm, properties] of byClass) {
     const shapeName = `shape:${localName(classTerm)}`;
@@ -307,10 +323,24 @@ function renderShapes(metamodel) {
         ['a', 'sh:NodeShape'],
         ['sh:targetClass', classTerm],
         ['sh:property', names],
+        ...(nodeConstraints.get(classTerm) ?? []),
       ]),
       ...properties.map(({ predicate, required }, index) =>
         propertyShape(/** @type {string} */ (names[index]), predicate, { required }),
       ),
+    );
+  }
+  for (const { shape, predicate } of imageForms) {
+    parts.push(
+      statement(shape, [
+        ['a', 'sh:NodeShape'],
+        ['sh:property', `${shape}-present`],
+      ]),
+      statement(`${shape}-present`, [
+        ['a', 'sh:PropertyShape'],
+        ['sh:path', predicate.term],
+        ['sh:minCount', '1'],
+      ]),
     );
   }
 

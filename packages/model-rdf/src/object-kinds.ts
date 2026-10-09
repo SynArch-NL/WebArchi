@@ -34,6 +34,7 @@ function buildKinds(): ReadonlyMap<string, ObjectKind> {
   add(RDF_TERMS.targetPosition, { termType: 'literal', datatype: XSD_INT });
   add(RDF_TERMS.imagePath, { termType: 'literal', datatype: XSD_STRING });
   add(RDF_TERMS.imageData, { termType: 'literal', datatype: XSD_HEX_BINARY });
+  add(RDF_TERMS.imageSvg, { termType: 'literal', datatype: XSD_STRING });
   for (const mapping of Object.values(RDF_FEATURES)) {
     if (mapping.kind === 'literal') {
       add(mapping.predicate, { termType: 'literal', datatype: mapping.datatype });

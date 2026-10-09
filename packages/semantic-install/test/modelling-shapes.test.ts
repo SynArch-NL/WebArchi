@@ -128,20 +128,28 @@ describe('shapes of the tool structure', () => {
     expect(violations).toHaveLength(7);
   });
 
-  it('require the path and the bytes of an image', async () => {
+  it('require the path of an image, and either its bytes or its SVG source', async () => {
     const violations = await violationsOf(`
       <${M}/image/images%2Fempty.png> a mdl:Image ; mdl:model models:m1 ;
           mdl:imagePath "images/empty.png" .
+      <${M}/image/images%2Fboth.svg> a mdl:Image ; mdl:model models:m1 ;
+          mdl:imagePath "images/both.svg" ; mdl:imageData "00"^^xsd:hexBinary ;
+          mdl:imageSvg "<svg/>" .
       <${M}/image/images%2Ftext.png> a mdl:Image ; mdl:model models:m1 ;
           mdl:imagePath "images/text.png" ; mdl:imageData "89504E47" .
+      <${M}/image/images%2Fnameless.svg> a mdl:Image ; mdl:model models:m1 ;
+          mdl:imageSvg "<svg/>", "<svg></svg>" .
     `);
     expect(violations).toEqual(
       expect.arrayContaining([
-        violation('m:image/images%2Fempty.png', 'MinCount', 'shape:Image-imageData'),
+        violation('m:image/images%2Fempty.png', 'Xone', 'shape:Image'),
+        violation('m:image/images%2Fboth.svg', 'Xone', 'shape:Image'),
         violation('m:image/images%2Ftext.png', 'Datatype', 'shape:Image-imageData'),
+        violation('m:image/images%2Fnameless.svg', 'MinCount', 'shape:Image-imagePath'),
+        violation('m:image/images%2Fnameless.svg', 'MaxCount', 'shape:Image-imageSvg'),
       ]),
     );
-    expect(violations).toHaveLength(2);
+    expect(violations).toHaveLength(5);
   });
 
   it('allow at most one name and one documentation per tool resource, as literals', async () => {

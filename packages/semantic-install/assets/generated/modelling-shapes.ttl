@@ -203,7 +203,8 @@ shape:DiagramModelArchimateConnection-archimateRelationship
 shape:Image
     a sh:NodeShape ;
     sh:targetClass mdl:Image ;
-    sh:property shape:Image-imagePath, shape:Image-imageData .
+    sh:property shape:Image-imagePath, shape:Image-imageData, shape:Image-imageSvg ;
+    sh:xone ( shape:Image-withData shape:Image-withSvg ) .
 
 shape:Image-imagePath
     a sh:PropertyShape ;
@@ -215,9 +216,32 @@ shape:Image-imagePath
 shape:Image-imageData
     a sh:PropertyShape ;
     sh:path mdl:imageData ;
-    sh:minCount 1 ;
     sh:maxCount 1 ;
     sh:datatype xsd:hexBinary .
+
+shape:Image-imageSvg
+    a sh:PropertyShape ;
+    sh:path mdl:imageSvg ;
+    sh:maxCount 1 ;
+    sh:nodeKind sh:Literal .
+
+shape:Image-withData
+    a sh:NodeShape ;
+    sh:property shape:Image-withData-present .
+
+shape:Image-withData-present
+    a sh:PropertyShape ;
+    sh:path mdl:imageData ;
+    sh:minCount 1 .
+
+shape:Image-withSvg
+    a sh:NodeShape ;
+    sh:property shape:Image-withSvg-present .
+
+shape:Image-withSvg-present
+    a sh:PropertyShape ;
+    sh:path mdl:imageSvg ;
+    sh:minCount 1 .
 
 # The values of the other features, checked on the resources that store them.
 

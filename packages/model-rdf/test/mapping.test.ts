@@ -204,6 +204,38 @@ describe('what is stored', () => {
     expect(errorCode(() => store(smallModel(), large))).toBe('ImageTooLarge');
   });
 
+  it('stores an SVG image as its source, and every other image as its bytes', () => {
+    const encode = (text: string) => new TextEncoder().encode(text);
+    const svg = encode("<svg xmlns='http://www.w3.org/2000/svg'><title>Coffee ☕ 𝄞</title></svg>");
+    const withByteOrderMark = new Uint8Array([0xef, 0xbb, 0xbf, ...encode('<svg/>')]);
+    const notUtf8 = new Uint8Array([...encode('<svg>'), 0xff, ...encode('</svg>')]);
+    const withNul = encode('<svg>\u0000</svg>');
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+    const images = new Map([
+      ['images/a.svg', svg],
+      ['images/b.SVG', withByteOrderMark],
+      ['images/c.svg', notUtf8],
+      ['images/d.svg', withNul],
+      ['images/e.png', png],
+    ]);
+    const triples = store(smallModel(), images);
+    const svgOf = (path: string) =>
+      objectsOf(triples, `${M}/image/${encodeIriSegment(path)}`, `${MDL}imageSvg`);
+    const dataOf = (path: string) =>
+      objectsOf(triples, `${M}/image/${encodeIriSegment(path)}`, `${MDL}imageData`);
+    expect(svgOf('images/a.svg')).toEqual([new TextDecoder().decode(svg)]);
+    expect(svgOf('images/b.SVG')).toHaveLength(1);
+    expect(dataOf('images/b.SVG')).toEqual([]);
+    for (const path of ['images/c.svg', 'images/d.svg', 'images/e.png']) {
+      expect(svgOf(path), path).toEqual([]);
+      expect(dataOf(path), path).toHaveLength(1);
+    }
+    const read = triplesToModel(triples, M).images;
+    for (const [path, bytes] of images) {
+      expect(Buffer.compare(read.get(path) ?? new Uint8Array(), bytes), path).toBe(0);
+    }
+  });
+
   it('gives every diagram object bounds when it is read back, even without stored bounds', () => {
     const withoutBounds = mapDiagramObjects(smallModel(), (object) => {
       const { bounds, ...rest } = object;

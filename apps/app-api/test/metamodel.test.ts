@@ -242,7 +242,7 @@ describe('GET /api/metamodel without a loaded metamodel', () => {
       ...working,
       subjectGraphsOfType: (type) =>
         failing
-          ? Promise.reject(new HealthyDataError('HealthyData answered HTTP 500', 500))
+          ? Promise.reject(new HealthyDataError('HealthyData answered HTTP 500', { status: 500 }))
           : working.subjectGraphsOfType(type),
     };
     const loader = useHealthyData(healthyData);

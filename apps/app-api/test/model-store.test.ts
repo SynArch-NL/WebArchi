@@ -161,23 +161,30 @@ describe('the reasons why a model is not stored', () => {
   });
 
   it.each([
-    [new HealthyDataError('too large', 413), 'RequestTooLarge'],
+    [new HealthyDataError('too large', { status: 413 }), 'RequestTooLarge'],
     [
-      new HealthyDataError('refused', 400, 'SHACL validation failed', [
-        {
-          code: 'MinCountViolation',
-          sourceShape: 'https://synarch.nl/ns/shapes#Identifier-archiId',
-        },
-      ]),
+      new HealthyDataError('refused', {
+        status: 400,
+        detail: 'SHACL validation failed',
+        violations: [
+          {
+            code: 'MinCountViolation',
+            sourceShape: 'https://synarch.nl/ns/shapes#Identifier-archiId',
+          },
+        ],
+      }),
       'ValidationFailed',
     ],
-    [new HealthyDataError('full', 503, 'SHACL dataset triple limit exceeded'), 'DatasetFull'],
+    [new HealthyDataError('full', { status: 503, code: 'ValidationResourceLimit' }), 'DatasetFull'],
+    [new HealthyDataError('slow', { status: 503, code: 'ValidationTimeout' }), 'ValidationTimeout'],
     [
-      new HealthyDataError('slow', 503, 'SHACL validation time limit exceeded'),
-      'ValidationTimeout',
+      new HealthyDataError('worker', { status: 503, code: 'ValidationEngineFailure' }),
+      'StorageUnavailable',
     ],
-    [new HealthyDataError('worker', 503, 'Validation worker exited: 1'), 'StorageUnavailable'],
-    [new HealthyDataError('bad input', 400, 'object.value must be a string'), 'StorageUnavailable'],
+    [
+      new HealthyDataError('bad input', { status: 400, detail: 'object.value must be a string' }),
+      'StorageUnavailable',
+    ],
     [new HealthyDataError('HealthyData triples/batch: timeout'), 'StorageUnavailable'],
   ] as const)('maps %s to %s', async (error, code) => {
     const store = createModelStore(failingClient(error), OPTIONS);
@@ -190,7 +197,13 @@ describe('the reasons why a model is not stored', () => {
       sourceShape: 'https://synarch.nl/ns/shapes#Identifier-archiId',
     };
     const store = createModelStore(
-      failingClient(new HealthyDataError('refused', 400, 'SHACL validation failed', [violation])),
+      failingClient(
+        new HealthyDataError('refused', {
+          status: 400,
+          detail: 'SHACL validation failed',
+          violations: [violation],
+        }),
+      ),
       OPTIONS,
     );
     await expect(store.write(triples)).rejects.toMatchObject({ violations: [violation] });
