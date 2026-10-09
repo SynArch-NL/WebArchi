@@ -13,11 +13,13 @@
     "@fastify/swagger": "^9.0.0",
     "@fastify/type-provider-typebox": "^6.0.0",
     "@webarchi/core": "workspace:*",
+    "@webarchi/model-rdf": "workspace:*",
     "fastify": "^5.0.0",
     "typebox": "^1.0.13"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
+    "@webarchi/archimate-io": "workspace:*",
     "@webarchi/semantic-install": "workspace:*",
     "typescript": "~6.0.2",
     "vitest": "^5.0.0"

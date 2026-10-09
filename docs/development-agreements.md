@@ -51,7 +51,7 @@ Additional rules:
 
 | Need | HealthyData route | Agreement |
 | --- | --- | --- |
-| Installation and import (bulk) | `POST /triples/batch` | `all-or-nothing`, `includeItems: false` for large imports, chunking within `HTTP_BODY_LIMIT_BYTES` (8 MiB by default) |
+| Installation and import (bulk) | `POST /triples/batch` | `all-or-nothing`, `includeItems: false` for large imports. The installation writes in chunks within `HTTP_BODY_LIMIT_BYTES` (8 MiB by default). A model import is one request; the WebArchi stacks raise the limit to 64 MiB for that ([ADR-0007](adr/0007-rdf-mapping-of-models.md)). |
 | Changing and deleting | `POST /triples/transaction` | first `dryRun: true`, then commit with the returned `expectedStateHash`; the app-api translates a 409 (stale hash or missing triple ID) into a conflict message ("the model has been changed in the meantime") |
 | Read models | `POST /triples/subjects/search`, `GET /triples/subjects/:id`, `GET /triples` | pattern searches with cursor pagination (at most 100 per page) |
 | Installation check | `GET /validation/capabilities` | profile `SHACL Core 1.0` is required; otherwise the installation is refused |
@@ -67,7 +67,8 @@ Additional rules:
 | RDF has no order | Order is recorded explicitly: properties (ordered, possibly with duplicate keys), folder contents, z-order in diagrams, bendpoints. |
 | No named graphs (`Triples` only has subject/predicate/object) | Models are separated through the IRI namespace plus an explicit model relation per resource. |
 | SHACL validates the entire final graph on every write; by default 30 s per mutation and `SHACL_MAX_DATA_TRIPLES=250000` | The editor makes many small writes and large models get large. So we measure the cost early (§12-A, §13). |
-| Request bodies are limited to 8 MiB by default, and `xsd:hexBinary` doubles the size | Images (`DiagramModelImage`, profile images) are stored as `xsd:hexBinary` resources, at most 2 MiB each (§12-K, [ADR-0007](adr/0007-rdf-mapping-of-models.md)). |
+| Request bodies are limited to 8 MiB by default, and `xsd:hexBinary` doubles the size | Images (`DiagramModelImage`, profile images) are stored as `xsd:hexBinary` resources, at most 2 MiB each (§12-K, [ADR-0007](adr/0007-rdf-mapping-of-models.md)). The WebArchi stacks raise the limit to 64 MiB, so that one model is one write. |
+| Every value table has a `UNIQUE ("value")` btree index (HealthyData `main` `e4bbfa1`) | A text or binary value whose stored size is above about 2.7 KB is refused with HTTP 500. That blocks images and long documentation until HealthyData changes (`docs/todo.md`). |
 | SQL writes outside the API bypass validation and the transaction lock | Forbidden, also in tests: test data goes through the app-api or the HealthyData API. |
 
 As an indication: the Archisurance example model contains 313 concepts (including relationships), 17 views, 249 diagram objects, and 199 diagram connections. That is an estimated few thousand triples. Production models can be tens of times larger.

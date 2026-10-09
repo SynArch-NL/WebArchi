@@ -20,7 +20,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | 2 | ADR-0007: the RDF mapping of models: IRIs with model scope per kind (model, folder, concept, profile, view, diagram component, and the objects without an Archi ID: bounds, bendpoints, properties, features, metadata entries), which predicates (`am:` for concepts, a generated `mdl:` vocabulary for the tool structure, derived from `METAMODEL_CLASSES`), explicit order, defaults left out, delegated features not stored, provenance, images (decision K), and an estimate of the triples per model | done | `commit-summary-iteration04-mapping-adr.md` |
 | 3 | Generator and assets: the `mdl:` vocabulary of the tool structure and the SHACL shapes of model data, generated; the installer installs them; tests validate mapped models with `shacl-engine` as HealthyData does | done | `commit-summary-iteration04-mapping-assets.md` |
 | 4 | New isomorphic package `packages/model-rdf`: `modelToTriples` and `triplesToModel`, no HealthyData; round trips of all reference models, the kitchen sink, generated models (fast-check), and the large model with `compareModels`; triple counts per model | done | `commit-summary-iteration04-model-rdf.md` (and the fix `commit-summary-iteration04-string-shapes.md`) |
-| 5 | App-api storage layer: HealthyData client for atomic writes (`POST /triples/transaction` with the mutation token in the app-api configuration only, or `POST /triples/batch` all-or-nothing) and for reading all subjects of one model; the request body limit of the WebArchi stacks raised so that one model is one atomic write; a capacity check against the triple limit before writing | todo | |
+| 5 | App-api storage layer: HealthyData client for atomic writes (`POST /triples/transaction` with the mutation token in the app-api configuration only, or `POST /triples/batch` all-or-nothing) and for reading all subjects of one model; the request body limit of the WebArchi stacks raised so that one model is one atomic write; a capacity check against the triple limit before writing | done | `commit-summary-iteration04-storage-layer.md` |
 | 6 | `POST /api/models/import`: load (`loadArchimateFile`), refuse a file with model-checker problems, map, write atomically with provenance (`prov:wasAttributedTo`, `prov:generatedAtTime`); the result holds the model ID, the counts, the warnings, and the check report; reason codes for an invalid file, a model above the capacity, and HealthyData's validation errors | todo | |
 | 7 | `GET /api/models` and `GET /api/models/:id/export`: read a model back from OneDB and write it as `.archimate`; GET routes stay free of side effects | todo | |
 | 8 | Smoke test on `webarchi-smoke`: import, export, and round trip of Archisurance and the kitchen sink, canonically equal | todo | |
@@ -31,19 +31,22 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 
 ## Waiting for the user
 
-Nothing at the moment.
+- **Approval for a change in HealthyData**, found in workset 5 (`commit-summary-iteration04-storage-layer.md`):
+  - Every OneDB value table has a `UNIQUE ("value")` btree index. PostgreSQL limits an index entry to 2,704 bytes, so a text or binary value whose stored size is above about 2.7 KB is refused with HTTP 500 ("Database query failed").
+  - This blocks images (the kitchen sink has one of 21 KB, `model_zipped` two of 26 KB and 6.5 KB) and long documentation. It applies to every consumer of HealthyData.
+  - Proposed generic fix: keep values unique through a SHA-256 hash of the value (a generated column with a unique index) instead of the value itself, with a migration in the idempotent OneDB schema.
+  - Smaller, at the same time: HealthyData's error payload drops the `code` of a 503 (`ValidationResourceLimit`, `ValidationTimeout`), so the app-api has to recognise them by their message.
 
 ## Next step
 
-Workset 5: the app-api storage layer, generic towards HealthyData.
+Workset 6: `POST /api/models/import`.
 
-- Convert the triples of `@webarchi/model-rdf` to HealthyData's triple input (datatype tokens such as `xsd:int`) and back.
-- Write one model atomically: choose between `POST /triples/transaction` (mutation token in the app-api configuration only) and `POST /triples/batch` all-or-nothing, after checking what each route validates and returns.
-- Read all subjects of one model (`mdl:model` set to the model IRI) plus the model resource, paged, without metadata.
-- Check before writing that the model fits: the triple limit from `GET /validation/capabilities` against the triples already stored, and the request body limit.
-- Raise `HTTP_BODY_LIMIT_BYTES` in the WebArchi stacks (Archisurance is about 1.5 MB as JSON; a model near the triple limit about 50 MB).
-- Check that an empty string survives HealthyData's typed storage unchanged (ADR-0007).
-- Test against a fake HealthyData, and against the smoke stack once the import route of workset 6 exists.
+- Load the file (`loadArchimateFile`) and refuse a file with model-checker problems.
+- Map with a new random model ID, add the provenance (`prov:wasAttributedTo`, `prov:generatedAtTime`, `dcterms:source`), and write through the model store of workset 5. The store is not wired into the app yet; this workset does that, with the base IRI as configuration.
+- The result holds the model ID, the counts, the warnings, and the check report.
+- Reason codes for an invalid file, a model above the capacity, HealthyData's validation errors, and the other codes of `ModelStoreError`.
+- Until HealthyData stores large values, models with images or long texts are refused with a clear reason instead of an HTTP 500.
+
 
 ## Decisions taken
 

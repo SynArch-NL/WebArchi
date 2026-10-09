@@ -61,8 +61,13 @@ Every resource has `mdl:model` (except the model) and, when it has an Archi ID, 
 
 **Writing and reading.**
 
-- An import is one atomic write. The app-api checks before writing that the model fits within the triple limit and the request body limit, and the WebArchi stacks raise that body limit (workset 5).
-- Reading a model takes all subjects with `mdl:model` set to the model IRI, plus the model resource itself.
+- An import is one atomic write: `POST /triples/batch` in `all-or-nothing` mode. HealthyData validates the resulting dataset once and commits every triple or none, without the mutation token. `POST /triples/transaction` (a dry run and a commit, so two validations, and the token) stays for changes that delete triples.
+- Before writing, the app-api (`apps/app-api/src/models/model-store.ts`) checks:
+  - that the model alone fits within the triple limit of `GET /validation/capabilities`. HealthyData has no count of the stored triples, so a dataset that other models have filled is reported by HealthyData's own refusal (HTTP 503, mapped to `DatasetFull`).
+  - that the request fits within the body limit. The WebArchi stacks raise that limit to HealthyData's maximum of 64 MiB (`HTTP_BODY_LIMIT_BYTES`, and `HEALTHYDATA_BODY_LIMIT_BYTES` for the app-api). Archisurance is about 1.5 MB as a request; a model near the triple limit about 50 MB.
+- Reading a model takes all subjects with `mdl:model` set to the model IRI, plus the model resource itself, without RDF metadata, which HealthyData returns faster. The kind of each object (IRI, or literal of which datatype) follows from its predicate in the mapping (`objectKindOf` of `packages/model-rdf`). Without metadata, HealthyData returns IRIs and text from the same table.
+- Measured on the smoke stack (HealthyData `main` `e4bbfa1`), Archisurance is written in 1.9 s, read back in 0.13–0.22 s, and canonically equal. An empty string is stored and returned unchanged.
+- HealthyData `main` `e4bbfa1` refuses a value whose stored size is above about 2.7 KB, with HTTP 500. Every OneDB value table has a `UNIQUE ("value")` constraint, and PostgreSQL limits a btree index entry to 2,704 bytes. Text that compresses well gets further, but 100,000 characters of prose fail as well. This blocks images (the kitchen sink has one of 21 KB) and long documentation; see `docs/todo.md`.
 - `packages/model-rdf` holds both directions (`modelToTriples` and `triplesToModel`), without HealthyData. Reading back:
   - fills in the defaults, sets the model version that Archi writes, and orders lists by `mdl:position`;
   - rebuilds `targetConnections` from the connection targets and `mdl:targetPosition`;

@@ -7,6 +7,10 @@ export interface AppConfig {
   readonly logLevel: LogLevel;
   readonly healthyDataBaseUrl: URL;
   readonly healthyDataTimeoutMs: number;
+  /** Time allowed for writing a model, including HealthyData's SHACL validation of the dataset. */
+  readonly healthyDataWriteTimeoutMs: number;
+  /** The request body limit of HealthyData (its `HTTP_BODY_LIMIT_BYTES`). */
+  readonly healthyDataBodyLimitBytes: number;
   /** Git revision of this WebArchi build, reported by the health endpoint. */
   readonly revision: string;
 }
@@ -27,6 +31,9 @@ const DEFAULTS = {
   logLevel: 'info',
   healthyDataBaseUrl: 'http://localhost:3011',
   healthyDataTimeoutMs: 5000,
+  healthyDataWriteTimeoutMs: 120_000,
+  /** HealthyData's default; the WebArchi stacks raise both to 64 MiB. */
+  healthyDataBodyLimitBytes: 8 * 1024 * 1024,
   revision: 'dev',
 } as const;
 
@@ -49,6 +56,20 @@ export function loadConfig(env: Environment = process.env): AppConfig {
       DEFAULTS.healthyDataTimeoutMs,
       100,
       120_000,
+    ),
+    healthyDataWriteTimeoutMs: parseInteger(
+      'HEALTHYDATA_WRITE_TIMEOUT_MS',
+      env.HEALTHYDATA_WRITE_TIMEOUT_MS,
+      DEFAULTS.healthyDataWriteTimeoutMs,
+      1000,
+      600_000,
+    ),
+    healthyDataBodyLimitBytes: parseInteger(
+      'HEALTHYDATA_BODY_LIMIT_BYTES',
+      env.HEALTHYDATA_BODY_LIMIT_BYTES,
+      DEFAULTS.healthyDataBodyLimitBytes,
+      1024,
+      64 * 1024 * 1024,
     ),
     revision: nonEmpty(env.WEBARCHI_REVISION) ?? DEFAULTS.revision,
   };

@@ -63,6 +63,8 @@ services:
       HOST: 0.0.0.0
       PORT: 3000
       TRIPLE_MUTATION_TOKEN: webarchi-smoke-mutation-token-not-secret
+      # The largest request body HealthyData allows, so that one model is one write (ADR-0007).
+      HTTP_BODY_LIMIT_BYTES: 67108864
     ports:
       - '127.0.0.1:3011:3000'
     healthcheck:
@@ -106,6 +108,7 @@ services:
       WEBARCHI_APP_API_HOST: 0.0.0.0
       WEBARCHI_APP_API_PORT: 3200
       HEALTHYDATA_API_BASE_URL: http://healthydata-api:3000
+      HEALTHYDATA_BODY_LIMIT_BYTES: 67108864
       WEBARCHI_REVISION: ${WEBARCHI_REVISION:-unknown}
     ports:
       - '127.0.0.1:3201:3200'

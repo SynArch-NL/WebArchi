@@ -1,0 +1,198 @@
+// The storage of models (ADR-0007): a model written and read back through the client is the same
+// model, and every failure of HealthyData gets a reason code.
+
+import { readFileSync } from 'node:fs';
+
+import { imagePathsOf, loadArchimateFile } from '@webarchi/archimate-io';
+import { ARCHI_MODEL_VERSION, compareModels } from '@webarchi/core';
+import {
+  literal,
+  modelIri,
+  modelToTriples,
+  triplesToModel,
+  type RdfTriple,
+} from '@webarchi/model-rdf';
+import { describe, expect, it } from 'vitest';
+
+import {
+  HealthyDataError,
+  type HealthyDataClient,
+  type TripleInput,
+} from '../src/healthydata/client.ts';
+import {
+  ModelStoreError,
+  createModelStore,
+  toTripleInput,
+  type ModelStoreErrorCode,
+} from '../src/models/model-store.ts';
+import { FAKE_CAPABILITIES, fakeHealthyData } from './fake-healthydata.ts';
+
+const BASE = 'https://synarch.nl/id/';
+const OPTIONS = { writeTimeoutMs: 1000, maxBodyBytes: 64 * 1024 * 1024 };
+const PROV_GENERATED = 'http://www.w3.org/ns/prov#generatedAtTime';
+const XSD_DATE_TIME = 'http://www.w3.org/2001/XMLSchema#dateTime';
+
+const MODELS: readonly (readonly [string, URL])[] = [
+  [
+    'Archisurance',
+    new URL(
+      '../../../archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
+      import.meta.url,
+    ),
+  ],
+  [
+    'kitchen sink',
+    new URL(
+      '../../../packages/archimate-io/test/fixtures/kitchen-sink/kitchen-sink.saved.archimate',
+      import.meta.url,
+    ),
+  ],
+];
+
+function load(url: URL) {
+  const file = loadArchimateFile(new Uint8Array(readFileSync(url)));
+  const images = new Map(
+    imagePathsOf(file.model).flatMap((path) => {
+      const bytes = file.images.get(path);
+      return bytes === undefined ? [] : [[path, bytes] as const];
+    }),
+  );
+  return { model: file.model, images };
+}
+
+async function codeOf(run: () => Promise<unknown>): Promise<ModelStoreErrorCode | undefined> {
+  try {
+    await run();
+  } catch (error: unknown) {
+    if (error instanceof ModelStoreError) {
+      return error.code;
+    }
+    throw error;
+  }
+  return undefined;
+}
+
+/** A client whose writes fail with the given error. */
+function failingClient(error: Error): HealthyDataClient {
+  return { ...fakeHealthyData(), insertAll: () => Promise.reject(error) };
+}
+
+describe('the model store', () => {
+  it.each(MODELS)('writes %s and reads it back as the same model', async (_, url) => {
+    const { model, images } = load(url);
+    const iri = modelIri(BASE, 'm1');
+    const triples = modelToTriples(model, { baseIri: BASE, modelId: 'm1', images });
+    const healthyData = fakeHealthyData();
+    const store = createModelStore(healthyData, OPTIONS);
+
+    await store.write(triples);
+    expect(healthyData.stored()).toHaveLength(triples.length);
+    const read = await store.read(iri);
+    expect(read).toHaveLength(triples.length);
+    const stored = triplesToModel(read, iri);
+    expect(compareModels({ ...model, version: ARCHI_MODEL_VERSION }, stored.model)).toEqual([]);
+    expect([...stored.images.keys()]).toEqual([...images.keys()].sort());
+  });
+
+  it('reads only the predicates of the mapping, unless told how to read others', async () => {
+    const iri = modelIri(BASE, 'm1');
+    const healthyData = fakeHealthyData();
+    const store = createModelStore(healthyData, OPTIONS);
+    await store.write([
+      {
+        subject: iri,
+        predicate: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type',
+        object: { termType: 'iri', value: 'https://synarch.nl/ns/modelling#Model' },
+      },
+      {
+        subject: iri,
+        predicate: PROV_GENERATED,
+        object: literal('2026-10-09T10:00:00Z', XSD_DATE_TIME),
+      },
+    ]);
+    expect((await store.read(iri)).map((triple) => triple.predicate)).toEqual([
+      'http://www.w3.org/1999/02/22-rdf-syntax-ns#type',
+    ]);
+    const withProvenance = await store.read(iri, (predicate, raw) =>
+      predicate === PROV_GENERATED ? literal(raw, XSD_DATE_TIME) : undefined,
+    );
+    expect(withProvenance.map((triple) => triple.predicate)).toContain(PROV_GENERATED);
+    expect(await store.read(modelIri(BASE, 'unknown'))).toEqual([]);
+  });
+
+  it('writes XML Schema datatypes as tokens, other datatypes as IRIs', () => {
+    const triple = (object: RdfTriple['object']): TripleInput =>
+      toTripleInput({
+        subject: 'https://example.org/s',
+        predicate: 'https://example.org/p',
+        object,
+      });
+    expect(triple(literal('1', 'http://www.w3.org/2001/XMLSchema#int')).object).toEqual({
+      termType: 'literal',
+      value: '1',
+      datatype: 'xsd:int',
+    });
+    expect(triple(literal('x', 'https://example.org/datatype')).object).toEqual({
+      termType: 'literal',
+      value: 'x',
+      datatype: '<https://example.org/datatype>',
+    });
+    expect(triple({ termType: 'iri', value: 'https://example.org/o' }).object).toEqual({
+      termType: 'iri',
+      value: 'https://example.org/o',
+    });
+  });
+});
+
+describe('the reasons why a model is not stored', () => {
+  const triples: RdfTriple[] = [
+    {
+      subject: modelIri(BASE, 'm1'),
+      predicate: 'https://synarch.nl/ns/modelling#archiId',
+      object: literal('m1', 'http://www.w3.org/2001/XMLSchema#string'),
+    },
+  ];
+
+  it('refuses a model with more triples than the dataset may hold, without writing', async () => {
+    const healthyData = fakeHealthyData([], undefined, { ...FAKE_CAPABILITIES, maxDataTriples: 0 });
+    const store = createModelStore(healthyData, OPTIONS);
+    expect(await codeOf(() => store.write(triples))).toBe('ModelAboveCapacity');
+    expect(healthyData.stored()).toEqual([]);
+  });
+
+  it.each([
+    [new HealthyDataError('too large', 413), 'RequestTooLarge'],
+    [
+      new HealthyDataError('refused', 400, 'SHACL validation failed', [
+        {
+          code: 'MinCountViolation',
+          sourceShape: 'https://synarch.nl/ns/shapes#Identifier-archiId',
+        },
+      ]),
+      'ValidationFailed',
+    ],
+    [new HealthyDataError('full', 503, 'SHACL dataset triple limit exceeded'), 'DatasetFull'],
+    [
+      new HealthyDataError('slow', 503, 'SHACL validation time limit exceeded'),
+      'ValidationTimeout',
+    ],
+    [new HealthyDataError('worker', 503, 'Validation worker exited: 1'), 'StorageUnavailable'],
+    [new HealthyDataError('bad input', 400, 'object.value must be a string'), 'StorageUnavailable'],
+    [new HealthyDataError('HealthyData triples/batch: timeout'), 'StorageUnavailable'],
+  ] as const)('maps %s to %s', async (error, code) => {
+    const store = createModelStore(failingClient(error), OPTIONS);
+    expect(await codeOf(() => store.write(triples))).toBe(code);
+  });
+
+  it('keeps the SHACL violations of a refused model', async () => {
+    const violation = {
+      code: 'MinCountViolation',
+      sourceShape: 'https://synarch.nl/ns/shapes#Identifier-archiId',
+    };
+    const store = createModelStore(
+      failingClient(new HealthyDataError('refused', 400, 'SHACL validation failed', [violation])),
+      OPTIONS,
+    );
+    await expect(store.write(triples)).rejects.toMatchObject({ violations: [violation] });
+  });
+});
