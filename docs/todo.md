@@ -27,21 +27,24 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | 8 | Smoke test on `webarchi-smoke`: import, export, and round trip of Archisurance and the kitchen sink, canonically equal | done | `commit-summary-iteration04-model-smoke.md` |
 | 9 | Installation profile `demo`: Archisurance through the same mapping, under the fixed model ID `demo-archisurance`; idempotent, stale triples replaced together with stale assets; the smoke stack installs `demo` | done | `commit-summary-iteration04-demo-profile.md` |
 | 10 | Measurements on `webarchi-smoke`: triples per model (Archisurance, kitchen sink, large model), import duration, the duration of one small mutation through `/triples/transaction` at 0, 50k, 150k, and 250k triples, and the behaviour at the SHACL limit; HealthyData `main` `45f1402` taken over (pull request #21: batches above 21,845 triples) | done | `commit-summary-iteration04-measurements.md`, report `measurements/iteration04-storage.md` |
-| 11 | ADRs for decisions A (diagram storage), B (current state with provenance), and E (models per dataset) on the measurements, with concrete budgets in the development agreements §9 | todo | |
+| 11 | ADRs for decisions A (diagram storage), B (current state with provenance), and E (models per dataset) on the measurements, with concrete budgets in the development agreements §9 | done (ADRs proposed, for the user to accept) | `commit-summary-iteration04-storage-decisions.md` |
 | 12 | Iteration close: plan update, acceptance, full smoke suite, pull request with GitHub review | todo | |
 
 ## Waiting for the user
 
+- Whether to accept ADR-0008 (A: diagrams as triples), ADR-0009 (B: current state with provenance as the last change, no history in the dataset), and ADR-0010 (E: several models per dataset within 120,000 triples, revisited before the editing phase). They have the status `Proposed`. Default until then: the code keeps working as these ADRs describe, because it already does. Ask at the iteration close.
 - Whether the preview installs the profile `demo` (Archisurance as `demo-archisurance`). Default until then: the preview stays `empty`; the smoke stack installs `demo`. Ask at the iteration close.
 - Whether to start generic HealthyData improvements that the measurements call for ([measurements/iteration04-storage.md](measurements/iteration04-storage.md)): a configurable heap for the validation worker (now 512 MB, which limits a dataset to about 160,000 triples), one validation per commit instead of two, and incremental validation of the touched subjects (a small change now costs 2.4 s next to the profile and 24.8 s at 147,000 triples). Each needs the user's approval before any work in HealthyData. Default until then: no HealthyData work; the ADRs of workset 11 take the current behaviour as given. Ask at the iteration close.
 
 ## Next step
 
-Workset 11: ADRs for decisions A, B, and E on the measurements.
+Workset 12: the iteration close.
 
-- ADR-0008 (A, diagram storage), ADR-0009 (B, current state with provenance), and ADR-0010 (E, models per dataset), each with the options, the measurements of [measurements/iteration04-storage.md](measurements/iteration04-storage.md), and a recommendation. Status `Proposed`, for the user to accept at the iteration close.
-- Concrete budgets in development agreements §9: what is met now (reads, imports of Archisurance size) and what is not (an editor mutation below 1 s), with the HealthyData improvements that would close the gap.
-- Update development agreements §3 (practical capacity) and §12 (A, B, E), and the ADR index.
+- Update the development plan for iteration 4: what was delivered, what changed against the plan, and the follow-up work. That covers the capacity check against the budget of ADR-0010, the predicates of the last change (ADR-0009), and the HealthyData improvements.
+- Check the acceptance criteria of iteration 4 in the development plan.
+- Run the full smoke suite on a clean smoke stack with HealthyData at `main`, plus `pnpm check`.
+- Open the pull request from `iteration04` to `main`, review the complete diff, and post the review on GitHub ("Claude review", a comment review with inline comments). Fix real findings in a separate commit with `commit-summary-iteration04-review-fixes.md`.
+- Check in with the user. Topics: the merge, the proposed ADRs, the preview profile `demo`, and the HealthyData improvements.
 
 ## Decisions taken
 

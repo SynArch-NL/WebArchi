@@ -66,8 +66,9 @@ Additional rules:
 | A limited set of literal datatypes | The Archi attributes (strings, integers, booleans, colour codes) fit; this is confirmed per attribute in the data layer iteration. |
 | RDF has no order | Order is recorded explicitly: properties (ordered, possibly with duplicate keys), folder contents, z-order in diagrams, bendpoints. |
 | No named graphs (`Triples` only has subject/predicate/object) | Models are separated through the IRI namespace plus an explicit model relation per resource. |
-| SHACL validates the entire final graph on every write; by default 30 s per mutation and `SHACL_MAX_DATA_TRIPLES=250000` | The editor makes many small writes and large models get large. So we measure the cost early (§12-A, §13). |
+| SHACL validates the entire final graph on every write; by default 30 s per mutation and `SHACL_MAX_DATA_TRIPLES=250000` | Measured in iteration 4 ([measurements/iteration04-storage.md](measurements/iteration04-storage.md)): the cost of every write grows with the whole dataset, and a small change costs three validations of it (the dry run, and two in the commit). A change takes 2.4 s next to the semantic assets and one model, and 24.8 s at 147,000 triples. The validation worker's heap of 512 MB limits a dataset in practice to about 160,000 triples. See the budgets in §9 and ADR-0008 to ADR-0010. |
 | Request bodies are limited to 8 MiB by default, and `xsd:hexBinary` doubles the size | Images (`DiagramModelImage`, profile images) are stored in OneDB, SVG images as text and other images as `xsd:hexBinary`, at most 2 MiB each (§12-K, [ADR-0007](adr/0007-rdf-mapping-of-models.md)). The WebArchi stacks raise the limit to 64 MiB, so that one model is one write. |
+| An SQL statement takes at most 65,535 parameters | Since HealthyData `main` `45f1402` (pull request #21), bulk writes and ID lookups pass their lists as array parameters, so the size of a batch is limited only by the request body and validation. Before that, a batch above 21,845 triples failed. |
 | Values are unique per value table | Since HealthyData `main` `993c2da` (pull request #20), variable-length values use a hash exclusion constraint, so long texts and images are stored. Before that, a btree index refused values above about 2.7 KB. |
 | SQL writes outside the API bypass validation and the transaction lock | Forbidden, also in tests: test data goes through the app-api or the HealthyData API. |
 
@@ -162,7 +163,7 @@ Specific to Archi:
 
 - Every user action is one app-api operation and one atomic HealthyData transaction. Example: "delete element from model" also deletes its relationships and view references.
 - Destructive actions first show their impact through a dry run. This matches the existing Archi behaviour ("element is used in views").
-- Every mutation records provenance with `prov:wasAttributedTo` and `prov:generatedAtTime`. Whether a full version history is kept as well is still open (§12-B).
+- Every mutation records who changed the model and when, as the model's last change, replaced in the same transaction. The validated dataset keeps no change log and no versions, because every stored triple makes every later write slower (proposed in [ADR-0009](adr/0009-current-state-with-provenance.md), §12-B).
 - Undo/redo runs through a client-side command stack. An undo is a new, inverse app-api operation, not a database rollback. A conflict (409) is shown to the user.
 - Relationships are resources of their own, not bare triples. ArchiMate relationships have an ID, name, documentation, and properties, can appear in views, and can themselves be the source or target of a relationship (for example an association to a relationship, or through a junction).
 - Errors are predictable, with a reason code (`code`):
@@ -206,10 +207,13 @@ Further:
   - code: typecheck, lint, and unit tests;
   - app-api, install, or storage: additionally the relevant smoke test;
   - visible UI: additionally a visual check on desktop.
-- **Initial performance budgets**, to be calibrated in iteration 4:
-  - a view of Archisurance size opens within 2 s;
-  - a single editor mutation takes less than 1 s;
-  - an API read request has a hard limit of 10 s;
+- **Performance budgets**, calibrated in iteration 4 on the measurements of [measurements/iteration04-storage.md](measurements/iteration04-storage.md) (HealthyData `main` `45f1402`, development machine):
+  - an API read request has a hard limit of 10 s. Measured: the export of a model of Archisurance size takes about 0.2 s at every dataset size, and of a model of 138,545 triples 4.1 s;
+  - reading a model of Archisurance size (the export, with its mapping back) takes at most 0.5 s at every dataset size up to the capacity budget;
+  - the import of a model of Archisurance size takes at most 5 s in a dataset of up to 50,000 triples. Measured: 2.1–2.4 s;
+  - a dataset holds at most 120,000 triples, semantic assets included, which leaves room below the measured memory limit of about 160,000 ([ADR-0010](adr/0010-models-per-dataset.md));
+  - a view of Archisurance size opens within 2 s (not yet measurable: there is no view read model yet);
+  - a single editor mutation takes less than 1 s. **Not met:** it takes 2.4 s next to the semantic assets and one model, because HealthyData validates the whole dataset three times per change. Meeting it requires HealthyData work (incremental validation, one validation per commit), which the user decides on. It is a precondition for the editing phase (milestone M2);
   - `archimate-io` imports the generated large model (10.4 MB, about 63,000 objects) within 5 s, writes it within 3 s, and checks it within 2 s (set in iteration 3, `docs/testing.md`);
   - `model-rdf` maps the large model to its 593,472 triples within 2 s and reads it back within 3 s (set in iteration 4, `docs/testing.md`).
 
@@ -295,11 +299,11 @@ When each decision is taken, and on what basis, is described in [development-pla
 
 | # | Decision | Options | Recommendation |
 | --- | --- | --- | --- |
-| A | Granularity of diagram storage | (1) everything as triples; (2) concept and view references as triples, and geometry/style as a compact literal per view or object | Decide based on a spike that measures Archisurance and a large model against the SHACL limit and the mutation duration. Prefer (1) as long as the budgets allow it. |
-| B | Current state or version history | (1) mutable current state through `/triples/transaction` plus a provenance log; (2) append-only versions per change | (1) for diagram geometry; for model content, explicit "model versions" or snapshots as a separate feature. |
+| A | Granularity of diagram storage | (1) everything as triples; (2) concept and view references as triples, and geometry/style as a compact literal per view or object | **Proposed (iteration 4):** (1), see [ADR-0008](adr/0008-diagram-storage.md). The cost lies in validating the whole dataset, not in the triples per diagram; awaiting the user's acceptance. |
+| B | Current state or version history | (1) mutable current state through `/triples/transaction` plus a provenance log; (2) append-only versions per change | **Proposed (iteration 4):** (1), with provenance as the last change instead of a log, and no history in the validated dataset; model versions as a separate feature. See [ADR-0009](adr/0009-current-state-with-provenance.md); awaiting the user's acceptance. |
 | C | Diagram engine | own SVG engine; JointJS core; maxGraph; React Flow; Eclipse GLSP/Sprotty | A spike: own SVG engine (preferred) against JointJS core. See [technology-choices.md](technology-choices.md) §3. |
 | D | Enforcing relationship rules | rules as data, enforced in the app-api; or as SHACL shapes | **Decided:** rules as data in OneDB, enforced in the app-api, see [ADR-0003](adr/0003-relationship-rules-as-data.md). |
-| E | Models per dataset | several models in one HealthyData dataset; or one instance per model | Several models per dataset, separated by IRI scope; revisit after the measurement for A. |
+| E | Models per dataset | several models in one HealthyData dataset; or one instance per model | **Proposed (iteration 4):** several models per dataset within a budget of 120,000 triples, revisited before the editing phase together with HealthyData's validation. See [ADR-0010](adr/0010-models-per-dataset.md); awaiting the user's acceptance. |
 | F | Product name | "WebArchi" contains the registered trademark "Archi" | Before publication, choose a name that does not suggest endorsement by Archi, or ask for permission. Internally, "WebArchi" is fine as a working name. |
 | G | UI language | English (like Archi) with i18n, or Dutch | English as the base with an i18n structure; Archi's `messages.properties` can serve as a source. |
 | H | Authentication and multiple users | single-user first, or RBAC right away | Single-user first with an actor ID for provenance; RBAC as a later slice. Optimistic concurrency from the start. |

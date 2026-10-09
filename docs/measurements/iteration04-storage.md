@@ -101,9 +101,9 @@ On the stored model of 138,545 triples (162,712 in the dataset):
 
 ## Consequences
 
-- **Decision A** (ADR-0008, workset 11): the granularity of diagram storage is not what limits the budgets. Geometry as a compact literal would save about 15% of the triples of Archisurance (the bounds and bendpoints), while every write keeps validating the whole dataset.
-- **Decision B** (ADR-0009, workset 11): a history in the same dataset would make every later write slower and fill the practical capacity. The dataset holds the current state.
-- **Decision E** (ADR-0010, workset 11): several models share the cost of every write and the capacity of one dataset. Within the current HealthyData, the cost of a write scales with everything in the dataset.
+- **Decision A** ([ADR-0008](../adr/0008-diagram-storage.md)): the granularity of diagram storage is not what limits the budgets. Geometry as a compact literal would save about 15% of the triples of Archisurance (the bounds and bendpoints), while every write keeps validating the whole dataset.
+- **Decision B** ([ADR-0009](../adr/0009-current-state-with-provenance.md)): a history in the same dataset would make every later write slower and fill the practical capacity. The dataset holds the current state.
+- **Decision E** ([ADR-0010](../adr/0010-models-per-dataset.md)): several models share the cost of every write and the capacity of one dataset. Within the current HealthyData, the cost of a write scales with everything in the dataset.
 - **Generic HealthyData improvements** that would change the picture, each to be agreed with the user before any work in HealthyData:
   - a heap for the validation worker that is configurable, or derived from `SHACL_MAX_DATA_TRIPLES`;
   - one validation per commit instead of two;

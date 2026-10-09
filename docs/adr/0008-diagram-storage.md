@@ -1,0 +1,51 @@
+# 0008. Diagram storage as triples
+
+- Status: Proposed
+- Date: 2026-10-09
+- Decides: development agreements §12-A, on the measurements of iteration 4 ([measurements/iteration04-storage.md](../measurements/iteration04-storage.md))
+- Builds on: [ADR-0007](0007-rdf-mapping-of-models.md)
+
+## Context
+
+[ADR-0007](0007-rdf-mapping-of-models.md) stores every part of a model as triples, including the diagrams:
+
+- every diagram object and connection is a resource;
+- its bounds are four literals;
+- every bendpoint is a resource of its own.
+
+Decision A asked whether that holds up, or whether geometry and style should become a compact literal per view or per object. The recommendation was to prefer everything as triples as long as the budgets allow it.
+
+Workset 10 measured on HealthyData `main` `45f1402`:
+
+- **Diagram components are more than half of every model:** 64 % of the 7,082 triples of Archisurance, and 53 % of a generated model.
+- **Of Archisurance:**
+  - the bounds (`x`, `y`, `width`, `height`) are 996 triples (14 %);
+  - the bendpoints are 296 triples (4 %);
+  - fill colour, font, text alignment, and figure are 234 triples (3 %).
+- **Every write validates the whole dataset**, and a small change costs three such validations: 2.4 s next to the profile and one model, and 24.8 s at 147,000 triples.
+- **The practical capacity is about 160,000 triples**, limited by the memory of HealthyData's validation worker.
+- **Reads scale with the model:** an export of Archisurance takes about 160 ms at every dataset size.
+
+## Options
+
+1. **Everything as triples** (ADR-0007, as built).
+2. **Concepts and view references as triples, geometry and style as a compact literal**, per view or per object.
+
+## Decision
+
+Option 1: diagrams stay triples, as ADR-0007 maps them.
+
+- **The granularity does not decide the budgets.** A move under option 1 deletes and inserts two to four literals of one resource. Under option 2 it replaces one literal. Both are one transaction, and HealthyData validates the whole dataset for either.
+- **Option 2 saves about 15 % of the triples of a model.** Bounds, bendpoints, and styles are 21 % of Archisurance, minus one literal per object and connection. That gives less than 20 % more capacity and slightly faster validation, not the factor of ten that an editor mutation below 1 s needs at a few models.
+- **Option 2 costs:**
+  - SHACL can no longer check the geometry and style values; the app-api would need a parser and its own checks for the literal;
+  - every change would read, change, and write the whole literal, so two edits of different attributes of one object would conflict;
+  - the mapping would get a second level, and the import, export, and round trips a second format;
+  - read models could no longer select single attributes.
+- **The cost is in validating the whole dataset.** The gap to the budgets is closed in HealthyData (incremental validation, one validation per commit, a larger worker heap), not by fewer triples per diagram.
+
+## Consequences
+
+- A diagram edit is a process action that changes the triples of the touched resources in one `POST /triples/transaction`. An editor sends a drag or resize as one operation when it ends, not per mouse move.
+- Option 2 is revisited only if HealthyData validates incrementally and the number of triples per write then turns out to dominate.
+- The triple counts of ADR-0007 stay the basis for capacity: a model of Archisurance size takes 7,082 triples, and the large model of iteration 3 does not fit in one dataset (593,472 triples).

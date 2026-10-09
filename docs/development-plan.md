@@ -552,7 +552,7 @@ At the start of an iteration, the contents are refined into worksets and recorde
 | D | Relationship rules as data plus enforcement in the app-api | **Decided** 2026-10-06 | [ADR-0003](adr/0003-relationship-rules-as-data.md) |
 | NS | RDF namespaces and base vocabulary | **Decided** 2026-10-07 | [ADR-0005](adr/0005-rdf-namespaces.md): own vocabularies under `https://synarch.nl/ns/`, aligned to `purl.org/archimate`; research in [research/archimate-ontologies.md](research/archimate-ontologies.md) |
 | R | Who makes the kitchen sink reference model in Archi desktop | **Decided** 2026-10-06 | Hybrid: written by the agent as an `.archimate` file, opened, checked, and saved again by the user in Archi 5.x desktop |
-| A, B, E | Diagram storage, state or history, models per dataset | End of iteration 4 | Measurements |
+| A, B, E | Diagram storage, state or history, models per dataset | **Proposed** at the end of iteration 4, for the user to accept; E is revisited before the editing phase (M2) | [Measurements](measurements/iteration04-storage.md); [ADR-0008](adr/0008-diagram-storage.md), [ADR-0009](adr/0009-current-state-with-provenance.md), [ADR-0010](adr/0010-models-per-dataset.md) |
 | C | Diagram engine | End of iteration 6 | Prototypes |
 | G | UI language | Start of iteration 7 | |
 | F | Product name | Before any publication outside the own organisation, at the latest M1 | |
