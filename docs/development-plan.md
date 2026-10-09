@@ -252,7 +252,7 @@ At the start of an iteration, the contents are refined into worksets and recorde
     - the routes `POST /api/models/import`, `GET /api/models`, and `GET /api/models/:id/export`;
     - the installation profile `demo` with Archisurance under a fixed model ID;
     - `pnpm measure:storage` with its report [measurements/iteration04-storage.md](measurements/iteration04-storage.md);
-    - [ADR-0008](adr/0008-diagram-storage.md), [ADR-0009](adr/0009-current-state-with-provenance.md), and [ADR-0010](adr/0010-models-per-dataset.md) for decisions A, B, and E, proposed.
+    - [ADR-0008](adr/0008-diagram-storage.md), [ADR-0009](adr/0009-current-state-with-provenance.md), and [ADR-0010](adr/0010-models-per-dataset.md) for decisions A, B, and E, accepted by the user at the iteration close.
   - **Acceptance:**
     - Every reference model that Archi's model checker accepts makes the round trip `.archimate` → OneDB → `.archimate` canonically equal. That is eleven models in the smoke suite on top of Archisurance, the demo model, and the kitchen sink, with images byte for byte. The edge cases fixture is refused with the checker report, as Archi would refuse to save it.
     - The export of the kitchen sink imports again and exports to the same bytes.
@@ -279,10 +279,12 @@ At the start of an iteration, the contents are refined into worksets and recorde
   - **Iteration 5 inherits:**
     - stored models that are read through `mdl:model` without metadata, cheaply at any dataset size;
     - the demo model `demo-archisurance` on the smoke stack;
-    - follow-up work:
-      - the app-api's capacity check against the budget of ADR-0010;
-      - the predicates of the last change (ADR-0009);
-      - the HealthyData improvements that the editing iterations need, from iteration 9 (incremental validation, one validation per commit, a configurable worker heap), each to be agreed with the user.
+    - follow-up work: the predicates of the last change (ADR-0009). The follow-up of iteration 4 (2026-10-09) delivered:
+      - the capacity check against the budget of ADR-0010;
+      - install variants per stack;
+      - in HealthyData, one validation per commit (#22) and incremental validation with its triple limit (#23, #24).
+
+      Since then, a small change takes below 0.1 s per step at every dataset size.
 
 #### Iteration 5: Read models and model library
 
@@ -591,7 +593,7 @@ At the start of an iteration, the contents are refined into worksets and recorde
 | D | Relationship rules as data plus enforcement in the app-api | **Decided** 2026-10-06 | [ADR-0003](adr/0003-relationship-rules-as-data.md) |
 | NS | RDF namespaces and base vocabulary | **Decided** 2026-10-07 | [ADR-0005](adr/0005-rdf-namespaces.md): own vocabularies under `https://synarch.nl/ns/`, aligned to `purl.org/archimate`; research in [research/archimate-ontologies.md](research/archimate-ontologies.md) |
 | R | Who makes the kitchen sink reference model in Archi desktop | **Decided** 2026-10-06 | Hybrid: written by the agent as an `.archimate` file, opened, checked, and saved again by the user in Archi 5.x desktop |
-| A, B, E | Diagram storage, state or history, models per dataset | **Proposed** at the end of iteration 4, for the user to accept; E is revisited before the editing iterations (from iteration 9) | [Measurements](measurements/iteration04-storage.md); [ADR-0008](adr/0008-diagram-storage.md), [ADR-0009](adr/0009-current-state-with-provenance.md), [ADR-0010](adr/0010-models-per-dataset.md) |
+| A, B, E | Diagram storage, state or history, models per dataset | **Decided** 2026-10-09 at the end of iteration 4; E is revisited before the editing iterations (from iteration 9) | [Measurements](measurements/iteration04-storage.md); [ADR-0008](adr/0008-diagram-storage.md), [ADR-0009](adr/0009-current-state-with-provenance.md), [ADR-0010](adr/0010-models-per-dataset.md) |
 | C | Diagram engine | End of iteration 6 | Prototypes |
 | G | UI language | Start of iteration 7 | |
 | F | Product name | Before any publication outside the own organisation, at the latest M1 | |

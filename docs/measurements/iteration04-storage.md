@@ -109,3 +109,78 @@ On the stored model of 138,545 triples (162,712 in the dataset):
   - one validation per commit instead of two;
   - validation of the subjects a write touches, instead of the whole graph (incremental validation);
   - fewer queries per subject in a batch.
+
+## Addendum: HealthyData `main` `e2fc7be` and the capacity budget
+
+After iteration 4, two changes were measured again with the same script and setup, on a clean smoke stack:
+
+- HealthyData pull request #22 (`e2fc7be`):
+  - a commit validates once instead of twice;
+  - deletions are looked up in sets;
+  - a batch does no work per subject;
+  - the heap of the validation worker can be configured.
+- The app-api refuses a model above the capacity budget of ADR-0010 (120,000 triples).
+
+**Scenario `fill`:**
+
+| Dataset at the change | Change: dry run | Change: commit | Change: total | Before (`45f1402`) |
+| ---: | ---: | ---: | ---: | ---: |
+| 31,252 | 0.7 s | 0.8 s | 1.5 s | 2.4 s |
+| 45,422 | 1.7 s | 2.2 s | 3.9 s | 4.2 s |
+| 147,201 | 7.8 s | 8.6 s | 16.3 s | 24.8 s |
+
+- The imports of Archisurance take 1.6–8.6 s, about as before: a batch already validated once.
+- A fill model now still imported at 147,201 triples (17.3 s), and the next one was refused at 167,332 with the same memory limit as before. The heap stays at its default of 512 MB.
+
+**Scenario `large`:**
+
+- The models of 197,051 and 138,545 triples are refused at once with 413 `ModelAboveCapacity` (0.3–0.4 s), before anything is written.
+- The model of 99,634 triples imports in 19.1 s and exports in 2.1 s.
+- A rename of it takes 5.9 s (dry run) plus 7.2 s (commit), and the audit of the dataset takes 5.0 s.
+
+**Conclusions:**
+
+- A small change costs two whole-dataset validations instead of three, and up to a third less time.
+- The budget of an editor mutation (below 1 s) is still not met: 1.5 s next to the profile and one model. Validating only what a write touches (incremental validation) is the next step in HealthyData.
+
+## Addendum: incremental validation (HealthyData `main` `a896b3c`)
+
+HealthyData pull requests #23 (`94b4380`) and #24 (`a896b3c`) add incremental validation behind `SHACL_INCREMENTAL_VALIDATION`. A write then validates the focus nodes whose verdict it can change, with what their validation reads, instead of the whole dataset (HealthyData `docs/architecture/incrementele-validatie.md`). Both WebArchi stacks now run HealthyData with:
+
+- `SHACL_INCREMENTAL_VALIDATION: 'true'`;
+- `SHACL_WORKER_MAX_OLD_GENERATION_MB: 2048`.
+
+The script and setup are the same as before, on a clean smoke stack.
+
+**Scenario `fill`:**
+
+| Dataset at the change | Change: dry run | Change: commit | Audit (full) |
+| ---: | ---: | ---: | ---: |
+| 31,252 | 37 ms | 41 ms | 0.7 s |
+| 45,422 | 41 ms | 43 ms | 1.2 s |
+| 147,201 | 69 ms | 72 ms | 7.2 s |
+| 248,980 | 82 ms | 86 ms | 10.9 s |
+
+- Every import of Archisurance takes 1.6–2.0 s and every fill model 4.7–5.8 s, whatever the size of the dataset.
+- The dataset was filled to the limit of 250,000 triples. The next import was refused with 507 `DatasetFull` in 1.0 s.
+
+**Heap of the validation worker.**
+
+- With the default heap of 512 MB, the audit at 248,980 triples ran out of memory (503). Writes did not, because they no longer read the whole dataset.
+- A full validation still happens:
+  - in the audit;
+  - in the first write after HealthyData starts;
+  - in a write that changes the shapes.
+- Hence the heap of 2048 MB in the stacks. The HealthyData container then used about 1.5 GB.
+
+**Scenario `large`:**
+
+- The models of 197,051 and 138,545 triples are refused with 413 `ModelAboveCapacity`.
+- The model of 99,634 triples imports in 23.7 s and 26.1 s (two runs). That is slower than with full validation (19.1 s): the subgraph of a new model is as large as the model, and assembling it costs more queries than one full read.
+- Its export takes 2.0–2.4 s, and a rename takes 67–92 ms (dry run) plus 70–75 ms (commit). The audit afterwards takes 5.0 s.
+
+**Conclusions:**
+
+- **Editor mutation:** a small change now takes well below the budget of 1 s, at every dataset size up to the limit.
+- **Cost of a write:** it depends on what the write touches, no longer on the other models in the dataset. That is the condition under which ADR-0010 keeps several models per dataset.
+- **Capacity:** with a heap of 2048 MB, full validations fit up to HealthyData's limit of 250,000 triples. The app-api enforces the capacity budget of ADR-0010 (120,000 triples) only for a model on its own. As this scenario shows, the dataset as a whole is bounded by HealthyData's limit. Raising the budget, or enforcing it for the whole dataset, is the user's decision.

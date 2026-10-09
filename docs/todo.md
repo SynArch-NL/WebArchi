@@ -6,9 +6,9 @@ Last updated: 2026-10-09
 
 ## Current
 
-- **Iteration:** 4, RDF mapping and storage spike (decisions A, B, and E) ([development-plan.md](development-plan.md) §4)
-- **Branch:** `iteration04` (from `main` at `92886d7`, after the merge of iteration 3 in pull request #4)
-- **Pull request:** [#5](https://github.com/SynArch-NL/WebArchi/pull/5), reviewed (Claude review, 11 findings; 9 fixed in `commit-summary-iteration04-review-fixes.md`)
+- **Iteration:** follow-up of iteration 4, after its merge in pull request [#5](https://github.com/SynArch-NL/WebArchi/pull/5) (`bb70da0`, 2026-10-09)
+- **Branch:** `iteration04`, brought up to `main` at `bb70da0`; follow-up pull request [#6](https://github.com/SynArch-NL/WebArchi/pull/6)
+- **HealthyData:** the user approved the improvements that the measurements call for, including a look at database indexes (2026-10-09). They are done on HealthyData branches with their own pull requests, as `AGENTS.md` describes.
 
 ## Worksets of iteration 4
 
@@ -30,30 +30,39 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | 11 | ADRs for decisions A (diagram storage), B (current state with provenance), and E (models per dataset) on the measurements, with concrete budgets in the development agreements §9 | done (ADRs proposed, for the user to accept) | `commit-summary-iteration04-storage-decisions.md` |
 | 12 | Iteration close: plan update, acceptance, full smoke suite, pull request with GitHub review | done up to the merge: plan, acceptance, smoke suite 22/22, pull request #5 reviewed and fixed; the merge is the user's | `commit-summary-iteration04-close.md`, `commit-summary-iteration04-review-fixes.md` |
 
+## Follow-up of iteration 4
+
+The user's answers at the iteration close (2026-10-09):
+
+- **ADRs:** ADR-0008, ADR-0009, and ADR-0010 are accepted.
+- **HealthyData:** work on the improvements may start, and database indexes should be examined too.
+- **Install variants:** `empty` and `demo` become install variants that the user can ask for per stack.
+- **Mutation token:** the measurement script may use the smoke stack's fixed mutation token, for now.
+
+| # | Workset | Status | Commit summary |
+| --- | --- | --- | --- |
+| F1 | ADR-0008 to ADR-0010 accepted; AGENTS.md names the measurement script's use of the smoke token; install variants `empty` and `demo` per stack, kept across updates, with `empty` removing the demo model | done | `commit-summary-iteration04-followup-variants.md` |
+| F2 | HealthyData: a configurable heap for the validation worker, one validation per commit, and an index analysis with `EXPLAIN ANALYZE` on a filled dataset, with the indexes it calls for; its own pull request | done: HealthyData pull request #22 (`e2fc7be`) | HealthyData `docs/commits/2026-10-09-validation-performance.md` (summarised in `commit-summary-iteration04-followup-capacity.md`) |
+| F3 | WebArchi on the new HealthyData `main`: the capacity check against the budget of ADR-0010, the measurements again, and the budgets updated | done | `commit-summary-iteration04-followup-capacity.md` |
+| F4 | HealthyData: an analysis of incremental validation (only the subjects that a write touches, and what depends on them), then an implementation if it can keep SHACL's guarantee; the stacks enable it with a worker heap of 2048 MB, and the measurements, budgets, and ADR-0010 are updated | done: HealthyData pull requests #23 (`94b4380`) and #24 (`a896b3c`) | `commit-summary-iteration04-followup-incremental.md` |
+| F5 | Follow-up pull request from `iteration04` to `main`, with a GitHub review and its fixes | done up to the merge: pull request #6 reviewed (8 findings) and fixed; the merge is the user's | `commit-summary-iteration04-followup-review-fixes.md` |
+
 ## Waiting for the user
 
-- The merge of pull request #5 (iteration 4), with green CI.
-- Whether the measurement script may use the smoke stack's fixed mutation token (review finding 11). If yes, AGENTS.md names that use; if not, the script measures changes another way. Default until then: the script stays as it is; it only runs on the smoke stack, by hand.
-- Whether to accept ADR-0008 (A: diagrams as triples), ADR-0009 (B: current state with provenance as the last change, no history in the dataset), and ADR-0010 (E: several models per dataset within 120,000 triples, revisited before the editing iterations, from iteration 9). They have the status `Proposed`. Default until then: the code keeps working as these ADRs describe, because it already does. Ask at the iteration close.
-- Whether the preview installs the profile `demo` (Archisurance as `demo-archisurance`). Default until then: the preview stays `empty`; the smoke stack installs `demo`. Ask at the iteration close.
-- Whether to start generic HealthyData improvements that the measurements call for ([measurements/iteration04-storage.md](measurements/iteration04-storage.md)): a configurable heap for the validation worker (now 512 MB, which limits a dataset to about 160,000 triples), one validation per commit instead of two, and incremental validation of the touched subjects (a small change now costs 2.4 s next to the profile and 24.8 s at 147,000 triples). Each needs the user's approval before any work in HealthyData. Default until then: no HealthyData work; the ADRs of workset 11 take the current behaviour as given. Ask at the iteration close.
+- **Merge of pull request #6:** after green CI, by the user or on the user's explicit request.
+- **The capacity budget of ADR-0010 (120,000 triples):** it can be raised, since full validations fit up to 250,000 triples with the heap of 2048 MB. The app-api enforces it for a model on its own. Enforcing it for the whole dataset needs either a count in HealthyData or `SHACL_MAX_DATA_TRIPLES` set to the budget.
 
 ## Next step
 
-The check-in with the user at the close of iteration 4:
-
-- The merge of pull request #5, only by the user or on their request, with green CI.
-- The proposed ADR-0008, ADR-0009, and ADR-0010.
-- The preview profile `demo`.
-- The HealthyData improvements.
-- The mutation token of the measurement script.
-
-After the merge, iteration 5 (read models and model library) starts on a new branch, once the user asks for it.
+Wait for the user on pull request #6 and the capacity budget. After the merge, start iteration 5 (read models and model library) from `docs/development-plan.md`, on a branch that the user asks for.
 
 ## Decisions taken
 
 | Decision | Outcome | Record |
 | --- | --- | --- |
+| A | Diagrams stored as triples, as ADR-0007 maps them | [ADR-0008](adr/0008-diagram-storage.md) |
+| B | The current state with provenance as the last change; no history in the validated dataset | [ADR-0009](adr/0009-current-state-with-provenance.md) |
+| E | Several models per dataset within a budget of 120,000 triples, revisited before the editing iterations | [ADR-0010](adr/0010-models-per-dataset.md) |
 | D | Relationship rules as data in OneDB, enforced in the app-api | [ADR-0003](adr/0003-relationship-rules-as-data.md) |
 | NS | Own vocabularies `am:` and `mdl:` under `https://synarch.nl/ns/`, aligned to `purl.org/archimate`; instance base configurable, default `https://synarch.nl/id/` | [ADR-0005](adr/0005-rdf-namespaces.md) |
 | K | Images in OneDB, at most 2 MiB each: SVG images as their SVG source (`xsd:string`), other images as `xsd:hexBinary`; new images preferably SVG (revised by the user on 2026-10-09) | [ADR-0007](adr/0007-rdf-mapping-of-models.md) |
@@ -70,4 +79,5 @@ Known follow-up work from earlier commit summaries, not yet scheduled in an iter
 - Decide the licence of WebArchi itself.
 - Check the licence terms of the Open Group XSDs before redistribution (iteration 17).
 - The `xsd:string` bug of rdf-validation 0.1.1 is reported upstream (2026-10-09, with the user's approval): issue [rdf-ext/rdf-validation#17](https://github.com/rdf-ext/rdf-validation/issues/17) and pull request [rdf-ext/rdf-validation#18](https://github.com/rdf-ext/rdf-validation/pull/18), from the fork `SynArch-NL/rdf-validation`. Follow them; return to `sh:datatype xsd:string` once a fixed release reaches shacl-engine and HealthyData (`commit-summary-iteration04-string-shapes.md`, analysis in `commit-summary-iteration04-rdf-validation-analysis.md`).
+- Before the editing iterations (iteration 9): under the install variant `demo`, every update restores the demo model to the file, so edits to it would not survive an update. Decide then whether the demo model is installed only when it is missing, or stays a fixture (`commit-summary-iteration04-followup-review-fixes.md`).
 - HealthyData accepts inserts through `POST /triples` and `POST /triples/batch` without the mutation token; only `POST /triples/transaction` requires it. The stacks listen on `127.0.0.1` only; production hosting (iteration 22) has to close this, generically in HealthyData or in the network.

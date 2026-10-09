@@ -19,7 +19,7 @@ The detailed agreements are in `docs/development-agreements.md`, and the rationa
 - `apps/app-api` talks to storage exclusively through the HealthyData API: no database connection, no SQL, no knowledge of OneDB tables. The app-api does not expose a public copy of the generic `/triples` or `/validation` routes.
 - `apps/web` holds no truth of its own about relationship rules, validation, or deletion impact, and never writes triples directly.
 - GET routes have no side effects and do no heavy computation. Opening and navigating a model or view produces GET requests only.
-- The `TRIPLE_MUTATION_TOKEN` lives only in server-side configuration (HealthyData, the app-api, and the one-shot semantic installation of the stacks), never in web code or in Git. Exception: a fixed test token in the compose definition of the smoke stack.
+- The `TRIPLE_MUTATION_TOKEN` lives only in server-side configuration (HealthyData, the app-api, and the one-shot semantic installation of the stacks), never in web code or in Git. Exception: a fixed test token in the compose definition of the smoke stack. The storage measurements (`tests/integration/measure-storage.mjs`) may use that test token against the smoke stack, reading it from the compose definition (approved by the user for now, 2026-10-09).
 - Work data-first: semantic assets and contracts → app-api contracts and process actions → tests → GUI slice.
 
 ## Archi reference source
@@ -142,6 +142,8 @@ pnpm stack:preview:update
 ```
 
 This flow syncs HealthyData to the current `main` and rebuilds the HealthyData API, app-api, and web, but must not reset or delete the preview PostgreSQL data.
+
+The preview has two install variants: `empty` (the semantic assets) and `demo` (also the demo model Archisurance). When the user asks for one, run `pnpm stack:preview:update -- --profile demo` or `-- --profile empty`. The preview keeps the chosen variant for later updates. Switching to `empty` removes the demo model; imported models stay. Under `demo`, every update restores the demo model to the file, so changes to it do not survive an update.
 
 Do not use these for normal changes:
 

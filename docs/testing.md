@@ -90,7 +90,7 @@ Each stack consists of six services:
 - `healthydata-postgres`: PostgreSQL 16;
 - `healthydata-schema`: applies the OneDB schema of HealthyData `main` on every start;
 - `healthydata-api`;
-- `semantic-install`: installs the semantic assets of `packages/semantic-install` (profile `empty`) on every start, before the app-api starts; see below;
+- `semantic-install`: installs the install variant of the stack on every start, before the app-api starts (see below): the profile `empty` (the semantic assets of `packages/semantic-install`) or `demo` (also the demo model Archisurance);
 - `app-api`: healthy as soon as it runs; it then loads the installed metamodel in the background (see "Readiness" below);
 - `web`: nginx with the production build and an `/api` proxy.
 
@@ -100,15 +100,24 @@ The one-off service `semantic-install` runs `node packages/semantic-install/src/
 
 - nothing to do: no writes (about 3 seconds; the 3,841 rule resources are read without RDF metadata, because their shape is fixed);
 - missing triples: one all-or-nothing `POST /triples/batch`, then a check that the installed triples equal the assets and `POST /validation/dataset`;
-- stale triples of older assets: one `POST /triples/transaction` that deletes them and adds the missing ones, with the stack's mutation token.
+- stale triples of older assets or of an older demo model: one `POST /triples/transaction` that deletes them and adds the missing ones, with the stack's mutation token. Under `empty`, a stored demo model is stale too, so switching from `demo` to `empty` removes it; imported models are never part of a profile and stay.
 
-The same command checks or installs against any HealthyData from the host:
+### Install variants
+
+| Stack | Variant | How to choose it |
+| --- | --- | --- |
+| `webarchi-preview` | `empty` until another is chosen | `pnpm stack:preview:update -- --profile demo` or `-- --profile empty`. The preview keeps the chosen variant in `.cache/preview-install-profile`, so a plain `pnpm stack:preview:update` installs it again. |
+| `webarchi-smoke` | always `demo` | The smoke suite relies on the demo model; `--profile empty` is refused. |
+
+The demo model is part of the installation, not user data: under `demo`, every update restores it to the file, so changes to it do not survive an update. A model that is to keep its changes is imported; imported models are never part of a profile.
+
+The same command checks or installs against any HealthyData from the host. Pass the profile of that stack: under another profile, the check reports the demo model as stale, and an installation with the token removes it.
 
 ```bash
-HEALTHYDATA_API_BASE_URL=http://localhost:3011 node packages/semantic-install/src/cli.ts check
+HEALTHYDATA_API_BASE_URL=http://localhost:3011 node packages/semantic-install/src/cli.ts check --profile demo
 ```
 
-Asset triples are found by their `rdf:type` under `https://synarch.nl/ns/` (`VOCABULARY_BASE` of `@webarchi/core`), plus the skolemized list nodes under `https://synarch.nl/.well-known/genid/`. Model data lives under `SEMANTIC_BASE_IRI` and is never touched.
+Asset triples are found by their `rdf:type` under `https://synarch.nl/ns/` (`VOCABULARY_BASE` of `@webarchi/core`), plus the skolemized list nodes under `https://synarch.nl/.well-known/genid/`. Model data lives under `SEMANTIC_BASE_IRI`. Imported models are never touched; the demo model (`demo-archisurance`) belongs to the installation, which installs, restores, or removes it according to the profile.
 
 ### Readiness
 
@@ -142,7 +151,7 @@ This command starts the preview or updates it:
 
 - HealthyData is moved to `origin/main` and rebuilt;
 - the schema is applied idempotently;
-- the semantic assets are installed or updated (stale asset triples are replaced with the preview's mutation token);
+- the install variant is installed or updated: the profile that `--profile` chose, or the one the preview kept (stale triples are replaced with the preview's mutation token);
 - the app-api and web are rebuilt;
 - the PostgreSQL volume is kept.
 
@@ -188,7 +197,7 @@ PostgreSQL does not follow automatically: a PostgreSQL major upgrade requires an
 | web | the application shell is served |
 | proxy | `GET /api/health` through the web container reaches the app-api |
 
-The smoke stack installs the profile `demo` (`WEBARCHI_INSTALL_PROFILE` in `infra/docker/docker-compose.test.yml`); the preview installs `empty`. The model steps write: the smoke stack keeps the imported models, which its data may hold (`AGENTS.md`), and the suite also passes on a stack that has them. A run before a merge starts from a clean stack (`pnpm stack:test:down` and `pnpm stack:test:up`). An import has 30 seconds, including HealthyData's validation of the dataset; every read request has a hard limit of 10 seconds. The result is written to `test-results/smoke/stack-smoke.json`. Set other base URLs with `WEBARCHI_SMOKE_WEB_URL`, `WEBARCHI_SMOKE_APP_API_URL`, and `WEBARCHI_SMOKE_HEALTHYDATA_URL`.
+The smoke stack installs the profile `demo` (`WEBARCHI_INSTALL_PROFILE` in `infra/docker/docker-compose.test.yml`); the preview installs the variant chosen for it (see "Install variants"). The model steps write: the smoke stack keeps the imported models, which its data may hold (`AGENTS.md`), and the suite also passes on a stack that has them. A run before a merge starts from a clean stack (`pnpm stack:test:down` and `pnpm stack:test:up`). An import has 30 seconds, including HealthyData's validation of the dataset; every read request has a hard limit of 10 seconds. The result is written to `test-results/smoke/stack-smoke.json`. Set other base URLs with `WEBARCHI_SMOKE_WEB_URL`, `WEBARCHI_SMOKE_APP_API_URL`, and `WEBARCHI_SMOKE_HEALTHYDATA_URL`.
 
 ## Storage measurements
 

@@ -32,6 +32,7 @@ const metamodel = createMetamodelService(() => loadInstalledMetamodel(healthyDat
 const store = createModelStore(healthyData, {
   writeTimeoutMs: config.healthyDataWriteTimeoutMs,
   maxBodyBytes: config.healthyDataBodyLimitBytes,
+  tripleBudget: config.datasetTripleBudget,
 });
 const models = createModelImporter({
   store,

@@ -230,14 +230,38 @@ describe('installProfile with the demo model', { timeout: 60_000 }, () => {
     ).toBe(true);
   });
 
-  it('leaves the demo model alone when installing the profile empty', async () => {
-    const { healthyData, client } = setup();
+  it('removes the demo model when installing the profile empty, and only with the token', async () => {
+    const withoutToken = setup();
+    await installProfile(withoutToken.client, 'demo');
+    await expect(installProfile(withoutToken.client, 'empty')).rejects.toThrow(
+      `${DEMO.length} installed triples are stale`,
+    );
+
+    const { healthyData, client } = setup({}, TOKEN);
     await installProfile(client, 'demo');
+    healthyData.add([
+      {
+        subject: { termType: 'iri', value: 'https://synarch.nl/id/model/m1' },
+        predicate: { termType: 'iri', value: 'http://www.w3.org/2000/01/rdf-schema#label' },
+        object: { termType: 'literal', value: 'An imported model', datatype: 'xsd:string' },
+      },
+    ]);
     healthyData.requests.length = 0;
 
-    expect(await installProfile(client, 'empty')).toMatchObject({ outcome: 'current' });
-    expect(writes(healthyData)).toEqual([]);
-    expect(healthyData.triples.size).toBe(EXPECTED.length + DEMO.length);
+    const result = await installProfile(client, 'empty');
+    expect(result).toMatchObject({ outcome: 'updated', inserted: 0, deleted: DEMO.length });
+    expect(writes(healthyData)).toEqual(['POST /triples/transaction', 'POST /triples/transaction']);
+    // The assets and the imported model stay.
+    expect(healthyData.triples.size).toBe(EXPECTED.length + 1);
+    const state = await readInstallationState(client, 'empty');
+    expect(isCurrent(state)).toBe(true);
+    expect(state.demoModel).toBeUndefined();
+
+    // Installing `demo` again brings it back.
+    expect(await installProfile(client, 'demo')).toMatchObject({
+      outcome: 'installed',
+      inserted: DEMO.length,
+    });
   });
 });
 

@@ -1,6 +1,6 @@
 # 0010. Several models per dataset, within a capacity budget
 
-- Status: Proposed
+- Status: Accepted (by the user on 2026-10-09)
 - Date: 2026-10-09
 - Decides: development agreements §12-E, on the measurements of iteration 4 ([measurements/iteration04-storage.md](../measurements/iteration04-storage.md))
 - Builds on: [ADR-0007](0007-rdf-mapping-of-models.md) (models separated by IRI scope and `mdl:model`)
@@ -47,5 +47,6 @@ Option 1 for now, within a capacity budget and with a fixed moment to revisit it
 ## Consequences
 
 - Models remain separated by IRI scope and `mdl:model` (ADR-0007). Every model operation stays within one model.
-- The capacity budget goes into the development agreements §9 and into the app-api's capacity check.
-- The editor's mutation budget (below 1 s) is not met by any option on the current HealthyData. Meeting it is a precondition for the editing iterations (from iteration 9) and depends on HealthyData work, which the user decides on.
+- The capacity budget goes into the development agreements §9 and into the app-api's capacity check. Since the follow-up of iteration 4, the app-api refuses a model above `WEBARCHI_DATASET_TRIPLE_BUDGET` (120,000 by default) with `ModelAboveCapacity`.
+- **Update after iteration 4:** HealthyData validates incrementally since `main` `a896b3c`, and the WebArchi stacks enable it. The cost of a write no longer depends on the other models, so option 1 stays, as the revisit condition above foresaw. A small change takes below 0.1 s per step at every dataset size up to 250,000 triples ([measurements](../measurements/iteration04-storage.md)). With a worker heap of 2048 MB, full validations also fit up to that limit; raising the capacity budget of 120,000 triples is the user's decision.
+- Before that, the editor's mutation budget (below 1 s) was not met by any option on HealthyData. Meeting it is a precondition for the editing iterations (from iteration 9) and depends on HealthyData work, which the user decides on.

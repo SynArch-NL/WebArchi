@@ -28,7 +28,7 @@ import {
 import { FAKE_CAPABILITIES, fakeHealthyData } from './fake-healthydata.ts';
 
 const BASE = 'https://synarch.nl/id/';
-const OPTIONS = { writeTimeoutMs: 1000, maxBodyBytes: 64 * 1024 * 1024 };
+const OPTIONS = { writeTimeoutMs: 1000, maxBodyBytes: 64 * 1024 * 1024, tripleBudget: 120_000 };
 const PROV_GENERATED = 'http://www.w3.org/ns/prov#generatedAtTime';
 const XSD_DATE_TIME = 'http://www.w3.org/2001/XMLSchema#dateTime';
 
@@ -158,6 +158,22 @@ describe('the reasons why a model is not stored', () => {
     const store = createModelStore(healthyData, OPTIONS);
     expect(await codeOf(() => store.write(triples))).toBe('ModelAboveCapacity');
     expect(healthyData.stored()).toEqual([]);
+  });
+
+  it('refuses a model above the capacity budget although HealthyData allows more', async () => {
+    const healthyData = fakeHealthyData();
+    const store = createModelStore(healthyData, { ...OPTIONS, tripleBudget: triples.length - 1 });
+    const error = await store.write(triples).catch((failure: unknown) => failure);
+    expect(error).toMatchObject({
+      code: 'ModelAboveCapacity',
+      message: `The model has ${String(triples.length)} triples; a dataset holds at most ${String(triples.length - 1)} in all`,
+    });
+    expect(healthyData.stored()).toEqual([]);
+
+    await createModelStore(healthyData, { ...OPTIONS, tripleBudget: triples.length }).write(
+      triples,
+    );
+    expect(healthyData.stored()).toHaveLength(triples.length);
   });
 
   it.each([

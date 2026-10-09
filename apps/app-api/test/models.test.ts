@@ -56,6 +56,7 @@ const client: HealthyDataClient = {
 const store = createModelStore(client, {
   writeTimeoutMs: 1000,
   maxBodyBytes: 64 * 1024 * 1024,
+  tripleBudget: 120_000,
 });
 let modelIds = 0;
 

@@ -17,6 +17,8 @@ export interface AppConfig {
   readonly semanticBaseIri: string;
   /** The largest `.archimate` file that an import accepts, in bytes. */
   readonly importMaxBytes: number;
+  /** The capacity budget of a dataset in triples, semantic assets included (ADR-0010). */
+  readonly datasetTripleBudget: number;
   /** Git revision of this WebArchi build, reported by the health endpoint. */
   readonly revision: string;
 }
@@ -42,6 +44,8 @@ const DEFAULTS = {
   healthyDataBodyLimitBytes: 8 * 1024 * 1024,
   semanticBaseIri: DEFAULT_SEMANTIC_BASE_IRI,
   importMaxBytes: 32 * 1024 * 1024,
+  /** ADR-0010, set when the worker heap of 512 MB limited a dataset to about 160,000 triples. */
+  datasetTripleBudget: 120_000,
   revision: 'dev',
 } as const;
 
@@ -89,6 +93,13 @@ export function loadConfig(env: Environment = process.env): AppConfig {
       DEFAULTS.importMaxBytes,
       1024,
       256 * 1024 * 1024,
+    ),
+    datasetTripleBudget: parseInteger(
+      'WEBARCHI_DATASET_TRIPLE_BUDGET',
+      env.WEBARCHI_DATASET_TRIPLE_BUDGET,
+      DEFAULTS.datasetTripleBudget,
+      1000,
+      10_000_000,
     ),
     revision: nonEmpty(env.WEBARCHI_REVISION) ?? DEFAULTS.revision,
   };
