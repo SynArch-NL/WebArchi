@@ -1,6 +1,6 @@
 # 0010. Several models per dataset, within a capacity budget
 
-- Status: Proposed
+- Status: Accepted (by the user on 2026-10-09)
 - Date: 2026-10-09
 - Decides: development agreements §12-E, on the measurements of iteration 4 ([measurements/iteration04-storage.md](../measurements/iteration04-storage.md))
 - Builds on: [ADR-0007](0007-rdf-mapping-of-models.md) (models separated by IRI scope and `mdl:model`)

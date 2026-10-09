@@ -1,10 +1,12 @@
 // Manages the two local Docker stacks (docs/development-agreements.md §10).
 //
-//   node scripts/stack.mjs preview <up|update|stop|down|destroy|reset> [--confirm]
+//   node scripts/stack.mjs preview <up|update|stop|down|destroy|reset> [--profile empty|demo] [--confirm]
 //   node scripts/stack.mjs test    <up|down>
 //
 // `up` and `update` first move HealthyData to origin/main and verify it afterwards.
 // `destroy` and `reset` delete preview data and require --confirm.
+// `--profile` chooses the install variant of the preview (scripts/lib/install-profile.mjs): the
+// preview keeps it for later updates; the smoke stack always installs `demo`.
 
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -12,6 +14,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { waitForMetamodel } from './lib/app-api-readiness.mjs';
+import { chooseProfile } from './lib/install-profile.mjs';
 import {
   CACHE_DIR,
   STACKS,
@@ -29,7 +32,8 @@ const ACTIONS = {
 const [stackName, action, ...flags] = process.argv.slice(2);
 if (!stackName || !(stackName in ACTIONS) || !ACTIONS[stackName].includes(action)) {
   console.error(
-    'Usage: node scripts/stack.mjs preview <up|update|stop|down|destroy|reset> [--confirm]',
+    'Usage: node scripts/stack.mjs preview <up|update|stop|down|destroy|reset> ' +
+      '[--profile empty|demo] [--confirm]',
   );
   console.error('       node scripts/stack.mjs test <up|down>');
   process.exit(2);
@@ -53,9 +57,10 @@ function previewMutationToken() {
   return readFileSync(file, 'utf8').trim();
 }
 
-function composeEnv(state) {
+function composeEnv(state, profile) {
   return {
     ...process.env,
+    ...(profile === undefined ? {} : { WEBARCHI_INSTALL_PROFILE: profile }),
     HEALTHYDATA_REVISION: state?.revision ?? 'unknown',
     HEALTHYDATA_NODE_IMAGE: state?.nodeImage ?? 'node:22-bookworm-slim',
     WEBARCHI_REVISION: webarchiRevision(),
@@ -75,8 +80,10 @@ function compose(args, env) {
 }
 
 async function up() {
+  const { profile, source } = chooseProfile({ cacheDir: CACHE_DIR, stackName, flags });
+  console.log(`${stackName}: install profile ${profile} (${source})`);
   const state = syncHealthyData();
-  compose(['up', '--build', '--detach', '--wait', '--remove-orphans'], composeEnv(state));
+  compose(['up', '--build', '--detach', '--wait', '--remove-orphans'], composeEnv(state, profile));
   const check = checkStack(stackName);
   console.log(check.message);
   if (!check.ok) {

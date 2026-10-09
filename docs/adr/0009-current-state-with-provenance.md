@@ -1,6 +1,6 @@
 # 0009. Current state with provenance, no history in the dataset
 
-- Status: Proposed
+- Status: Accepted (by the user on 2026-10-09)
 - Date: 2026-10-09
 - Decides: development agreements §12-B, on the measurements of iteration 4 ([measurements/iteration04-storage.md](../measurements/iteration04-storage.md))
 - Builds on: [ADR-0007](0007-rdf-mapping-of-models.md) (provenance of a stored model)

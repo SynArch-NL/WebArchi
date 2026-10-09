@@ -41,7 +41,7 @@ What this document says about HealthyData describes the state of `main` at the t
 Additional rules:
 
 - **HealthyData stays generic.** This core has other consumers too. A gap is only solved in HealthyData when the solution is generic and broadly reusable, and has been explicitly approved (see `AGENTS.md`). Everything ArchiMate-specific belongs in WebArchi.
-- **The mutation token stays on the server.** The `TRIPLE_MUTATION_TOKEN` lives only in server-side configuration (HealthyData, the app-api, and the one-shot semantic installation of the stacks), never in the web bundle or in Git. Exception: a fixed test token in the compose definition of the smoke stack.
+- **The mutation token stays on the server.** The `TRIPLE_MUTATION_TOKEN` lives only in server-side configuration (HealthyData, the app-api, and the one-shot semantic installation of the stacks), never in the web bundle or in Git. Exception: a fixed test token in the compose definition of the smoke stack. The storage measurements (`tests/integration/measure-storage.mjs`) may use that test token against the smoke stack, reading it from the compose definition (approved by the user for now, 2026-10-09).
 - **GET routes have no side effects and do no heavy computation.** Opening a model or view and navigating the tree produces GET requests only. A computation is an explicit action. Read routes that write or compute make navigation slow and unpredictable, and pollute the audit trail.
 - **Read models make a bounded and measured number of HealthyData calls.** Each read model reports its duration and number of calls through `Server-Timing`. Every call to the generic API costs a network round trip, and pagination is limited to 100 per page.
 
@@ -106,7 +106,8 @@ A frontend prototype is allowed, but is afterwards brought back to contracts and
 - Order: the metamodel, the fixed concepts, and the complete SHACL shape set in one atomic batch, then any profile data in a batch of its own, which HealthyData validates against those shapes. Stale triples of older assets and of the profile data are replaced together in one transaction, so that new shapes and the data that conforms to them arrive together. The installation is only complete after a successful dataset validation.
 - Installation profiles:
   - `empty`: metamodel, shapes, relationship rules, and viewpoints;
-  - `demo`: additionally the Archisurance example model, stored through the same mapping as an import under the fixed model ID `demo-archisurance` (ADR-0007). The smoke stack installs `demo`; the preview installs `empty`.
+  - `demo`: additionally the Archisurance example model, stored through the same mapping as an import under the fixed model ID `demo-archisurance` (ADR-0007).
+- Both profiles are install variants per stack. The preview installs `empty` until another variant is asked for with `pnpm stack:preview:update -- --profile demo|empty`, and keeps the chosen one. The smoke stack always installs `demo`. Installing `empty` removes the demo model that `demo` installed; imported models stay.
 - The contract catalogue (concept types, attributes, rules) is derived from the assets. There is no second, hand-maintained list in TypeScript.
 
 ## 5. Monorepo and stack
@@ -163,7 +164,7 @@ Specific to Archi:
 
 - Every user action is one app-api operation and one atomic HealthyData transaction. Example: "delete element from model" also deletes its relationships and view references.
 - Destructive actions first show their impact through a dry run. This matches the existing Archi behaviour ("element is used in views").
-- Every mutation records who changed the model and when, as the model's last change, replaced in the same transaction. The validated dataset keeps no change log and no versions, because every stored triple makes every later write slower (proposed in [ADR-0009](adr/0009-current-state-with-provenance.md), §12-B).
+- Every mutation records who changed the model and when, as the model's last change, replaced in the same transaction. The validated dataset keeps no change log and no versions, because every stored triple makes every later write slower ([ADR-0009](adr/0009-current-state-with-provenance.md), §12-B).
 - Undo/redo runs through a client-side command stack. An undo is a new, inverse app-api operation, not a database rollback. A conflict (409) is shown to the user.
 - Relationships are resources of their own, not bare triples. ArchiMate relationships have an ID, name, documentation, and properties, can appear in views, and can themselves be the source or target of a relationship (for example an association to a relationship, or through a junction).
 - Errors are predictable, with a reason code (`code`):
@@ -299,11 +300,11 @@ When each decision is taken, and on what basis, is described in [development-pla
 
 | # | Decision | Options | Recommendation |
 | --- | --- | --- | --- |
-| A | Granularity of diagram storage | (1) everything as triples; (2) concept and view references as triples, and geometry/style as a compact literal per view or object | **Proposed (iteration 4):** (1), see [ADR-0008](adr/0008-diagram-storage.md). The cost lies in validating the whole dataset, not in the triples per diagram; awaiting the user's acceptance. |
-| B | Current state or version history | (1) mutable current state through `/triples/transaction` plus a provenance log; (2) append-only versions per change | **Proposed (iteration 4):** (1), with provenance as the last change instead of a log, and no history in the validated dataset; model versions as a separate feature. See [ADR-0009](adr/0009-current-state-with-provenance.md); awaiting the user's acceptance. |
+| A | Granularity of diagram storage | (1) everything as triples; (2) concept and view references as triples, and geometry/style as a compact literal per view or object | **Decided (iteration 4):** (1), see [ADR-0008](adr/0008-diagram-storage.md). The cost lies in validating the whole dataset, not in the triples per diagram. |
+| B | Current state or version history | (1) mutable current state through `/triples/transaction` plus a provenance log; (2) append-only versions per change | **Decided (iteration 4):** (1), with provenance as the last change instead of a log, and no history in the validated dataset; model versions as a separate feature. See [ADR-0009](adr/0009-current-state-with-provenance.md). |
 | C | Diagram engine | own SVG engine; JointJS core; maxGraph; React Flow; Eclipse GLSP/Sprotty | A spike: own SVG engine (preferred) against JointJS core. See [technology-choices.md](technology-choices.md) §3. |
 | D | Enforcing relationship rules | rules as data, enforced in the app-api; or as SHACL shapes | **Decided:** rules as data in OneDB, enforced in the app-api, see [ADR-0003](adr/0003-relationship-rules-as-data.md). |
-| E | Models per dataset | several models in one HealthyData dataset; or one instance per model | **Proposed (iteration 4):** several models per dataset within a budget of 120,000 triples, revisited before the editing iterations (from iteration 9) together with HealthyData's validation. See [ADR-0010](adr/0010-models-per-dataset.md); awaiting the user's acceptance. |
+| E | Models per dataset | several models in one HealthyData dataset; or one instance per model | **Decided (iteration 4):** several models per dataset within a budget of 120,000 triples, revisited before the editing iterations (from iteration 9) together with HealthyData's validation. See [ADR-0010](adr/0010-models-per-dataset.md). |
 | F | Product name | "WebArchi" contains the registered trademark "Archi" | Before publication, choose a name that does not suggest endorsement by Archi, or ask for permission. Internally, "WebArchi" is fine as a working name. |
 | G | UI language | English (like Archi) with i18n, or Dutch | English as the base with an i18n structure; Archi's `messages.properties` can serve as a source. |
 | H | Authentication and multiple users | single-user first, or RBAC right away | Single-user first with an actor ID for provenance; RBAC as a later slice. Optimistic concurrency from the start. |

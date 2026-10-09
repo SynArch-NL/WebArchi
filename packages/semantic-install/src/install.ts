@@ -87,7 +87,10 @@ export interface PartState {
 export interface InstallationState {
   readonly profile: InstallProfile;
   readonly assets: PartState;
-  /** `undefined` for a profile without a demo model. */
+  /**
+   * The demo model: what the profile `demo` expects, or for another profile a stored demo model,
+   * which is then stale. `undefined` for another profile when none is stored.
+   */
   readonly demoModel: PartState | undefined;
 }
 
@@ -195,21 +198,31 @@ function demoModelQuads(baseIri: string): readonly Quad[] {
   return quads;
 }
 
-/** Compares the triples in HealthyData with the triples of a profile. */
+/**
+ * Compares the triples in HealthyData with the triples of a profile. The demo model belongs to
+ * the installation (its fixed ID), so a profile without it finds a stored demo model stale, and
+ * the installation of that profile removes it. Imported models are never part of a profile.
+ */
 export async function readInstallationState(
   client: HealthyDataClient,
   profile: InstallProfile,
   options: InstallOptions = {},
 ): Promise<InstallationState> {
   const expectedAssets = profileTriples(profile);
-  const assets = compare(expectedAssets, await readInstalledAssetTriples(client, expectedAssets));
-  if (profile !== 'demo') {
-    return { profile, assets, demoModel: undefined };
-  }
   const baseIri = options.semanticBaseIri ?? DEFAULT_SEMANTIC_BASE_IRI;
-  const expectedModel = demoModelQuads(baseIri);
-  const installedModel = await readInstalledDemoModel(client, modelIri(baseIri, DEMO_MODEL_ID));
-  return { profile, assets, demoModel: compare(expectedModel, installedModel) };
+  const [installedAssets, installedModel] = await Promise.all([
+    readInstalledAssetTriples(client, expectedAssets),
+    readInstalledDemoModel(client, modelIri(baseIri, DEMO_MODEL_ID)),
+  ]);
+  const assets = compare(expectedAssets, installedAssets);
+  if (profile === 'demo') {
+    return { profile, assets, demoModel: compare(demoModelQuads(baseIri), installedModel) };
+  }
+  return {
+    profile,
+    assets,
+    demoModel: installedModel.length === 0 ? undefined : compare([], installedModel),
+  };
 }
 
 /** Fails unless HealthyData offers SHACL Core 1.0 with room for the assets. */
