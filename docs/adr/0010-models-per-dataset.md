@@ -32,7 +32,7 @@ Workset 10 measured on HealthyData `main` `45f1402`:
 Option 1 for now, within a capacity budget and with a fixed moment to revisit it.
 
 - **Several models per dataset**, as built. Reading, which the coming iterations up to milestone M1 are about, does not depend on the other models in the dataset.
-- **A capacity budget of 120,000 triples per dataset**, which leaves room below the measured memory limit:
+- **A capacity budget of 120,000 triples per dataset**, which leaves room below the measured memory limit (raised to 200,000 on 2026-10-09; see the consequences):
   - That is about 100,000 model triples next to the assets: some 14 models of Archisurance size, or one model of about a sixth of the large model of iteration 3.
   - **Follow-up work in the app-api:** check a model on its own against this budget instead of the configured 250,000, so that a model that cannot fit is refused with `ModelAboveCapacity` before anything is written.
   - **What that check cannot see:** HealthyData does not report how many triples it stores, so a dataset that other models have filled is still detected only by HealthyData's refusal (503). A generic count in HealthyData would close that gap.
@@ -53,5 +53,5 @@ Option 1 for now, within a capacity budget and with a fixed moment to revisit it
   - a model of 197,051 triples imports in 47 s next to the assets, which gives a dataset of 221,218 triples;
   - it exports in 4.4 s, within the hard limit of 10 s for a read;
   - a rename in it takes 0.13 s for the dry run and 0.13 s for the commit, and an audit of the dataset 10.0 s;
-  - the HealthyData container used up to 2.7 GB.
+  - the HealthyData container used up to 2.7 GiB.
 - Before that, the editor's mutation budget (below 1 s) was not met by any option on HealthyData. Meeting it is a precondition for the editing iterations (from iteration 9) and depends on HealthyData work, which the user decides on.

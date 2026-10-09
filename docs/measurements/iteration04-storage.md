@@ -171,7 +171,7 @@ The script and setup are the same as before, on a clean smoke stack.
   - in the audit;
   - in the first write after HealthyData starts;
   - in a write that changes the shapes.
-- Hence the heap of 2048 MB in the stacks. The HealthyData container then used about 1.5 GB.
+- Hence the heap of 2048 MB in the stacks. The HealthyData container then used about 1.5 GiB.
 
 **Scenario `large`:**
 
@@ -196,9 +196,14 @@ On 2026-10-09 the user raised the capacity budget of ADR-0010 from 120,000 to 20
 - **Rename:** 126 ms for the dry run and 133 ms for the commit.
 - **Audit (full validation):** 10.0 s, valid.
 - **Large model of iteration 3** (593,472 triples): still refused with 413 `ModelAboveCapacity`, in 1.1 s.
-- **Memory:** the HealthyData container used 2.7 GB after the import and the audit.
+- **Memory:** the HealthyData container used 2.7 GiB after the import and the audit.
 
 **Conclusions:**
 
-- **Import:** a model near the budget imports within the app-api's write timeout of 120 s. That import is slow, as described in the previous addendum.
+- **Import:** a model near the budget imports within both time limits that apply to it:
+  - HealthyData's 30 s for the validation (`SHACL_MUTATION_TIMEOUT_MS`). The share of the validation in the 47 s was not measured on its own. The full audit of the dataset of 221,218 triples took 10.0 s, which suggests a margin of about three times;
+  - the app-api's 120 s for the write.
+
+  That import is slow, as described in the previous addendum.
+- **Through the web:** the nginx proxy of the web container allowed 1 MiB and 60 s by default, so an import of this size failed there; it now allows 32 MiB and 180 s for `/api/`.
 - **Reads and changes** in such a model stay within their budgets.

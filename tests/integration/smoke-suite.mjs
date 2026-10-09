@@ -470,6 +470,23 @@ await step('web proxies /api to the app-api', async () => {
   assert(json.service === 'webarchi-app-api', 'proxied response is not from the app-api');
 });
 
+// nginx refuses a body above 1 MiB by default; an import must reach the app-api, which refuses
+// these bytes itself because they are no .archimate file. Nothing is written.
+await step('web passes an import above 1 MiB to the app-api', async () => {
+  const bytes = Buffer.alloc(2 * 1024 * 1024, 0x20);
+  const response = await fetch(`${WEB_URL}/api/models/import?fileName=large.archimate`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
+    body: bytes,
+    signal: AbortSignal.timeout(READ_BUDGET_MS),
+  });
+  const body = await response.text();
+  assert(response.status === 400, `import through the web answered HTTP ${response.status}`);
+  const json = JSON.parse(body);
+  assert(json.code === 'InvalidFile', `import through the web answered ${json.code}`);
+  return `${bytes.length} bytes reached the app-api`;
+});
+
 const outputDir = join(REPO_ROOT, 'test-results', 'smoke');
 mkdirSync(outputDir, { recursive: true });
 writeFileSync(

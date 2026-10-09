@@ -33,7 +33,7 @@ All stack tests use HealthyData `main` `a896b3c` (`pnpm healthydata:check`: OK).
   - a rename takes 126 ms (dry run) plus 133 ms (commit);
   - the audit takes 10.0 s, valid;
   - the large model of iteration 3 (593,472 triples) is still refused with 413 `ModelAboveCapacity`;
-  - the HealthyData container used 2.7 GB.
+  - the HealthyData container used 2.7 GiB.
 - **Not run:** `pnpm measure:storage fill`. Its fill models are each far below both budgets, so its course does not depend on the budget.
 - The smoke stack was rebuilt clean afterwards.
 - **Preview:** `pnpm stack:preview:update` after the commit, so that the app-api runs with the new default. The data and the install variant are kept.

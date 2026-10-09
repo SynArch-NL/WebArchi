@@ -7,7 +7,7 @@ Last updated: 2026-10-09
 ## Current
 
 - **Iteration:** follow-up of iteration 4, after its merge in pull request [#5](https://github.com/SynArch-NL/WebArchi/pull/5) (`bb70da0`, 2026-10-09)
-- **Branch:** `iteration04`, brought up to `main` at `c742718` (the merge of follow-up pull request [#6](https://github.com/SynArch-NL/WebArchi/pull/6)); a pull request for F6 follows
+- **Branch:** `iteration04`, brought up to `main` at `c742718` (the merge of follow-up pull request [#6](https://github.com/SynArch-NL/WebArchi/pull/6)); pull request [#7](https://github.com/SynArch-NL/WebArchi/pull/7) for F6
 - **HealthyData:** the user approved the improvements that the measurements call for, including a look at database indexes (2026-10-09). They are done on HealthyData branches with their own pull requests, as `AGENTS.md` describes.
 
 ## Worksets of iteration 4
@@ -46,15 +46,15 @@ The user's answers at the iteration close (2026-10-09):
 | F3 | WebArchi on the new HealthyData `main`: the capacity check against the budget of ADR-0010, the measurements again, and the budgets updated | done | `commit-summary-iteration04-followup-capacity.md` |
 | F4 | HealthyData: an analysis of incremental validation (only the subjects that a write touches, and what depends on them), then an implementation if it can keep SHACL's guarantee; the stacks enable it with a worker heap of 2048 MB, and the measurements, budgets, and ADR-0010 are updated | done: HealthyData pull requests #23 (`94b4380`) and #24 (`a896b3c`) | `commit-summary-iteration04-followup-incremental.md` |
 | F5 | Follow-up pull request from `iteration04` to `main`, with a GitHub review and its fixes | done: pull request #6 reviewed (8 findings), fixed, and merged by the user (`c742718`) | `commit-summary-iteration04-followup-review-fixes.md` |
-| F6 | The capacity budget of ADR-0010 raised to 200,000 triples (the user's decision, 2026-10-09), with the large measurement again | done; its pull request with a GitHub review follows | `commit-summary-iteration04-followup-budget.md` |
+| F6 | The capacity budget of ADR-0010 raised to 200,000 triples (the user's decision, 2026-10-09), with the large measurement again | done up to the merge: pull request #7 reviewed (5 findings) and fixed; the merge is the user's | `commit-summary-iteration04-followup-budget.md`, `commit-summary-iteration04-followup-budget-review-fixes.md` |
 
 ## Waiting for the user
 
-Nothing at the moment.
+- **Merge of pull request #7:** after green CI, by the user or on the user's explicit request.
 
 ## Next step
 
-Open the pull request of workset F6 from `iteration04` to `main`, review its complete diff with the code review skill, post the review on GitHub, and fix the findings on this branch. The merge is the user's. After the merge, start iteration 5 (read models and model library) from `docs/development-plan.md`, on a branch that the user asks for.
+After the merge of pull request #7, start iteration 5 (read models and model library) from `docs/development-plan.md`, on a branch that the user asks for.
 
 ## Decisions taken
 
