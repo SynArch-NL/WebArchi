@@ -1,7 +1,7 @@
 // The install variant of a stack: the profile that its one-shot installation installs
-// (packages/semantic-install). The preview keeps the profile that was last asked for, so that a
-// plain update does not switch it back; the smoke stack always installs `demo`, which its suite
-// relies on.
+// (packages/semantic-install). The preview keeps the profile that was last installed on request,
+// so that a plain update does not switch it back; the smoke stack always installs `demo`, which
+// its suite relies on.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -45,8 +45,9 @@ export function profileFlag(flags) {
 }
 
 /**
- * The profile that a stack installs: the one asked for with `--profile`, which the preview then
- * keeps, or else the one it kept, or else its default. The smoke stack always installs `demo`.
+ * The profile that a stack installs: the one asked for with `--profile`, or else the one the
+ * preview kept, or else its default. The smoke stack always installs `demo`. Choosing writes
+ * nothing; `keepProfile` keeps a profile once the stack has installed it.
  * @param {{ cacheDir: string, stackName: 'preview' | 'test', flags: readonly string[] }} options
  * @returns {{ profile: string, source: 'flag' | 'kept' | 'default' }}
  */
@@ -58,12 +59,10 @@ export function chooseProfile({ cacheDir, stackName, flags }) {
     }
     return { profile: DEFAULT_PROFILES.test, source: asked === undefined ? 'default' : 'flag' };
   }
-  const file = profileFile(cacheDir, stackName);
   if (asked !== undefined) {
-    mkdirSync(cacheDir, { recursive: true });
-    writeFileSync(file, `${asked}\n`);
     return { profile: asked, source: 'flag' };
   }
+  const file = profileFile(cacheDir, stackName);
   if (existsSync(file)) {
     const kept = readFileSync(file, 'utf8').trim();
     if (INSTALL_PROFILES.includes(kept)) {
@@ -71,4 +70,18 @@ export function chooseProfile({ cacheDir, stackName, flags }) {
     }
   }
   return { profile: DEFAULT_PROFILES[stackName], source: 'default' };
+}
+
+/**
+ * Keeps the profile that the preview installed, so that a plain update installs it again. Called
+ * after a successful update only: a failed one must not switch the profile of later updates. The
+ * smoke stack keeps nothing.
+ * @param {{ cacheDir: string, stackName: 'preview' | 'test', profile: string }} options
+ */
+export function keepProfile({ cacheDir, stackName, profile }) {
+  if (stackName !== 'preview') {
+    return;
+  }
+  mkdirSync(cacheDir, { recursive: true });
+  writeFileSync(profileFile(cacheDir, stackName), `${profile}\n`);
 }

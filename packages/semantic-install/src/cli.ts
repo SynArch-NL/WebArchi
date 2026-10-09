@@ -5,7 +5,9 @@
 //
 // Environment:
 //   HEALTHYDATA_API_BASE_URL     HealthyData API, for example http://healthydata-api:3000 (required)
-//   HEALTHYDATA_MUTATION_TOKEN   needed only to replace stale triples of older assets
+//   HEALTHYDATA_MUTATION_TOKEN   needed only to replace or remove stale triples: of older assets,
+//                                of an older demo model, or of a demo model that the profile
+//                                does not have (empty)
 //   WEBARCHI_INSTALL_PROFILE     default profile when --profile is not given (default: empty)
 //   WEBARCHI_SEMANTIC_BASE_IRI   base of instance IRIs, as for the app-api (default: https://synarch.nl/id/)
 

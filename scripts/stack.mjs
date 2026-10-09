@@ -14,7 +14,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { waitForMetamodel } from './lib/app-api-readiness.mjs';
-import { chooseProfile } from './lib/install-profile.mjs';
+import { chooseProfile, keepProfile } from './lib/install-profile.mjs';
 import {
   CACHE_DIR,
   STACKS,
@@ -84,6 +84,10 @@ async function up() {
   console.log(`${stackName}: install profile ${profile} (${source})`);
   const state = syncHealthyData();
   compose(['up', '--build', '--detach', '--wait', '--remove-orphans'], composeEnv(state, profile));
+  // The installation ran (compose fails otherwise), so a profile asked for is kept from now on.
+  if (source === 'flag') {
+    keepProfile({ cacheDir: CACHE_DIR, stackName, profile });
+  }
   const check = checkStack(stackName);
   console.log(check.message);
   if (!check.ok) {

@@ -91,7 +91,7 @@ New images in WebArchi are preferably SVG. A shape (`sh:xone`) requires exactly 
 
 **Writing and reading.**
 
-- An import is one atomic write: `POST /triples/batch` in `all-or-nothing` mode. HealthyData validates the resulting dataset once and commits every triple or none, without the mutation token. `POST /triples/transaction` (a dry run and a commit, so two validations, and the token) stays for changes that delete triples.
+- An import is one atomic write: `POST /triples/batch` in `all-or-nothing` mode. HealthyData validates the resulting dataset once and commits every triple or none, without the mutation token. `POST /triples/transaction` (a dry run and a commit, so two validations, and the token) stays for changes that delete triples. Since the follow-up of iteration 4, the WebArchi stacks run HealthyData with incremental validation (`main` `a896b3c`): a validation then covers what the write can affect, not the whole dataset (development agreements §3).
 - Before writing, the app-api (`apps/app-api/src/models/model-store.ts`) checks:
   - that the model alone fits within the capacity budget of a dataset (ADR-0010, `WEBARCHI_DATASET_TRIPLE_BUDGET`, 120,000 by default), or within the triple limit of `GET /validation/capabilities` when that is lower. HealthyData has no count of the stored triples, so a dataset that other models have filled is reported by HealthyData's own refusal (HTTP 503, mapped to `DatasetFull`).
   - that the request fits within the body limit. The WebArchi stacks raise that limit to HealthyData's maximum of 64 MiB (`HTTP_BODY_LIMIT_BYTES`, and `HEALTHYDATA_BODY_LIMIT_BYTES` for the app-api). Archisurance is about 1.5 MB as a request; a model near the triple limit about 50 MB.

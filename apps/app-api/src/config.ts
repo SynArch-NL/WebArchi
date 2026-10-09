@@ -44,7 +44,7 @@ const DEFAULTS = {
   healthyDataBodyLimitBytes: 8 * 1024 * 1024,
   semanticBaseIri: DEFAULT_SEMANTIC_BASE_IRI,
   importMaxBytes: 32 * 1024 * 1024,
-  /** ADR-0010: room below the measured validation limit of about 160,000 triples. */
+  /** ADR-0010, set when the worker heap of 512 MB limited a dataset to about 160,000 triples. */
   datasetTripleBudget: 120_000,
   revision: 'dev',
 } as const;

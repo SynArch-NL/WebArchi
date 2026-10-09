@@ -58,9 +58,10 @@ export interface ModelStoreOptions {
   /** The request body limit of HealthyData (`HTTP_BODY_LIMIT_BYTES`). */
   readonly maxBodyBytes: number;
   /**
-   * The capacity budget of a dataset in triples, semantic assets included (ADR-0010), below the
-   * limit at which HealthyData can still validate it. HealthyData's own triple limit applies when
-   * it is lower.
+   * The capacity budget of a dataset in triples, semantic assets included (ADR-0010). A model on
+   * its own must fit within it, or within HealthyData's own triple limit when that is lower. What
+   * the dataset already holds is not counted: HealthyData does not report it, and refuses a write
+   * that brings the dataset above its own limit.
    */
   readonly tripleBudget: number;
 }

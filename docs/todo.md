@@ -7,7 +7,7 @@ Last updated: 2026-10-09
 ## Current
 
 - **Iteration:** follow-up of iteration 4, after its merge in pull request [#5](https://github.com/SynArch-NL/WebArchi/pull/5) (`bb70da0`, 2026-10-09)
-- **Branch:** `iteration04`, brought up to `main` at `bb70da0`; a follow-up pull request follows
+- **Branch:** `iteration04`, brought up to `main` at `bb70da0`; follow-up pull request [#6](https://github.com/SynArch-NL/WebArchi/pull/6)
 - **HealthyData:** the user approved the improvements that the measurements call for, including a look at database indexes (2026-10-09). They are done on HealthyData branches with their own pull requests, as `AGENTS.md` describes.
 
 ## Worksets of iteration 4
@@ -45,17 +45,16 @@ The user's answers at the iteration close (2026-10-09):
 | F2 | HealthyData: a configurable heap for the validation worker, one validation per commit, and an index analysis with `EXPLAIN ANALYZE` on a filled dataset, with the indexes it calls for; its own pull request | done: HealthyData pull request #22 (`e2fc7be`) | HealthyData `docs/commits/2026-10-09-validation-performance.md` (summarised in `commit-summary-iteration04-followup-capacity.md`) |
 | F3 | WebArchi on the new HealthyData `main`: the capacity check against the budget of ADR-0010, the measurements again, and the budgets updated | done | `commit-summary-iteration04-followup-capacity.md` |
 | F4 | HealthyData: an analysis of incremental validation (only the subjects that a write touches, and what depends on them), then an implementation if it can keep SHACL's guarantee; the stacks enable it with a worker heap of 2048 MB, and the measurements, budgets, and ADR-0010 are updated | done: HealthyData pull requests #23 (`94b4380`) and #24 (`a896b3c`) | `commit-summary-iteration04-followup-incremental.md` |
-| F5 | Follow-up pull request from `iteration04` to `main`, with a GitHub review and its fixes | in progress | |
+| F5 | Follow-up pull request from `iteration04` to `main`, with a GitHub review and its fixes | done up to the merge: pull request #6 reviewed (8 findings) and fixed; the merge is the user's | `commit-summary-iteration04-followup-review-fixes.md` |
 
 ## Waiting for the user
 
-Nothing at the moment.
+- **Merge of pull request #6:** after green CI, by the user or on the user's explicit request.
+- **The capacity budget of ADR-0010 (120,000 triples):** it can be raised, since full validations fit up to 250,000 triples with the heap of 2048 MB. The app-api enforces it for a model on its own. Enforcing it for the whole dataset needs either a count in HealthyData or `SHACL_MAX_DATA_TRIPLES` set to the budget.
 
 ## Next step
 
-Workset F5: open the follow-up pull request from `iteration04` to `main` (worksets F1 to F4), review its complete diff with the code review skill, post the review on GitHub, and fix the findings on this branch with their own commit summary (`commit-summary-iteration04-followup-review-fixes.md`). Then check in with the user; the merge is the user's.
-
-A question for the user at that check-in: the capacity budget of ADR-0010 (120,000 triples) may now be raised, since full validations fit up to 250,000 triples with the heap of 2048 MB.
+Wait for the user on pull request #6 and the capacity budget. After the merge, start iteration 5 (read models and model library) from `docs/development-plan.md`, on a branch that the user asks for.
 
 ## Decisions taken
 
@@ -80,4 +79,5 @@ Known follow-up work from earlier commit summaries, not yet scheduled in an iter
 - Decide the licence of WebArchi itself.
 - Check the licence terms of the Open Group XSDs before redistribution (iteration 17).
 - The `xsd:string` bug of rdf-validation 0.1.1 is reported upstream (2026-10-09, with the user's approval): issue [rdf-ext/rdf-validation#17](https://github.com/rdf-ext/rdf-validation/issues/17) and pull request [rdf-ext/rdf-validation#18](https://github.com/rdf-ext/rdf-validation/pull/18), from the fork `SynArch-NL/rdf-validation`. Follow them; return to `sh:datatype xsd:string` once a fixed release reaches shacl-engine and HealthyData (`commit-summary-iteration04-string-shapes.md`, analysis in `commit-summary-iteration04-rdf-validation-analysis.md`).
+- Before the editing iterations (iteration 9): under the install variant `demo`, every update restores the demo model to the file, so edits to it would not survive an update. Decide then whether the demo model is installed only when it is missing, or stays a fixture (`commit-summary-iteration04-followup-review-fixes.md`).
 - HealthyData accepts inserts through `POST /triples` and `POST /triples/batch` without the mutation token; only `POST /triples/transaction` requires it. The stacks listen on `127.0.0.1` only; production hosting (iteration 22) has to close this, generically in HealthyData or in the network.

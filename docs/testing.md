@@ -109,13 +109,15 @@ The one-off service `semantic-install` runs `node packages/semantic-install/src/
 | `webarchi-preview` | `empty` until another is chosen | `pnpm stack:preview:update -- --profile demo` or `-- --profile empty`. The preview keeps the chosen variant in `.cache/preview-install-profile`, so a plain `pnpm stack:preview:update` installs it again. |
 | `webarchi-smoke` | always `demo` | The smoke suite relies on the demo model; `--profile empty` is refused. |
 
-The same command checks or installs against any HealthyData from the host:
+The demo model is part of the installation, not user data: under `demo`, every update restores it to the file, so changes to it do not survive an update. A model that is to keep its changes is imported; imported models are never part of a profile.
+
+The same command checks or installs against any HealthyData from the host. Pass the profile of that stack: under another profile, the check reports the demo model as stale, and an installation with the token removes it.
 
 ```bash
-HEALTHYDATA_API_BASE_URL=http://localhost:3011 node packages/semantic-install/src/cli.ts check
+HEALTHYDATA_API_BASE_URL=http://localhost:3011 node packages/semantic-install/src/cli.ts check --profile demo
 ```
 
-Asset triples are found by their `rdf:type` under `https://synarch.nl/ns/` (`VOCABULARY_BASE` of `@webarchi/core`), plus the skolemized list nodes under `https://synarch.nl/.well-known/genid/`. Model data lives under `SEMANTIC_BASE_IRI` and is never touched.
+Asset triples are found by their `rdf:type` under `https://synarch.nl/ns/` (`VOCABULARY_BASE` of `@webarchi/core`), plus the skolemized list nodes under `https://synarch.nl/.well-known/genid/`. Model data lives under `SEMANTIC_BASE_IRI`. Imported models are never touched; the demo model (`demo-archisurance`) belongs to the installation, which installs, restores, or removes it according to the profile.
 
 ### Readiness
 

@@ -212,7 +212,10 @@ Further:
   - an API read request has a hard limit of 10 s. Measured: the export of a model of Archisurance size takes about 0.2 s at every dataset size, and of a model of 138,545 triples 4.1 s;
   - reading a model of Archisurance size (the export, with its mapping back) takes at most 0.5 s at every dataset size up to the capacity budget;
   - the import of a model of Archisurance size takes at most 5 s at every dataset size. Measured: 1.6–2.0 s with incremental validation;
-  - a dataset holds at most 120,000 triples, semantic assets included ([ADR-0010](adr/0010-models-per-dataset.md)). The app-api refuses a model above it with `ModelAboveCapacity` (`WEBARCHI_DATASET_TRIPLE_BUDGET`). The budget was set below the memory limit of about 160,000 triples that the worker heap of 512 MB gave. With the heap of 2048 MB, full validations fit up to HealthyData's limit of 250,000; raising the budget is the user's decision;
+  - the capacity budget of a dataset is 120,000 triples, semantic assets included ([ADR-0010](adr/0010-models-per-dataset.md)), set below the memory limit of about 160,000 triples that the worker heap of 512 MB gave:
+    - the app-api enforces it for a model on its own: it refuses a model above the budget with `ModelAboveCapacity` (`WEBARCHI_DATASET_TRIPLE_BUDGET`);
+    - it cannot enforce it for the dataset as a whole, because HealthyData does not report how many triples it stores. The dataset is bounded by HealthyData's limit of 250,000 triples, which full validations fit with the heap of 2048 MB;
+    - raising the budget, or enforcing it for the whole dataset (a count in HealthyData, or `SHACL_MAX_DATA_TRIPLES` set to the budget), is the user's decision;
   - a view of Archisurance size opens within 2 s (not yet measurable: there is no view read model yet);
   - a single editor mutation takes less than 1 s. **Met** since HealthyData validates incrementally (`main` `a896b3c`, `SHACL_INCREMENTAL_VALIDATION` in the stacks): a small change takes at most 0.1 s for the dry run and as much for the commit, at every dataset size up to 250,000 triples. Before, it took 1.5 s next to the semantic assets and one model, and 16.3 s at 147,000 triples;
   - `archimate-io` imports the generated large model (10.4 MB, about 63,000 objects) within 5 s, writes it within 3 s, and checks it within 2 s (set in iteration 3, `docs/testing.md`);

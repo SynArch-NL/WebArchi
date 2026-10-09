@@ -183,4 +183,4 @@ The script and setup are the same as before, on a clean smoke stack.
 
 - **Editor mutation:** a small change now takes well below the budget of 1 s, at every dataset size up to the limit.
 - **Cost of a write:** it depends on what the write touches, no longer on the other models in the dataset. That is the condition under which ADR-0010 keeps several models per dataset.
-- **Capacity:** with a heap of 2048 MB, full validations fit up to HealthyData's limit of 250,000 triples. The capacity budget of ADR-0010 (120,000 triples) is still enforced, and raising it is the user's decision.
+- **Capacity:** with a heap of 2048 MB, full validations fit up to HealthyData's limit of 250,000 triples. The app-api enforces the capacity budget of ADR-0010 (120,000 triples) only for a model on its own. As this scenario shows, the dataset as a whole is bounded by HealthyData's limit. Raising the budget, or enforcing it for the whole dataset, is the user's decision.
