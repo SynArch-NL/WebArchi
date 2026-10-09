@@ -33,17 +33,19 @@ The architecture rules guard, among others, these boundaries:
 - the app-api uses no database drivers;
 - browser code uses no Node built-ins;
 - nothing imports from `archi-master/`;
-- the isomorphic packages (`core`, `archimate-io`, `notation`) use no Node built-ins, and no package imports from `scripts/`;
+- the isomorphic packages (`core`, `archimate-io`, `model-rdf`, `notation`) use no Node built-ins, and no package imports from `scripts/`;
 - production code imports no devDependencies.
 
 The generated metamodel in `packages/core/src/generated/` and the generated Turtle in `packages/semantic-install/assets/generated/` are committed. After changing the generator or moving the Archi submodule to another commit, run `pnpm generate:metamodel` and review the diff of the generated module like any other change. Four checks catch generated output that is not current: `pnpm generate:check`, the generator test in `scripts/lib/archi-metamodel.test.mjs`, the `packages/core` tests that compare the tables with the Archi XML files, and the `packages/semantic-install` tests that compare the Turtle with the tables.
 
-The tests of `packages/semantic-install` validate the shapes the way HealthyData does: `shacl-engine` 1.1.2 with `@rdfjs/data-model` and `@rdfjs/dataset`, shapes and data in one graph. Until `packages/model-rdf` maps real models, they use a hand-made stored model (`test/model-data.ts`) that has every predicate with a shape, and break one thing at a time. The generator tests in `scripts/lib/rdf-mapping.test.mjs` check that the RDF mapping fails on clashing predicates and on features it cannot store. They also check the assets against HealthyData's storage contract: no language tags, only the supported literal datatypes, and blank nodes only in RDF lists.
+The tests of `packages/semantic-install` validate the shapes the way HealthyData does: `shacl-engine` 1.1.2 with `@rdfjs/data-model` and `@rdfjs/dataset`, shapes and data in one graph. A hand-made stored model (`test/model-data.ts`) has every predicate with a shape, and the tests break one thing at a time. Models mapped by `packages/model-rdf` must conform as well: Archisurance, the kitchen sink, two Archi 5.5 fixtures, and generated models (`test/mapped-models.test.ts`). The generator tests in `scripts/lib/rdf-mapping.test.mjs` check that the RDF mapping fails on clashing predicates and on features it cannot store. They also check the assets against HealthyData's storage contract: no language tags, only the supported literal datatypes, and blank nodes only in RDF lists.
 
 The `.archimate` round trips run on three kinds of models:
 - the test models of `archi-master/tests`, compared byte for byte with what Archi saved;
 - the frozen fixtures that Archi 5.5 saved (`packages/archimate-io/test/fixtures/archi-5.5/`, with a README on how they were made), and the kitchen sink model that the user checked and saved in Archi 5.5 desktop (`packages/archimate-io/test/fixtures/kitchen-sink/`);
 - generated models.
+
+The same models make round trips through the stored form in `packages/model-rdf`: mapped to triples and read back, they are canonically equal, and storing the model read back gives the same triples in the same order. `test/triple-counts.test.ts` holds the number of triples per reference model; a change of the mapping changes them deliberately. Generated models get their access and junction types from the value lists first, because storage refuses other values (ADR-0007).
 
 `@webarchi/core/testing` exports fast-check arbitraries of complete, valid models (`archimateModel`), which pass the model checker and have random values for every attribute, with text that XML has to escape. Property tests compare models with `compareModels`, which names the path of every difference. They get an explicit timeout of 30 s, because a loaded machine can exceed the default 5 s.
 
@@ -66,6 +68,13 @@ The test holds the import budget of iteration 3:
 | Model checker (`checkModel`) | 2 s | 0.1 s |
 
 The budgets leave room for slower CI runners. They catch costs that grow faster than the model, not a few per cent. Import and writing grow linearly: twice and five times the model (21 MB and 53 MB) took 1.4 s and 3.9 s to import.
+
+`packages/model-rdf/test/large-model.performance.ts` holds the mapping budget of iteration 4 on the same model, which maps to 593,472 triples:
+
+| Step | Budget | Measured on the development machine |
+| --- | --- | --- |
+| Map to triples (`modelToTriples`) | 2 s | 0.25 s alone, 0.3 s under the load of `pnpm check` |
+| Read back (`triplesToModel`) | 3 s | 0.5 s |
 
 ## Docker stacks
 

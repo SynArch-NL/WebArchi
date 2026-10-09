@@ -1,0 +1,376 @@
+// The details of the mapping (ADR-0007): IRIs, what is left out, the bounds and the lists of
+// target connections, and the errors on storing and reading.
+
+import {
+  createModel,
+  createObject,
+  mapModel,
+  topFolder,
+  type ArchimateModel,
+  type DiagramModelArchimateObject,
+  type Folder,
+} from '@webarchi/core';
+import { describe, expect, it } from 'vitest';
+
+import {
+  MAX_IMAGE_BYTES,
+  ModelRdfError,
+  decodeIriSegment,
+  encodeIriSegment,
+  fromHex,
+  modelIri,
+  modelToTriples,
+  toHex,
+  triplesToModel,
+  type ModelRdfErrorCode,
+  type RdfTriple,
+} from '../src/index.ts';
+
+const BASE = 'https://synarch.nl/id/';
+const M = `${BASE}model/m1`;
+const MDL = 'https://synarch.nl/ns/modelling#';
+const XSD = 'http://www.w3.org/2001/XMLSchema#';
+const RDFS_LABEL = 'http://www.w3.org/2000/01/rdf-schema#label';
+const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
+
+/** A small model with deterministic IDs: two elements, a relationship, and a view showing them. */
+function smallModel(): ArchimateModel {
+  let next = 0;
+  const newId = () => `id${String(next++)}`;
+  const model = createModel('Small', { newId });
+  const actor = createObject('BusinessActor', {
+    id: 'actor',
+    name: 'Customer',
+    properties: [createObject('Property', { key: 'segment', value: 'private' })],
+  });
+  const role = createObject('BusinessRole', { id: 'role', name: 'Client' });
+  const assignment = createObject('AssignmentRelationship', {
+    id: 'assignment',
+    source: 'actor',
+    target: 'role',
+  });
+  const connection = createObject('DiagramModelArchimateConnection', {
+    id: 'line',
+    archimateRelationship: 'assignment',
+    source: 'actorFigure',
+    target: 'roleFigure',
+    bendpoints: [createObject('DiagramModelBendpoint', { startX: 5 })],
+  });
+  const actorFigure = createObject('DiagramModelArchimateObject', {
+    id: 'actorFigure',
+    archimateElement: 'actor',
+    bounds: createObject('Bounds', { x: 10, y: 20, width: 120, height: 55 }),
+    fillColor: '',
+    sourceConnections: [connection],
+  });
+  const roleFigure = createObject('DiagramModelArchimateObject', {
+    id: 'roleFigure',
+    archimateElement: 'role',
+    bounds: createObject('Bounds', { x: 200, y: 20, width: 120, height: 55 }),
+    targetConnections: ['line'],
+  });
+  const view = createObject('ArchimateDiagramModel', {
+    id: 'view',
+    name: 'Main',
+    children: [actorFigure, roleFigure],
+  });
+  const fill = (type: Folder['type'], elements: Folder['elements']) => (folder: Folder) =>
+    folder.type === type ? { ...folder, elements } : folder;
+  return {
+    ...model,
+    id: 'model',
+    metadata: createObject('Metadata', {
+      entries: [createObject('Property', { key: 'author', value: 'WebArchi' })],
+    }),
+    folders: model.folders
+      .map(fill('business', [actor, role]))
+      .map(fill('relations', [assignment]))
+      .map(fill('diagrams', [view])),
+  };
+}
+
+function store(model: ArchimateModel, images?: ReadonlyMap<string, Uint8Array>): RdfTriple[] {
+  return modelToTriples(model, {
+    baseIri: BASE,
+    modelId: 'm1',
+    ...(images === undefined ? {} : { images }),
+  });
+}
+
+function objectsOf(triples: readonly RdfTriple[], subject: string, predicate: string): string[] {
+  return triples
+    .filter((triple) => triple.subject === subject && triple.predicate === predicate)
+    .map((triple) => triple.object.value);
+}
+
+function errorCode(run: () => unknown): ModelRdfErrorCode | undefined {
+  try {
+    run();
+  } catch (error: unknown) {
+    if (error instanceof ModelRdfError) {
+      return error.code;
+    }
+    throw error;
+  }
+  return undefined;
+}
+
+/** The model with every ArchiMate diagram object replaced. */
+function mapDiagramObjects(
+  model: ArchimateModel,
+  transform: (object: DiagramModelArchimateObject) => Omit<DiagramModelArchimateObject, 'bounds'>,
+): ArchimateModel {
+  return mapModel(model, (object) =>
+    object.eClass === 'DiagramModelArchimateObject' ? transform(object) : object,
+  ) as ArchimateModel;
+}
+
+function viewObjects(model: ArchimateModel) {
+  const view = topFolder(model, 'diagrams')?.elements[0];
+  if (view?.eClass !== 'ArchimateDiagramModel') {
+    throw new Error('the small model has a view');
+  }
+  return view.children as readonly DiagramModelArchimateObject[];
+}
+
+describe('IRIs', () => {
+  it('give the model its IRI under the base, and refuse what cannot form one', () => {
+    expect(modelIri(BASE, 'm1')).toBe(M);
+    expect(errorCode(() => modelIri('https://synarch.nl/id', 'm1'))).toBe('InvalidModelIri');
+    expect(errorCode(() => modelIri('id/', 'm1'))).toBe('InvalidModelIri');
+    expect(errorCode(() => modelIri(BASE, 'a b'))).toBe('InvalidModelIri');
+    expect(errorCode(() => modelIri(BASE, 'a/b'))).toBe('InvalidModelIri');
+  });
+
+  it('percent-encode everything but the unreserved characters', () => {
+    const id = "id-1 a/b?c#d%é!*'()~._";
+    expect(encodeIriSegment(id)).toBe('id-1%20a%2Fb%3Fc%23d%25%C3%A9%21%2A%27%28%29~._');
+    expect(decodeIriSegment(encodeIriSegment(id))).toBe(id);
+  });
+
+  it('name every resource by its kind and Archi ID, or by its owner and list', () => {
+    const triples = store(smallModel(), new Map([['images/a b.png', new Uint8Array([1])]]));
+    const subjects = new Set(triples.map((triple) => triple.subject));
+    for (const subject of [
+      M,
+      `${M}/folder/id0`,
+      `${M}/concept/actor`,
+      `${M}/concept/actor/property/0`,
+      `${M}/concept/assignment`,
+      `${M}/view/view`,
+      `${M}/component/actorFigure`,
+      `${M}/component/line`,
+      `${M}/component/line/bendpoint/0`,
+      `${M}/metadata`,
+      `${M}/metadata/entry/0`,
+      `${M}/image/images%2Fa%20b.png`,
+    ]) {
+      expect(subjects, subject).toContain(subject);
+    }
+    expect(objectsOf(triples, M, `${MDL}archiId`)).toEqual(['model']);
+    expect(objectsOf(triples, `${M}/concept/actor`, `${MDL}container`)).toEqual([
+      `${M}/folder/id1`,
+    ]);
+  });
+});
+
+describe('what is stored', () => {
+  it('leaves out defaults, delegated names, and the model version, but keeps empty text', () => {
+    const triples = store(smallModel());
+    const figure = `${M}/component/actorFigure`;
+    expect(objectsOf(triples, figure, `${MDL}alpha`)).toEqual([]);
+    expect(objectsOf(triples, figure, RDFS_LABEL)).toEqual([]);
+    expect(objectsOf(triples, figure, `${MDL}fillColor`)).toEqual(['']);
+    expect(objectsOf(triples, figure, `${MDL}x`)).toEqual(['10']);
+    expect(objectsOf(triples, `${M}/component/line/bendpoint/0`, `${MDL}startY`)).toEqual([]);
+    expect(objectsOf(triples, `${M}/folder/id1`, `${MDL}folderType`)).toEqual([
+      `${MDL}FolderType-business`,
+    ]);
+    expect(triples.some((triple) => triple.predicate === `${MDL}version`)).toBe(false);
+    expect(objectsOf(triples, `${M}/component/line`, `${MDL}targetPosition`)).toEqual(['0']);
+  });
+
+  it('stores images as hexadecimal bytes and refuses one above 2 MiB', () => {
+    const bytes = new Uint8Array([0, 1, 127, 128, 255]);
+    expect(toHex(bytes)).toBe('00017F80FF');
+    expect(fromHex('00017f80ff')).toEqual(bytes);
+    expect(fromHex('0')).toBeUndefined();
+    expect(fromHex('zz')).toBeUndefined();
+    const triples = store(smallModel(), new Map([['images/x.png', bytes]]));
+    expect(objectsOf(triples, `${M}/image/images%2Fx.png`, `${MDL}imageData`)).toEqual([
+      '00017F80FF',
+    ]);
+    const large = new Map([['images/large.png', new Uint8Array(MAX_IMAGE_BYTES + 1)]]);
+    expect(errorCode(() => store(smallModel(), large))).toBe('ImageTooLarge');
+  });
+
+  it('gives every diagram object bounds when it is read back, even without stored bounds', () => {
+    const withoutBounds = mapDiagramObjects(smallModel(), (object) => {
+      const { bounds, ...rest } = object;
+      expect(bounds).toBeDefined();
+      return rest;
+    });
+    const read = triplesToModel(store(withoutBounds), M).model;
+    expect(viewObjects(read).map((object) => object.bounds)).toEqual([
+      { eClass: 'Bounds', x: 0, y: 0, width: -1, height: -1 },
+      { eClass: 'Bounds', x: 0, y: 0, width: -1, height: -1 },
+    ]);
+  });
+
+  it('rebuilds the target connections from the connection targets', () => {
+    // A stale entry and a missing one: the stored lists follow the connection targets.
+    const stale = mapDiagramObjects(smallModel(), (object) => ({
+      ...object,
+      targetConnections: object.id === 'actorFigure' ? ['line'] : [],
+    }));
+    const read = triplesToModel(store(stale), M).model;
+    expect(viewObjects(read).map((object) => object.targetConnections)).toEqual([[], ['line']]);
+  });
+});
+
+describe('errors on storing', () => {
+  it('refuse a duplicate Archi ID and a reference to an object the model lacks', () => {
+    const model = smallModel();
+    const duplicate = { ...model, id: 'actor' };
+    expect(errorCode(() => store(duplicate))).toBe('DuplicateIri');
+    const dangling = {
+      ...model,
+      folders: model.folders.map((folder) =>
+        folder.type === 'relations'
+          ? {
+              ...folder,
+              elements: [
+                createObject('ServingRelationship', { id: 's', source: 'actor', target: 'gone' }),
+              ],
+            }
+          : folder,
+      ),
+    };
+    expect(errorCode(() => store(dangling))).toBe('UnresolvedReference');
+  });
+
+  it('refuse access and junction types outside their value lists', () => {
+    const model = smallModel();
+    const withConcept = (concept: Folder['elements'][number]): ArchimateModel => ({
+      ...model,
+      folders: model.folders.map((folder) =>
+        folder.type === 'other' ? { ...folder, elements: [concept] } : folder,
+      ),
+    });
+    expect(
+      errorCode(() => store(withConcept(createObject('Junction', { id: 'j', type: 'xor' })))),
+    ).toBe('UnknownValue');
+    expect(
+      errorCode(() =>
+        store(
+          withConcept(
+            createObject('AccessRelationship', {
+              id: 'r',
+              source: 'actor',
+              target: 'role',
+              accessType: 7,
+            }),
+          ),
+        ),
+      ),
+    ).toBe('UnknownValue');
+  });
+});
+
+describe('errors on reading', () => {
+  const triples = store(smallModel());
+  const without = (subject: string, predicate: string) =>
+    triples.filter((triple) => triple.subject !== subject || triple.predicate !== predicate);
+  const literal = (value: string, datatype: string) =>
+    ({ termType: 'literal', value, datatype: `${XSD}${datatype}` }) as const;
+  const iri = (value: string) => ({ termType: 'iri', value }) as const;
+
+  it('read the stored model and ignore triples outside the mapping or the model', () => {
+    const extra: RdfTriple[] = [
+      {
+        subject: M,
+        predicate: 'http://www.w3.org/ns/prov#generatedAtTime',
+        object: literal('2026-10-09T10:00:00Z', 'dateTime'),
+      },
+      { subject: `${BASE}model/m2`, predicate: RDF_TYPE, object: iri(`${MDL}Model`) },
+    ];
+    expect(triplesToModel([...triples, ...extra], M).model.name).toBe('Small');
+  });
+
+  it('refuse a missing model, class, Archi ID, or position', () => {
+    expect(errorCode(() => triplesToModel(triples, `${BASE}model/m2`))).toBe('ModelNotFound');
+    expect(errorCode(() => triplesToModel(without(`${M}/concept/role`, RDF_TYPE), M))).toBe(
+      'UnknownClass',
+    );
+    expect(errorCode(() => triplesToModel(without(`${M}/concept/role`, `${MDL}archiId`), M))).toBe(
+      'MissingValue',
+    );
+    expect(errorCode(() => triplesToModel(without(`${M}/view/view`, `${MDL}archiId`), M))).toBe(
+      'MissingValue',
+    );
+    expect(errorCode(() => triplesToModel(without(`${M}/concept/role`, `${MDL}position`), M))).toBe(
+      'MissingValue',
+    );
+  });
+
+  it('refuse a duplicate position, too many values, and values of the wrong datatype', () => {
+    const moved = triples.map((triple) =>
+      triple.subject === `${M}/concept/role` && triple.predicate === `${MDL}position`
+        ? { ...triple, object: literal('0', 'int') }
+        : triple,
+    );
+    expect(errorCode(() => triplesToModel(moved, M))).toBe('DuplicatePosition');
+    const twoNames: RdfTriple[] = [
+      ...triples,
+      { subject: `${M}/concept/role`, predicate: RDFS_LABEL, object: literal('Other', 'string') },
+    ];
+    expect(errorCode(() => triplesToModel(twoNames, M))).toBe('TooManyValues');
+    const wrongType = triples.map((triple) =>
+      triple.predicate === `${MDL}x` ? { ...triple, object: literal('ten', 'int') } : triple,
+    );
+    expect(errorCode(() => triplesToModel(wrongType, M))).toBe('InvalidValue');
+  });
+
+  it('refuse a resource of the model that it does not reach or that is in no list', () => {
+    const orphan: RdfTriple[] = [
+      ...triples,
+      { subject: `${M}/folder/lost`, predicate: RDF_TYPE, object: iri(`${MDL}Folder`) },
+      { subject: `${M}/folder/lost`, predicate: `${MDL}model`, object: iri(M) },
+      {
+        subject: `${M}/folder/lost`,
+        predicate: `${MDL}archiId`,
+        object: literal('lost', 'string'),
+      },
+    ];
+    expect(errorCode(() => triplesToModel(orphan, M))).toBe('UnexpectedResource');
+    const misplaced: RdfTriple[] = [
+      ...triples,
+      {
+        subject: `${M}/folder/id0/bendpoint/0`,
+        predicate: RDF_TYPE,
+        object: iri(`${MDL}DiagramModelBendpoint`),
+      },
+      { subject: `${M}/folder/id0/bendpoint/0`, predicate: `${MDL}model`, object: iri(M) },
+      {
+        subject: `${M}/folder/id0/bendpoint/0`,
+        predicate: `${MDL}container`,
+        object: iri(`${M}/folder/id0`),
+      },
+      {
+        subject: `${M}/folder/id0/bendpoint/0`,
+        predicate: `${MDL}position`,
+        object: literal('0', 'int'),
+      },
+    ];
+    expect(errorCode(() => triplesToModel(misplaced, M))).toBe('UnexpectedResource');
+  });
+
+  it('refuse a reference to a resource outside the model', () => {
+    const outside = triples.map((triple) =>
+      triple.predicate === `${MDL}archimateElement` && triple.object.value.endsWith('/actor')
+        ? { ...triple, object: iri(`${BASE}model/m2/concept/actor`) }
+        : triple,
+    );
+    expect(errorCode(() => triplesToModel(outside, M))).toBe('UnresolvedReference');
+  });
+});

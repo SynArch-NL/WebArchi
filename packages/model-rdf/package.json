@@ -1,0 +1,23 @@
+{
+  "name": "@webarchi/model-rdf",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Maps models to the triples that OneDB stores and back (ADR-0007); isomorphic and independent of HealthyData.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -b"
+  },
+  "dependencies": {
+    "@webarchi/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@webarchi/archimate-io": "workspace:*",
+    "fast-check": "^4.10.2",
+    "typescript": "~6.0.2",
+    "vitest": "^5.0.0"
+  }
+}

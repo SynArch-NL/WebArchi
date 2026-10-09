@@ -126,6 +126,7 @@ apps/
 packages/
   core/                 isomorphic: metamodel, relationship rules, viewpoints, commands (partly generated from Archi)
   archimate-io/         isomorphic: .archimate and Open Group exchange format parse/serialize
+  model-rdf/            isomorphic: models to the triples that OneDB stores and back (ADR-0007)
   notation/             isomorphic: ArchiMate figures as SVG geometry (port of the draw2d figures)
   diagram-engine/       browser: rendering and interaction, framework-independent
   semantic-install/     Node: TTL assets, skolemization, installation profiles, batch writes
@@ -202,7 +203,8 @@ Further:
   - a view of Archisurance size opens within 2 s;
   - a single editor mutation takes less than 1 s;
   - an API read request has a hard limit of 10 s;
-  - `archimate-io` imports the generated large model (10.4 MB, about 63,000 objects) within 5 s, writes it within 3 s, and checks it within 2 s (set in iteration 3, `docs/testing.md`).
+  - `archimate-io` imports the generated large model (10.4 MB, about 63,000 objects) within 5 s, writes it within 3 s, and checks it within 2 s (set in iteration 3, `docs/testing.md`);
+  - `model-rdf` maps the large model to its 593,472 triples within 2 s and reads it back within 3 s (set in iteration 4, `docs/testing.md`).
 
 ## 10. Environments
 

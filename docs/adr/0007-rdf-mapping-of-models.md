@@ -63,6 +63,13 @@ Every resource has `mdl:model` (except the model) and, when it has an Archi ID, 
 
 - An import is one atomic write. The app-api checks before writing that the model fits within the triple limit and the request body limit, and the WebArchi stacks raise that body limit (workset 5).
 - Reading a model takes all subjects with `mdl:model` set to the model IRI, plus the model resource itself.
+- `packages/model-rdf` holds both directions (`modelToTriples` and `triplesToModel`), without HealthyData. Reading back:
+  - fills in the defaults, sets the model version that Archi writes, and orders lists by `mdl:position`;
+  - rebuilds `targetConnections` from the connection targets and `mdl:targetPosition`;
+  - gives every diagram object bounds: bounds at their defaults are not stored, and Archi's editor relies on bounds being there, so absent bounds become `0, 0, -1, -1`;
+  - ignores predicates outside the mapping, such as the provenance of the model;
+  - refuses triples that do not form a model, with a reason code: a resource without a known class, Archi ID, or position, too many values, a duplicate position, a reference outside the model, or a resource of the model that the model does not reach.
+- An access type or junction type outside its value list cannot be stored (`UnknownValue`). Archi's files allow any integer or text there, but Archi's editor never makes one.
 
 **Diagram storage (decision A).** This mapping stores everything as triples, option (1) of decision A, as the development agreements prefer while the budgets allow it. The geometry and style of diagram components are plain predicates of one resource each, so a compact form (option 2) would change only those predicates.
 
@@ -79,13 +86,13 @@ Every resource has `mdl:model` (except the model) and, when it has an Archi ID, 
 
 ## Consequences
 
-- Triple counts under this mapping, from a count over the in-memory models:
+- Triple counts under this mapping, as `packages/model-rdf` maps the models (the estimate before it was built differed by less than 0.3 %):
 
   | Model | Resources | Triples |
   | --- | --- | --- |
-  | Archisurance | about 830 | about 7,100 |
-  | Kitchen sink (with four small images) | about 460 | about 3,900 |
-  | Large model of iteration 3 | about 74,600 | about 593,000 |
+  | Archisurance | 826 | 7,082 |
+  | Kitchen sink (with four small images) | 461 | 3,891 |
+  | Large model of iteration 3 | about 74,600 | 593,472 |
 
   With the default limit (250,000 triples, about 233,000 left after the semantic assets), a model can have about 40 % of the large model, roughly 4,000 elements with their relationships and views. The measurements of workset 10 and the ADRs for A and E decide whether that is acceptable, or whether diagram storage, the rules, or the limit change.
 - Every resource carries `mdl:model`, `mdl:container`, and `mdl:position` (one triple each), which makes reading a model, deleting it, and showing a folder or view simple queries.

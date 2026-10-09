@@ -2,7 +2,7 @@
 
 The single source for the current state of work. Updated at the start and end of every workset (see `AGENTS.md`). To resume after an interruption: read this file, check `git status`, and continue with the next step.
 
-Last updated: 2026-10-08
+Last updated: 2026-10-09
 
 ## Current
 
@@ -19,7 +19,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | 1 | Refine iteration 4 into worksets (HealthyData limits and routes, mapping questions, order, open decisions) | done | `commit-summary-iteration04-refinement.md` |
 | 2 | ADR-0007: the RDF mapping of models: IRIs with model scope per kind (model, folder, concept, profile, view, diagram component, and the objects without an Archi ID: bounds, bendpoints, properties, features, metadata entries), which predicates (`am:` for concepts, a generated `mdl:` vocabulary for the tool structure, derived from `METAMODEL_CLASSES`), explicit order, defaults left out, delegated features not stored, provenance, images (decision K), and an estimate of the triples per model | done | `commit-summary-iteration04-mapping-adr.md` |
 | 3 | Generator and assets: the `mdl:` vocabulary of the tool structure and the SHACL shapes of model data, generated; the installer installs them; tests validate mapped models with `shacl-engine` as HealthyData does | done | `commit-summary-iteration04-mapping-assets.md` |
-| 4 | New isomorphic package `packages/model-rdf`: `modelToTriples` and `triplesToModel`, no HealthyData; round trips of all reference models, the kitchen sink, generated models (fast-check), and the large model with `compareModels`; triple counts per model | todo | |
+| 4 | New isomorphic package `packages/model-rdf`: `modelToTriples` and `triplesToModel`, no HealthyData; round trips of all reference models, the kitchen sink, generated models (fast-check), and the large model with `compareModels`; triple counts per model | done | `commit-summary-iteration04-model-rdf.md` (and the fix `commit-summary-iteration04-string-shapes.md`) |
 | 5 | App-api storage layer: HealthyData client for atomic writes (`POST /triples/transaction` with the mutation token in the app-api configuration only, or `POST /triples/batch` all-or-nothing) and for reading all subjects of one model; the request body limit of the WebArchi stacks raised so that one model is one atomic write; a capacity check against the triple limit before writing | todo | |
 | 6 | `POST /api/models/import`: load (`loadArchimateFile`), refuse a file with model-checker problems, map, write atomically with provenance (`prov:wasAttributedTo`, `prov:generatedAtTime`); the result holds the model ID, the counts, the warnings, and the check report; reason codes for an invalid file, a model above the capacity, and HealthyData's validation errors | todo | |
 | 7 | `GET /api/models` and `GET /api/models/:id/export`: read a model back from OneDB and write it as `.archimate`; GET routes stay free of side effects | todo | |
@@ -35,7 +35,15 @@ Nothing at the moment.
 
 ## Next step
 
-Workset 4: create the isomorphic package `packages/model-rdf` with `modelToTriples` and `triplesToModel`, driven by `RDF_CLASSES`, `RDF_FEATURES`, and `RDF_TERMS` of `@webarchi/core` (ADR-0007). Leave out defaults and the delegated features, write positions and `mdl:targetPosition`, and rebuild `targetConnections` when reading. Decide how bounds that are absent differ from bounds at their defaults. Prove round trips with `compareModels` on the reference models, the kitchen sink, generated models (fast-check), and the large model, and validate mapped models against the shapes with `shacl-engine`, replacing the hand-made model of `packages/semantic-install/test/model-data.ts` where it helps. Record the triple count per model.
+Workset 5: the app-api storage layer, generic towards HealthyData.
+
+- Convert the triples of `@webarchi/model-rdf` to HealthyData's triple input (datatype tokens such as `xsd:int`) and back.
+- Write one model atomically: choose between `POST /triples/transaction` (mutation token in the app-api configuration only) and `POST /triples/batch` all-or-nothing, after checking what each route validates and returns.
+- Read all subjects of one model (`mdl:model` set to the model IRI) plus the model resource, paged, without metadata.
+- Check before writing that the model fits: the triple limit from `GET /validation/capabilities` against the triples already stored, and the request body limit.
+- Raise `HTTP_BODY_LIMIT_BYTES` in the WebArchi stacks (Archisurance is about 1.5 MB as JSON; a model near the triple limit about 50 MB).
+- Check that an empty string survives HealthyData's typed storage unchanged (ADR-0007).
+- Test against a fake HealthyData, and against the smoke stack once the import route of workset 6 exists.
 
 ## Decisions taken
 
@@ -56,4 +64,5 @@ Known follow-up work from earlier commit summaries, not yet scheduled in an iter
 - Add knip and Renovate with the first shared packages.
 - Decide the licence of WebArchi itself.
 - Check the licence terms of the Open Group XSDs before redistribution (iteration 17).
+- Report the `xsd:string` bug of rdf-validation 0.1.1 upstream (zazuko), with the user's approval, and return to `sh:datatype xsd:string` once shacl-engine and HealthyData have a fixed version (`commit-summary-iteration04-string-shapes.md`).
 - HealthyData accepts inserts through `POST /triples` and `POST /triples/batch` without the mutation token; only `POST /triples/transaction` requires it. The stacks listen on `127.0.0.1` only; production hosting (iteration 22) has to close this, generically in HealthyData or in the network.

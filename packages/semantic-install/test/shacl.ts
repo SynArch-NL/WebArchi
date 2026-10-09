@@ -7,6 +7,8 @@ import type { DataFactory, DatasetCore, Quad } from '@rdfjs/types';
 import { Parser } from 'n3';
 import { Validator } from 'shacl-engine';
 
+import type { RdfTriple } from '@webarchi/model-rdf';
+
 import { SEMANTIC_ASSETS, parseAsset } from '../src/index.ts';
 
 const SH = 'http://www.w3.org/ns/shacl#';
@@ -85,7 +87,25 @@ export async function violationsOf(turtle: string): Promise<Violation[]> {
 
 /** Validates the assets plus the given model data and returns the violations. */
 export async function validate(turtle: string): Promise<Violation[]> {
-  const dataset = factory.dataset([...assetQuads, ...parseTurtle(turtle)]);
+  return validateQuads(parseTurtle(turtle));
+}
+
+/** The quads of triples that packages/model-rdf maps a model to. */
+export function toQuads(triples: readonly RdfTriple[]): Quad[] {
+  return triples.map(({ subject, predicate, object }) =>
+    factory.quad(
+      factory.namedNode(subject),
+      factory.namedNode(predicate),
+      object.termType === 'iri'
+        ? factory.namedNode(object.value)
+        : factory.literal(object.value, factory.namedNode(object.datatype)),
+    ),
+  );
+}
+
+/** Validates the assets plus the given quads of model data and returns the violations. */
+export async function validateQuads(quads: readonly Quad[]): Promise<Violation[]> {
+  const dataset = factory.dataset([...assetQuads, ...quads]);
   const report = await new Validator(dataset, { factory }).validate({ dataset });
   return report.results
     .filter((result) => result.severity.value === `${SH}Violation`)

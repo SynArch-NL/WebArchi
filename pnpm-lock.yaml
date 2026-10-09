@@ -299,6 +299,28 @@ importers:
         specifier: ^5.0.0
         version: 5.0.3(@types/node@24.19.1)(vite@8.3.2(@types/node@24.19.1)(yaml@2.9.1))
 
+  packages/model-rdf:
+    dependencies:
+      '@webarchi/core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.1
+      '@webarchi/archimate-io':
+        specifier: workspace:*
+        version: link:../archimate-io
+      fast-check:
+        specifier: ^4.10.2
+        version: 4.10.2
+      typescript:
+        specifier: ~6.0.2
+        version: 6.0.3
+      vitest:
+        specifier: ^5.0.0
+        version: 5.0.3(@types/node@24.19.1)(vite@8.3.2(@types/node@24.19.1)(yaml@2.9.1))
+
   packages/semantic-install:
     dependencies:
       '@webarchi/core':
@@ -323,6 +345,15 @@ importers:
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.1
+      '@webarchi/archimate-io':
+        specifier: workspace:*
+        version: link:../archimate-io
+      '@webarchi/model-rdf':
+        specifier: workspace:*
+        version: link:../model-rdf
+      fast-check:
+        specifier: ^4.10.2
+        version: 4.10.2
       shacl-engine:
         specifier: 1.1.2
         version: 1.1.2
