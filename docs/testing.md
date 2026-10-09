@@ -33,17 +33,19 @@ The architecture rules guard, among others, these boundaries:
 - the app-api uses no database drivers;
 - browser code uses no Node built-ins;
 - nothing imports from `archi-master/`;
-- the isomorphic packages (`core`, `archimate-io`, `notation`) use no Node built-ins, and no package imports from `scripts/`;
+- the isomorphic packages (`core`, `archimate-io`, `model-rdf`, `notation`) use no Node built-ins, and no package imports from `scripts/`;
 - production code imports no devDependencies.
 
 The generated metamodel in `packages/core/src/generated/` and the generated Turtle in `packages/semantic-install/assets/generated/` are committed. After changing the generator or moving the Archi submodule to another commit, run `pnpm generate:metamodel` and review the diff of the generated module like any other change. Four checks catch generated output that is not current: `pnpm generate:check`, the generator test in `scripts/lib/archi-metamodel.test.mjs`, the `packages/core` tests that compare the tables with the Archi XML files, and the `packages/semantic-install` tests that compare the Turtle with the tables.
 
-The tests of `packages/semantic-install` validate the shapes the way HealthyData does: `shacl-engine` 1.1.2 with `@rdfjs/data-model` and `@rdfjs/dataset`, shapes and data in one graph. They also check the assets against HealthyData's storage contract: no language tags, only the supported literal datatypes, and blank nodes only in RDF lists.
+The tests of `packages/semantic-install` validate the shapes the way HealthyData does: `shacl-engine` 1.1.2 with `@rdfjs/data-model` and `@rdfjs/dataset`, shapes and data in one graph. A hand-made stored model (`test/model-data.ts`) has every predicate with a shape, and the tests break one thing at a time. Models mapped by `packages/model-rdf` must conform as well: Archisurance, the kitchen sink, two Archi 5.5 fixtures, and generated models (`test/mapped-models.test.ts`). The generator tests in `scripts/lib/rdf-mapping.test.mjs` check that the RDF mapping fails on clashing predicates and on features it cannot store. They also check the assets against HealthyData's storage contract: no language tags, only the supported literal datatypes, and blank nodes only in RDF lists.
 
 The `.archimate` round trips run on three kinds of models:
 - the test models of `archi-master/tests`, compared byte for byte with what Archi saved;
 - the frozen fixtures that Archi 5.5 saved (`packages/archimate-io/test/fixtures/archi-5.5/`, with a README on how they were made), and the kitchen sink model that the user checked and saved in Archi 5.5 desktop (`packages/archimate-io/test/fixtures/kitchen-sink/`);
 - generated models.
+
+The same models make round trips through the stored form in `packages/model-rdf`: mapped to triples and read back, they are canonically equal, and storing the model read back gives the same triples in the same order. `test/triple-counts.test.ts` holds the number of triples per reference model; a change of the mapping changes them deliberately. Generated models get their access and junction types from the value lists first, because storage refuses other values (ADR-0007).
 
 `@webarchi/core/testing` exports fast-check arbitraries of complete, valid models (`archimateModel`), which pass the model checker and have random values for every attribute, with text that XML has to escape. Property tests compare models with `compareModels`, which names the path of every difference. They get an explicit timeout of 30 s, because a loaded machine can exceed the default 5 s.
 
@@ -66,6 +68,13 @@ The test holds the import budget of iteration 3:
 | Model checker (`checkModel`) | 2 s | 0.1 s |
 
 The budgets leave room for slower CI runners. They catch costs that grow faster than the model, not a few per cent. Import and writing grow linearly: twice and five times the model (21 MB and 53 MB) took 1.4 s and 3.9 s to import.
+
+`packages/model-rdf/test/large-model.performance.ts` holds the mapping budget of iteration 4 on the same model, which maps to 593,472 triples:
+
+| Step | Budget | Measured on the development machine |
+| --- | --- | --- |
+| Map to triples (`modelToTriples`) | 2 s | 0.25 s alone, 0.3 s under the load of `pnpm check` |
+| Read back (`triplesToModel`) | 3 s | 0.5 s |
 
 ## Docker stacks
 
@@ -155,19 +164,44 @@ PostgreSQL does not follow automatically: a PostgreSQL major upgrade requires an
 
 ## Smoke suite
 
-`tests/integration/smoke-suite.mjs` checks, read-only:
+`tests/integration/smoke-suite.mjs` checks:
 
 | Step | Check |
 | --- | --- |
 | HealthyData runs origin/main | revision label of the running container = `origin/main` |
 | HealthyData is healthy | `GET /health` |
 | SHACL Core 1.0 | `GET /validation/capabilities` reports the profile `SHACL Core 1.0` |
+| semantic assets | the viewpoints, a relationship rule, the `mdl:` vocabulary, and the model shapes are installed |
+| installation profile | the installer's read-only comparison (`readInstallationState`) finds the assets and the demo model of the profile `demo` current |
+| dataset audit | `POST /validation/dataset` is valid, before and after the imports |
 | app-api | `GET /api/health`: `status: ok`, HealthyData `up`, `Server-Timing` header present |
-| OpenAPI | `GET /api/docs/openapi.json` contains `/api/health` |
+| OpenAPI | `GET /api/docs/openapi.json` contains `/api/health` and the model routes |
+| metamodel | `GET /api/metamodel`: 72 concept types, 25 viewpoints, a relationship rule |
+| demo model | `GET /api/models` lists `demo-archisurance` with the source `Archisurance.archimate` and no import time; its export is canonically equal to Archisurance |
+| import | `POST /api/models/import` of Archisurance (296 concepts, 17 views) and the kitchen sink (4 images): `201` with a `location`, whose `GET` answers the model's summary |
+| list | `GET /api/models` lists both, with their file names |
+| export | `GET /api/models/:id/export` gives a file that is canonically equal to the imported one (`loadArchimateFile` and `compareModels`), with byte-equal images and the imported file name |
+| reference models | every other reference model of `packages/model-rdf/test/reference-models.ts` that Archi's model checker accepts (eleven) imports, and its export is canonically equal to its file, with byte-equal images; one that the checker refuses is refused with `400` `ModelCheckFailed`. A file without a default folder gets one with a new ID at every opening, as in Archi, so the comparison takes the IDs of the stored copy for those folders |
+| round trip | the export of the kitchen sink imports again, and its export is byte for byte the first |
+| refusal | the Archi 5.5 edge cases are refused with `400` `ModelCheckFailed` and the checker report |
+| unknown model | an export of an unknown ID answers `404` `ModelNotFound` |
 | web | the application shell is served |
 | proxy | `GET /api/health` through the web container reaches the app-api |
 
-Every read request has a hard limit of 10 seconds. The result is written to `test-results/smoke/stack-smoke.json`. Set other base URLs with `WEBARCHI_SMOKE_WEB_URL`, `WEBARCHI_SMOKE_APP_API_URL`, and `WEBARCHI_SMOKE_HEALTHYDATA_URL`.
+The smoke stack installs the profile `demo` (`WEBARCHI_INSTALL_PROFILE` in `infra/docker/docker-compose.test.yml`); the preview installs `empty`. The model steps write: the smoke stack keeps the imported models, which its data may hold (`AGENTS.md`), and the suite also passes on a stack that has them. A run before a merge starts from a clean stack (`pnpm stack:test:down` and `pnpm stack:test:up`). An import has 30 seconds, including HealthyData's validation of the dataset; every read request has a hard limit of 10 seconds. The result is written to `test-results/smoke/stack-smoke.json`. Set other base URLs with `WEBARCHI_SMOKE_WEB_URL`, `WEBARCHI_SMOKE_APP_API_URL`, and `WEBARCHI_SMOKE_HEALTHYDATA_URL`.
+
+## Storage measurements
+
+`tests/integration/measure-storage.mjs` (`pnpm measure:storage fill` or `large`) measures the storage of models on the smoke stack. It is not part of the smoke suite or CI: the scenario `fill` fills the dataset up to HealthyData's triple limit. Each scenario requires a clean smoke stack (the profile `demo` and no other model) and leaves it full, so rebuild the stack before and after:
+
+```bash
+pnpm stack:test:down && pnpm stack:test:up && pnpm measure:storage fill
+```
+
+- `fill`: at the installed profile and at about 50,000, 150,000, and 250,000 triples, the import of Archisurance, a rename of that model through `POST /triples/transaction` (a dry run and a commit, with the smoke stack's fixed test token from its compose definition), its export, the list of models, and the dataset audit. Generated models of about 20,000 triples (`buildLargeModel` of `packages/core/testing`) fill the dataset between the levels, and every import is measured. At the limit it records how the next import is refused.
+- `large`: one large generated model, tried from about 197,000 triples (the most that fits next to the profile) down to about 69,000 until one imports; that model is exported, renamed, listed, and audited. Then the large model of iteration 3 (about 593,000 triples) is refused. A refused import writes nothing, so each attempt starts from the same dataset.
+
+The results are written to `test-results/measurements/storage-<scenario>.json`. The report of iteration 4 is [measurements/iteration04-storage.md](measurements/iteration04-storage.md).
 
 ## Local development
 
@@ -204,7 +238,7 @@ Automated GUI tests with Playwright follow from the first screen slice.
 
 - **`checks`:** install, typecheck, lint, formatting, architecture rules, unit tests, and build.
 - **`integration-smoke`:**
-  1. checks HealthyData `main` out into `.cache/healthydata`;
+  1. checks WebArchi out with the Archi submodule (the suite imports Archisurance from it), installs the dependencies (the suite compares models with `archimate-io` and `core`), and checks HealthyData `main` out into `.cache/healthydata`;
   2. starts the smoke stack and runs the smoke suite;
   3. keeps `test-results/` (with container logs on failure) as an artifact.
 

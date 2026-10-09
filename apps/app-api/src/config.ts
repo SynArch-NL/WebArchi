@@ -1,3 +1,5 @@
+import { DEFAULT_SEMANTIC_BASE_IRI, isSemanticBaseIri } from '@webarchi/core';
+
 export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
 
@@ -7,6 +9,14 @@ export interface AppConfig {
   readonly logLevel: LogLevel;
   readonly healthyDataBaseUrl: URL;
   readonly healthyDataTimeoutMs: number;
+  /** Time allowed for writing a model, including HealthyData's SHACL validation of the dataset. */
+  readonly healthyDataWriteTimeoutMs: number;
+  /** The request body limit of HealthyData (its `HTTP_BODY_LIMIT_BYTES`). */
+  readonly healthyDataBodyLimitBytes: number;
+  /** The base of instance IRIs (`SEMANTIC_BASE_IRI`, ADR-0005), ending with a slash. */
+  readonly semanticBaseIri: string;
+  /** The largest `.archimate` file that an import accepts, in bytes. */
+  readonly importMaxBytes: number;
   /** Git revision of this WebArchi build, reported by the health endpoint. */
   readonly revision: string;
 }
@@ -27,6 +37,11 @@ const DEFAULTS = {
   logLevel: 'info',
   healthyDataBaseUrl: 'http://localhost:3011',
   healthyDataTimeoutMs: 5000,
+  healthyDataWriteTimeoutMs: 120_000,
+  /** HealthyData's default; the WebArchi stacks raise both to 64 MiB. */
+  healthyDataBodyLimitBytes: 8 * 1024 * 1024,
+  semanticBaseIri: DEFAULT_SEMANTIC_BASE_IRI,
+  importMaxBytes: 32 * 1024 * 1024,
   revision: 'dev',
 } as const;
 
@@ -49,6 +64,31 @@ export function loadConfig(env: Environment = process.env): AppConfig {
       DEFAULTS.healthyDataTimeoutMs,
       100,
       120_000,
+    ),
+    healthyDataWriteTimeoutMs: parseInteger(
+      'HEALTHYDATA_WRITE_TIMEOUT_MS',
+      env.HEALTHYDATA_WRITE_TIMEOUT_MS,
+      DEFAULTS.healthyDataWriteTimeoutMs,
+      1000,
+      600_000,
+    ),
+    healthyDataBodyLimitBytes: parseInteger(
+      'HEALTHYDATA_BODY_LIMIT_BYTES',
+      env.HEALTHYDATA_BODY_LIMIT_BYTES,
+      DEFAULTS.healthyDataBodyLimitBytes,
+      1024,
+      64 * 1024 * 1024,
+    ),
+    semanticBaseIri: parseBaseIri(
+      'WEBARCHI_SEMANTIC_BASE_IRI',
+      nonEmpty(env.WEBARCHI_SEMANTIC_BASE_IRI) ?? DEFAULTS.semanticBaseIri,
+    ),
+    importMaxBytes: parseInteger(
+      'WEBARCHI_IMPORT_MAX_BYTES',
+      env.WEBARCHI_IMPORT_MAX_BYTES,
+      DEFAULTS.importMaxBytes,
+      1024,
+      256 * 1024 * 1024,
     ),
     revision: nonEmpty(env.WEBARCHI_REVISION) ?? DEFAULTS.revision,
   };
@@ -86,6 +126,13 @@ function parseLogLevel(raw: string | undefined): LogLevel {
     );
   }
   return level;
+}
+
+function parseBaseIri(name: string, value: string): string {
+  if (!isSemanticBaseIri(value)) {
+    throw new ConfigError(`${name} must be an absolute IRI that ends with a slash, got "${value}"`);
+  }
+  return value;
 }
 
 function parseUrl(name: string, value: string): URL {

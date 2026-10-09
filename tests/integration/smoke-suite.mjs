@@ -1,13 +1,28 @@
 // Smoke suite against the webarchi-smoke stack (docs/testing.md).
-// Checks, read-only, that HealthyData runs the current origin/main, that the stack installed the
-// semantic assets and the dataset conforms to their shapes, and that the chain
-// web -> app-api -> HealthyData works.
+// Checks that HealthyData runs the current origin/main, that the stack installed the profile
+// `demo` (the semantic assets and the demo model) and the dataset conforms to the shapes, and that
+// the chain web -> app-api -> HealthyData works. It imports Archisurance and the kitchen sink,
+// exports them, and compares them with their files; the smoke stack keeps those models.
 //
 //   pnpm stack:test:up && pnpm smoke:integration && pnpm stack:test:down
 
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { loadArchimateFile } from '../../packages/archimate-io/src/index.ts';
+import { ARCHI_MODEL_VERSION, compareModels } from '../../packages/core/src/index.ts';
+import {
+  REFERENCE_FILES,
+  loadReferenceModel,
+} from '../../packages/model-rdf/test/reference-models.ts';
+import {
+  DEMO_MODEL_FILE_NAME,
+  DEMO_MODEL_ID,
+  HealthyDataClient,
+  describeState,
+  isCurrent,
+  readInstallationState,
+} from '../../packages/semantic-install/src/index.ts';
 import { waitForMetamodel } from '../../scripts/lib/app-api-readiness.mjs';
 import { REPO_ROOT, checkStack } from '../../scripts/lib/healthydata.mjs';
 
@@ -82,6 +97,8 @@ await step('HealthyData offers SHACL Core 1.0 validation', async () => {
 });
 
 const AM = 'https://synarch.nl/ns/archimate#';
+const MDL = 'https://synarch.nl/ns/modelling#';
+const SHAPES = 'https://synarch.nl/ns/shapes#';
 
 await step('the semantic assets are installed', async () => {
   const response = await fetch(`${HEALTHYDATA_URL}/triples/subjects/search`, {
@@ -108,10 +125,40 @@ await step('the semantic assets are installed', async () => {
   );
   const keys = json.items.find((triple) => triple.predicate.rawValue === `${AM}relationshipKeys`);
   assert(keys?.object.rawValue === 'fiotv', `unexpected relationship keys for ${rule}`);
-  return `${viewpoints} viewpoints, BusinessActor -> BusinessRole "${keys.object.rawValue}"`;
+
+  // The mdl: vocabulary and the shapes of the tool structure (ADR-0007).
+  const objectOf = async (subject, predicate) => {
+    const { json: triples } = await getJson(
+      `${HEALTHYDATA_URL}/triples?${new URLSearchParams({ subjectType: 'uri', subjectValue: subject, limit: '100' })}`,
+    );
+    return triples.items.find((triple) => triple.predicate.rawValue === predicate)?.object.rawValue;
+  };
+  const folderType = await objectOf(
+    `${MDL}FolderType-business`,
+    'http://www.w3.org/2004/02/skos/core#notation',
+  );
+  assert(folderType === 'business', `unexpected notation ${folderType} of mdl:FolderType-business`);
+  const positionPath = await objectOf(
+    `${SHAPES}ListMember-position`,
+    'http://www.w3.org/ns/shacl#path',
+  );
+  assert(
+    positionPath === `${MDL}position`,
+    `unexpected path ${positionPath} of the position shape`,
+  );
+  return `${viewpoints} viewpoints, BusinessActor -> BusinessRole "${keys.object.rawValue}", mdl: vocabulary and model shapes`;
 });
 
-await step('the dataset conforms to the shapes', async () => {
+await step('the installation profile demo is current', async () => {
+  // Read-only: the installer's own comparison of the stored triples with the profile.
+  const state = await readInstallationState(new HealthyDataClient(HEALTHYDATA_URL), 'demo');
+  assert(isCurrent(state), describeState(state).join(' '));
+  return `${state.assets.expected} asset triples, ${state.demoModel?.expected} demo model triples`;
+});
+
+/** Validates the whole dataset against the installed shapes (`POST /validation/dataset`). */
+async function auditDataset() {
+  const started = performance.now();
   const response = await fetch(`${HEALTHYDATA_URL}/validation/dataset`, {
     method: 'POST',
     headers: { accept: 'application/json' },
@@ -123,7 +170,10 @@ await step('the dataset conforms to the shapes', async () => {
     report.valid === true,
     `dataset does not conform: ${JSON.stringify(report.errors?.slice(0, 3))}`,
   );
-});
+  return `valid in ${Math.round(performance.now() - started)} ms`;
+}
+
+await step('the dataset conforms to the shapes', auditDataset);
 
 await step('app-api has loaded the installed metamodel', async () => {
   const readiness = await waitForMetamodel(APP_API_URL, { timeoutMs: 120_000 });
@@ -147,6 +197,14 @@ await step('app-api publishes its OpenAPI contract', async () => {
   const { json } = await getJson(`${APP_API_URL}/api/docs/openapi.json`);
   assert(json.openapi?.startsWith('3.'), 'not an OpenAPI 3 document');
   assert('/api/health' in (json.paths ?? {}), 'OpenAPI lacks /api/health');
+  for (const path of [
+    '/api/models',
+    '/api/models/import',
+    '/api/models/{id}',
+    '/api/models/{id}/export',
+  ]) {
+    assert(path in (json.paths ?? {}), `OpenAPI lacks ${path}`);
+  }
 });
 
 await step('app-api serves the installed metamodel', async () => {
@@ -161,6 +219,246 @@ await step('app-api serves the installed metamodel', async () => {
   assert(keys === 'fiotv', `unexpected rule BusinessActor -> BusinessRole: ${keys}`);
   return `${json.conceptTypes.length} concept types in ${Math.round(performance.now() - started)} ms`;
 });
+
+// Models: import, list, export, and round trip (ADR-0007). The suite leaves the models in the
+// smoke stack, whose data may change; a clean run starts from `pnpm stack:test:down` and `up`.
+
+const ARCHI_TESTS = join(REPO_ROOT, 'archi-master', 'tests');
+const FIXTURES = join(REPO_ROOT, 'packages', 'archimate-io', 'test', 'fixtures');
+const MODEL_FILES = {
+  archisurance: {
+    name: 'Archisurance.archimate',
+    path: join(ARCHI_TESTS, 'com.archimatetool.testsupport/testdata/models/Archisurance.archimate'),
+  },
+  kitchenSink: {
+    name: 'kitchen-sink.saved.archimate',
+    path: join(FIXTURES, 'kitchen-sink', 'kitchen-sink.saved.archimate'),
+  },
+  edgeCases: {
+    name: 'edge-cases.archimate',
+    path: join(FIXTURES, 'archi-5.5', 'edge-cases.archimate'),
+  },
+};
+/** Time allowed for the import of one model, which includes the SHACL validation of the dataset. */
+const IMPORT_BUDGET_MS = 30_000;
+const imported = new Map();
+
+async function importModel(bytes, fileName) {
+  const started = performance.now();
+  const response = await fetch(
+    `${APP_API_URL}/api/models/import?fileName=${encodeURIComponent(fileName)}`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
+      body: bytes,
+      signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+    },
+  );
+  return { response, json: await response.json(), durationMs: performance.now() - started };
+}
+
+async function exportModel(id) {
+  const started = performance.now();
+  const response = await fetch(`${APP_API_URL}/api/models/${id}/export`, {
+    signal: AbortSignal.timeout(READ_BUDGET_MS),
+  });
+  assert(response.ok, `export of ${id} answered HTTP ${response.status}`);
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  return { response, bytes, durationMs: performance.now() - started };
+}
+
+/**
+ * The opened model with the IDs that its stored copy gave the default folders. Opening a file
+ * that lacks a default folder adds it with a new ID, as Archi does, so the app-api's copy and
+ * the one opened here differ only there. There is one top folder per type.
+ */
+function withStoredFolderIds(model, stored) {
+  const storedIds = new Set(stored.folders.map((folder) => folder.id));
+  const storedIdByType = new Map(stored.folders.map((folder) => [folder.type, folder.id]));
+  return {
+    ...model,
+    folders: model.folders.map((folder) =>
+      storedIds.has(folder.id) || !storedIdByType.has(folder.type)
+        ? folder
+        : { ...folder, id: storedIdByType.get(folder.type) },
+    ),
+  };
+}
+
+/**
+ * What differs between an opened file and the export of its stored model: the model, as Archi
+ * saves it with the current version, and the bytes of every exported image.
+ */
+function exportDifferences(original, bytes) {
+  const exported = loadArchimateFile(bytes);
+  const problems = compareModels(
+    { ...withStoredFolderIds(original.model, exported.model), version: ARCHI_MODEL_VERSION },
+    exported.model,
+  )
+    .slice(0, 3)
+    .map((difference) => JSON.stringify(difference));
+  for (const [path, image] of exported.images) {
+    const source = original.images.get(path);
+    if (source === undefined || Buffer.compare(image, source) !== 0) {
+      problems.push(`image ${path} differs`);
+    }
+  }
+  return { problems, images: exported.images.size };
+}
+
+await step('app-api lists and exports the demo model', async () => {
+  const { json } = await getJson(`${APP_API_URL}/api/models`);
+  const demo = json.items.find((item) => item.id === DEMO_MODEL_ID);
+  assert(demo !== undefined, `the demo model ${DEMO_MODEL_ID} is not listed`);
+  assert(
+    demo.source === DEMO_MODEL_FILE_NAME,
+    `the demo model is listed with source ${demo.source}`,
+  );
+  assert(demo.importedAt === undefined, 'the demo model has an import time');
+  const { response, bytes, durationMs } = await exportModel(DEMO_MODEL_ID);
+  const disposition = response.headers.get('content-disposition') ?? '';
+  assert(
+    disposition.includes(`filename="${DEMO_MODEL_FILE_NAME}"`),
+    `the demo model downloads as ${disposition}`,
+  );
+  const original = loadArchimateFile(readFileSync(MODEL_FILES.archisurance.path));
+  const { problems } = exportDifferences(original, bytes);
+  assert(problems.length === 0, `the demo model differs: ${problems.join('; ')}`);
+  return `${bytes.length} bytes in ${Math.round(durationMs)} ms`;
+});
+
+for (const [key, counts] of [
+  ['archisurance', { concepts: 296, views: 17, images: 0 }],
+  ['kitchenSink', { images: 4 }],
+]) {
+  const file = MODEL_FILES[key];
+  await step(`app-api imports ${file.name}`, async () => {
+    const { response, json, durationMs } = await importModel(readFileSync(file.path), file.name);
+    assert(response.status === 201, `import answered HTTP ${response.status}: ${json.code ?? ''}`);
+    const location = response.headers.get('location');
+    assert(location === `/api/models/${json.id}`, 'no location of the model');
+    const { json: summary } = await getJson(`${APP_API_URL}${location}`);
+    assert(
+      summary.id === json.id && summary.source === file.name,
+      `the location answers ${JSON.stringify(summary)}`,
+    );
+    if (counts.concepts !== undefined) {
+      const concepts = json.counts.elements + json.counts.relationships;
+      assert(concepts === counts.concepts, `expected ${counts.concepts} concepts, got ${concepts}`);
+      assert(
+        json.counts.views === counts.views,
+        `expected ${counts.views} views, got ${json.counts.views}`,
+      );
+    }
+    assert(
+      json.counts.images === counts.images,
+      `expected ${counts.images} images, got ${json.counts.images}`,
+    );
+    imported.set(key, json);
+    return `${json.counts.triples} triples in ${Math.round(durationMs)} ms`;
+  });
+}
+
+await step('app-api lists the imported models', async () => {
+  const { json } = await getJson(`${APP_API_URL}/api/models`);
+  for (const [key, model] of imported) {
+    const item = json.items.find((candidate) => candidate.id === model.id);
+    assert(item !== undefined, `${key} is not listed`);
+    assert(item.source === MODEL_FILES[key].name, `${key} is listed with source ${item.source}`);
+  }
+  return `${json.items.length} models`;
+});
+
+await step('the exports equal the imported files', async () => {
+  const durations = [];
+  for (const [key, model] of imported) {
+    const { response, bytes, durationMs } = await exportModel(model.id);
+    durations.push(`${key} ${Math.round(durationMs)} ms`);
+    const disposition = response.headers.get('content-disposition') ?? '';
+    assert(
+      disposition.includes(`filename="${MODEL_FILES[key].name}"`),
+      `${key} downloads as ${disposition}`,
+    );
+    const original = loadArchimateFile(readFileSync(MODEL_FILES[key].path));
+    const { problems, images } = exportDifferences(original, bytes);
+    assert(problems.length === 0, `${key} differs: ${problems.join('; ')}`);
+    assert(images === model.counts.images, `${key}: ${images} images exported`);
+  }
+  return durations.join(', ');
+});
+
+/** The reference models that the steps above already import, by their name in REFERENCE_FILES. */
+const COVERED_REFERENCE_MODELS = new Set(['Archisurance', 'kitchen sink']);
+
+await step(
+  "the other reference models make the round trip, or Archi's checker refuses them",
+  async () => {
+    const roundTrips = [];
+    const refusals = [];
+    for (const [name, url] of REFERENCE_FILES) {
+      if (COVERED_REFERENCE_MODELS.has(name)) {
+        continue;
+      }
+      const original = loadReferenceModel(url);
+      const { response, json } = await importModel(readFileSync(url), `${name}.archimate`);
+      if (original.modelCheck.length > 0) {
+        assert(
+          response.status === 400 && json.code === 'ModelCheckFailed',
+          `${name}: Archi's checker refuses it, but the import answered HTTP ${response.status} ${json.code ?? ''}`,
+        );
+        refusals.push(name);
+        continue;
+      }
+      assert(
+        response.status === 201,
+        `${name}: import answered HTTP ${response.status} ${json.code ?? ''}`,
+      );
+      const { bytes } = await exportModel(json.id);
+      const { problems, images } = exportDifferences(original, bytes);
+      assert(problems.length === 0, `${name} differs: ${problems.join('; ')}`);
+      assert(
+        images === original.usedImages.size,
+        `${name}: ${images} of ${original.usedImages.size} images exported`,
+      );
+      roundTrips.push(name);
+    }
+    return `${roundTrips.length} round trips, ${refusals.length} refused (${refusals.join(', ')})`;
+  },
+);
+
+await step('an exported model imports and exports again to the same bytes', async () => {
+  const model = imported.get('kitchenSink');
+  assert(model !== undefined, 'the kitchen sink was not imported');
+  const first = await exportModel(model.id);
+  const { response, json } = await importModel(first.bytes, MODEL_FILES.kitchenSink.name);
+  assert(response.status === 201, `import of the export answered HTTP ${response.status}`);
+  const second = await exportModel(json.id);
+  assert(
+    Buffer.compare(first.bytes, second.bytes) === 0,
+    'the second export differs from the first',
+  );
+  return `${first.bytes.length} bytes`;
+});
+
+await step("app-api refuses a model that Archi's model checker refuses", async () => {
+  const file = MODEL_FILES.edgeCases;
+  const { response, json } = await importModel(readFileSync(file.path), file.name);
+  assert(response.status === 400, `import answered HTTP ${response.status}`);
+  assert(json.code === 'ModelCheckFailed', `import answered ${json.code}`);
+  assert(json.issues?.length > 0, 'no model checker report');
+  return `${json.issues.length} problems reported`;
+});
+
+await step('app-api answers an unknown model with 404', async () => {
+  const response = await fetch(`${APP_API_URL}/api/models/no-such-model/export`, {
+    signal: AbortSignal.timeout(READ_BUDGET_MS),
+  });
+  assert(response.status === 404, `answered HTTP ${response.status}`);
+  const json = await response.json();
+  assert(json.code === 'ModelNotFound', `answered ${json.code}`);
+});
+
+await step('the dataset still conforms to the shapes after the imports', auditDataset);
 
 await step('web serves the application shell', async () => {
   const { body } = await get(`${WEB_URL}/`, { accept: 'text/html' });

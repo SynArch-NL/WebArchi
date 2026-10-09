@@ -6,15 +6,16 @@ import type { DataFactory, Quad } from '@rdfjs/types';
 import { DataFactory as N3DataFactory, Parser } from 'n3';
 
 /**
- * The asset files in installation order, relative to `assets/`. Files under `generated/` come
- * from `pnpm generate:metamodel`; `modelling.ttl` is written by hand.
+ * The asset files in installation order, relative to `assets/`, with the shapes last. All of them
+ * come from `pnpm generate:metamodel`.
  */
 export const SEMANTIC_ASSETS = [
-  'modelling.ttl',
+  'generated/modelling.ttl',
   'generated/archimate.ttl',
   'generated/relationship-rules.ttl',
   'generated/viewpoints.ttl',
   'generated/archimate-shapes.ttl',
+  'generated/modelling-shapes.ttl',
 ] as const;
 
 export type SemanticAsset = (typeof SEMANTIC_ASSETS)[number];

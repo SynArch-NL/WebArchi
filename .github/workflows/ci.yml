@@ -50,7 +50,10 @@ jobs:
     env:
       HEALTHYDATA_REPO_TOKEN: ${{ secrets.HEALTHYDATA_REPO_TOKEN }}
     steps:
+      # The suite imports Archisurance from the Archi reference source.
       - uses: actions/checkout@v7
+        with:
+          submodules: true
 
       - name: Validate HealthyData checkout token
         run: |
@@ -68,9 +71,15 @@ jobs:
           path: .cache/healthydata
           token: ${{ secrets.HEALTHYDATA_REPO_TOKEN }}
 
+      - uses: pnpm/action-setup@v6
+
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
+          cache: pnpm
+
+      # The suite compares exported models with archimate-io and core.
+      - run: pnpm install --frozen-lockfile
 
       - name: Start smoke stack
         run: node scripts/stack.mjs test up

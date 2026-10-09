@@ -13,7 +13,7 @@ import { ARCHI_DIR, ARCHI_SOURCE_FILES, MATRIX_RELATIONSHIP_CONCEPT } from './ar
 /** Directory of the generated Turtle assets, relative to the repository root. */
 export const TURTLE_ASSET_DIR = 'packages/semantic-install/assets/generated';
 
-const PREFIXES = {
+export const PREFIXES = {
   am: AM_NAMESPACE,
   dcterms: 'http://purl.org/dc/terms/',
   mdl: MDL_NAMESPACE,
@@ -28,7 +28,7 @@ const PREFIXES = {
 };
 
 /** The root of the ArchiMate language classes in archimate.ecore. */
-const CONCEPT_ROOT = 'ArchimateConcept';
+export const CONCEPT_ROOT = 'ArchimateConcept';
 
 /**
  * am: class names that differ from the archimate.ecore class names: the language roots follow
@@ -47,11 +47,26 @@ const PROPERTY_NAMES = new Map([['Junction.type', 'junctionType']]);
 /** Features that every instance must have, although archimate.ecore does not require them. */
 const REQUIRED_FEATURES = new Set(['ArchimateRelationship.source', 'ArchimateRelationship.target']);
 
-const DATATYPES = new Map([
+export const DATATYPES = new Map([
   ['EString', 'xsd:string'],
   ['EBoolean', 'xsd:boolean'],
   ['EInt', 'xsd:int'],
 ]);
+
+/**
+ * The SHACL constraint on literals of a datatype, as a predicate-object pair.
+ *
+ * Text is only checked to be a literal: shacl-engine 1.1.2, which HealthyData validates with,
+ * checks `xsd:string` with the pattern of rdf-validation 0.1.1, which lacks the Unicode flag and so
+ * refuses every character outside the Basic Multilingual Plane, such as an emoji. A name with an
+ * emoji would be refused. packages/model-rdf writes text as `xsd:string` and refuses other
+ * datatypes when it reads. Other datatypes keep `sh:datatype`.
+ * @param {string} datatype a prefixed name, for example `xsd:int`
+ * @returns {[string, string]}
+ */
+export function literalConstraint(datatype) {
+  return datatype === 'xsd:string' ? ['sh:nodeKind', 'sh:Literal'] : ['sh:datatype', datatype];
+}
 
 /** The class name in the am: vocabulary of an archimate.ecore class or the matrix pseudo concept. */
 export function amClassName(/** @type {string} */ ecoreName) {
@@ -89,7 +104,7 @@ export function str(/** @type {string} */ value) {
 }
 
 /** `BusinessActor` -> `Business Actor`, `accessType` -> `access type`. */
-function words(/** @type {string} */ name, { lowerCase = false } = {}) {
+export function words(/** @type {string} */ name, { lowerCase = false } = {}) {
   const spaced = name.replace(/([a-z])([A-Z])/g, '$1 $2');
   return lowerCase ? spaced.toLowerCase() : spaced;
 }
@@ -99,7 +114,7 @@ function words(/** @type {string} */ name, { lowerCase = false } = {}) {
  * @param {string} subject
  * @param {[string, string | string[]][]} pairs objects as Turtle terms
  */
-function statement(subject, pairs) {
+export function statement(subject, pairs) {
   const lines = pairs
     .filter(([, object]) => !Array.isArray(object) || object.length > 0)
     .map(([predicate, object]) => {
@@ -112,12 +127,12 @@ function statement(subject, pairs) {
 }
 
 /** @param {(keyof typeof PREFIXES)[]} names */
-function prefixes(names) {
+export function prefixes(names) {
   return `${names.map((name) => `@prefix ${name}: <${PREFIXES[name]}> .`).join('\n')}\n`;
 }
 
 /** @param {import('./archi-metamodel.mjs').Metamodel} metamodel @param {string} description */
-function header(metamodel, description) {
+export function header(metamodel, description) {
   const sources = Object.values(ARCHI_SOURCE_FILES)
     .map((file) => `#   ${file}`)
     .join('\n');
@@ -138,7 +153,7 @@ ${sources}
  * @returns {import('./archi-metamodel.mjs').MetamodelClass[]} the language classes: the concept
  *   root and all its subtypes, in archimate.ecore order
  */
-function languageClasses(metamodel) {
+export function languageClasses(metamodel) {
   const byName = new Map(metamodel.classes.map((eClass) => [eClass.name, eClass]));
   /** @type {(name: string) => boolean} */
   const isConcept = (name) =>
@@ -441,20 +456,20 @@ shape:Concept-archiId
     sh:path mdl:archiId ;
     sh:minCount 1 ;
     sh:maxCount 1 ;
-    sh:datatype xsd:string ;
+    sh:nodeKind sh:Literal ;
     sh:minLength 1 .
 
 shape:Concept-label
     a sh:PropertyShape ;
     sh:path rdfs:label ;
     sh:maxCount 1 ;
-    sh:datatype xsd:string .
+    sh:nodeKind sh:Literal .
 
 shape:Concept-description
     a sh:PropertyShape ;
     sh:path dcterms:description ;
     sh:maxCount 1 ;
-    sh:datatype xsd:string .
+    sh:nodeKind sh:Literal .
 
 # The properties that concept classes declare in archimate.ecore.
 `,
@@ -495,7 +510,7 @@ shape:Concept-description
       } else if (property.isReference) {
         pairs.push(['sh:class', property.range ?? 'am:Concept']);
       } else if (property.range) {
-        pairs.push(['sh:datatype', property.range]);
+        pairs.push(literalConstraint(property.range));
       }
       parts.push(statement(shapeName(property.name), pairs));
     }

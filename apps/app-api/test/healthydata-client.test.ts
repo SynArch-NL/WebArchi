@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { createHealthyDataClient } from '../src/healthydata/client.ts';
+import { createHealthyDataClient, type TripleInput } from '../src/healthydata/client.ts';
 
 function fakeClock(...timestamps: number[]): () => number {
   let index = 0;
@@ -163,6 +163,150 @@ describe('reading triples', () => {
     await expect(client.triplesWithPredicate('https://example.org/p')).rejects.toMatchObject({
       name: 'HealthyDataError',
       status: 500,
+    });
+  });
+});
+
+describe('writing triples', () => {
+  const items: TripleInput[] = [
+    {
+      subject: { termType: 'iri', value: 'https://example.org/a' },
+      predicate: { termType: 'iri', value: 'https://example.org/p' },
+      object: { termType: 'literal', value: '', datatype: 'xsd:string' },
+    },
+  ];
+
+  function clientAnswering(response: () => Response, fetchStub = vi.fn<typeof fetch>()) {
+    fetchStub.mockImplementation(() => Promise.resolve(response()));
+    return {
+      fetchStub,
+      client: createHealthyDataClient({
+        baseUrl: new URL('http://healthydata.test:3000'),
+        timeoutMs: 1000,
+        fetch: fetchStub,
+      }),
+    };
+  }
+
+  it('writes all or nothing, without returning the items, and resolves to the count', async () => {
+    const { client, fetchStub } = clientAnswering(
+      () => new Response(JSON.stringify({ total: 1, succeeded: 1, failed: 0, items: [] })),
+    );
+    await expect(client.insertAll(items)).resolves.toBe(1);
+    const call = fetchStub.mock.calls[0];
+    expect(calledUrl(call).pathname).toBe('/triples/batch');
+    const init = call?.[1];
+    expect(init?.method).toBe('POST');
+    expect(typeof init?.body === 'string' ? JSON.parse(init.body) : undefined).toEqual({
+      mode: 'all-or-nothing',
+      includeItems: false,
+      items,
+    });
+  });
+
+  it('refuses a body above the limit without sending it', async () => {
+    const { client, fetchStub } = clientAnswering(() => new Response('{}'));
+    await expect(client.insertAll(items, { maxBodyBytes: 10 })).rejects.toMatchObject({
+      name: 'HealthyDataError',
+      status: 413,
+    });
+    expect(fetchStub).not.toHaveBeenCalled();
+  });
+
+  it('passes on the message and the SHACL violations of a refused write', async () => {
+    const { client } = clientAnswering(
+      () =>
+        new Response(
+          JSON.stringify({
+            statusCode: 400,
+            message: 'SHACL validation failed',
+            errors: [
+              {
+                code: 'MinCountViolation',
+                focusNode: 'https://example.org/a',
+                sourceShape: 'https://synarch.nl/ns/shapes#Contained-container',
+                path: 'https://synarch.nl/ns/modelling#container',
+                message: 'Less than 1 values',
+                details: [],
+              },
+            ],
+          }),
+          { status: 400 },
+        ),
+    );
+    await expect(client.insertAll(items)).rejects.toMatchObject({
+      status: 400,
+      detail: 'SHACL validation failed',
+      violations: [
+        {
+          code: 'MinCountViolation',
+          focusNode: 'https://example.org/a',
+          sourceShape: 'https://synarch.nl/ns/shapes#Contained-container',
+          path: 'https://synarch.nl/ns/modelling#container',
+          message: 'Less than 1 values',
+        },
+      ],
+    });
+  });
+
+  it('passes on the machine-readable code of a refused write', async () => {
+    const { client } = clientAnswering(
+      () =>
+        new Response(
+          JSON.stringify({
+            statusCode: 503,
+            message: 'SHACL dataset triple limit exceeded',
+            code: 'ValidationResourceLimit',
+            retryable: false,
+          }),
+          { status: 503 },
+        ),
+    );
+    await expect(client.insertAll(items)).rejects.toMatchObject({
+      status: 503,
+      code: 'ValidationResourceLimit',
+      detail: 'SHACL dataset triple limit exceeded',
+    });
+  });
+
+  it('reads the limits of the validation engine', async () => {
+    const { client } = clientAnswering(
+      () =>
+        new Response(
+          JSON.stringify({
+            engine: 'shacl-engine',
+            profile: 'SHACL Core 1.0',
+            limits: { mutationTimeoutMs: 30000, auditTimeoutMs: 300000, maxDataTriples: 250000 },
+          }),
+        ),
+    );
+    await expect(client.capabilities()).resolves.toEqual({
+      profile: 'SHACL Core 1.0',
+      maxDataTriples: 250000,
+      mutationTimeoutMs: 30000,
+    });
+  });
+
+  it('reads all triples of a subject, and subject graphs by any predicate', async () => {
+    const { client, fetchStub } = clientAnswering(
+      () => new Response(JSON.stringify({ items: [] })),
+    );
+    await expect(client.triplesOfSubject('https://example.org/a')).resolves.toEqual([]);
+    const url = calledUrl(fetchStub.mock.calls[0]);
+    expect(url.searchParams.get('subjectValue')).toBe('https://example.org/a');
+    expect(url.searchParams.get('includeMetadata')).toBe('false');
+    await expect(
+      client.subjectGraphsWith('https://example.org/p', 'https://example.org/o'),
+    ).resolves.toEqual([]);
+    const init = fetchStub.mock.calls[1]?.[1];
+    expect(typeof init?.body === 'string' ? JSON.parse(init.body) : undefined).toMatchObject({
+      patterns: [
+        {
+          predicate: { termType: 'iri', value: 'https://example.org/p' },
+          objects: [{ termType: 'iri', value: 'https://example.org/o' }],
+        },
+      ],
+      includeMetadata: false,
     });
   });
 });

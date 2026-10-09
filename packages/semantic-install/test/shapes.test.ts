@@ -1,46 +1,16 @@
-// The SHACL Core shapes on ArchiMate model data, validated as HealthyData does (test/shacl.ts).
+// The SHACL Core shapes on the ArchiMate concepts of model data (ADR-0006), validated as
+// HealthyData does (test/shacl.ts).
 
 import { describe, expect, it } from 'vitest';
 
-import { validate } from './shacl.ts';
-
-const AM = 'https://synarch.nl/ns/archimate#';
-const SHAPES = 'https://synarch.nl/ns/shapes#';
-const C = 'https://synarch.nl/id/model/m1/concept/';
-
-/** A small, valid model with every concept attribute that has a shape. */
-const VALID_MODEL = `
-model:model a mdl:Model .
-
-c:actor a am:BusinessActor ; mdl:model model:model ; mdl:archiId "actor" ;
-    rdfs:label "Customer" ; dcterms:description "A customer of the insurer." .
-c:role a am:BusinessRole ; mdl:model model:model ; mdl:archiId "role" .
-c:object a am:BusinessObject ; mdl:model model:model ; mdl:archiId "object" .
-c:junction a am:Junction ; mdl:model model:model ; mdl:archiId "junction" ;
-    am:junctionType am:JunctionType-or .
-
-c:assignment a am:AssignmentRelationship ; mdl:model model:model ; mdl:archiId "assignment" ;
-    am:source c:actor ; am:target c:role .
-c:access a am:AccessRelationship ; mdl:model model:model ; mdl:archiId "access" ;
-    am:source c:role ; am:target c:object ; am:accessType am:AccessType-read .
-c:association a am:AssociationRelationship ; mdl:model model:model ; mdl:archiId "association" ;
-    am:source c:object ; am:target c:assignment ; am:directed true .
-c:influence a am:InfluenceRelationship ; mdl:model model:model ; mdl:archiId "influence" ;
-    am:source c:junction ; am:target c:role ; am:strength "++" .
-`;
+import { IN_FOLDER, VALID_MODEL } from './model-data.ts';
+import { validate, violationsOf as validateData } from './shacl.ts';
 
 async function violationsOf(extra: string) {
-  return (await validate(VALID_MODEL + extra)).map(
-    ({ focusNode, path, constraint, sourceShape }) => ({
-      focusNode: focusNode.replace(C, 'c:'),
-      path: path?.replace(AM, 'am:'),
-      constraint,
-      sourceShape: sourceShape.replace(SHAPES, 'shape:'),
-    }),
-  );
+  return validateData(VALID_MODEL + extra);
 }
 
-describe('shapes of model data', () => {
+describe('shapes of concepts', () => {
   it('accept the assets on their own', async () => {
     expect(await validate('')).toEqual([]);
   });
@@ -52,10 +22,10 @@ describe('shapes of model data', () => {
   it('require one model and one non-empty Archi ID per concept', async () => {
     expect(
       await violationsOf(`
-        c:orphan a am:Node ; mdl:archiId "orphan" .
-        c:twice a am:Node ; mdl:model model:model ; mdl:archiId "a", "b" .
-        c:blank a am:Node ; mdl:model model:model ; mdl:archiId "" .
-        c:wrongModel a am:Node ; mdl:model c:actor ; mdl:archiId "wrongModel" .
+        c:orphan a am:Node ; mdl:archiId "orphan" ; ${IN_FOLDER} .
+        c:twice a am:Node ; mdl:model models:m1 ; mdl:archiId "a", "b" ; ${IN_FOLDER} .
+        c:blank a am:Node ; mdl:model models:m1 ; mdl:archiId "" ; ${IN_FOLDER} .
+        c:wrongModel a am:Node ; mdl:model c:actor ; mdl:archiId "wrongModel" ; ${IN_FOLDER} .
       `),
     ).toEqual(
       expect.arrayContaining([
@@ -83,10 +53,10 @@ describe('shapes of model data', () => {
     );
   });
 
-  it('allow at most one name and one documentation, as strings', async () => {
+  it('allow at most one name and one documentation, as literals', async () => {
     const violations = await violationsOf(`
-      c:named a am:Node ; mdl:model model:model ; mdl:archiId "named" ;
-          rdfs:label "One", "Two" ; dcterms:description 42 .
+      c:named a am:Node ; mdl:model models:m1 ; mdl:archiId "named" ; ${IN_FOLDER} ;
+          rdfs:label "One", "Two" ; dcterms:description c:actor .
     `);
     expect(violations).toEqual(
       expect.arrayContaining([
@@ -97,7 +67,7 @@ describe('shapes of model data', () => {
         }),
         expect.objectContaining({
           focusNode: 'c:named',
-          constraint: 'Datatype',
+          constraint: 'NodeKind',
           sourceShape: 'shape:Concept-description',
         }),
       ]),
@@ -105,14 +75,27 @@ describe('shapes of model data', () => {
     expect(violations).toHaveLength(2);
   });
 
+  it('accept text with characters outside the Basic Multilingual Plane', async () => {
+    // rdf-validation 0.1.1 refuses them as xsd:string, so the shapes do not check that datatype.
+    const astral = String.fromCodePoint(0x1f600, 0x1d11e);
+    expect(
+      await violationsOf(`
+        c:emoji a am:Node ; mdl:model models:m1 ; mdl:archiId "emoji-${astral}" ; ${IN_FOLDER} ;
+            rdfs:label "Coffee ${astral}" ; dcterms:description "${astral}" .
+        c:strong a am:InfluenceRelationship ; mdl:model models:m1 ; mdl:archiId "strong" ;
+            ${IN_FOLDER} ; am:source c:actor ; am:target c:role ; am:strength "${astral}" .
+      `),
+    ).toEqual([]);
+  });
+
   it('require exactly one source and one target concept per relationship', async () => {
     const violations = await violationsOf(`
-      c:dangling a am:ServingRelationship ; mdl:model model:model ; mdl:archiId "dangling" ;
+      c:dangling a am:ServingRelationship ; mdl:model models:m1 ; ${IN_FOLDER} ; mdl:archiId "dangling" ;
           am:source c:actor .
-      c:forked a am:ServingRelationship ; mdl:model model:model ; mdl:archiId "forked" ;
+      c:forked a am:ServingRelationship ; mdl:model models:m1 ; ${IN_FOLDER} ; mdl:archiId "forked" ;
           am:source c:actor, c:role ; am:target c:object .
-      c:untyped a am:ServingRelationship ; mdl:model model:model ; mdl:archiId "untyped" ;
-          am:source c:actor ; am:target model:model .
+      c:untyped a am:ServingRelationship ; mdl:model models:m1 ; ${IN_FOLDER} ; mdl:archiId "untyped" ;
+          am:source c:actor ; am:target models:m1 .
     `);
     expect(violations).toEqual(
       expect.arrayContaining([
@@ -138,13 +121,13 @@ describe('shapes of model data', () => {
 
   it('limit the attributes of junctions and relationships to their values', async () => {
     const violations = await violationsOf(`
-      c:badAccess a am:AccessRelationship ; mdl:model model:model ; mdl:archiId "badAccess" ;
+      c:badAccess a am:AccessRelationship ; mdl:model models:m1 ; ${IN_FOLDER} ; mdl:archiId "badAccess" ;
           am:source c:role ; am:target c:object ; am:accessType am:JunctionType-or .
-      c:badJunction a am:Junction ; mdl:model model:model ; mdl:archiId "badJunction" ;
+      c:badJunction a am:Junction ; mdl:model models:m1 ; ${IN_FOLDER} ; mdl:archiId "badJunction" ;
           am:junctionType "or" .
-      c:badAssociation a am:AssociationRelationship ; mdl:model model:model ;
+      c:badAssociation a am:AssociationRelationship ; mdl:model models:m1 ; ${IN_FOLDER} ;
           mdl:archiId "badAssociation" ; am:source c:actor ; am:target c:role ; am:directed "yes" .
-      c:badInfluence a am:InfluenceRelationship ; mdl:model model:model ; mdl:archiId "badInfluence" ;
+      c:badInfluence a am:InfluenceRelationship ; mdl:model models:m1 ; ${IN_FOLDER} ; mdl:archiId "badInfluence" ;
           am:source c:actor ; am:target c:role ; am:strength "+", "-" .
     `);
     expect(violations).toEqual(

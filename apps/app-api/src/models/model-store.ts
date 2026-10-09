@@ -1,0 +1,178 @@
+/**
+ * The storage of models in OneDB (ADR-0007): one model is written in one all-or-nothing batch and
+ * read back as the triples of the model resource and of every resource with `mdl:model` set to
+ * it. The triples come from and go to `@webarchi/model-rdf`; HealthyData stays behind the generic
+ * client.
+ */
+
+import { RDF_TERMS } from '@webarchi/core';
+import { storedObject, type RdfObject, type RdfTriple } from '@webarchi/model-rdf';
+
+import {
+  HealthyDataError,
+  type HealthyDataClient,
+  type HealthyDataViolation,
+  type StoredTriple,
+  type TermInput,
+  type TripleInput,
+} from '../healthydata/client.ts';
+
+export type ModelStoreErrorCode =
+  /** The model alone has more triples than the whole dataset may hold. */
+  | 'ModelAboveCapacity'
+  /** The write is larger than the request body limit of HealthyData. */
+  | 'RequestTooLarge'
+  /** The dataset would exceed its triple limit with the model. */
+  | 'DatasetFull'
+  /** HealthyData's SHACL validation refused the model. */
+  | 'ValidationFailed'
+  /**
+   * HealthyData refused the request itself (HTTP 400 without SHACL violations): the app-api sent
+   * something that HealthyData does not take, a defect that a retry does not cure.
+   */
+  | 'StorageRejected'
+  /** The SHACL validation did not finish within HealthyData's time limit. */
+  | 'ValidationTimeout'
+  /** HealthyData could not be reached, or failed otherwise. */
+  | 'StorageUnavailable';
+
+export class ModelStoreError extends Error {
+  override readonly name = 'ModelStoreError';
+  readonly code: ModelStoreErrorCode;
+  readonly violations: readonly HealthyDataViolation[];
+
+  constructor(
+    code: ModelStoreErrorCode,
+    message: string,
+    violations: readonly HealthyDataViolation[] = [],
+  ) {
+    super(message);
+    this.code = code;
+    this.violations = violations;
+  }
+}
+
+export interface ModelStoreOptions {
+  /** Time allowed for writing a model, including the SHACL validation of the whole dataset. */
+  readonly writeTimeoutMs: number;
+  /** The request body limit of HealthyData (`HTTP_BODY_LIMIT_BYTES`). */
+  readonly maxBodyBytes: number;
+}
+
+export interface ModelStore {
+  /**
+   * Writes the triples of one model all or nothing. Throws {@link ModelStoreError} with a reason
+   * code when the model does not fit or HealthyData refuses it.
+   */
+  write(triples: readonly RdfTriple[]): Promise<void>;
+  /**
+   * The triples of a model: those of the model resource and of every resource with `mdl:model`
+   * set to it, for the predicates of the mapping and the `extra` predicates. Empty when no such
+   * model is stored.
+   */
+  read(
+    modelIri: string,
+    extra?: (predicate: string, raw: string) => RdfObject | undefined,
+  ): Promise<RdfTriple[]>;
+}
+
+const XSD = 'http://www.w3.org/2001/XMLSchema#';
+
+/** HealthyData's input form of an RDF object: XML Schema datatypes as `xsd:` tokens. */
+function toTermInput(object: RdfObject): TermInput {
+  if (object.termType === 'iri') {
+    return object;
+  }
+  const datatype = object.datatype.startsWith(XSD)
+    ? `xsd:${object.datatype.slice(XSD.length)}`
+    : `<${object.datatype}>`;
+  return { termType: 'literal', value: object.value, datatype };
+}
+
+export function toTripleInput(triple: RdfTriple): TripleInput {
+  return {
+    subject: { termType: 'iri', value: triple.subject },
+    predicate: { termType: 'iri', value: triple.predicate },
+    object: toTermInput(triple.object),
+  };
+}
+
+function storeError(error: unknown): ModelStoreError {
+  if (!(error instanceof HealthyDataError)) {
+    return new ModelStoreError(
+      'StorageUnavailable',
+      error instanceof Error ? error.message : String(error),
+    );
+  }
+  if (error.status === 413) {
+    return new ModelStoreError('RequestTooLarge', error.message);
+  }
+  if (error.status === 400) {
+    return error.violations.length > 0
+      ? new ModelStoreError('ValidationFailed', error.message, error.violations)
+      : new ModelStoreError('StorageRejected', error.message);
+  }
+  if (error.code === 'ValidationResourceLimit') {
+    return new ModelStoreError('DatasetFull', error.message);
+  }
+  if (error.code === 'ValidationTimeout') {
+    return new ModelStoreError('ValidationTimeout', error.message);
+  }
+  return new ModelStoreError('StorageUnavailable', error.message);
+}
+
+export function createModelStore(
+  client: HealthyDataClient,
+  options: ModelStoreOptions,
+): ModelStore {
+  return {
+    async write(triples) {
+      let capacity: number;
+      try {
+        capacity = (await client.capabilities()).maxDataTriples;
+      } catch (error: unknown) {
+        throw storeError(error);
+      }
+      if (triples.length > capacity) {
+        throw new ModelStoreError(
+          'ModelAboveCapacity',
+          `The model has ${String(triples.length)} triples; the dataset may hold ${String(capacity)} in all`,
+        );
+      }
+      try {
+        await client.insertAll(triples.map(toTripleInput), {
+          timeoutMs: options.writeTimeoutMs,
+          maxBodyBytes: options.maxBodyBytes,
+        });
+      } catch (error: unknown) {
+        throw storeError(error);
+      }
+    },
+
+    async read(modelIri, extra) {
+      let stored: StoredTriple[];
+      try {
+        const [own, graphs] = await Promise.all([
+          client.triplesOfSubject(modelIri),
+          client.subjectGraphsWith(RDF_TERMS.model, modelIri),
+        ]);
+        stored = own;
+        for (const graph of graphs) {
+          for (const triple of graph.triples) {
+            stored.push(triple);
+          }
+        }
+      } catch (error: unknown) {
+        throw storeError(error);
+      }
+      const triples: RdfTriple[] = [];
+      for (const { subject, predicate, object } of stored) {
+        const term = storedObject(predicate, object) ?? extra?.(predicate, object);
+        if (term !== undefined) {
+          triples.push({ subject, predicate, object: term });
+        }
+      }
+      return triples;
+    },
+  };
+}

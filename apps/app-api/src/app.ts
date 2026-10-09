@@ -1,19 +1,33 @@
 import swagger from '@fastify/swagger';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
-import Fastify from 'fastify';
+import Fastify, { type FastifyError } from 'fastify';
 
 import type { AppInstance } from './app-instance.ts';
 import type { AppConfig } from './config.ts';
+import { errorBody } from './errors.ts';
 import type { HealthyDataClient } from './healthydata/client.ts';
 import type { MetamodelService } from './metamodel/service.ts';
+import type { ModelCatalog } from './models/catalog.ts';
+import type { ModelImporter } from './models/import.ts';
 import { registerHealthRoute } from './routes/health.ts';
 import { registerMetamodelRoute } from './routes/metamodel.ts';
+import { registerModelRoutes } from './routes/models.ts';
 
 export interface AppDependencies {
-  readonly config: Pick<AppConfig, 'logLevel' | 'revision'>;
+  readonly config: Pick<AppConfig, 'logLevel' | 'revision' | 'importMaxBytes'>;
   readonly healthyData: HealthyDataClient;
   readonly metamodel: MetamodelService;
+  readonly models: ModelImporter;
+  readonly catalog: ModelCatalog;
 }
+
+/** Codes of Fastify's own errors, in the words of the app-api. */
+const FASTIFY_ERROR_CODES: Readonly<Record<string, string>> = {
+  FST_ERR_CTP_BODY_TOO_LARGE: 'RequestBodyTooLarge',
+  FST_ERR_CTP_INVALID_MEDIA_TYPE: 'UnsupportedMediaType',
+  FST_ERR_CTP_EMPTY_JSON_BODY: 'InvalidRequest',
+  FST_ERR_CTP_INVALID_JSON_BODY: 'InvalidRequest',
+};
 
 export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
   const app = Fastify({
@@ -37,6 +51,33 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     metamodel: deps.metamodel,
   });
   registerMetamodelRoute(app, { metamodel: deps.metamodel });
+  registerModelRoutes(app, {
+    importer: deps.models,
+    catalog: deps.catalog,
+    importMaxBytes: deps.config.importMaxBytes,
+  });
+
+  // Every error answers in the error shape of the app-api, which is HealthyData's (§7).
+  app.setErrorHandler((error: FastifyError, request, reply) => {
+    const status =
+      typeof error.statusCode === 'number' && error.statusCode >= 400 && error.statusCode < 600
+        ? error.statusCode
+        : 500;
+    if (status >= 500) {
+      request.log.error({ err: error }, 'request failed');
+    }
+    const code =
+      error.validation !== undefined
+        ? 'InvalidRequest'
+        : (FASTIFY_ERROR_CODES[error.code] ?? (status >= 500 ? 'InternalError' : error.code));
+    const message = status >= 500 ? 'Internal server error' : error.message;
+    return reply.code(status).send(errorBody(request, status, message, code));
+  });
+  app.setNotFoundHandler((request, reply) =>
+    reply
+      .code(404)
+      .send(errorBody(request, 404, `No route ${request.method} ${request.url}`, 'NotFound')),
+  );
   app.addHook('onClose', () => {
     deps.metamodel.stop();
   });

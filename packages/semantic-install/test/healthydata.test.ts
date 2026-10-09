@@ -115,6 +115,7 @@ describe('parseCliArguments', () => {
       profile: 'demo',
       baseUrl: 'http://healthydata-api:3000',
       mutationToken: 'secret',
+      semanticBaseIri: 'https://synarch.nl/id/',
     });
     expect(
       parseCliArguments(['check'], { ...env, WEBARCHI_INSTALL_PROFILE: 'demo' }),
@@ -122,6 +123,24 @@ describe('parseCliArguments', () => {
       command: 'check',
       profile: 'demo',
       mutationToken: undefined,
+    });
+  });
+
+  it('reads the base IRI of the demo model as the app-api does', () => {
+    expect(
+      parseCliArguments(['install'], {
+        ...env,
+        WEBARCHI_SEMANTIC_BASE_IRI: ' https://example.org/id/ ',
+      }),
+    ).toMatchObject({ semanticBaseIri: 'https://example.org/id/' });
+    expect(
+      parseCliArguments(['install'], {
+        ...env,
+        WEBARCHI_SEMANTIC_BASE_IRI: 'https://example.org/id',
+      }),
+    ).toEqual({
+      error:
+        'WEBARCHI_SEMANTIC_BASE_IRI must be an absolute IRI that ends with a slash, got "https://example.org/id"',
     });
   });
 

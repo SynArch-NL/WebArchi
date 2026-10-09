@@ -31,7 +31,8 @@
     "stack:preview:reset": "node scripts/stack.mjs preview reset",
     "stack:test:up": "node scripts/stack.mjs test up",
     "stack:test:down": "node scripts/stack.mjs test down",
-    "smoke:integration": "node tests/integration/smoke-suite.mjs"
+    "smoke:integration": "node tests/integration/smoke-suite.mjs",
+    "measure:storage": "node tests/integration/measure-storage.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",

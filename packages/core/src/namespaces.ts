@@ -22,6 +22,15 @@ export const PURL_ARCHIMATE_NAMESPACE = 'https://purl.org/archimate#';
 /** The default base of instance IRIs; each installation can configure its own. */
 export const DEFAULT_SEMANTIC_BASE_IRI = 'https://synarch.nl/id/';
 
+/**
+ * Whether a text can be the base of instance IRIs: an absolute IRI without white space that ends
+ * with a slash. The app-api and the installer check their configuration with it, so that both
+ * accept the same bases and find the same models.
+ */
+export function isSemanticBaseIri(value: string): boolean {
+  return /^[a-z][a-z0-9+.-]*:\S+\/$/i.test(value);
+}
+
 /** The IRI of a term of the `am:` vocabulary, for example `am:BusinessActor`. */
 export function amIri(name: string): string {
   return AM_NAMESPACE + name;

@@ -51,7 +51,7 @@ Additional rules:
 
 | Need | HealthyData route | Agreement |
 | --- | --- | --- |
-| Installation and import (bulk) | `POST /triples/batch` | `all-or-nothing`, `includeItems: false` for large imports, chunking within `HTTP_BODY_LIMIT_BYTES` (8 MiB by default) |
+| Installation and import (bulk) | `POST /triples/batch` | `all-or-nothing`, `includeItems: false` for large imports. The installation writes in chunks within `HTTP_BODY_LIMIT_BYTES` (8 MiB by default). A model import is one request; the WebArchi stacks raise the limit to 64 MiB for that ([ADR-0007](adr/0007-rdf-mapping-of-models.md)). |
 | Changing and deleting | `POST /triples/transaction` | first `dryRun: true`, then commit with the returned `expectedStateHash`; the app-api translates a 409 (stale hash or missing triple ID) into a conflict message ("the model has been changed in the meantime") |
 | Read models | `POST /triples/subjects/search`, `GET /triples/subjects/:id`, `GET /triples` | pattern searches with cursor pagination (at most 100 per page) |
 | Installation check | `GET /validation/capabilities` | profile `SHACL Core 1.0` is required; otherwise the installation is refused |
@@ -66,11 +66,13 @@ Additional rules:
 | A limited set of literal datatypes | The Archi attributes (strings, integers, booleans, colour codes) fit; this is confirmed per attribute in the data layer iteration. |
 | RDF has no order | Order is recorded explicitly: properties (ordered, possibly with duplicate keys), folder contents, z-order in diagrams, bendpoints. |
 | No named graphs (`Triples` only has subject/predicate/object) | Models are separated through the IRI namespace plus an explicit model relation per resource. |
-| SHACL validates the entire final graph on every write; by default 30 s per mutation and `SHACL_MAX_DATA_TRIPLES=250000` | The editor makes many small writes and large models get large. So we measure the cost early (§12-A, §13). |
-| Request bodies are limited to 8 MiB by default, and `xsd:hexBinary` doubles the size | Images (`DiagramModelImage`, profile images) need a separate decision (§12-K). |
+| SHACL validates the entire final graph on every write; by default 30 s per mutation and `SHACL_MAX_DATA_TRIPLES=250000` | Measured in iteration 4 ([measurements/iteration04-storage.md](measurements/iteration04-storage.md)): the cost of every write grows with the whole dataset, and a small change costs three validations of it (the dry run, and two in the commit). A change takes 2.4 s next to the semantic assets and one model, and 24.8 s at 147,000 triples. The validation worker's heap of 512 MB limits a dataset in practice to about 160,000 triples. See the budgets in §9 and ADR-0008 to ADR-0010. |
+| Request bodies are limited to 8 MiB by default, and `xsd:hexBinary` doubles the size | Images (`DiagramModelImage`, profile images) are stored in OneDB, SVG images as text and other images as `xsd:hexBinary`, at most 2 MiB each (§12-K, [ADR-0007](adr/0007-rdf-mapping-of-models.md)). The WebArchi stacks raise the limit to 64 MiB, so that one model is one write. |
+| An SQL statement takes at most 65,535 parameters | Since HealthyData `main` `45f1402` (pull request #21), bulk writes and ID lookups pass their lists as array parameters, so the size of a batch is limited only by the request body and validation. Before that, a batch above 21,845 triples failed. |
+| Values are unique per value table | Since HealthyData `main` `993c2da` (pull request #20), variable-length values use a hash exclusion constraint, so long texts and images are stored. Before that, a btree index refused values above about 2.7 KB. |
 | SQL writes outside the API bypass validation and the transaction lock | Forbidden, also in tests: test data goes through the app-api or the HealthyData API. |
 
-As an indication: the Archisurance example model contains 313 concepts (including relationships), 17 views, 249 diagram objects, and 199 diagram connections. That is an estimated few thousand triples. Production models can be tens of times larger.
+As an indication: the Archisurance example model contains 296 concepts (elements and relationships), 17 views, 249 diagram objects, and 199 diagram connections. Under the mapping of [ADR-0007](adr/0007-rdf-mapping-of-models.md) that is 7,082 triples. Production models can be tens of times larger.
 
 ## 4. Development order (data-first)
 
@@ -101,10 +103,10 @@ A frontend prototype is allowed, but is afterwards brought back to contracts and
 
 - The metamodel, shapes, value lists, relationship rules, and viewpoints are Turtle files in the repository. Where they are derived from Archi source files, they are generated (§8).
 - The installation reads Turtle, skolemizes blank nodes into stable IRIs under `SEMANTIC_BASE_IRI`, and writes in chunks through `POST /triples/batch`.
-- Order: first the metamodel and the fixed concepts, then any profile data, and the complete SHACL shape set atomically as the last step. The installation is only complete after a successful dataset validation.
+- Order: the metamodel, the fixed concepts, and the complete SHACL shape set in one atomic batch, then any profile data in a batch of its own, which HealthyData validates against those shapes. Stale triples of older assets and of the profile data are replaced together in one transaction, so that new shapes and the data that conforms to them arrive together. The installation is only complete after a successful dataset validation.
 - Installation profiles:
   - `empty`: metamodel, shapes, relationship rules, and viewpoints;
-  - `demo`: additionally the Archisurance example model.
+  - `demo`: additionally the Archisurance example model, stored through the same mapping as an import under the fixed model ID `demo-archisurance` (ADR-0007). The smoke stack installs `demo`; the preview installs `empty`.
 - The contract catalogue (concept types, attributes, rules) is derived from the assets. There is no second, hand-maintained list in TypeScript.
 
 ## 5. Monorepo and stack
@@ -126,6 +128,7 @@ apps/
 packages/
   core/                 isomorphic: metamodel, relationship rules, viewpoints, commands (partly generated from Archi)
   archimate-io/         isomorphic: .archimate and Open Group exchange format parse/serialize
+  model-rdf/            isomorphic: models to the triples that OneDB stores and back (ADR-0007)
   notation/             isomorphic: ArchiMate figures as SVG geometry (port of the draw2d figures)
   diagram-engine/       browser: rendering and interaction, framework-independent
   semantic-install/     Node: TTL assets, skolemization, installation profiles, batch writes
@@ -160,17 +163,23 @@ Specific to Archi:
 
 - Every user action is one app-api operation and one atomic HealthyData transaction. Example: "delete element from model" also deletes its relationships and view references.
 - Destructive actions first show their impact through a dry run. This matches the existing Archi behaviour ("element is used in views").
-- Every mutation records provenance with `prov:wasAttributedTo` and `prov:generatedAtTime`. Whether a full version history is kept as well is still open (§12-B).
+- Every mutation records who changed the model and when, as the model's last change, replaced in the same transaction. The validated dataset keeps no change log and no versions, because every stored triple makes every later write slower (proposed in [ADR-0009](adr/0009-current-state-with-provenance.md), §12-B).
 - Undo/redo runs through a client-side command stack. An undo is a new, inverse app-api operation, not a database rollback. A conflict (409) is shown to the user.
 - Relationships are resources of their own, not bare triples. ArchiMate relationships have an ID, name, documentation, and properties, can appear in views, and can themselves be the source or target of a relationship (for example an association to a relationship, or through a junction).
-- Errors are predictable: 400 for invalid input, including violations of ArchiMate rules such as the relationship rules (with a reason code); 404 for unknown resources; and 409 only for concurrency conflicts (stale state) and disallowed state transitions. The error shape matches that of HealthyData (`statusCode`, `message`, `method`, `path`, `timestamp`, optionally `errors`).
+- Errors are predictable, with a reason code (`code`):
+  - 400 for invalid input, including violations of ArchiMate rules such as the relationship rules;
+  - 404 for unknown resources;
+  - 409 only for concurrency conflicts (stale state) and disallowed state transitions;
+  - for an import, also 413 for a file or model that is too large, 415 for a body that is not a file, 507 when the dataset has no room for the model, 503 when HealthyData cannot do the write, and 500 when HealthyData refuses the request that the app-api sent (a defect, not the file).
+
+  The error shape matches that of HealthyData (`statusCode`, `message`, `method`, `path`, `timestamp`, optionally `errors`). Every route answers in it, also for errors of Fastify itself and for an unknown route.
 
 ## 8. Archi as reference source
 
 - `archi-master/` is read-only. The source code is never changed and is not part of the build.
 - The source version is pinned as a git submodule at upstream commit `fbfa447` (`5.10.0-SNAPSHOT`, 2026-10-02). See [ADR-0001](adr/0001-archi-source-as-submodule.md).
 - Traceability: every ported part names the Archi source files or classes in a header comment and in the commit summary.
-- Generated assets: `scripts/generate-metamodel.mjs` (`pnpm generate:metamodel`) converts `archimate.ecore`, `relationships.xml`, `relationships-keys.xml`, and `viewpoints.xml`, plus the class order of `ArchimateModelUtils.java` and the viewpoint collections of `ViewpointManager.java`, plus the access and junction types and Archi's default concept names, into generated TS tables in `packages/core` and Turtle assets in `packages/semantic-install/assets/generated/` ([ADR-0006](adr/0006-metamodel-in-rdf.md)). Regeneration is reproducible, inconsistent sources fail the generator, and the generated output is never edited by hand. `pnpm generate:check` fails when the output is not current.
+- Generated assets: `scripts/generate-metamodel.mjs` (`pnpm generate:metamodel`) converts `archimate.ecore`, `relationships.xml`, `relationships-keys.xml`, and `viewpoints.xml`, plus the class order of `ArchimateModelUtils.java` and the viewpoint collections of `ViewpointManager.java`, plus the access and junction types and Archi's default concept names, into generated TS tables in `packages/core`, including the RDF mapping of models, and Turtle assets in `packages/semantic-install/assets/generated/`: the `am:` and `mdl:` vocabularies, the rules, the viewpoints, and the shapes ([ADR-0006](adr/0006-metamodel-in-rdf.md), [ADR-0007](adr/0007-rdf-mapping-of-models.md)). Regeneration is reproducible, inconsistent sources fail the generator, and the generated output is never edited by hand. `pnpm generate:check` fails when the output is not current.
 - Behavioural reference: every GUI slice describes the Archi reference behaviour and the deliberate deviations from it.
 - Licence: Archi is licensed under the MIT licence (© Phillip Beauvoir, Jean-Baptiste Sarrodie, The Open Group). Ported code and assets, such as icons and figure geometry, keep the copyright and licence notice through `THIRD_PARTY_NOTICES.md`.
 - Trademarks: according to `archi-master/com.archimatetool.help/help/Text/intro.html`, "Archi®" is a registered trademark of Phillip Beauvoir, and "ArchiMate®" and "TOGAF®" are registered trademarks of The Open Group. See §12-F for the product name.
@@ -198,11 +207,15 @@ Further:
   - code: typecheck, lint, and unit tests;
   - app-api, install, or storage: additionally the relevant smoke test;
   - visible UI: additionally a visual check on desktop.
-- **Initial performance budgets**, to be calibrated in iteration 4:
-  - a view of Archisurance size opens within 2 s;
-  - a single editor mutation takes less than 1 s;
-  - an API read request has a hard limit of 10 s;
-  - `archimate-io` imports the generated large model (10.4 MB, about 63,000 objects) within 5 s, writes it within 3 s, and checks it within 2 s (set in iteration 3, `docs/testing.md`).
+- **Performance budgets**, calibrated in iteration 4 on the measurements of [measurements/iteration04-storage.md](measurements/iteration04-storage.md) (HealthyData `main` `45f1402`, development machine):
+  - an API read request has a hard limit of 10 s. Measured: the export of a model of Archisurance size takes about 0.2 s at every dataset size, and of a model of 138,545 triples 4.1 s;
+  - reading a model of Archisurance size (the export, with its mapping back) takes at most 0.5 s at every dataset size up to the capacity budget;
+  - the import of a model of Archisurance size takes at most 5 s in a dataset of up to 50,000 triples. Measured: 2.1–2.4 s;
+  - a dataset holds at most 120,000 triples, semantic assets included, which leaves room below the measured memory limit of about 160,000 ([ADR-0010](adr/0010-models-per-dataset.md));
+  - a view of Archisurance size opens within 2 s (not yet measurable: there is no view read model yet);
+  - a single editor mutation takes less than 1 s. **Not met:** it takes 2.4 s next to the semantic assets and one model, because HealthyData validates the whole dataset three times per change. Meeting it requires HealthyData work (incremental validation, one validation per commit), which the user decides on. It is a precondition for the editing iterations, from iteration 9 (the model edits API);
+  - `archimate-io` imports the generated large model (10.4 MB, about 63,000 objects) within 5 s, writes it within 3 s, and checks it within 2 s (set in iteration 3, `docs/testing.md`);
+  - `model-rdf` maps the large model to its 593,472 triples within 2 s and reads it back within 3 s (set in iteration 4, `docs/testing.md`).
 
 ## 10. Environments
 
@@ -286,17 +299,17 @@ When each decision is taken, and on what basis, is described in [development-pla
 
 | # | Decision | Options | Recommendation |
 | --- | --- | --- | --- |
-| A | Granularity of diagram storage | (1) everything as triples; (2) concept and view references as triples, and geometry/style as a compact literal per view or object | Decide based on a spike that measures Archisurance and a large model against the SHACL limit and the mutation duration. Prefer (1) as long as the budgets allow it. |
-| B | Current state or version history | (1) mutable current state through `/triples/transaction` plus a provenance log; (2) append-only versions per change | (1) for diagram geometry; for model content, explicit "model versions" or snapshots as a separate feature. |
+| A | Granularity of diagram storage | (1) everything as triples; (2) concept and view references as triples, and geometry/style as a compact literal per view or object | **Proposed (iteration 4):** (1), see [ADR-0008](adr/0008-diagram-storage.md). The cost lies in validating the whole dataset, not in the triples per diagram; awaiting the user's acceptance. |
+| B | Current state or version history | (1) mutable current state through `/triples/transaction` plus a provenance log; (2) append-only versions per change | **Proposed (iteration 4):** (1), with provenance as the last change instead of a log, and no history in the validated dataset; model versions as a separate feature. See [ADR-0009](adr/0009-current-state-with-provenance.md); awaiting the user's acceptance. |
 | C | Diagram engine | own SVG engine; JointJS core; maxGraph; React Flow; Eclipse GLSP/Sprotty | A spike: own SVG engine (preferred) against JointJS core. See [technology-choices.md](technology-choices.md) §3. |
 | D | Enforcing relationship rules | rules as data, enforced in the app-api; or as SHACL shapes | **Decided:** rules as data in OneDB, enforced in the app-api, see [ADR-0003](adr/0003-relationship-rules-as-data.md). |
-| E | Models per dataset | several models in one HealthyData dataset; or one instance per model | Several models per dataset, separated by IRI scope; revisit after the measurement for A. |
+| E | Models per dataset | several models in one HealthyData dataset; or one instance per model | **Proposed (iteration 4):** several models per dataset within a budget of 120,000 triples, revisited before the editing iterations (from iteration 9) together with HealthyData's validation. See [ADR-0010](adr/0010-models-per-dataset.md); awaiting the user's acceptance. |
 | F | Product name | "WebArchi" contains the registered trademark "Archi" | Before publication, choose a name that does not suggest endorsement by Archi, or ask for permission. Internally, "WebArchi" is fine as a working name. |
 | G | UI language | English (like Archi) with i18n, or Dutch | English as the base with an i18n structure; Archi's `messages.properties` can serve as a source. |
 | H | Authentication and multiple users | single-user first, or RBAC right away | Single-user first with an actor ID for provenance; RBAC as a later slice. Optimistic concurrency from the start. |
 | I | Location of commit summaries | `docs/commit-summary-*.md` or `docs/commit-summaries/` | **Decided:** `docs/commit-summaries/`, see [ADR-0004](adr/0004-commit-summaries-folder.md). |
 | J | Archi source | zip copy in `archi-master/`, or a git submodule at an upstream commit | **Decided:** submodule at `fbfa447`, see [ADR-0001](adr/0001-archi-source-as-submodule.md). |
-| K | Images (images, profile images) | `xsd:hexBinary` in OneDB, or outside OneDB | Defer until after the first phase. Storage outside OneDB requires an explicit architecture decision, because it departs from "OneDB is the central storage". |
+| K | Images (images, profile images) | `xsd:hexBinary` in OneDB, or outside OneDB | **Decided (iteration 4), revised by the user on 2026-10-09:** images in OneDB, at most 2 MiB each. SVG images are stored as their SVG source (`xsd:string`), other images as their bytes (`xsd:hexBinary`); new images are preferably SVG. See [ADR-0007](adr/0007-rdf-mapping-of-models.md). |
 | L | Package manager | pnpm workspaces; npm workspaces | **Decided:** pnpm, see [ADR-0002](adr/0002-pnpm-workspaces.md). |
 | NS | RDF namespaces and base vocabulary | reuse an existing ArchiMate ontology; or own vocabularies aligned to one | **Decided:** own vocabularies `am:` and `mdl:` under `https://synarch.nl/ns/`, aligned to `purl.org/archimate`, see [ADR-0005](adr/0005-rdf-namespaces.md). |
 

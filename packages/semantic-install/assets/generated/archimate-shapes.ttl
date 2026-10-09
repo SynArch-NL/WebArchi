@@ -50,20 +50,20 @@ shape:Concept-archiId
     sh:path mdl:archiId ;
     sh:minCount 1 ;
     sh:maxCount 1 ;
-    sh:datatype xsd:string ;
+    sh:nodeKind sh:Literal ;
     sh:minLength 1 .
 
 shape:Concept-label
     a sh:PropertyShape ;
     sh:path rdfs:label ;
     sh:maxCount 1 ;
-    sh:datatype xsd:string .
+    sh:nodeKind sh:Literal .
 
 shape:Concept-description
     a sh:PropertyShape ;
     sh:path dcterms:description ;
     sh:maxCount 1 ;
-    sh:datatype xsd:string .
+    sh:nodeKind sh:Literal .
 
 # The properties that concept classes declare in archimate.ecore.
 
@@ -128,4 +128,4 @@ shape:InfluenceRelationship-strength
     a sh:PropertyShape ;
     sh:path am:strength ;
     sh:maxCount 1 ;
-    sh:datatype xsd:string .
+    sh:nodeKind sh:Literal .
