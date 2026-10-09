@@ -10,7 +10,7 @@ Every architecture decision gets its own file `NNNN-<topic>.md` in this folder. 
 | [0004](0004-commit-summaries-folder.md) | Commit summaries in `docs/commit-summaries/` | Accepted |
 | [0005](0005-rdf-namespaces.md) | RDF namespaces: own vocabularies under `https://synarch.nl/ns/`, aligned to `purl.org/archimate` | Accepted |
 | [0006](0006-metamodel-in-rdf.md) | The ArchiMate metamodel in RDF: naming, rules as data, and structural shapes | Accepted |
-| [0007](0007-rdf-mapping-of-models.md) | The RDF mapping of models: IRIs with model scope, generated predicates, explicit order, images as `xsd:hexBinary` | Accepted |
+| [0007](0007-rdf-mapping-of-models.md) | The RDF mapping of models: IRIs with model scope, generated predicates, explicit order, SVG images as text and other images as `xsd:hexBinary` | Accepted |
 | [0008](0008-diagram-storage.md) | Diagram storage as triples (decision A) | Proposed |
 | [0009](0009-current-state-with-provenance.md) | Current state with provenance, no history in the dataset (decision B) | Proposed |
 | [0010](0010-models-per-dataset.md) | Several models per dataset, within a capacity budget (decision E) | Proposed |

@@ -2,7 +2,7 @@
 // Archi ID `<model IRI>/<kind>/<archiId>`, an object without one `<owner IRI>/<list>/<index>`, and
 // an image `<model IRI>/image/<path>`. The app-api translates between IRIs and route IDs here only.
 
-import type { RdfIriKind } from '@webarchi/core';
+import { isSemanticBaseIri, type RdfIriKind } from '@webarchi/core';
 
 import { ModelRdfError } from './errors.ts';
 
@@ -27,7 +27,7 @@ export function decodeIriSegment(segment: string): string {
 
 /** The IRI of a model: `<baseIri>model/<modelId>`. */
 export function modelIri(baseIri: string, modelId: string): string {
-  if (!/^[a-z][a-z0-9+.-]*:/i.test(baseIri) || !baseIri.endsWith('/')) {
+  if (!isSemanticBaseIri(baseIri)) {
     throw new ModelRdfError(
       'InvalidModelIri',
       `The base IRI must be an absolute IRI that ends with a slash: ${baseIri}`,

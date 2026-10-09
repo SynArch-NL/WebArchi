@@ -1,6 +1,6 @@
 /**
- * The stored models (ADR-0007): the list of models with their provenance, and the export of one
- * model as the `.archimate` file that Archi saves. Both only read.
+ * The stored models (ADR-0007): the list of models with their provenance, the summary of one
+ * model, and the export of one model as the `.archimate` file that Archi saves. All only read.
  */
 
 import { ArchimateWriteError, writeArchimateFile } from '@webarchi/archimate-io';
@@ -15,7 +15,11 @@ import {
   triplesToModel,
 } from '@webarchi/model-rdf';
 
-import { HealthyDataError, type HealthyDataClient } from '../healthydata/client.ts';
+import {
+  HealthyDataError,
+  type HealthyDataClient,
+  type StoredTriple,
+} from '../healthydata/client.ts';
 import { ModelStoreError, type ModelStore } from './model-store.ts';
 
 const RDFS_LABEL = 'http://www.w3.org/2000/01/rdf-schema#label';
@@ -52,13 +56,13 @@ export interface ModelFile {
   /** The file name for the download: the imported file, or the model name. */
   readonly fileName: string;
   readonly bytes: Uint8Array;
-  /** Whether the file is an archive with images rather than plain XML. */
-  readonly archive: boolean;
 }
 
 export interface ModelCatalog {
   /** The stored models under the base IRI, by name and then by import time. */
   list(): Promise<ModelSummary[]>;
+  /** The summary of one stored model, as the list has it. */
+  get(id: string): Promise<ModelSummary>;
   /** The `.archimate` file of a stored model. */
   exportFile(id: string): Promise<ModelFile>;
 }
@@ -90,6 +94,19 @@ function unavailable(error: unknown): ModelCatalogError {
   return new ModelCatalogError('StorageUnavailable', message);
 }
 
+/** The summary of a model from the triples of its model resource. */
+function summaryOf(id: string, iri: string, triples: readonly StoredTriple[]): ModelSummary {
+  const value = (predicate: string) =>
+    triples.find((triple) => triple.predicate === predicate)?.object;
+  return {
+    id,
+    iri,
+    name: value(RDFS_LABEL) ?? '',
+    source: value(PROVENANCE.source),
+    importedAt: value(PROVENANCE.generatedAt),
+  };
+}
+
 export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
   return {
     async list() {
@@ -105,23 +122,37 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
       const summaries: ModelSummary[] = [];
       for (const graph of graphs) {
         const id = modelIdOf(options.baseIri, graph.subject);
-        if (id === undefined) {
-          continue;
+        if (id !== undefined) {
+          summaries.push(summaryOf(id, graph.subject, graph.triples));
         }
-        const value = (predicate: string) =>
-          graph.triples.find((triple) => triple.predicate === predicate)?.object;
-        summaries.push({
-          id,
-          iri: graph.subject,
-          name: value(RDFS_LABEL) ?? '',
-          source: value(PROVENANCE.source),
-          importedAt: value(PROVENANCE.generatedAt),
-        });
       }
       return summaries.sort(
         (a, b) =>
           a.name.localeCompare(b.name) || (a.importedAt ?? '').localeCompare(b.importedAt ?? ''),
       );
+    },
+
+    async get(id) {
+      if (!isModelId(id)) {
+        throw new ModelCatalogError('ModelNotFound', `No model ${id} is stored`);
+      }
+      const iri = modelIri(options.baseIri, id);
+      let triples;
+      try {
+        triples = await options.client.triplesOfSubject(iri);
+      } catch (error: unknown) {
+        if (error instanceof HealthyDataError) {
+          throw unavailable(error);
+        }
+        throw error;
+      }
+      const isModel = triples.some(
+        (triple) => triple.predicate === RDF_TERMS.type && triple.object === RDF_TERMS.modelClass,
+      );
+      if (!isModel) {
+        throw new ModelCatalogError('ModelNotFound', `No model ${id} is stored`);
+      }
+      return summaryOf(id, iri, triples);
     },
 
     async exportFile(id) {
@@ -172,7 +203,6 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
       return {
         fileName: /\.archimate$/i.test(fileName) ? fileName : `${fileName}.archimate`,
         bytes,
-        archive: bytes[0] === 0x50 && bytes[1] === 0x4b,
       };
     },
   };

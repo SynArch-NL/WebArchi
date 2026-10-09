@@ -296,7 +296,7 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
 
     async insertAll(items, insertOptions = {}) {
       const body = JSON.stringify({ mode: 'all-or-nothing', includeItems: false, items });
-      const size = new TextEncoder().encode(body).length;
+      const size = Buffer.byteLength(body);
       if (insertOptions.maxBodyBytes !== undefined && size > insertOptions.maxBodyBytes) {
         throw new HealthyDataError(
           `HealthyData triples/batch: the request has ${String(size)} bytes, more than the ${String(insertOptions.maxBodyBytes)} that HealthyData accepts`,

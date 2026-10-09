@@ -170,7 +170,7 @@ Specific to Archi:
   - 400 for invalid input, including violations of ArchiMate rules such as the relationship rules;
   - 404 for unknown resources;
   - 409 only for concurrency conflicts (stale state) and disallowed state transitions;
-  - for an import, also 413 for a file or model that is too large, 415 for a body that is not a file, 507 when the dataset has no room for the model, and 503 when HealthyData cannot do the write.
+  - for an import, also 413 for a file or model that is too large, 415 for a body that is not a file, 507 when the dataset has no room for the model, 503 when HealthyData cannot do the write, and 500 when HealthyData refuses the request that the app-api sent (a defect, not the file).
 
   The error shape matches that of HealthyData (`statusCode`, `message`, `method`, `path`, `timestamp`, optionally `errors`). Every route answers in it, also for errors of Fastify itself and for an unknown route.
 

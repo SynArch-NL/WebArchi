@@ -1,9 +1,12 @@
+import { encodeIriSegment } from '@webarchi/model-rdf';
+
 import type { AppInstance } from '../app-instance.ts';
 import { ErrorResponse, errorBody } from '../errors.ts';
 import {
   ModelCatalogError,
   type ModelCatalog,
   type ModelCatalogErrorCode,
+  type ModelSummary as StoredModelSummary,
 } from '../models/catalog.ts';
 import {
   ModelFileResponse,
@@ -12,6 +15,7 @@ import {
   ModelImportQuery,
   ModelImportResponse,
   ModelListResponse,
+  ModelSummary,
 } from '../models/contract.ts';
 import {
   ModelImportError,
@@ -29,10 +33,12 @@ export interface ModelRouteDependencies {
 
 /**
  * The HTTP status per reason (development agreements §7): 400 for a file or model that cannot be
- * stored as it is, 413 for one that is too large, 507 for a dataset without room for it, and 503
- * when HealthyData cannot do the write.
+ * stored as it is, 413 for one that is too large, 507 for a dataset without room for it, 503
+ * when HealthyData cannot do the write, and 500 when HealthyData refuses what the app-api sent.
  */
-export const IMPORT_ERROR_STATUS: Readonly<Record<ModelImportErrorCode, 400 | 413 | 503 | 507>> = {
+export const IMPORT_ERROR_STATUS: Readonly<
+  Record<ModelImportErrorCode, 400 | 413 | 500 | 503 | 507>
+> = {
   InvalidFile: 400,
   ModelCheckFailed: 400,
   UnknownValue: 400,
@@ -40,6 +46,7 @@ export const IMPORT_ERROR_STATUS: Readonly<Record<ModelImportErrorCode, 400 | 41
   UnresolvedReference: 400,
   InvalidValue: 400,
   ValidationFailed: 400,
+  StorageRejected: 500,
   ImageTooLarge: 413,
   ModelAboveCapacity: 413,
   RequestTooLarge: 413,
@@ -54,10 +61,23 @@ const CATALOG_ERROR_STATUS: Readonly<Record<ModelCatalogErrorCode, 404 | 500 | 5
   StorageUnavailable: 503,
 };
 
-/** A Content-Disposition for a download, with an ASCII fallback and the UTF-8 name (RFC 6266). */
+/**
+ * A Content-Disposition for a download, with an ASCII fallback and the UTF-8 name (RFC 6266).
+ * The UTF-8 name keeps only the unreserved characters of RFC 3986, which RFC 8187 allows; `'`
+ * separates the parts of that value, so it must be encoded.
+ */
 export function attachment(fileName: string): string {
   const ascii = fileName.replace(/[^\x20-\x7e]|["\\]/g, '_');
-  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeIriSegment(fileName)}`;
+}
+
+/** A summary in the contract's form: absent provenance is left out. */
+function toSummaryResponse({ source, importedAt, ...rest }: StoredModelSummary): ModelSummary {
+  return {
+    ...rest,
+    ...(source === undefined ? {} : { source }),
+    ...(importedAt === undefined ? {} : { importedAt }),
+  };
 }
 
 export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependencies): void {
@@ -74,19 +94,41 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
     async (request, reply) => {
       try {
         const items = await deps.catalog.list();
-        const response: ModelListResponse = {
-          items: items.map(({ source, importedAt, ...rest }) => ({
-            ...rest,
-            ...(source === undefined ? {} : { source }),
-            ...(importedAt === undefined ? {} : { importedAt }),
-          })),
-        };
+        const response: ModelListResponse = { items: items.map(toSummaryResponse) };
         return response;
       } catch (error: unknown) {
         if (error instanceof ModelCatalogError) {
           return reply.code(503).send(errorBody(request, 503, error.message, error.code));
         }
         throw error;
+      }
+    },
+  );
+
+  app.get(
+    '/api/models/:id',
+    {
+      schema: {
+        summary: 'A stored model',
+        description:
+          'The model with its provenance, as the list has it. The import answers this route as ' +
+          'the location of a new model.',
+        tags: ['models'],
+        params: ModelIdParams,
+        response: { 200: ModelSummary, 404: ErrorResponse, 503: ErrorResponse },
+      },
+    },
+    async (request, reply) => {
+      try {
+        return toSummaryResponse(await deps.catalog.get(request.params.id));
+      } catch (error: unknown) {
+        if (!(error instanceof ModelCatalogError)) {
+          throw error;
+        }
+        const statusCode = error.code === 'ModelNotFound' ? 404 : 503;
+        return reply
+          .code(statusCode)
+          .send(errorBody(request, statusCode, error.message, error.code));
       }
     },
   );
@@ -165,6 +207,7 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
           400: ModelImportErrorResponse,
           413: ModelImportErrorResponse,
           415: ModelImportErrorResponse,
+          500: ModelImportErrorResponse,
           503: ModelImportErrorResponse,
           507: ModelImportErrorResponse,
         },
@@ -202,7 +245,11 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
           throw error;
         }
         const statusCode = IMPORT_ERROR_STATUS[error.code];
-        request.log.info({ code: error.code, statusCode }, 'model import refused');
+        if (statusCode === 500) {
+          request.log.error({ err: error }, 'HealthyData refused the model import request');
+        } else {
+          request.log.info({ code: error.code, statusCode }, 'model import refused');
+        }
         const response: ModelImportErrorResponse = {
           ...errorBody(request, statusCode, error.message, error.code),
           ...(error.issues.length > 0 ? { issues: [...error.issues] } : {}),

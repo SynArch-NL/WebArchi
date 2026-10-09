@@ -6,7 +6,6 @@
 import { readFileSync } from 'node:fs';
 
 import { imagePathsOf, loadArchimateFile } from '@webarchi/archimate-io';
-import { RDF_TERMS } from '@webarchi/core';
 import {
   PROVENANCE,
   XSD_STRING,
@@ -15,6 +14,7 @@ import {
   modelIri,
   modelToTriples,
   objectKindOf,
+  provenanceObject,
   type RdfTriple,
 } from '@webarchi/model-rdf';
 import type { ObjectKind } from './healthydata.ts';
@@ -64,17 +64,14 @@ export function demoModelTriples(baseIri: string): RdfTriple[] {
 }
 
 /**
- * The object kinds of model data, to read it without RDF metadata: the predicates of the mapping
- * and of the provenance. Another predicate reads as text; such a triple is not part of the demo
- * model and is replaced.
+ * The object kinds of model data, to read it without RDF metadata, as the app-api reads it: the
+ * predicates of the mapping (`objectKindOf`) and of the provenance (`provenanceObject`). Another
+ * predicate reads as text; such a triple is not part of the demo model and is replaced.
  */
 export const MODEL_OBJECT_KIND: ObjectKind = (predicate) => {
-  if (predicate === PROVENANCE.attributedTo || predicate === RDF_TERMS.type) {
-    return { termType: 'iri' };
-  }
-  const kind = objectKindOf(predicate);
+  const kind = objectKindOf(predicate) ?? provenanceObject(predicate, '');
   if (kind?.termType === 'iri') {
-    return kind;
+    return { termType: 'iri' };
   }
   return { termType: 'literal', datatype: datatypeToken(kind?.datatype ?? XSD_STRING) };
 };

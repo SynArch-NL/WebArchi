@@ -79,17 +79,21 @@ export const ModelIdParams = Type.Object({
   }),
 });
 
+/** A stored model with its provenance, as the list and `GET /api/models/:id` give it. */
+export const ModelSummary = Type.Object({
+  id: Type.String(),
+  iri: Type.String(),
+  name: Type.String(),
+  source: Type.Optional(Type.String({ description: 'The name of the imported file.' })),
+  importedAt: Type.Optional(Type.String({ format: 'date-time' })),
+});
+
+export type ModelSummary = Static<typeof ModelSummary>;
+
 export const ModelListResponse = Type.Object({
-  items: Type.Array(
-    Type.Object({
-      id: Type.String(),
-      iri: Type.String(),
-      name: Type.String(),
-      source: Type.Optional(Type.String({ description: 'The name of the imported file.' })),
-      importedAt: Type.Optional(Type.String({ format: 'date-time' })),
-    }),
-    { description: 'The stored models, by name and then by import time.' },
-  ),
+  items: Type.Array(ModelSummary, {
+    description: 'The stored models, by name and then by import time.',
+  }),
 });
 
 export type ModelListResponse = Static<typeof ModelListResponse>;

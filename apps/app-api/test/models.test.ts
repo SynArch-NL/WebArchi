@@ -236,6 +236,11 @@ describe('refused imports', () => {
     ],
     [new HealthyDataError('HealthyData triples/batch: timeout'), 503, 'StorageUnavailable'],
     [new HealthyDataError('too large', { status: 413 }), 413, 'RequestTooLarge'],
+    [
+      new HealthyDataError('bad input', { status: 400, detail: 'object.value must be a string' }),
+      500,
+      'StorageRejected',
+    ],
   ] as const)('answers a failed write %s with %i %s', async (failure, status, code) => {
     writeFailure = failure;
     try {
@@ -309,6 +314,26 @@ describe('stored models', () => {
     expect(items.every((item) => item.iri.startsWith(BASE))).toBe(true);
   });
 
+  it('answers the location of an import with the summary of the model', async () => {
+    const created = await postFile(
+      new Uint8Array(readFileSync(ARCHISURANCE)),
+      '?fileName=Archisurance.archimate',
+    );
+    const location = created.headers.location;
+    expect(typeof location).toBe('string');
+
+    const response = await get(String(location));
+    expect(response.statusCode).toBe(200);
+    const { id } = created.json<{ id: string }>();
+    expect(response.json()).toEqual({
+      id,
+      iri: modelIri(BASE, id),
+      name: 'Archisurance',
+      source: 'Archisurance.archimate',
+      importedAt: NOW,
+    });
+  });
+
   it('exports a model as the file that Archi saves, under its imported name', async () => {
     const { id } = await importFile(ARCHISURANCE, 'Archisurance.archimate');
     const response = await get(`/api/models/${id}/export`);
@@ -351,6 +376,7 @@ describe('stored models', () => {
     const { id } = await importFile(ARCHISURANCE);
     const before = { writes, stored: healthyData.stored().length };
     await get('/api/models');
+    await get(`/api/models/${id}`);
     await get(`/api/models/${id}/export`);
     expect({ writes, stored: healthyData.stored().length }).toEqual(before);
   });
@@ -359,6 +385,9 @@ describe('stored models', () => {
     const unknown = await get('/api/models/no-such-model/export');
     expect(unknown.statusCode).toBe(404);
     expect(unknown.json<{ code: string }>().code).toBe('ModelNotFound');
+    const unknownSummary = await get('/api/models/no-such-model');
+    expect(unknownSummary.statusCode).toBe(404);
+    expect(unknownSummary.json<{ code: string }>().code).toBe('ModelNotFound');
 
     const invalid = await get('/api/models/a%20b/export');
     expect(invalid.statusCode).toBe(400);
@@ -393,6 +422,10 @@ describe('stored models', () => {
   it('names a download with an ASCII fallback and the UTF-8 name', () => {
     expect(attachment('Café "x".archimate')).toBe(
       `attachment; filename="Caf_ _x_.archimate"; filename*=UTF-8''Caf%C3%A9%20%22x%22.archimate`,
+    );
+    // RFC 8187 allows no apostrophe, parenthesis, or asterisk in the UTF-8 name.
+    expect(attachment("Bob's model (v2)*.archimate")).toBe(
+      `attachment; filename="Bob's model (v2)*.archimate"; filename*=UTF-8''Bob%27s%20model%20%28v2%29%2A.archimate`,
     );
   });
 });

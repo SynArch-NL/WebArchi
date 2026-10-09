@@ -1,4 +1,4 @@
-import { DEFAULT_SEMANTIC_BASE_IRI } from '@webarchi/core';
+import { DEFAULT_SEMANTIC_BASE_IRI, isSemanticBaseIri } from '@webarchi/core';
 
 export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -129,7 +129,7 @@ function parseLogLevel(raw: string | undefined): LogLevel {
 }
 
 function parseBaseIri(name: string, value: string): string {
-  if (!/^[a-z][a-z0-9+.-]*:\S+\/$/i.test(value)) {
+  if (!isSemanticBaseIri(value)) {
     throw new ConfigError(`${name} must be an absolute IRI that ends with a slash, got "${value}"`);
   }
   return value;

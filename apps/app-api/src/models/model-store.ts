@@ -26,6 +26,11 @@ export type ModelStoreErrorCode =
   | 'DatasetFull'
   /** HealthyData's SHACL validation refused the model. */
   | 'ValidationFailed'
+  /**
+   * HealthyData refused the request itself (HTTP 400 without SHACL violations): the app-api sent
+   * something that HealthyData does not take, a defect that a retry does not cure.
+   */
+  | 'StorageRejected'
   /** The SHACL validation did not finish within HealthyData's time limit. */
   | 'ValidationTimeout'
   /** HealthyData could not be reached, or failed otherwise. */
@@ -102,8 +107,10 @@ function storeError(error: unknown): ModelStoreError {
   if (error.status === 413) {
     return new ModelStoreError('RequestTooLarge', error.message);
   }
-  if (error.status === 400 && error.violations.length > 0) {
-    return new ModelStoreError('ValidationFailed', error.message, error.violations);
+  if (error.status === 400) {
+    return error.violations.length > 0
+      ? new ModelStoreError('ValidationFailed', error.message, error.violations)
+      : new ModelStoreError('StorageRejected', error.message);
   }
   if (error.code === 'ValidationResourceLimit') {
     return new ModelStoreError('DatasetFull', error.message);

@@ -25,6 +25,7 @@ beforeAll(async () => {
     models: { importFile: () => Promise.reject(new Error('unused')) },
     catalog: {
       list: () => Promise.reject(new Error('unused')),
+      get: () => Promise.reject(new Error('unused')),
       exportFile: () => Promise.reject(new Error('unused')),
     },
     healthyData: { ...fakeHealthyData(), probeHealth: () => Promise.resolve(probe) },
@@ -98,6 +99,7 @@ describe('GET /api/docs/openapi.json', () => {
       '/api/health',
       '/api/metamodel',
       '/api/models',
+      '/api/models/{id}',
       '/api/models/{id}/export',
       '/api/models/import',
     ]);

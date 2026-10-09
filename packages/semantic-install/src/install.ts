@@ -183,6 +183,18 @@ function compare(expected: readonly Quad[], installed: readonly StoredTriple[]):
   };
 }
 
+const demoModelCache = new Map<string, readonly Quad[]>();
+
+/** The quads of the demo model under a base IRI, loaded and mapped once per base and process. */
+function demoModelQuads(baseIri: string): readonly Quad[] {
+  let quads = demoModelCache.get(baseIri);
+  if (quads === undefined) {
+    quads = uniqueQuads(toQuads(demoModelTriples(baseIri)));
+    demoModelCache.set(baseIri, quads);
+  }
+  return quads;
+}
+
 /** Compares the triples in HealthyData with the triples of a profile. */
 export async function readInstallationState(
   client: HealthyDataClient,
@@ -195,7 +207,7 @@ export async function readInstallationState(
     return { profile, assets, demoModel: undefined };
   }
   const baseIri = options.semanticBaseIri ?? DEFAULT_SEMANTIC_BASE_IRI;
-  const expectedModel = uniqueQuads(toQuads(demoModelTriples(baseIri)));
+  const expectedModel = demoModelQuads(baseIri);
   const installedModel = await readInstalledDemoModel(client, modelIri(baseIri, DEMO_MODEL_ID));
   return { profile, assets, demoModel: compare(expectedModel, installedModel) };
 }

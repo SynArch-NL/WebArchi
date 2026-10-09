@@ -183,7 +183,7 @@ describe('the reasons why a model is not stored', () => {
     ],
     [
       new HealthyDataError('bad input', { status: 400, detail: 'object.value must be a string' }),
-      'StorageUnavailable',
+      'StorageRejected',
     ],
     [new HealthyDataError('HealthyData triples/batch: timeout'), 'StorageUnavailable'],
   ] as const)('maps %s to %s', async (error, code) => {

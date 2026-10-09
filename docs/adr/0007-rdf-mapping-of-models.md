@@ -69,6 +69,7 @@ New images in WebArchi are preferably SVG. A shape (`sh:xone`) requires exactly 
 - It answers `201` with the model ID, the counts, the warnings, and the compatibility handlers that ran, and a `location` of `/api/models/<id>`.
 - Every refusal has a reason code:
   - `400`: `InvalidFile` (with the problems found), `ModelCheckFailed` (with the checker report), `UnknownValue`, `DuplicateIri`, `UnresolvedReference`, `InvalidValue`, or `ValidationFailed` (with HealthyData's violations);
+  - `500`: `StorageRejected`, when HealthyData refuses the request itself without SHACL violations, which is a defect of the app-api that a retry does not cure;
   - `413`: `ImageTooLarge`, `ModelAboveCapacity`, `RequestTooLarge`, or `RequestBodyTooLarge` (the file is above `WEBARCHI_IMPORT_MAX_BYTES`, 32 MiB by default);
   - `415`: `UnsupportedMediaType`;
   - `507`: `DatasetFull`;
@@ -76,6 +77,7 @@ New images in WebArchi are preferably SVG. A shape (`sh:xone`) requires exactly 
 
 **The list and the export** (workset 7) only read.
 - `GET /api/models` lists the models under the base IRI of the installation: the subjects of type `mdl:Model`, with their ID, name, source file, and import time.
+- `GET /api/models/:id` gives the same summary of one model; the import answers it as the `location` of a new model.
 - `GET /api/models/:id/export` reads the model through the model store and maps it back. It writes the model as Archi saves it (`writeArchimateFile`): an archive when the model uses images, plain XML otherwise. The download is named after the imported file, or the model name.
 - It answers `404` `ModelNotFound` for an unknown ID, and `500` `StoredModelInvalid` when the stored triples do not form a model that Archi would save.
 - Route IDs and model IRIs are translated in one place: `modelIri` and `modelIdOf` of `packages/model-rdf`.

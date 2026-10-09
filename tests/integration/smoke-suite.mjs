@@ -197,7 +197,12 @@ await step('app-api publishes its OpenAPI contract', async () => {
   const { json } = await getJson(`${APP_API_URL}/api/docs/openapi.json`);
   assert(json.openapi?.startsWith('3.'), 'not an OpenAPI 3 document');
   assert('/api/health' in (json.paths ?? {}), 'OpenAPI lacks /api/health');
-  for (const path of ['/api/models', '/api/models/import', '/api/models/{id}/export']) {
+  for (const path of [
+    '/api/models',
+    '/api/models/import',
+    '/api/models/{id}',
+    '/api/models/{id}/export',
+  ]) {
     assert(path in (json.paths ?? {}), `OpenAPI lacks ${path}`);
   }
 });
@@ -330,9 +335,12 @@ for (const [key, counts] of [
   await step(`app-api imports ${file.name}`, async () => {
     const { response, json, durationMs } = await importModel(readFileSync(file.path), file.name);
     assert(response.status === 201, `import answered HTTP ${response.status}: ${json.code ?? ''}`);
+    const location = response.headers.get('location');
+    assert(location === `/api/models/${json.id}`, 'no location of the model');
+    const { json: summary } = await getJson(`${APP_API_URL}${location}`);
     assert(
-      response.headers.get('location') === `/api/models/${json.id}`,
-      'no location of the model',
+      summary.id === json.id && summary.source === file.name,
+      `the location answers ${JSON.stringify(summary)}`,
     );
     if (counts.concepts !== undefined) {
       const concepts = json.counts.elements + json.counts.relationships;

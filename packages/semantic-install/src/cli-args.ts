@@ -1,6 +1,6 @@
 // Command-line arguments of cli.ts, kept apart so that they can be tested.
 
-import { DEFAULT_SEMANTIC_BASE_IRI } from '@webarchi/core';
+import { DEFAULT_SEMANTIC_BASE_IRI, isSemanticBaseIri } from '@webarchi/core';
 
 import { isInstallProfile, type InstallProfile } from './triples.ts';
 
@@ -47,10 +47,10 @@ export function parseCliArguments(
   if (!baseUrl) {
     return { error: 'HEALTHYDATA_API_BASE_URL must be set' };
   }
-  // The same rule as the app-api's configuration: both must find the demo model at the same IRI.
+  // The rule of the app-api's configuration: both must find the demo model at the same IRI.
   const configuredBaseIri = env.WEBARCHI_SEMANTIC_BASE_IRI?.trim() ?? '';
   const semanticBaseIri = configuredBaseIri === '' ? DEFAULT_SEMANTIC_BASE_IRI : configuredBaseIri;
-  if (!/^[a-z][a-z0-9+.-]*:\S+\/$/i.test(semanticBaseIri)) {
+  if (!isSemanticBaseIri(semanticBaseIri)) {
     return {
       error: `WEBARCHI_SEMANTIC_BASE_IRI must be an absolute IRI that ends with a slash, got "${semanticBaseIri}"`,
     };

@@ -90,4 +90,16 @@ describe('MODEL_OBJECT_KIND', () => {
     });
     expect(MODEL_OBJECT_KIND(RDF_TERMS.model)).toEqual({ termType: 'iri' });
   });
+
+  it('reads the provenance as the app-api does', () => {
+    expect(MODEL_OBJECT_KIND(PROVENANCE.attributedTo)).toEqual({ termType: 'iri' });
+    expect(MODEL_OBJECT_KIND(PROVENANCE.generatedAt)).toEqual({
+      termType: 'literal',
+      datatype: 'xsd:dateTime',
+    });
+    expect(MODEL_OBJECT_KIND(PROVENANCE.source)).toEqual({
+      termType: 'literal',
+      datatype: 'xsd:string',
+    });
+  });
 });

@@ -8,7 +8,7 @@ Last updated: 2026-10-09
 
 - **Iteration:** 4, RDF mapping and storage spike (decisions A, B, and E) ([development-plan.md](development-plan.md) §4)
 - **Branch:** `iteration04` (from `main` at `92886d7`, after the merge of iteration 3 in pull request #4)
-- **Pull request:** not yet opened
+- **Pull request:** [#5](https://github.com/SynArch-NL/WebArchi/pull/5), reviewed (Claude review, 11 findings; 9 fixed in `commit-summary-iteration04-review-fixes.md`)
 
 ## Worksets of iteration 4
 
@@ -28,25 +28,27 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | 9 | Installation profile `demo`: Archisurance through the same mapping, under the fixed model ID `demo-archisurance`; idempotent, stale triples replaced together with stale assets; the smoke stack installs `demo` | done | `commit-summary-iteration04-demo-profile.md` |
 | 10 | Measurements on `webarchi-smoke`: triples per model (Archisurance, kitchen sink, large model), import duration, the duration of one small mutation through `/triples/transaction` at 0, 50k, 150k, and 250k triples, and the behaviour at the SHACL limit; HealthyData `main` `45f1402` taken over (pull request #21: batches above 21,845 triples) | done | `commit-summary-iteration04-measurements.md`, report `measurements/iteration04-storage.md` |
 | 11 | ADRs for decisions A (diagram storage), B (current state with provenance), and E (models per dataset) on the measurements, with concrete budgets in the development agreements §9 | done (ADRs proposed, for the user to accept) | `commit-summary-iteration04-storage-decisions.md` |
-| 12 | Iteration close: plan update, acceptance, full smoke suite, pull request with GitHub review | in progress: plan and acceptance done, smoke suite 22/22; pull request and review next | `commit-summary-iteration04-close.md` |
+| 12 | Iteration close: plan update, acceptance, full smoke suite, pull request with GitHub review | done up to the merge: plan, acceptance, smoke suite 22/22, pull request #5 reviewed and fixed; the merge is the user's | `commit-summary-iteration04-close.md`, `commit-summary-iteration04-review-fixes.md` |
 
 ## Waiting for the user
 
+- The merge of pull request #5 (iteration 4), with green CI.
+- Whether the measurement script may use the smoke stack's fixed mutation token (review finding 11). If yes, AGENTS.md names that use; if not, the script measures changes another way. Default until then: the script stays as it is; it only runs on the smoke stack, by hand.
 - Whether to accept ADR-0008 (A: diagrams as triples), ADR-0009 (B: current state with provenance as the last change, no history in the dataset), and ADR-0010 (E: several models per dataset within 120,000 triples, revisited before the editing iterations, from iteration 9). They have the status `Proposed`. Default until then: the code keeps working as these ADRs describe, because it already does. Ask at the iteration close.
 - Whether the preview installs the profile `demo` (Archisurance as `demo-archisurance`). Default until then: the preview stays `empty`; the smoke stack installs `demo`. Ask at the iteration close.
 - Whether to start generic HealthyData improvements that the measurements call for ([measurements/iteration04-storage.md](measurements/iteration04-storage.md)): a configurable heap for the validation worker (now 512 MB, which limits a dataset to about 160,000 triples), one validation per commit instead of two, and incremental validation of the touched subjects (a small change now costs 2.4 s next to the profile and 24.8 s at 147,000 triples). Each needs the user's approval before any work in HealthyData. Default until then: no HealthyData work; the ADRs of workset 11 take the current behaviour as given. Ask at the iteration close.
 
 ## Next step
 
-Workset 12, the rest of the iteration close:
+The check-in with the user at the close of iteration 4:
 
-- Open the pull request from `iteration04` to `main` and review the complete diff. Post the review on GitHub ("Claude review", a comment review with one inline comment per finding).
-- Fix real findings in a separate commit with `commit-summary-iteration04-review-fixes.md`, reply to every inline comment, and resolve the fixed threads.
-- Check in with the user. Topics:
-  - the merge (only by the user or on their request, with green CI);
-  - the proposed ADR-0008 to ADR-0010;
-  - the preview profile `demo`;
-  - the HealthyData improvements ("Waiting for the user").
+- The merge of pull request #5, only by the user or on their request, with green CI.
+- The proposed ADR-0008, ADR-0009, and ADR-0010.
+- The preview profile `demo`.
+- The HealthyData improvements.
+- The mutation token of the measurement script.
+
+After the merge, iteration 5 (read models and model library) starts on a new branch, once the user asks for it.
 
 ## Decisions taken
 
