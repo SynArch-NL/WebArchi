@@ -1,0 +1,111 @@
+# Storage measurements, iteration 4
+
+The measurements of workset 10. They are the basis for decisions A (diagram storage), B (current state or history), and E (models per dataset): ADR-0008, ADR-0009, and ADR-0010.
+
+## Setup
+
+- **Stack:** `webarchi-smoke`, rebuilt clean before each scenario, on the development machine (Windows 11, Docker Desktop).
+- **Script:** `tests/integration/measure-storage.mjs` (`pnpm measure:storage fill` and `large`, see [testing.md](../testing.md)). Raw results are in `test-results/measurements/`, which is not committed.
+- **HealthyData `main` `45f1402`**, which includes pull request #21 (bulk inserts and ID lists as array parameters; see finding 5). Its validation settings are the defaults:
+  - SHACL Core 1.0 with shacl-engine 1.1.2;
+  - `SHACL_MAX_DATA_TRIPLES` 250,000;
+  - `SHACL_MUTATION_TIMEOUT_MS` 30 s;
+  - `SHACL_AUDIT_TIMEOUT_MS` 300 s;
+  - a validation worker with a heap of 512 MB.
+- **The WebArchi stacks** raise only the request body limit, to 64 MiB.
+- **Starting point:** the installation profile `demo` (17,083 asset triples and the demo model with 7,084 triples, so 24,167 triples).
+- **Every write goes through the real path:** the app-api import (`POST /api/models/import`, one `all-or-nothing` batch), or `POST /triples/transaction` for a change.
+
+## Triples per model
+
+| Model | Triples | Of which diagram components | Of which bendpoints |
+| --- | ---: | ---: | ---: |
+| Archisurance (296 concepts, 17 views) | 7,082, plus 3 of provenance per import | 4,514 (64%) | 296 (4%) |
+| Kitchen sink (with 4 images) | 3,894 with provenance | | |
+| Fill model (`buildLargeModel`, 320 elements, 640 relationships, 13 views) | 20,128, plus 3 of provenance | 10,760 (53%) | 472 (2%) |
+| Large model of iteration 3 (10,000 elements, 20,000 relationships, 400 views) | 593,472 | | |
+
+Diagram components (the objects and connections in views, with their bounds and styles) are more than half of every model. Concepts with their properties are most of the rest; folders, views, and the model resource are a few per cent.
+
+## Scenario `fill`: the cost of writing as the dataset grows
+
+At three levels, the script imported Archisurance and then measured:
+
+- a rename of that model, through `POST /triples/transaction` with a dry run and then a commit (one triple deleted, one inserted);
+- the export of that model;
+- the list of models;
+- the dataset audit.
+
+The change, export, list, and audit ran after the import, so on a dataset that was 7,085 triples larger.
+
+| Dataset at the import | Import of Archisurance | Dataset at the change | Change: dry run | Change: commit | Change: total | Export | List | Audit |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 24,167 | 2.1 s | 31,252 | 0.7 s | 1.7 s | 2.4 s | 164 ms | 22 ms | 0.8 s |
+| 38,337 | 2.4 s | 45,422 | 1.3 s | 2.8 s | 4.2 s | 156 ms | 9 ms | 1.7 s |
+| 140,116 | 9.0 s | 147,201 | 8.0 s | 16.8 s | 24.8 s | 167 ms | 9 ms | 7.8 s |
+
+Every import, including the fill models between the levels:
+
+| Dataset before | Model | Triples | Result | Duration |
+| ---: | --- | ---: | --- | ---: |
+| 24,167 | Archisurance | 7,085 | 201 | 2.1 s |
+| 31,252 | Archisurance | 7,085 | 201 | 2.2 s |
+| 38,337 | Archisurance | 7,085 | 201 | 2.4 s |
+| 45,422 | fill model | 20,131 | 201 | 5.5 s |
+| 65,553 | fill model | 20,131 | 201 | 6.4 s |
+| 85,684 | fill model | 20,131 | 201 | 7.7 s |
+| 105,815 | fill model | 20,131 | 201 | 8.8 s |
+| 125,946 | Archisurance | 7,085 | 201 | 7.0 s |
+| 133,031 | Archisurance | 7,085 | 201 | 8.8 s |
+| 140,116 | Archisurance | 7,085 | 201 | 9.0 s |
+| 147,201 | fill model | (20,131) | 503 `StorageUnavailable` | 14.4 s |
+
+The last import was refused. HealthyData answered 503: "Worker terminated due to reaching memory limit: JS heap out of memory". The level of 250,000 triples was therefore not reached. In an earlier run on `993c2da`, the same refusal came one fill model later, at 167,332 triples.
+
+## Scenario `large`: one large model
+
+The script tried one generated model next to the profile (24,167 triples), from about 197,000 triples down, until one imported. A refused import writes nothing.
+
+| Model | File | Triples | Result | Duration |
+| --- | ---: | ---: | --- | ---: |
+| `buildLargeModel` at 1 (3,300 elements, 6,600 relationships, 132 views) | 3.4 MB | (196,949) | 503 `StorageUnavailable`: the validation worker ran out of memory | 38.0 s |
+| `buildLargeModel` at 0.7 (2,310 elements, 4,620 relationships, 92 views) | 2.4 MB | 138,545 | 201 | 29.8 s |
+| Large model of iteration 3 | 10.4 MB | (593,475) | 413 `ModelAboveCapacity`, before anything is written | 1.3 s |
+
+On the stored model of 138,545 triples (162,712 in the dataset):
+
+| Export | Change: dry run | Change: commit | Change: total | List | Audit |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 4.1 s (2.4 MB, the size of the imported file) | 7.1 s | 15.3 s | 22.4 s | 15 ms | 8.2 s |
+
+## Findings
+
+1. **Every write costs a validation of the whole dataset.** HealthyData validates the complete graph with SHACL on every write: a batch, a transaction, and its dry run. The cost therefore grows with the dataset, not with the size of the write.
+   - The audit, which is that validation alone, takes 0.8 s at 31,000 triples and 7.8 s at 147,000. It grows faster than the dataset: about 26 µs per stored triple at the first level and 53 µs at the last.
+   - Importing Archisurance takes 2.1 s next to the profile and 9.0 s at 140,000 triples.
+2. **A small change costs three validations of the whole dataset.** The dry run validates once. The commit validates twice: once the state after the change in memory, and once the database after writing (`assertDatabase`).
+   - Renaming a model, which is one triple deleted and one inserted, takes 2.4 s next to the profile and one model, 4.2 s at 45,000 triples, and 24.8 s at 147,000.
+   - The budget for an editor mutation (below 1 s, development agreements §9) is not met at any size: not even next to the profile and one model.
+3. **The practical capacity is about 160,000 triples, not 250,000.** HealthyData's validation worker has a fixed heap of 512 MB (`resourceLimits.maxOldGenerationSizeMb` in `src/validation/shacl/core-validation.service.ts`).
+   - A dataset of 162,712 triples still validated (scenario `large`).
+   - Writes that would bring the dataset to 167,000 or 221,000 triples ran out of memory. That happens well before the triple limit, and before the time limit of 30 s.
+   - The app-api reports the refusal as 503 `StorageUnavailable`. Its own capacity check (`ModelAboveCapacity`) uses the limit of 250,000 from the capabilities, so it does not see this.
+4. **Reads scale with the model, not with the dataset.**
+   - The export of Archisurance (reading, mapping back, and writing the file) takes 156–167 ms at every level.
+   - The export of a model of 138,545 triples takes 4.1 s, within the hard limit of 10 s per read request.
+   - The list of models takes 9–22 ms.
+   - Reading without RDF metadata (ADR-0007) keeps the HealthyData calls cheap.
+5. **HealthyData `main` `993c2da` refused every batch above 21,845 triples.** It passed one SQL parameter per value, and PostgreSQL takes at most 65,535 per statement. The fill models of 26,000 triples failed with `500 Database query failed`.
+   - With the user's approval, this was fixed generically in HealthyData pull request #21 (`45f1402`), which the stacks follow.
+   - A batch of 33,000 triples now takes about 28 s in HealthyData's own test. Most of that time goes to one query per new subject (`hasBySubject`).
+
+## Consequences
+
+- **Decision A** (ADR-0008, workset 11): the granularity of diagram storage is not what limits the budgets. Geometry as a compact literal would save about 15% of the triples of Archisurance (the bounds and bendpoints), while every write keeps validating the whole dataset.
+- **Decision B** (ADR-0009, workset 11): a history in the same dataset would make every later write slower and fill the practical capacity. The dataset holds the current state.
+- **Decision E** (ADR-0010, workset 11): several models share the cost of every write and the capacity of one dataset. Within the current HealthyData, the cost of a write scales with everything in the dataset.
+- **Generic HealthyData improvements** that would change the picture, each to be agreed with the user before any work in HealthyData:
+  - a heap for the validation worker that is configurable, or derived from `SHACL_MAX_DATA_TRIPLES`;
+  - one validation per commit instead of two;
+  - validation of the subjects a write touches, instead of the whole graph (incremental validation);
+  - fewer queries per subject in a batch.

@@ -189,6 +189,19 @@ PostgreSQL does not follow automatically: a PostgreSQL major upgrade requires an
 
 The smoke stack installs the profile `demo` (`WEBARCHI_INSTALL_PROFILE` in `infra/docker/docker-compose.test.yml`); the preview installs `empty`. The model steps write: the smoke stack keeps the imported models, which its data may hold (`AGENTS.md`), and the suite also passes on a stack that has them. A run before a merge starts from a clean stack (`pnpm stack:test:down` and `pnpm stack:test:up`). An import has 30 seconds, including HealthyData's validation of the dataset; every read request has a hard limit of 10 seconds. The result is written to `test-results/smoke/stack-smoke.json`. Set other base URLs with `WEBARCHI_SMOKE_WEB_URL`, `WEBARCHI_SMOKE_APP_API_URL`, and `WEBARCHI_SMOKE_HEALTHYDATA_URL`.
 
+## Storage measurements
+
+`tests/integration/measure-storage.mjs` (`pnpm measure:storage fill` or `large`) measures the storage of models on the smoke stack. It is not part of the smoke suite or CI: the scenario `fill` fills the dataset up to HealthyData's triple limit. Each scenario requires a clean smoke stack (the profile `demo` and no other model) and leaves it full, so rebuild the stack before and after:
+
+```bash
+pnpm stack:test:down && pnpm stack:test:up && pnpm measure:storage fill
+```
+
+- `fill`: at the installed profile and at about 50,000, 150,000, and 250,000 triples, the import of Archisurance, a rename of that model through `POST /triples/transaction` (a dry run and a commit, with the smoke stack's fixed test token from its compose definition), its export, the list of models, and the dataset audit. Generated models of about 20,000 triples (`buildLargeModel` of `packages/core/testing`) fill the dataset between the levels, and every import is measured. At the limit it records how the next import is refused.
+- `large`: one large generated model, tried from about 197,000 triples (the most that fits next to the profile) down to about 69,000 until one imports; that model is exported, renamed, listed, and audited. Then the large model of iteration 3 (about 593,000 triples) is refused. A refused import writes nothing, so each attempt starts from the same dataset.
+
+The results are written to `test-results/measurements/storage-<scenario>.json`. The report of iteration 4 is [measurements/iteration04-storage.md](measurements/iteration04-storage.md).
+
 ## Local development
 
 `pnpm dev` starts:

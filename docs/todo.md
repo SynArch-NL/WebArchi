@@ -26,23 +26,22 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | 7 | `GET /api/models` and `GET /api/models/:id/export`: read a model back from OneDB and write it as `.archimate`; GET routes stay free of side effects | done | `commit-summary-iteration04-model-export.md` |
 | 8 | Smoke test on `webarchi-smoke`: import, export, and round trip of Archisurance and the kitchen sink, canonically equal | done | `commit-summary-iteration04-model-smoke.md` |
 | 9 | Installation profile `demo`: Archisurance through the same mapping, under the fixed model ID `demo-archisurance`; idempotent, stale triples replaced together with stale assets; the smoke stack installs `demo` | done | `commit-summary-iteration04-demo-profile.md` |
-| 10 | Measurements on `webarchi-smoke`: triples per model (Archisurance, kitchen sink, large model), import duration, the duration of one small mutation through `/triples/transaction` at 0, 50k, 150k, and 250k triples, and the behaviour at the SHACL limit | todo | |
+| 10 | Measurements on `webarchi-smoke`: triples per model (Archisurance, kitchen sink, large model), import duration, the duration of one small mutation through `/triples/transaction` at 0, 50k, 150k, and 250k triples, and the behaviour at the SHACL limit; HealthyData `main` `45f1402` taken over (pull request #21: batches above 21,845 triples) | done | `commit-summary-iteration04-measurements.md`, report `measurements/iteration04-storage.md` |
 | 11 | ADRs for decisions A (diagram storage), B (current state with provenance), and E (models per dataset) on the measurements, with concrete budgets in the development agreements §9 | todo | |
 | 12 | Iteration close: plan update, acceptance, full smoke suite, pull request with GitHub review | todo | |
 
 ## Waiting for the user
 
 - Whether the preview installs the profile `demo` (Archisurance as `demo-archisurance`). Default until then: the preview stays `empty`; the smoke stack installs `demo`. Ask at the iteration close.
+- Whether to start generic HealthyData improvements that the measurements call for ([measurements/iteration04-storage.md](measurements/iteration04-storage.md)): a configurable heap for the validation worker (now 512 MB, which limits a dataset to about 160,000 triples), one validation per commit instead of two, and incremental validation of the touched subjects (a small change now costs 2.4 s next to the profile and 24.8 s at 147,000 triples). Each needs the user's approval before any work in HealthyData. Default until then: no HealthyData work; the ADRs of workset 11 take the current behaviour as given. Ask at the iteration close.
 
 ## Next step
 
-Workset 10: measurements on `webarchi-smoke`.
+Workset 11: ADRs for decisions A, B, and E on the measurements.
 
-- A measurement script (not part of the smoke suite, because it fills the dataset to its limit) that reports as JSON in `test-results/` and is rerunnable on a clean smoke stack.
-- Triples per model: Archisurance (7,085 with provenance), the kitchen sink (3,894), and the large model (above the limit of 250,000 triples, so it is refused with `ModelAboveCapacity`).
-- Import and export durations per model, and the duration of one small mutation through `POST /triples/transaction` (dry run and commit) and of a read of one model, at about 0, 50k, 150k, and 250k triples in the dataset, filled with imported or generated models.
-- The behaviour at the SHACL limit: the refusal code and how long it takes.
-- Record the results in a measurement report under `docs/`, as input for the ADRs of workset 11.
+- ADR-0008 (A, diagram storage), ADR-0009 (B, current state with provenance), and ADR-0010 (E, models per dataset), each with the options, the measurements of [measurements/iteration04-storage.md](measurements/iteration04-storage.md), and a recommendation. Status `Proposed`, for the user to accept at the iteration close.
+- Concrete budgets in development agreements §9: what is met now (reads, imports of Archisurance size) and what is not (an editor mutation below 1 s), with the HealthyData improvements that would close the gap.
+- Update development agreements §3 (practical capacity) and §12 (A, B, E), and the ADR index.
 
 ## Decisions taken
 
