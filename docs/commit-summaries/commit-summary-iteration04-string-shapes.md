@@ -37,5 +37,5 @@ The defect has been there since the concept shapes of iteration 2 (ADR-0006). It
 
 ## Limitations and follow-up
 
-- The cause is a bug in rdf-validation 0.1.1 (zazuko). Reporting it upstream needs the user's approval, because it is a public post. Once a fixed version reaches shacl-engine and HealthyData, `sh:datatype xsd:string` can return.
+- The cause is a bug in rdf-validation 0.1.1 (`rdf-ext/rdf-validation` on GitHub; `commit-summary-iteration04-rdf-validation-analysis.md` explains why it is a bug). Reporting it upstream needs the user's approval, because it is a public post. Once a fixed version reaches shacl-engine and HealthyData, `sh:datatype xsd:string` can return.
 - HealthyData's other consumers meet the same limit when they use `sh:datatype xsd:string`.

@@ -64,5 +64,5 @@ Known follow-up work from earlier commit summaries, not yet scheduled in an iter
 - Add knip and Renovate with the first shared packages.
 - Decide the licence of WebArchi itself.
 - Check the licence terms of the Open Group XSDs before redistribution (iteration 17).
-- Report the `xsd:string` bug of rdf-validation 0.1.1 upstream (zazuko), with the user's approval, and return to `sh:datatype xsd:string` once shacl-engine and HealthyData have a fixed version (`commit-summary-iteration04-string-shapes.md`).
+- Report the `xsd:string` bug of rdf-validation 0.1.1 upstream (`rdf-ext/rdf-validation`, analysis in `commit-summary-iteration04-rdf-validation-analysis.md`), with the user's approval, and return to `sh:datatype xsd:string` once shacl-engine and HealthyData have a fixed version (`commit-summary-iteration04-string-shapes.md`).
 - HealthyData accepts inserts through `POST /triples` and `POST /triples/batch` without the mutation token; only `POST /triples/transaction` requires it. The stacks listen on `127.0.0.1` only; production hosting (iteration 22) has to close this, generically in HealthyData or in the network.
