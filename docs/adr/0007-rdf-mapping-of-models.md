@@ -61,7 +61,18 @@ Every resource has `mdl:model` (except the model) and, when it has an Archi ID, 
 
 New images in WebArchi are preferably SVG. A shape (`sh:xone`) requires exactly one of the two forms. An image larger than 2 MiB is refused with a reason; the hexadecimal form doubles its size in the request.
 
-**Provenance.** The model resource gets `prov:wasAttributedTo` (the actor; a single local actor until decision H is worked out), `prov:generatedAtTime` (`xsd:dateTime`), and `dcterms:source` (the file name). How later changes are recorded is decision B.
+**Provenance.** The model resource gets `prov:wasAttributedTo` (the actor; a single local actor `<SEMANTIC_BASE_IRI>actor/local` until decision H is worked out), `prov:generatedAtTime` (`xsd:dateTime`), and `dcterms:source` (the file name, when the import gives one). How later changes are recorded is decision B.
+
+**The import** (`POST /api/models/import`, workset 6) takes the file as `application/octet-stream`, with the file name as `fileName`.
+- It opens the file as Archi does (`loadArchimateFile`) and refuses a file that Archi's model checker finds problems in, because Archi would not save it.
+- It maps the model under a new random model ID (a UUID), stores the images that the model uses, adds the provenance, and writes everything through the model store.
+- It answers `201` with the model ID, the counts, the warnings, and the compatibility handlers that ran, and a `location` of `/api/models/<id>`.
+- Every refusal has a reason code:
+  - `400`: `InvalidFile` (with the problems found), `ModelCheckFailed` (with the checker report), `UnknownValue`, `DuplicateIri`, `UnresolvedReference`, `InvalidValue`, or `ValidationFailed` (with HealthyData's violations);
+  - `413`: `ImageTooLarge`, `ModelAboveCapacity`, `RequestTooLarge`, or `RequestBodyTooLarge` (the file is above `WEBARCHI_IMPORT_MAX_BYTES`, 32 MiB by default);
+  - `415`: `UnsupportedMediaType`;
+  - `507`: `DatasetFull`;
+  - `503`: `ValidationTimeout` or `StorageUnavailable`.
 
 **Writing and reading.**
 

@@ -1,0 +1,72 @@
+// The contract of POST /api/models/import. The TypeBox schema is the single source for validation,
+// OpenAPI, and the TypeScript type.
+
+import { Type, type Static } from 'typebox';
+
+import { ErrorResponse } from '../errors.ts';
+
+export const ImportIssue = Type.Object({
+  code: Type.String({ description: 'For example UnknownFeature, MissingImage, or WrongFolder.' }),
+  message: Type.String(),
+  objectId: Type.Optional(Type.String({ description: 'The Archi ID of the object concerned.' })),
+  line: Type.Optional(Type.Integer({ description: 'The line in the XML, from 1.' })),
+  column: Type.Optional(Type.Integer()),
+});
+
+export const ModelImportQuery = Type.Object({
+  fileName: Type.Optional(
+    Type.String({
+      maxLength: 255,
+      description: 'The name of the imported file, stored with the model as its source.',
+    }),
+  ),
+});
+
+export const ModelImportResponse = Type.Object({
+  id: Type.String({ description: 'The ID of the stored model.' }),
+  iri: Type.String({ description: 'The IRI of the stored model.' }),
+  name: Type.String(),
+  source: Type.Optional(Type.String({ description: 'The name of the imported file.' })),
+  importedAt: Type.String({ format: 'date-time' }),
+  counts: Type.Object({
+    elements: Type.Integer(),
+    relationships: Type.Integer(),
+    views: Type.Integer(),
+    images: Type.Integer({ description: 'The images that the model uses and that were stored.' }),
+    triples: Type.Integer({ description: 'The triples written to HealthyData.' }),
+  }),
+  warnings: Type.Array(ImportIssue, {
+    description: 'Problems that did not stop the import, such as a missing image.',
+  }),
+  compatibilityHandlers: Type.Array(Type.String(), {
+    description: 'The conversions of an older model, in the order they ran.',
+  }),
+});
+
+export type ModelImportResponse = Static<typeof ModelImportResponse>;
+
+export const ModelImportErrorResponse = Type.Object(
+  {
+    ...ErrorResponse.properties,
+    issues: Type.Optional(
+      Type.Array(ImportIssue, {
+        description: 'The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).',
+      }),
+    ),
+    violations: Type.Optional(
+      Type.Array(
+        Type.Object({
+          code: Type.Optional(Type.String()),
+          message: Type.Optional(Type.String()),
+          focusNode: Type.Optional(Type.String()),
+          path: Type.Optional(Type.String()),
+          sourceShape: Type.Optional(Type.String()),
+        }),
+        { description: "HealthyData's SHACL violations (ValidationFailed)." },
+      ),
+    ),
+  },
+  { description: 'The error shape of the app-api, with the details of a refused import.' },
+);
+
+export type ModelImportErrorResponse = Static<typeof ModelImportErrorResponse>;

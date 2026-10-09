@@ -21,7 +21,8 @@ function appUnderTest(): AppInstance {
 // hook timeout instead of inside every test's 5 s budget, which timed out under machine load.
 beforeAll(async () => {
   app = await buildApp({
-    config: { logLevel: 'silent', revision: 'test-revision' },
+    config: { logLevel: 'silent', revision: 'test-revision', importMaxBytes: 1024 * 1024 },
+    models: { importFile: () => Promise.reject(new Error('unused')) },
     healthyData: { ...fakeHealthyData(), probeHealth: () => Promise.resolve(probe) },
     metamodel: {
       ...createMetamodelService(() => Promise.reject(new Error('unused'))),
@@ -89,6 +90,10 @@ describe('GET /api/docs/openapi.json', () => {
 
     expect(response.statusCode).toBe(200);
     expect(document.openapi).toBe('3.1.0');
-    expect(Object.keys(document.paths)).toEqual(['/api/health', '/api/metamodel']);
+    expect(Object.keys(document.paths)).toEqual([
+      '/api/health',
+      '/api/metamodel',
+      '/api/models/import',
+    ]);
   });
 });

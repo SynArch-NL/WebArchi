@@ -1,8 +1,12 @@
+import { randomUUID } from 'node:crypto';
+
 import { buildApp } from './app.ts';
 import { loadConfig } from './config.ts';
 import { createHealthyDataClient } from './healthydata/client.ts';
 import { loadInstalledMetamodel } from './metamodel/installed-metamodel.ts';
 import { createMetamodelService } from './metamodel/service.ts';
+import { createModelImporter } from './models/import.ts';
+import { createModelStore } from './models/model-store.ts';
 
 const config = loadConfig();
 const healthyData = createHealthyDataClient({
@@ -24,7 +28,15 @@ const metamodel = createMetamodelService(() => loadInstalledMetamodel(healthyDat
     app.log.warn({ err: error }, 'metamodel not loaded; retrying');
   },
 });
-const app = await buildApp({ config, healthyData, metamodel });
+const models = createModelImporter({
+  store: createModelStore(healthyData, {
+    writeTimeoutMs: config.healthyDataWriteTimeoutMs,
+    maxBodyBytes: config.healthyDataBodyLimitBytes,
+  }),
+  baseIri: config.semanticBaseIri,
+  newModelId: randomUUID,
+});
+const app = await buildApp({ config, healthyData, metamodel, models });
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {

@@ -205,6 +205,9 @@ importers:
       '@fastify/type-provider-typebox':
         specifier: ^6.0.0
         version: 6.1.0(typebox@1.3.34)
+      '@webarchi/archimate-io':
+        specifier: workspace:*
+        version: link:../../packages/archimate-io
       '@webarchi/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -221,9 +224,6 @@ importers:
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.1
-      '@webarchi/archimate-io':
-        specifier: workspace:*
-        version: link:../../packages/archimate-io
       '@webarchi/semantic-install':
         specifier: workspace:*
         version: link:../../packages/semantic-install

@@ -9,10 +9,12 @@ RUN corepack enable pnpm
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/app-api/package.json apps/app-api/
 COPY packages/core/package.json packages/core/
+COPY packages/archimate-io/package.json packages/archimate-io/
 COPY packages/model-rdf/package.json packages/model-rdf/
 RUN pnpm install --frozen-lockfile --prod --filter @webarchi/app-api...
 
 COPY packages/core/src packages/core/src
+COPY packages/archimate-io/src packages/archimate-io/src
 COPY packages/model-rdf/src packages/model-rdf/src
 COPY apps/app-api/src apps/app-api/src
 

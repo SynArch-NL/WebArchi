@@ -22,7 +22,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | 4 | New isomorphic package `packages/model-rdf`: `modelToTriples` and `triplesToModel`, no HealthyData; round trips of all reference models, the kitchen sink, generated models (fast-check), and the large model with `compareModels`; triple counts per model | done | `commit-summary-iteration04-model-rdf.md` (and the fix `commit-summary-iteration04-string-shapes.md`) |
 | 5 | App-api storage layer: HealthyData client for atomic writes (`POST /triples/transaction` with the mutation token in the app-api configuration only, or `POST /triples/batch` all-or-nothing) and for reading all subjects of one model; the request body limit of the WebArchi stacks raised so that one model is one atomic write; a capacity check against the triple limit before writing | done | `commit-summary-iteration04-storage-layer.md` |
 | 5a | Images as SVG text (decision K revised by the user: SVG images as `xsd:string`, raster images as `xsd:hexBinary`), and HealthyData `main` `993c2da` taken over (PR #20: large values, error codes) | done | `commit-summary-iteration04-svg-images.md` |
-| 6 | `POST /api/models/import`: load (`loadArchimateFile`), refuse a file with model-checker problems, map, write atomically with provenance (`prov:wasAttributedTo`, `prov:generatedAtTime`); the result holds the model ID, the counts, the warnings, and the check report; reason codes for an invalid file, a model above the capacity, and HealthyData's validation errors | todo | |
+| 6 | `POST /api/models/import`: load (`loadArchimateFile`), refuse a file with model-checker problems, map, write atomically with provenance (`prov:wasAttributedTo`, `prov:generatedAtTime`); the result holds the model ID, the counts, the warnings, and the check report; reason codes for an invalid file, a model above the capacity, and HealthyData's validation errors | done | `commit-summary-iteration04-model-import.md` |
 | 7 | `GET /api/models` and `GET /api/models/:id/export`: read a model back from OneDB and write it as `.archimate`; GET routes stay free of side effects | todo | |
 | 8 | Smoke test on `webarchi-smoke`: import, export, and round trip of Archisurance and the kitchen sink, canonically equal | todo | |
 | 9 | Installation profile `demo`: Archisurance through the same mapping | todo | |
@@ -36,13 +36,12 @@ Nothing at the moment.
 
 ## Next step
 
-Workset 6: `POST /api/models/import`.
+Workset 7: `GET /api/models` and `GET /api/models/:id/export`.
 
-- Load the file (`loadArchimateFile`) and refuse a file with model-checker problems.
-- Map with a new random model ID, add the provenance (`prov:wasAttributedTo`, `prov:generatedAtTime`, `dcterms:source`), and write through the model store of workset 5. The store is not wired into the app yet; this workset does that, with the base IRI as configuration.
-- The result holds the model ID, the counts, the warnings, and the check report.
-- Reason codes for an invalid file, a model above the capacity, HealthyData's validation errors, and the other codes of `ModelStoreError`.
-
+- `GET /api/models` lists the stored models: their ID, name, source file, and import time, from the subjects of type `mdl:Model` with their provenance.
+- `GET /api/models/:id/export` reads the model through the model store, maps it back (`triplesToModel`, with `dcterms:source` and the provenance read through the `extra` kinds), and writes it with `writeArchimateFile`: an archive when the model has images, plain XML otherwise. It answers 404 `ModelNotFound` for an unknown ID.
+- GET routes stay free of side effects and heavy work. The export of a large model reads many pages from HealthyData, so measure it against the read budget of §9 (10 s), and keep the IDs of the route and the IRIs apart through one helper.
+- Route tests with the fake HealthyData. A round trip through the smoke stack (import, export, import) is checked by hand here and becomes the smoke test of workset 8.
 
 ## Decisions taken
 

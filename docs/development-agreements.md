@@ -71,7 +71,7 @@ Additional rules:
 | Values are unique per value table | Since HealthyData `main` `993c2da` (pull request #20), variable-length values use a hash exclusion constraint, so long texts and images are stored. Before that, a btree index refused values above about 2.7 KB. |
 | SQL writes outside the API bypass validation and the transaction lock | Forbidden, also in tests: test data goes through the app-api or the HealthyData API. |
 
-As an indication: the Archisurance example model contains 313 concepts (including relationships), 17 views, 249 diagram objects, and 199 diagram connections. That is an estimated few thousand triples. Production models can be tens of times larger.
+As an indication: the Archisurance example model contains 296 concepts (elements and relationships), 17 views, 249 diagram objects, and 199 diagram connections. Under the mapping of [ADR-0007](adr/0007-rdf-mapping-of-models.md) that is 7,082 triples. Production models can be tens of times larger.
 
 ## 4. Development order (data-first)
 
@@ -165,7 +165,13 @@ Specific to Archi:
 - Every mutation records provenance with `prov:wasAttributedTo` and `prov:generatedAtTime`. Whether a full version history is kept as well is still open (§12-B).
 - Undo/redo runs through a client-side command stack. An undo is a new, inverse app-api operation, not a database rollback. A conflict (409) is shown to the user.
 - Relationships are resources of their own, not bare triples. ArchiMate relationships have an ID, name, documentation, and properties, can appear in views, and can themselves be the source or target of a relationship (for example an association to a relationship, or through a junction).
-- Errors are predictable: 400 for invalid input, including violations of ArchiMate rules such as the relationship rules (with a reason code); 404 for unknown resources; and 409 only for concurrency conflicts (stale state) and disallowed state transitions. The error shape matches that of HealthyData (`statusCode`, `message`, `method`, `path`, `timestamp`, optionally `errors`).
+- Errors are predictable, with a reason code (`code`):
+  - 400 for invalid input, including violations of ArchiMate rules such as the relationship rules;
+  - 404 for unknown resources;
+  - 409 only for concurrency conflicts (stale state) and disallowed state transitions;
+  - for an import, also 413 for a file or model that is too large, 415 for a body that is not a file, 507 when the dataset has no room for the model, and 503 when HealthyData cannot do the write.
+
+  The error shape matches that of HealthyData (`statusCode`, `message`, `method`, `path`, `timestamp`, optionally `errors`). Every route answers in it, also for errors of Fastify itself and for an unknown route.
 
 ## 8. Archi as reference source
 
