@@ -42,9 +42,9 @@ The user's answers at the iteration close (2026-10-09):
 | # | Workset | Status | Commit summary |
 | --- | --- | --- | --- |
 | F1 | ADR-0008 to ADR-0010 accepted; AGENTS.md names the measurement script's use of the smoke token; install variants `empty` and `demo` per stack, kept across updates, with `empty` removing the demo model | done | `commit-summary-iteration04-followup-variants.md` |
-| F2 | HealthyData: a configurable heap for the validation worker, one validation per commit, and an index analysis with `EXPLAIN ANALYZE` on a filled dataset, with the indexes it calls for; its own pull request | in progress | |
-| F3 | WebArchi on the new HealthyData `main`: the capacity check against the budget of ADR-0010, the measurements again, and the budgets updated | todo | |
-| F4 | HealthyData: an analysis of incremental validation (only the subjects that a write touches, and what depends on them), then an implementation if it can keep SHACL's guarantee | todo | |
+| F2 | HealthyData: a configurable heap for the validation worker, one validation per commit, and an index analysis with `EXPLAIN ANALYZE` on a filled dataset, with the indexes it calls for; its own pull request | done: HealthyData pull request #22 (`e2fc7be`) | HealthyData `docs/commits/2026-10-09-validation-performance.md` (summarised in `commit-summary-iteration04-followup-capacity.md`) |
+| F3 | WebArchi on the new HealthyData `main`: the capacity check against the budget of ADR-0010, the measurements again, and the budgets updated | done | `commit-summary-iteration04-followup-capacity.md` |
+| F4 | HealthyData: an analysis of incremental validation (only the subjects that a write touches, and what depends on them), then an implementation if it can keep SHACL's guarantee | in progress | |
 
 ## Waiting for the user
 
@@ -52,14 +52,32 @@ Nothing at the moment.
 
 ## Next step
 
-Workset F2, in HealthyData (`C:_codeHealthyData`) on a new branch from `origin/main`:
+Workset F4 is incremental validation in HealthyData (`C:_codeHealthyData`), on a new branch from `origin/main` (`e2fc7be`).
 
-1. Fill a HealthyData with WebArchi data to about 150,000 triples. Measure with `EXPLAIN ANALYZE` and timings where a write spends its time: reading the dataset, the transfer to the validation worker, the validation, and the SQL of the write.
-2. Make the heap of the validation worker configurable, with the current 512 MB as the default.
-3. Validate a commit once instead of twice.
-4. Add the indexes that the measurements call for, idempotently in `sql/OneDB Postgres.sql`.
-5. Fix the lookup of the triples to delete in `mutateTriples`, which compares every ID with every triple (`before.some` per ID).
-6. Tests, a Dutch commit note, a pull request, a review, and a merge through GitHub. WebArchi then takes over the new `main` (F3).
+**Read patterns.** The shapes are analysed into read patterns: which path steps a validation takes from a focus node, and which predicate it reads at the end. Examples:
+
+- `sh:class` on `mdl:model` reads only the `rdf:type` of the model;
+- a sequence path reads every step;
+- `sh:node` and the logical combinations add the patterns of the shapes they apply.
+
+Unbounded paths (`sh:zeroOrMorePath`, `sh:oneOrMorePath`) and unknown constructs make a write fall back to full validation.
+
+**Affected focus nodes.** These are the subjects of the changed triples, plus the nodes that a pattern which reads a changed triple reaches by walking its steps back in the database.
+
+**Subgraph.** It holds:
+
+- the affected nodes;
+- what their patterns reach;
+- the `rdfs:subClassOf` triples;
+- the cached shapes.
+
+It is validated, and only the results for affected focus nodes count.
+
+**Fallback.** A write that touches shapes, lists, or `rdfs:subClassOf` falls back to full validation, and so does a write after a changed shape fingerprint in the database.
+
+**Setting.** The feature sits behind `SHACL_INCREMENTAL_VALIDATION`, off by default, so other users of HealthyData keep the current behaviour.
+
+**Proof.** A randomized equivalence test: on random graphs, shapes, and changes from a valid dataset, the incremental verdict must equal the full one. The transaction, the batch, and the single create use it.
 
 ## Decisions taken
 

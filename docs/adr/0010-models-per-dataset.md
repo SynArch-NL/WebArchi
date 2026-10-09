@@ -47,5 +47,5 @@ Option 1 for now, within a capacity budget and with a fixed moment to revisit it
 ## Consequences
 
 - Models remain separated by IRI scope and `mdl:model` (ADR-0007). Every model operation stays within one model.
-- The capacity budget goes into the development agreements §9 and into the app-api's capacity check.
+- The capacity budget goes into the development agreements §9 and into the app-api's capacity check. Since the follow-up of iteration 4, the app-api refuses a model above `WEBARCHI_DATASET_TRIPLE_BUDGET` (120,000 by default) with `ModelAboveCapacity`.
 - The editor's mutation budget (below 1 s) is not met by any option on the current HealthyData. Meeting it is a precondition for the editing iterations (from iteration 9) and depends on HealthyData work, which the user decides on.

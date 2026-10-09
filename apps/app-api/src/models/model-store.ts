@@ -18,7 +18,7 @@ import {
 } from '../healthydata/client.ts';
 
 export type ModelStoreErrorCode =
-  /** The model alone has more triples than the whole dataset may hold. */
+  /** The model alone has more triples than the capacity budget of a dataset (ADR-0010). */
   | 'ModelAboveCapacity'
   /** The write is larger than the request body limit of HealthyData. */
   | 'RequestTooLarge'
@@ -57,6 +57,12 @@ export interface ModelStoreOptions {
   readonly writeTimeoutMs: number;
   /** The request body limit of HealthyData (`HTTP_BODY_LIMIT_BYTES`). */
   readonly maxBodyBytes: number;
+  /**
+   * The capacity budget of a dataset in triples, semantic assets included (ADR-0010), below the
+   * limit at which HealthyData can still validate it. HealthyData's own triple limit applies when
+   * it is lower.
+   */
+  readonly tripleBudget: number;
 }
 
 export interface ModelStore {
@@ -129,14 +135,14 @@ export function createModelStore(
     async write(triples) {
       let capacity: number;
       try {
-        capacity = (await client.capabilities()).maxDataTriples;
+        capacity = Math.min(options.tripleBudget, (await client.capabilities()).maxDataTriples);
       } catch (error: unknown) {
         throw storeError(error);
       }
       if (triples.length > capacity) {
         throw new ModelStoreError(
           'ModelAboveCapacity',
-          `The model has ${String(triples.length)} triples; the dataset may hold ${String(capacity)} in all`,
+          `The model has ${String(triples.length)} triples; a dataset holds at most ${String(capacity)} in all`,
         );
       }
       try {

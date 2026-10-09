@@ -212,9 +212,9 @@ Further:
   - an API read request has a hard limit of 10 s. Measured: the export of a model of Archisurance size takes about 0.2 s at every dataset size, and of a model of 138,545 triples 4.1 s;
   - reading a model of Archisurance size (the export, with its mapping back) takes at most 0.5 s at every dataset size up to the capacity budget;
   - the import of a model of Archisurance size takes at most 5 s in a dataset of up to 50,000 triples. Measured: 2.1–2.4 s;
-  - a dataset holds at most 120,000 triples, semantic assets included, which leaves room below the measured memory limit of about 160,000 ([ADR-0010](adr/0010-models-per-dataset.md));
+  - a dataset holds at most 120,000 triples, semantic assets included, which leaves room below the measured memory limit of about 160,000 ([ADR-0010](adr/0010-models-per-dataset.md)). The app-api refuses a model above it with `ModelAboveCapacity` (`WEBARCHI_DATASET_TRIPLE_BUDGET`);
   - a view of Archisurance size opens within 2 s (not yet measurable: there is no view read model yet);
-  - a single editor mutation takes less than 1 s. **Not met:** it takes 2.4 s next to the semantic assets and one model, because HealthyData validates the whole dataset three times per change. Meeting it requires HealthyData work (incremental validation, one validation per commit), which the user decides on. It is a precondition for the editing iterations, from iteration 9 (the model edits API);
+  - a single editor mutation takes less than 1 s. **Not met:** it takes 1.5 s next to the semantic assets and one model, and 16.3 s at 147,000 triples, because HealthyData validates the whole dataset twice per change (dry run and commit; three times before HealthyData `e2fc7be`). Meeting it requires incremental validation in HealthyData (validating what a write touches), which the user approved and which is worked on in the follow-up of iteration 4. It is a precondition for the editing iterations, from iteration 9 (the model edits API);
   - `archimate-io` imports the generated large model (10.4 MB, about 63,000 objects) within 5 s, writes it within 3 s, and checks it within 2 s (set in iteration 3, `docs/testing.md`);
   - `model-rdf` maps the large model to its 593,472 triples within 2 s and reads it back within 3 s (set in iteration 4, `docs/testing.md`).
 

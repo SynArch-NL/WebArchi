@@ -109,3 +109,36 @@ On the stored model of 138,545 triples (162,712 in the dataset):
   - one validation per commit instead of two;
   - validation of the subjects a write touches, instead of the whole graph (incremental validation);
   - fewer queries per subject in a batch.
+
+## Addendum: HealthyData `main` `e2fc7be` and the capacity budget
+
+After iteration 4, two changes were measured again with the same script and setup, on a clean smoke stack:
+
+- HealthyData pull request #22 (`e2fc7be`):
+  - a commit validates once instead of twice;
+  - deletions are looked up in sets;
+  - a batch does no work per subject;
+  - the heap of the validation worker can be configured.
+- The app-api refuses a model above the capacity budget of ADR-0010 (120,000 triples).
+
+**Scenario `fill`:**
+
+| Dataset at the change | Change: dry run | Change: commit | Change: total | Before (`45f1402`) |
+| ---: | ---: | ---: | ---: | ---: |
+| 31,252 | 0.7 s | 0.8 s | 1.5 s | 2.4 s |
+| 45,422 | 1.7 s | 2.2 s | 3.9 s | 4.2 s |
+| 147,201 | 7.8 s | 8.6 s | 16.3 s | 24.8 s |
+
+- The imports of Archisurance take 1.6–8.6 s, about as before: a batch already validated once.
+- A fill model now still imported at 147,201 triples (17.3 s), and the next one was refused at 167,332 with the same memory limit as before. The heap stays at its default of 512 MB.
+
+**Scenario `large`:**
+
+- The models of 197,051 and 138,545 triples are refused at once with 413 `ModelAboveCapacity` (0.3–0.4 s), before anything is written.
+- The model of 99,634 triples imports in 19.1 s and exports in 2.1 s.
+- A rename of it takes 5.9 s (dry run) plus 7.2 s (commit), and the audit of the dataset takes 5.0 s.
+
+**Conclusions:**
+
+- A small change costs two whole-dataset validations instead of three, and up to a third less time.
+- The budget of an editor mutation (below 1 s) is still not met: 1.5 s next to the profile and one model. Validating only what a write touches (incremental validation) is the next step in HealthyData.
