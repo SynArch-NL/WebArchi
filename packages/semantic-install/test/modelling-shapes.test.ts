@@ -144,22 +144,38 @@ describe('shapes of the tool structure', () => {
     expect(violations).toHaveLength(2);
   });
 
-  it('allow at most one name and one documentation per tool resource, as strings', async () => {
+  it('allow at most one name and one documentation per tool resource, as literals', async () => {
     const violations = await violationsOf(`
       f:named a mdl:Folder ; mdl:model models:m1 ; mdl:container models:m1 ;
           mdl:position ${int(3)} ; mdl:archiId "named" ; rdfs:label "One", "Two" ;
-          dcterms:description 42 .
+          dcterms:description f:business .
       <${M}/concept/role/feature/0> a mdl:Feature ; mdl:model models:m1 ;
           mdl:container c:role ; mdl:position ${int(0)} ; rdfs:label "a", "b" .
     `);
     expect(violations).toEqual(
       expect.arrayContaining([
         violation('f:named', 'MaxCount', 'shape:Nameable-label'),
-        violation('f:named', 'Datatype', 'shape:Documentable-description'),
+        violation('f:named', 'NodeKind', 'shape:Documentable-description'),
         violation('c:role/feature/0', 'MaxCount', 'shape:Feature-label'),
       ]),
     );
     expect(violations).toHaveLength(3);
+  });
+
+  it('accept text with characters outside the Basic Multilingual Plane', async () => {
+    // rdf-validation 0.1.1 refuses them as xsd:string, so the shapes do not check that datatype.
+    const astral = String.fromCodePoint(0x1f600, 0x1d11e);
+    expect(
+      await violationsOf(`
+        f:emoji a mdl:Folder ; mdl:model models:m1 ; mdl:container models:m1 ;
+            mdl:position ${int(3)} ; mdl:archiId "emoji-${astral}" ; rdfs:label "${astral}" ;
+            dcterms:description "${astral}" .
+        <${M}/folder/emoji/property/0> a mdl:Property ; mdl:model models:m1 ;
+            mdl:container f:emoji ; mdl:position ${int(0)} ; mdl:key "${astral}" ;
+            mdl:value "${astral}" .
+        d:sticky mdl:fillColor "${astral}" .
+      `),
+    ).toEqual([]);
   });
 
   it('check the other values on the resources that store them', async () => {

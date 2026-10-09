@@ -53,10 +53,10 @@ describe('shapes of concepts', () => {
     );
   });
 
-  it('allow at most one name and one documentation, as strings', async () => {
+  it('allow at most one name and one documentation, as literals', async () => {
     const violations = await violationsOf(`
       c:named a am:Node ; mdl:model models:m1 ; mdl:archiId "named" ; ${IN_FOLDER} ;
-          rdfs:label "One", "Two" ; dcterms:description 42 .
+          rdfs:label "One", "Two" ; dcterms:description c:actor .
     `);
     expect(violations).toEqual(
       expect.arrayContaining([
@@ -67,12 +67,25 @@ describe('shapes of concepts', () => {
         }),
         expect.objectContaining({
           focusNode: 'c:named',
-          constraint: 'Datatype',
+          constraint: 'NodeKind',
           sourceShape: 'shape:Concept-description',
         }),
       ]),
     );
     expect(violations).toHaveLength(2);
+  });
+
+  it('accept text with characters outside the Basic Multilingual Plane', async () => {
+    // rdf-validation 0.1.1 refuses them as xsd:string, so the shapes do not check that datatype.
+    const astral = String.fromCodePoint(0x1f600, 0x1d11e);
+    expect(
+      await violationsOf(`
+        c:emoji a am:Node ; mdl:model models:m1 ; mdl:archiId "emoji-${astral}" ; ${IN_FOLDER} ;
+            rdfs:label "Coffee ${astral}" ; dcterms:description "${astral}" .
+        c:strong a am:InfluenceRelationship ; mdl:model models:m1 ; mdl:archiId "strong" ;
+            ${IN_FOLDER} ; am:source c:actor ; am:target c:role ; am:strength "${astral}" .
+      `),
+    ).toEqual([]);
   });
 
   it('require exactly one source and one target concept per relationship', async () => {

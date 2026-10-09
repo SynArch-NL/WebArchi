@@ -113,7 +113,7 @@ shape:Identifier-archiId
     sh:path mdl:archiId ;
     sh:minCount 1 ;
     sh:maxCount 1 ;
-    sh:datatype xsd:string ;
+    sh:nodeKind sh:Literal ;
     sh:minLength 1 .
 
 shape:Feature
@@ -125,7 +125,7 @@ shape:Feature-label
     a sh:PropertyShape ;
     sh:path rdfs:label ;
     sh:maxCount 1 ;
-    sh:datatype xsd:string .
+    sh:nodeKind sh:Literal .
 
 shape:Nameable
     a sh:NodeShape ;
@@ -136,7 +136,7 @@ shape:Nameable-label
     a sh:PropertyShape ;
     sh:path rdfs:label ;
     sh:maxCount 1 ;
-    sh:datatype xsd:string .
+    sh:nodeKind sh:Literal .
 
 shape:Documentable
     a sh:NodeShape ;
@@ -147,7 +147,7 @@ shape:Documentable-description
     a sh:PropertyShape ;
     sh:path dcterms:description ;
     sh:maxCount 1 ;
-    sh:datatype xsd:string .
+    sh:nodeKind sh:Literal .
 
 shape:DiagramModelConnection
     a sh:NodeShape ;
@@ -210,7 +210,7 @@ shape:Image-imagePath
     sh:path mdl:imagePath ;
     sh:minCount 1 ;
     sh:maxCount 1 ;
-    sh:datatype xsd:string .
+    sh:nodeKind sh:Literal .
 
 shape:Image-imageData
     a sh:PropertyShape ;
@@ -226,21 +226,21 @@ shape:key
     sh:targetSubjectsOf mdl:key ;
     sh:path mdl:key ;
     sh:maxCount 1 ;
-    sh:datatype xsd:string .
+    sh:nodeKind sh:Literal .
 
 shape:value
     a sh:PropertyShape ;
     sh:targetSubjectsOf mdl:value ;
     sh:path mdl:value ;
     sh:maxCount 1 ;
-    sh:datatype xsd:string .
+    sh:nodeKind sh:Literal .
 
 shape:content
     a sh:PropertyShape ;
     sh:targetSubjectsOf mdl:content ;
     sh:path mdl:content ;
     sh:maxCount 1 ;
-    sh:datatype xsd:string .
+    sh:nodeKind sh:Literal .
 
 shape:specialization
     a sh:PropertyShape ;
@@ -254,7 +254,7 @@ shape:conceptType
     sh:targetSubjectsOf mdl:conceptType ;
     sh:path mdl:conceptType ;
     sh:maxCount 1 ;
-    sh:datatype xsd:string .
+    sh:nodeKind sh:Literal .
 
 shape:profile
     a sh:PropertyShape ;
@@ -275,7 +275,7 @@ shape:purpose
     sh:targetSubjectsOf mdl:purpose ;
     sh:path mdl:purpose ;
     sh:maxCount 1 ;
-    sh:datatype xsd:string .
+    sh:nodeKind sh:Literal .
 
 shape:connectionRouterType
     a sh:PropertyShape ;
@@ -296,7 +296,7 @@ shape:fillColor
     sh:targetSubjectsOf mdl:fillColor ;
     sh:path mdl:fillColor ;
     sh:maxCount 1 ;
-    sh:datatype xsd:string .
+    sh:nodeKind sh:Literal .
 
 shape:alpha
     a sh:PropertyShape ;
@@ -359,21 +359,21 @@ shape:lineColor
     sh:targetSubjectsOf mdl:lineColor ;
     sh:path mdl:lineColor ;
     sh:maxCount 1 ;
-    sh:datatype xsd:string .
+    sh:nodeKind sh:Literal .
 
 shape:font
     a sh:PropertyShape ;
     sh:targetSubjectsOf mdl:font ;
     sh:path mdl:font ;
     sh:maxCount 1 ;
-    sh:datatype xsd:string .
+    sh:nodeKind sh:Literal .
 
 shape:fontColor
     a sh:PropertyShape ;
     sh:targetSubjectsOf mdl:fontColor ;
     sh:path mdl:fontColor ;
     sh:maxCount 1 ;
-    sh:datatype xsd:string .
+    sh:nodeKind sh:Literal .
 
 shape:textAlignment
     a sh:PropertyShape ;
@@ -387,7 +387,7 @@ shape:borderColor
     sh:targetSubjectsOf mdl:borderColor ;
     sh:path mdl:borderColor ;
     sh:maxCount 1 ;
-    sh:datatype xsd:string .
+    sh:nodeKind sh:Literal .
 
 shape:borderType
     a sh:PropertyShape ;
@@ -401,7 +401,7 @@ shape:imagePath
     sh:targetSubjectsOf mdl:imagePath ;
     sh:path mdl:imagePath ;
     sh:maxCount 1 ;
-    sh:datatype xsd:string .
+    sh:nodeKind sh:Literal .
 
 shape:x
     a sh:PropertyShape ;
@@ -443,7 +443,7 @@ shape:viewpoint
     sh:targetSubjectsOf mdl:viewpoint ;
     sh:path mdl:viewpoint ;
     sh:maxCount 1 ;
-    sh:datatype xsd:string .
+    sh:nodeKind sh:Literal .
 
 shape:figure
     a sh:PropertyShape ;

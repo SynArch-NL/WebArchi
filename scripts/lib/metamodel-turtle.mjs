@@ -53,6 +53,21 @@ export const DATATYPES = new Map([
   ['EInt', 'xsd:int'],
 ]);
 
+/**
+ * The SHACL constraint on literals of a datatype, as a predicate-object pair.
+ *
+ * Text is only checked to be a literal: shacl-engine 1.1.2, which HealthyData validates with,
+ * checks `xsd:string` with the pattern of rdf-validation 0.1.1, which lacks the Unicode flag and so
+ * refuses every character outside the Basic Multilingual Plane, such as an emoji. A name with an
+ * emoji would be refused. packages/model-rdf writes text as `xsd:string` and refuses other
+ * datatypes when it reads. Other datatypes keep `sh:datatype`.
+ * @param {string} datatype a prefixed name, for example `xsd:int`
+ * @returns {[string, string]}
+ */
+export function literalConstraint(datatype) {
+  return datatype === 'xsd:string' ? ['sh:nodeKind', 'sh:Literal'] : ['sh:datatype', datatype];
+}
+
 /** The class name in the am: vocabulary of an archimate.ecore class or the matrix pseudo concept. */
 export function amClassName(/** @type {string} */ ecoreName) {
   if (ecoreName === MATRIX_RELATIONSHIP_CONCEPT) {
@@ -441,20 +456,20 @@ shape:Concept-archiId
     sh:path mdl:archiId ;
     sh:minCount 1 ;
     sh:maxCount 1 ;
-    sh:datatype xsd:string ;
+    sh:nodeKind sh:Literal ;
     sh:minLength 1 .
 
 shape:Concept-label
     a sh:PropertyShape ;
     sh:path rdfs:label ;
     sh:maxCount 1 ;
-    sh:datatype xsd:string .
+    sh:nodeKind sh:Literal .
 
 shape:Concept-description
     a sh:PropertyShape ;
     sh:path dcterms:description ;
     sh:maxCount 1 ;
-    sh:datatype xsd:string .
+    sh:nodeKind sh:Literal .
 
 # The properties that concept classes declare in archimate.ecore.
 `,
@@ -495,7 +510,7 @@ shape:Concept-description
       } else if (property.isReference) {
         pairs.push(['sh:class', property.range ?? 'am:Concept']);
       } else if (property.range) {
-        pairs.push(['sh:datatype', property.range]);
+        pairs.push(literalConstraint(property.range));
       }
       parts.push(statement(shapeName(property.name), pairs));
     }

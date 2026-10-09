@@ -3,7 +3,7 @@
 // (ADR-0005, ADR-0007).
 
 import { MDL_NAMESPACE } from '../../packages/core/src/namespaces.ts';
-import { header, prefixes, statement, str, words } from './metamodel-turtle.mjs';
+import { header, literalConstraint, prefixes, statement, str, words } from './metamodel-turtle.mjs';
 import { STRUCTURE, buildRdfMapping, localName } from './rdf-mapping.mjs';
 
 /** Comments of classes, by their RDF class. */
@@ -161,7 +161,7 @@ function valueConstraints(predicate) {
       : [['sh:class', predicate.range]];
   }
   /** @type {[string, string][]} */
-  const constraints = predicate.range === undefined ? [] : [['sh:datatype', predicate.range]];
+  const constraints = predicate.range === undefined ? [] : [literalConstraint(predicate.range)];
   if (predicate.term === 'mdl:archiId') {
     constraints.push(['sh:minLength', '1']);
   }
