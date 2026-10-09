@@ -279,10 +279,12 @@ At the start of an iteration, the contents are refined into worksets and recorde
   - **Iteration 5 inherits:**
     - stored models that are read through `mdl:model` without metadata, cheaply at any dataset size;
     - the demo model `demo-archisurance` on the smoke stack;
-    - follow-up work:
-      - the app-api's capacity check against the budget of ADR-0010;
-      - the predicates of the last change (ADR-0009);
-      - the HealthyData improvements that the editing iterations need, from iteration 9 (incremental validation, one validation per commit, a configurable worker heap), each to be agreed with the user.
+    - follow-up work: the predicates of the last change (ADR-0009). The follow-up of iteration 4 (2026-10-09) delivered:
+      - the capacity check against the budget of ADR-0010;
+      - install variants per stack;
+      - in HealthyData, one validation per commit (#22) and incremental validation with its triple limit (#23, #24).
+
+      Since then, a small change takes below 0.1 s per step at every dataset size.
 
 #### Iteration 5: Read models and model library
 

@@ -44,7 +44,8 @@ The user's answers at the iteration close (2026-10-09):
 | F1 | ADR-0008 to ADR-0010 accepted; AGENTS.md names the measurement script's use of the smoke token; install variants `empty` and `demo` per stack, kept across updates, with `empty` removing the demo model | done | `commit-summary-iteration04-followup-variants.md` |
 | F2 | HealthyData: a configurable heap for the validation worker, one validation per commit, and an index analysis with `EXPLAIN ANALYZE` on a filled dataset, with the indexes it calls for; its own pull request | done: HealthyData pull request #22 (`e2fc7be`) | HealthyData `docs/commits/2026-10-09-validation-performance.md` (summarised in `commit-summary-iteration04-followup-capacity.md`) |
 | F3 | WebArchi on the new HealthyData `main`: the capacity check against the budget of ADR-0010, the measurements again, and the budgets updated | done | `commit-summary-iteration04-followup-capacity.md` |
-| F4 | HealthyData: an analysis of incremental validation (only the subjects that a write touches, and what depends on them), then an implementation if it can keep SHACL's guarantee | in progress | |
+| F4 | HealthyData: an analysis of incremental validation (only the subjects that a write touches, and what depends on them), then an implementation if it can keep SHACL's guarantee; the stacks enable it with a worker heap of 2048 MB, and the measurements, budgets, and ADR-0010 are updated | done: HealthyData pull requests #23 (`94b4380`) and #24 (`a896b3c`) | `commit-summary-iteration04-followup-incremental.md` |
+| F5 | Follow-up pull request from `iteration04` to `main`, with a GitHub review and its fixes | in progress | |
 
 ## Waiting for the user
 
@@ -52,32 +53,9 @@ Nothing at the moment.
 
 ## Next step
 
-Workset F4 is incremental validation in HealthyData (`C:_codeHealthyData`), on a new branch from `origin/main` (`e2fc7be`).
+Workset F5: open the follow-up pull request from `iteration04` to `main` (worksets F1 to F4), review its complete diff with the code review skill, post the review on GitHub, and fix the findings on this branch with their own commit summary (`commit-summary-iteration04-followup-review-fixes.md`). Then check in with the user; the merge is the user's.
 
-**Read patterns.** The shapes are analysed into read patterns: which path steps a validation takes from a focus node, and which predicate it reads at the end. Examples:
-
-- `sh:class` on `mdl:model` reads only the `rdf:type` of the model;
-- a sequence path reads every step;
-- `sh:node` and the logical combinations add the patterns of the shapes they apply.
-
-Unbounded paths (`sh:zeroOrMorePath`, `sh:oneOrMorePath`) and unknown constructs make a write fall back to full validation.
-
-**Affected focus nodes.** These are the subjects of the changed triples, plus the nodes that a pattern which reads a changed triple reaches by walking its steps back in the database.
-
-**Subgraph.** It holds:
-
-- the affected nodes;
-- what their patterns reach;
-- the `rdfs:subClassOf` triples;
-- the cached shapes.
-
-It is validated, and only the results for affected focus nodes count.
-
-**Fallback.** A write that touches shapes, lists, or `rdfs:subClassOf` falls back to full validation, and so does a write after a changed shape fingerprint in the database.
-
-**Setting.** The feature sits behind `SHACL_INCREMENTAL_VALIDATION`, off by default, so other users of HealthyData keep the current behaviour.
-
-**Proof.** A randomized equivalence test: on random graphs, shapes, and changes from a valid dataset, the incremental verdict must equal the full one. The transaction, the batch, and the single create use it.
+A question for the user at that check-in: the capacity budget of ADR-0010 (120,000 triples) may now be raised, since full validations fit up to 250,000 triples with the heap of 2048 MB.
 
 ## Decisions taken
 
