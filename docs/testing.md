@@ -164,19 +164,28 @@ PostgreSQL does not follow automatically: a PostgreSQL major upgrade requires an
 
 ## Smoke suite
 
-`tests/integration/smoke-suite.mjs` checks, read-only:
+`tests/integration/smoke-suite.mjs` checks:
 
 | Step | Check |
 | --- | --- |
 | HealthyData runs origin/main | revision label of the running container = `origin/main` |
 | HealthyData is healthy | `GET /health` |
 | SHACL Core 1.0 | `GET /validation/capabilities` reports the profile `SHACL Core 1.0` |
+| semantic assets | the viewpoints, a relationship rule, the `mdl:` vocabulary, and the model shapes are installed |
+| dataset audit | `POST /validation/dataset` is valid, before and after the imports |
 | app-api | `GET /api/health`: `status: ok`, HealthyData `up`, `Server-Timing` header present |
-| OpenAPI | `GET /api/docs/openapi.json` contains `/api/health` |
+| OpenAPI | `GET /api/docs/openapi.json` contains `/api/health` and the model routes |
+| metamodel | `GET /api/metamodel`: 72 concept types, 25 viewpoints, a relationship rule |
+| import | `POST /api/models/import` of Archisurance (296 concepts, 17 views) and the kitchen sink (4 images): `201` with a `location` |
+| list | `GET /api/models` lists both, with their file names |
+| export | `GET /api/models/:id/export` gives a file that is canonically equal to the imported one (`loadArchimateFile` and `compareModels`), with byte-equal images and the imported file name |
+| round trip | the export of the kitchen sink imports again, and its export is byte for byte the first |
+| refusal | the Archi 5.5 edge cases are refused with `400` `ModelCheckFailed` and the checker report |
+| unknown model | an export of an unknown ID answers `404` `ModelNotFound` |
 | web | the application shell is served |
 | proxy | `GET /api/health` through the web container reaches the app-api |
 
-Every read request has a hard limit of 10 seconds. The result is written to `test-results/smoke/stack-smoke.json`. Set other base URLs with `WEBARCHI_SMOKE_WEB_URL`, `WEBARCHI_SMOKE_APP_API_URL`, and `WEBARCHI_SMOKE_HEALTHYDATA_URL`.
+The model steps write: the smoke stack keeps the imported models, which its data may hold (`AGENTS.md`), and the suite also passes on a stack that has them. A run before a merge starts from a clean stack (`pnpm stack:test:down` and `pnpm stack:test:up`). An import has 30 seconds, including HealthyData's validation of the dataset; every read request has a hard limit of 10 seconds. The result is written to `test-results/smoke/stack-smoke.json`. Set other base URLs with `WEBARCHI_SMOKE_WEB_URL`, `WEBARCHI_SMOKE_APP_API_URL`, and `WEBARCHI_SMOKE_HEALTHYDATA_URL`.
 
 ## Local development
 
@@ -213,7 +222,7 @@ Automated GUI tests with Playwright follow from the first screen slice.
 
 - **`checks`:** install, typecheck, lint, formatting, architecture rules, unit tests, and build.
 - **`integration-smoke`:**
-  1. checks HealthyData `main` out into `.cache/healthydata`;
+  1. checks WebArchi out with the Archi submodule (the suite imports Archisurance from it), installs the dependencies (the suite compares models with `archimate-io` and `core`), and checks HealthyData `main` out into `.cache/healthydata`;
   2. starts the smoke stack and runs the smoke suite;
   3. keeps `test-results/` (with container logs on failure) as an artifact.
 

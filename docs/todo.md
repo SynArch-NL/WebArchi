@@ -24,7 +24,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | 5a | Images as SVG text (decision K revised by the user: SVG images as `xsd:string`, raster images as `xsd:hexBinary`), and HealthyData `main` `993c2da` taken over (PR #20: large values, error codes) | done | `commit-summary-iteration04-svg-images.md` |
 | 6 | `POST /api/models/import`: load (`loadArchimateFile`), refuse a file with model-checker problems, map, write atomically with provenance (`prov:wasAttributedTo`, `prov:generatedAtTime`); the result holds the model ID, the counts, the warnings, and the check report; reason codes for an invalid file, a model above the capacity, and HealthyData's validation errors | done | `commit-summary-iteration04-model-import.md` |
 | 7 | `GET /api/models` and `GET /api/models/:id/export`: read a model back from OneDB and write it as `.archimate`; GET routes stay free of side effects | done | `commit-summary-iteration04-model-export.md` |
-| 8 | Smoke test on `webarchi-smoke`: import, export, and round trip of Archisurance and the kitchen sink, canonically equal | todo | |
+| 8 | Smoke test on `webarchi-smoke`: import, export, and round trip of Archisurance and the kitchen sink, canonically equal | done | `commit-summary-iteration04-model-smoke.md` |
 | 9 | Installation profile `demo`: Archisurance through the same mapping | todo | |
 | 10 | Measurements on `webarchi-smoke`: triples per model (Archisurance, kitchen sink, large model), import duration, the duration of one small mutation through `/triples/transaction` at 0, 50k, 150k, and 250k triples, and the behaviour at the SHACL limit | todo | |
 | 11 | ADRs for decisions A (diagram storage), B (current state with provenance), and E (models per dataset) on the measurements, with concrete budgets in the development agreements §9 | todo | |
@@ -36,12 +36,12 @@ Nothing at the moment.
 
 ## Next step
 
-Workset 8: the smoke test of import, export, and round trip on `webarchi-smoke` (`tests/integration/smoke-suite.mjs`).
+Workset 9: the installation profile `demo`.
 
-- Import Archisurance and the kitchen sink through `POST /api/models/import`, list them through `GET /api/models`, and export them through `GET /api/models/:id/export`.
-- Compare canonically with the original (`loadArchimateFile` and `compareModels`, as the probe of workset 7 did by hand), including the images of the kitchen sink. Then import the export again and check that its export is byte for byte the first.
-- Check `POST /validation/dataset` afterwards, and a refused file (the Archi 5.5 edge cases, `ModelCheckFailed`).
-- Record the durations in the smoke report. The smoke stack may keep the models; the suite runs on a clean stack before a merge (`pnpm stack:test:down` and `up`).
+- `demo` installs the assets of `empty` and then Archisurance through the same mapping as the import. Use `@webarchi/archimate-io` and `@webarchi/model-rdf` in `packages/semantic-install` with a fixed model ID, so that a repeated installation recognises the model, changes nothing, and writes no second copy.
+- Decide how the demo model is recognised and updated: a fixed ID such as `demo-archisurance`, and a replacement in one transaction when its triples differ, as the installer does for stale asset triples.
+- Check that the installation of `demo` is idempotent, keeps the preview data, and leaves the dataset valid. Its model is listed and exported like an imported one.
+- Decide with the user whether the preview runs `demo`; it now runs `empty`.
 
 ## Decisions taken
 
