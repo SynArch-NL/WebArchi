@@ -6,7 +6,7 @@ An analysis on the user's question whether the behaviour behind the fix `commit-
 
 ## Findings
 
-- **The library.** `rdf-validation` comes from `rdf-ext/rdf-validation` on GitHub, by Thomas Bergwinkl; the earlier summary wrongly named zazuko. shacl-engine 1.1.2 depends on it (`^0.1.0`). Version 0.1.1 (2024-06-22) is the latest. The pattern `stringPattern = /^([^\ud8ff-\udfff￾-￿]*)$/` in `lib/term/xsd.js` has not changed since the initial commit (`785c0d9`, 2024-02-04), and is the same on `master`. The repository has no issue about it.
+- **The library.** `rdf-validation` comes from `rdf-ext/rdf-validation` on GitHub, by Thomas Bergwinkl; the earlier summary wrongly named zazuko. shacl-engine 1.1.2 depends on it (`^0.1.0`). Version 0.1.1 (2024-06-22) is the latest. The pattern `stringPattern = /^([^\ud8ff-\udfff\ufffe-\uffff]*)$/` in `lib/term/xsd.js` has not changed since the initial commit (`785c0d9`, 2024-02-04), and is the same on `master`. The repository has no issue about it.
 - **The specification.**
   - XML Schema 1.1 Part 2, §3.3.1, defines the value space of `xsd:string` as the sequences of characters that match the `Char` production of XML.
   - That production is `#x9 | #xA | #xD | [#x20-#xD7FF] | [#xE000-#xFFFD] | [#x10000-#x10FFFF]`, so every character above U+FFFF is allowed.

@@ -10,7 +10,7 @@ The defect has been there since the concept shapes of iteration 2 (ADR-0006). It
 
 - shacl-engine 1.1.2 is the validator of HealthyData `main` and of the tests.
 - It checks `sh:datatype xsd:string` with `XsdValidation` of rdf-validation 0.1.1.
-- That check uses the pattern `/^([^\ud8ff-\udfff￾-￿]*)$/`. Without the Unicode flag, the pattern works on UTF-16 code units and refuses every low surrogate, so it refuses every character above U+FFFF.
+- That check uses the pattern `/^([^\ud8ff-\udfff\ufffe-\uffff]*)$/`. Without the Unicode flag, the pattern works on UTF-16 code units and refuses every low surrogate, so it refuses every character above U+FFFF.
 - Confirmed on HealthyData `main` `e4bbfa1` (smoke stack): a folder named "Coffee ☕ and clef 𝄞" was refused by `shape:Nameable-label` with `DatatypeMismatch`. The ☕ (U+2615) passes; the 𝄞 (U+1D11E) does not.
 
 ## Main changes
