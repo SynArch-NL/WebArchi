@@ -7,7 +7,8 @@
 //   CompositionConnectionFigure, AssociationConnectionFigure, SpecializationConnectionFigure,
 //   AccessConnectionFigure, InfluenceConnectionFigure, AbstractArchimateConnectionFigure
 //   (usePlainJunctionDecoration): which decoration at which end, their templates and scales, the
-//   dashes, and the fill colours.
+//   dashes, and the fill colours;
+//   diagram/LineConnectionFigure: the line style and arrows of a plain connection, from its type.
 //
 // Rebuilt from their behaviour, without the code of Eclipse draw2d (EPL-2.0): the polyline and
 // polygon decorations (the triangle (0,0) (-1,1) (-1,-1) at scale 7 by 3, turned along the last
@@ -118,6 +119,57 @@ const WRITE_ACCESS = 0;
 const READ_ACCESS = 1;
 const READ_WRITE_ACCESS = 3;
 
+const LINE_DASHED = 2;
+const LINE_DOTTED = 4;
+const ARROW_FILL_TARGET = 1;
+const ARROW_FILL_SOURCE = 8;
+const ARROW_HOLLOW_TARGET = 16;
+const ARROW_HOLLOW_SOURCE = 32;
+const ARROW_LINE_TARGET = 64;
+const ARROW_LINE_SOURCE = 128;
+
+const PLAIN_FILLED: Decoration = {
+  template: TRIANGLE,
+  scaleX: 10,
+  scaleY: 6,
+  closed: true,
+  fill: 'line',
+};
+const PLAIN_HOLLOW: Decoration = {
+  template: TRIANGLE,
+  scaleX: 10,
+  scaleY: 7,
+  closed: true,
+  fill: 'white',
+};
+const PLAIN_LINE: Decoration = {
+  template: OPEN_TRIANGLE,
+  scaleX: 8,
+  scaleY: 5,
+  closed: false,
+  fill: 'line',
+};
+
+/**
+ * The figure of a plain connection, from the bits of its type (`LineConnectionFigure`): dashed or
+ * dotted, and at each end a filled, open, or hollow arrow, in that order of precedence.
+ */
+export function lineConnectionStyle(type: number): ConnectionStyle {
+  const end = (filled: number, line: number, hollow: number) =>
+    (type & filled) !== 0
+      ? PLAIN_FILLED
+      : (type & line) !== 0
+        ? PLAIN_LINE
+        : (type & hollow) !== 0
+          ? PLAIN_HOLLOW
+          : undefined;
+  return {
+    dash: (type & LINE_DASHED) !== 0 ? '4' : (type & LINE_DOTTED) !== 0 ? '1 4' : undefined,
+    source: end(ARROW_FILL_SOURCE, ARROW_LINE_SOURCE, ARROW_HOLLOW_SOURCE),
+    target: end(ARROW_FILL_TARGET, ARROW_LINE_TARGET, ARROW_HOLLOW_TARGET),
+  };
+}
+
 /** What decides the figure of a relationship besides its class. */
 export interface RelationshipKind {
   readonly eClass: string;
@@ -220,20 +272,27 @@ export function decorationShape(
     : svgElement('polyline', { points, fill: 'none', stroke: lineColour });
 }
 
-/** The drawing of a connection along its points, with its decorations. */
+/**
+ * The drawing of a connection along its points, with its decorations. `line` is the polyline to
+ * draw, with its curves and jumps (`connectionLine`); the decorations follow the route itself.
+ * `clip` is a clip path that leaves the line out under the connection's label.
+ */
 export function drawConnection(
   points: readonly Point[],
   style: ConnectionStyle,
   lineColour: string,
   lineWidth: number,
+  line: readonly Point[] = points,
+  clip?: string,
 ): SvgElement {
   const children: SvgElement[] = [
     svgElement('polyline', {
-      points: points
+      points: line
         .map((point) => `${svgNumber(point.x + 0.5)},${svgNumber(point.y + 0.5)}`)
         .join(' '),
       fill: 'none',
       'stroke-dasharray': style.dash,
+      'clip-path': clip,
     }),
   ];
   const [first, second] = points;

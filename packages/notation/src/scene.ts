@@ -31,7 +31,9 @@ import {
 } from './anchors.ts';
 import { defaultLineColour } from './colours.ts';
 import { ghost } from './figure-parts.ts';
-import { connectionStyle, type ConnectionStyle } from './connections.ts';
+import { layoutConnectionLabel, type ConnectionLabel } from './connection-labels.ts';
+import { connectionStyle, lineConnectionStyle, type ConnectionStyle } from './connections.ts';
+import { connectionLine } from './curves.ts';
 import {
   defaultSize,
   drawFigure,
@@ -41,7 +43,14 @@ import {
   type StyledObject,
 } from './figures.ts';
 import { bendpointsBetween, centre, type Bendpoint, type Bounds, type Point } from './geometry.ts';
-import { layoutLabel, type LabelLine, type TextMeasure } from './text.ts';
+import {
+  DEFAULT_FONT,
+  TEXT_ALIGNMENT_CENTER,
+  layoutLabel,
+  parseFont,
+  type LabelLine,
+  type TextMeasure,
+} from './text.ts';
 
 /** A diagram object of a view, as the core model holds it (the parts the scene reads). */
 export interface ViewNode extends StyledObject {
@@ -74,6 +83,13 @@ export interface ViewConnection {
   readonly bendpoints?: readonly Bendpoint[];
   readonly lineColor?: string;
   readonly lineWidth?: number;
+  /** Of a plain connection: the bits of its line style and arrows. */
+  readonly type?: number;
+  readonly font?: string;
+  readonly fontColor?: string;
+  /** Where its label goes: 0 at the source, 1 in the middle, 2 at the target. */
+  readonly textPosition?: number;
+  readonly textAlignment?: number;
   readonly sourceConnections?: readonly ViewConnection[];
   readonly features?: readonly { readonly name: string; readonly value: string }[];
 }
@@ -123,6 +139,10 @@ export interface SceneConnection {
   readonly bendpoints: readonly Bendpoint[];
   /** The route: the two ends and the absolute bendpoints between them. */
   readonly points: readonly Point[];
+  /** The line drawn along the route, with Archi's curves and jumps (`connectionLine`). */
+  readonly line: readonly Point[];
+  /** The label, laid out; it is placed along the route when drawn. */
+  readonly label?: ConnectionLabel;
   readonly style: ConnectionStyle;
   readonly lineColour: string;
   readonly lineWidth: number;
@@ -234,6 +254,7 @@ function sceneConnection(
   owner: string,
   concepts: ReadonlyMap<string, SceneConcept>,
   hideJunctionArrows: ReadonlySet<string>,
+  measure: TextMeasure,
 ): SceneConnection {
   const relationship = conceptOf(connection.archimateRelationship, concepts);
   const sourceId = connection.source ?? owner;
@@ -242,7 +263,9 @@ function sceneConnection(
     relationship?.accessType === undefined ? undefined : ACCESS_TYPES[relationship.accessType];
   const style =
     relationship === undefined
-      ? {}
+      ? connection.eClass === 'DiagramModelConnection'
+        ? lineConnectionStyle(connection.type ?? 0)
+        : {}
       : connectionStyle(
           {
             eClass: relationship.type,
@@ -256,8 +279,29 @@ function sceneConnection(
     connection.lineColor !== undefined && connection.lineColor.trim() !== ''
       ? connection.lineColor
       : defaultLineColour(connection.eClass);
-  const nameVisible =
-    connection.features?.find((feature) => feature.name === 'nameVisible')?.value !== 'false';
+  const feature = (name: string) =>
+    connection.features?.find((candidate) => candidate.name === name)?.value;
+  const nameVisible = feature('nameVisible') !== 'false';
+  const text = nameVisible ? (relationship?.name ?? connection.name ?? '').trim() : '';
+  const relative = Number(feature('textRelativePosition'));
+  const label = layoutConnectionLabel(
+    text,
+    {
+      font:
+        connection.font === undefined || connection.font.trim() === ''
+          ? DEFAULT_FONT
+          : parseFont(connection.font),
+      colour:
+        connection.fontColor === undefined || connection.fontColor.trim() === ''
+          ? '#000000'
+          : connection.fontColor,
+      ghosted: false,
+      position: connection.textPosition ?? 1,
+      relative: Number.isInteger(relative) ? relative : 2,
+      alignment: connection.textAlignment ?? TEXT_ALIGNMENT_CENTER,
+    },
+    measure,
+  );
   return {
     id: connection.id,
     eClass: connection.eClass,
@@ -268,10 +312,12 @@ function sceneConnection(
       : { relationshipId: connection.archimateRelationship, relationshipClass: relationship.type }),
     bendpoints: connection.bendpoints ?? [],
     points: [],
+    line: [],
+    ...(label === undefined ? {} : { label }),
     style,
     lineColour,
     lineWidth: connection.lineWidth ?? 1,
-    text: nameVisible ? (relationship?.name ?? connection.name ?? '') : '',
+    text,
     hidden: false,
   };
 }
@@ -374,6 +420,32 @@ export function routeConnections(
       ? connection
       : { ...connection, points: routed.get(connection.id) ?? [] },
   );
+}
+
+/**
+ * The lines that the connections draw along their routes, with curves and with jumps over the
+ * other connections the view draws. A connection whose line stays the same stays the same object.
+ */
+export function drawnLines(connections: readonly SceneConnection[]): SceneConnection[] {
+  const drawn = connections.filter(
+    (connection) => !connection.hidden && connection.points.length >= 2,
+  );
+  return connections.map((connection) => {
+    if (connection.hidden || connection.points.length < 2) {
+      return connection.line.length === 0 ? connection : { ...connection, line: [] };
+    }
+    const line = connectionLine(
+      connection.points,
+      drawn.filter((other) => other !== connection).map((other) => other.points),
+    );
+    const unchanged =
+      line.length === connection.line.length &&
+      line.every((point, index) => {
+        const before = connection.line[index];
+        return before?.x === point.x && before.y === point.y;
+      });
+    return unchanged ? connection : { ...connection, line };
+  });
 }
 
 /** Whether Archi hides a connection because one end is nested in the other (`shouldBeHiddenConnection`). */
@@ -498,17 +570,26 @@ export function buildScene(
   };
   visit(view.children, undefined);
   const unrouted = viewConnections.map(([connection, owner]) =>
-    sceneConnection(connection, owner, concepts, hideJunctionArrows),
+    sceneConnection(connection, owner, concepts, hideJunctionArrows, measure),
   );
   const hidden = hiddenConnections(objects, unrouted);
   const ghosted = ghostedConnections(objects, unrouted, allowed);
-  const connections = routeConnections(
-    objects,
-    unrouted.map((connection) => ({
-      ...connection,
-      hidden: hidden.has(connection.id),
-      ...(ghosted.has(connection.id) ? { lineColour: GHOSTED_LINE } : {}),
-    })),
+  const connections = drawnLines(
+    routeConnections(
+      objects,
+      unrouted.map((connection) =>
+        ghosted.has(connection.id)
+          ? {
+              ...connection,
+              hidden: hidden.has(connection.id),
+              lineColour: GHOSTED_LINE,
+              ...(connection.label === undefined
+                ? {}
+                : { label: { ...connection.label, colour: GHOSTED_LINE, ghosted: true } }),
+            }
+          : { ...connection, hidden: hidden.has(connection.id) },
+      ),
+    ),
   );
   return {
     viewId: view.id,
@@ -552,7 +633,7 @@ export function moveObject(scene: Scene, id: string, dx: number, dy: number): Sc
   return {
     ...scene,
     objects,
-    connections: routeConnections(objects, scene.connections, affected),
+    connections: drawnLines(routeConnections(objects, scene.connections, affected)),
   };
 }
 
@@ -562,14 +643,14 @@ export function moveObject(scene: Scene, id: string, dx: number, dy: number): Sc
  */
 export function addConnection(
   scene: Scene,
-  connection: Omit<SceneConnection, 'points' | 'hidden'>,
+  connection: Omit<SceneConnection, 'points' | 'line' | 'hidden'>,
 ): Scene {
-  const added = { ...connection, points: [], hidden: false };
+  const added = { ...connection, points: [], line: [], hidden: false };
   const hidden = hiddenConnections(scene.objects, [...scene.connections, added]).has(connection.id);
   const connections = [...scene.connections, { ...added, hidden }];
   return {
     ...scene,
-    connections: routeConnections(scene.objects, connections, new Set([connection.id])),
+    connections: drawnLines(routeConnections(scene.objects, connections, new Set([connection.id]))),
   };
 }
 

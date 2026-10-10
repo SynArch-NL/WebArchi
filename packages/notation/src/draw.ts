@@ -9,6 +9,7 @@
 // The extent of a connection, its points with its decorations, is rebuilt from the behaviour of
 // draw2d's polyline connection (EPL-2.0), without its code.
 
+import { drawConnectionLabel, placeConnectionLabel } from './connection-labels.ts';
 import { decorationPoints, drawConnection, type Decoration } from './connections.ts';
 import type { Bounds, Point } from './geometry.ts';
 import type { Scene, SceneConnection, SceneObject } from './scene.ts';
@@ -47,17 +48,53 @@ export function drawObject(object: SceneObject): SvgElement[] {
   ];
 }
 
-/** The drawing of a connection, or nothing for a connection that is hidden or has no route. */
+/**
+ * The drawing of a connection, or nothing for a connection that is hidden or has no route: its
+ * line with its curves and jumps, its decorations, and its label, with the line left out under it.
+ */
 export function drawSceneConnection(connection: SceneConnection): SvgElement | undefined {
   if (connection.hidden || connection.points.length < 2) {
     return undefined;
   }
-  return drawConnection(
-    connection.points,
-    connection.style,
-    connection.lineColour,
-    connection.lineWidth,
-  );
+  const line = connection.line.length >= 2 ? connection.line : connection.points;
+  const label = connection.label;
+  const place = label === undefined ? undefined : placeConnectionLabel(label, connection.points);
+  if (label === undefined || place === undefined) {
+    return drawConnection(
+      connection.points,
+      connection.style,
+      connection.lineColour,
+      connection.lineWidth,
+      line,
+    );
+  }
+  const id = `webarchi-label-${connection.id.replace(/[^\w-]/g, '_')}`;
+  const xs = line.map((point) => point.x);
+  const ys = line.map((point) => point.y);
+  const left = Math.min(...xs, place.x) - 20;
+  const top = Math.min(...ys, place.y) - 20;
+  const right = Math.max(...xs, place.x + place.width) + 20;
+  const bottom = Math.max(...ys, place.y + place.height) + 20;
+  const hole = { x: place.x - 1, y: place.y, width: place.width + 2, height: place.height };
+  return svgElement('g', {}, [
+    svgElement('defs', {}, [
+      svgElement('clipPath', { id }, [
+        svgElement('path', {
+          d: `M ${String(left)} ${String(top)} H ${String(right)} V ${String(bottom)} H ${String(left)} Z M ${String(hole.x)} ${String(hole.y)} h ${String(hole.width)} v ${String(hole.height)} h ${String(-hole.width)} Z`,
+          'clip-rule': 'evenodd',
+        }),
+      ]),
+    ]),
+    drawConnection(
+      connection.points,
+      connection.style,
+      connection.lineColour,
+      connection.lineWidth,
+      line,
+      `url(#${id})`,
+    ),
+    drawConnectionLabel(label, place),
+  ]);
 }
 
 /** The drawing of a whole scene: the objects in paint order, each at its bounds, then the connections. */
@@ -100,13 +137,24 @@ function decorationExtent(decoration: Decoration, tip: Point, from: Point): Poin
   return decorationPoints(decoration, tip, from);
 }
 
-/** The box of what a connection draws: its points and its decorations. */
+/**
+ * The box of what a connection draws: its line, its decorations, and its label, 10 wider on every
+ * side for the jumps (`RoundedPolylineConnection.getBounds`).
+ */
 function connectionBox(connection: SceneConnection): Bounds | undefined {
   const { points, style } = connection;
   if (connection.hidden || points.length < 2) {
     return undefined;
   }
-  const covered = [...points];
+  const covered = [...points, ...connection.line];
+  const place =
+    connection.label === undefined ? undefined : placeConnectionLabel(connection.label, points);
+  if (place !== undefined) {
+    covered.push(
+      { x: place.x, y: place.y },
+      { x: place.x + place.width, y: place.y + place.height },
+    );
+  }
   const [first, second] = points;
   const last = points.at(-1);
   const beforeLast = points.at(-2);
@@ -116,7 +164,10 @@ function connectionBox(connection: SceneConnection): Bounds | undefined {
   if (style.target !== undefined && last !== undefined && beforeLast !== undefined) {
     covered.push(...decorationExtent(style.target, last, beforeLast));
   }
-  return boxAround(covered);
+  const box = boxAround(covered);
+  return box === undefined
+    ? undefined
+    : { x: box.x - 10, y: box.y - 10, width: box.width + 20, height: box.height + 20 };
 }
 
 /**

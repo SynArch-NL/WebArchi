@@ -1,0 +1,185 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  APPROXIMATE_MEASURE,
+  DEFAULT_FONT,
+  buildScene,
+  connectionLine,
+  drawSceneConnection,
+  layoutConnectionLabel,
+  lineConnectionStyle,
+  placeConnectionLabel,
+  svgMarkup,
+  type Point,
+  type SceneConcept,
+  type ViewNode,
+} from '../src/index.ts';
+
+const at = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
+
+describe('the line of a connection', () => {
+  it('keeps a straight route as it is', () => {
+    const route = [
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+    ];
+    expect(connectionLine(route, [])).toEqual(route);
+  });
+
+  it('rounds a bendpoint with an arc of at most 14, in five steps', () => {
+    const route = [
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: 100 },
+    ];
+    const line = connectionLine(route, []);
+    // The start, the end of the first straight piece, five steps of the arc, its last point, the end.
+    expect(line[0]).toEqual({ x: 0, y: 0 });
+    expect(line.at(-1)).toEqual({ x: 100, y: 100 });
+    expect(line).toHaveLength(2 + 5 + 2);
+    // The corner itself is cut off: no point of the line is the bendpoint.
+    expect(line.some((point) => point.x === 100 && point.y === 0)).toBe(false);
+    for (const point of line.slice(1, -1)) {
+      expect(Math.hypot(point.x - 100, point.y - 0)).toBeLessThanOrEqual(15);
+    }
+    // Without curves, the bendpoint stays.
+    expect(connectionLine(route, [], { curves: false })).toEqual([
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: 100 },
+    ]);
+  });
+
+  it('jumps over a crossing connection that runs at a smaller angle, and only one of the two jumps', () => {
+    const vertical: Point[] = [
+      { x: 50, y: -50 },
+      { x: 50, y: 50 },
+    ];
+    const horizontal: Point[] = [
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+    ];
+    // The vertical line runs at 90 degrees, more than the horizontal one: it jumps.
+    const jumping = connectionLine(vertical, [horizontal]);
+    expect(jumping).toHaveLength(2 + 7);
+    for (const point of jumping.slice(1, -1)) {
+      // A half circle of 5 around the crossing, on whole pixels.
+      const radius = Math.hypot(point.x - 50, point.y - 0);
+      expect(radius).toBeGreaterThan(4.4);
+      expect(radius).toBeLessThan(5.6);
+    }
+    expect(connectionLine(horizontal, [vertical])).toEqual(horizontal);
+    // Not near the ends of either line.
+    expect(
+      connectionLine(vertical, [
+        [
+          { x: 47, y: 0 },
+          { x: 100, y: 0 },
+        ],
+      ]),
+    ).toEqual(vertical);
+    expect(connectionLine(vertical, [horizontal], { jumps: false })).toEqual(vertical);
+  });
+});
+
+describe('plain connections', () => {
+  it('take their line style and arrows from the bits of their type', () => {
+    expect(lineConnectionStyle(0)).toEqual({
+      dash: undefined,
+      source: undefined,
+      target: undefined,
+    });
+    // 3: a filled arrow at the target, dashed.
+    const dashed = lineConnectionStyle(3);
+    expect(dashed.dash).toBe('4');
+    expect(dashed.target).toMatchObject({ closed: true, fill: 'line', scaleX: 10, scaleY: 6 });
+    // 52: hollow arrows at both ends, dotted.
+    const dotted = lineConnectionStyle(52);
+    expect(dotted.dash).toBe('1 4');
+    expect(dotted.source).toMatchObject({ fill: 'white', scaleY: 7 });
+    expect(dotted.target).toMatchObject({ fill: 'white', scaleY: 7 });
+    // An open arrow at the source; a filled one wins over the other kinds.
+    expect(lineConnectionStyle(128).source).toMatchObject({ closed: false, scaleX: 8 });
+    expect(lineConnectionStyle(8 | 32 | 128).source).toMatchObject({ closed: true, fill: 'line' });
+  });
+});
+
+describe('connection labels', () => {
+  const label = (text: string, position: number, alignment = 2) =>
+    layoutConnectionLabel(
+      text,
+      { font: DEFAULT_FONT, colour: '#000000', ghosted: false, position, relative: 2, alignment },
+      { width: (value) => value.length * 6, lineHeight: () => 15, ascent: () => 12 },
+    );
+
+  it('are as wide as their longest line, a line of text per line break', () => {
+    expect(label('', 1)).toBeUndefined();
+    expect(label('calls\nevery day', 1)).toMatchObject({ width: 54, height: 30 });
+  });
+
+  it('sit centred on the middle of the route, or near an end on the right of the line', () => {
+    const route = [
+      { x: 0, y: 0 },
+      { x: 100, y: 0 },
+      { x: 100, y: 100 },
+    ];
+    const middle = label('call', 1);
+    expect(middle === undefined ? undefined : placeConnectionLabel(middle, route)).toEqual(
+      at(100 - 12, 0 - 7, 24, 15),
+    );
+    // At the source of a line to the right: 14 along it and 4 below it.
+    const source = label('call', 0);
+    expect(source === undefined ? undefined : placeConnectionLabel(source, route)).toEqual(
+      at(14, 4, 24, 15),
+    );
+    // At the target, leaving it upwards: 14 up and 4 to its right.
+    const target = label('call', 2);
+    expect(target === undefined ? undefined : placeConnectionLabel(target, route)).toEqual(
+      at(104, 86, 24, 15),
+    );
+  });
+
+  it('leave the line out under them, and are drawn with their connection', () => {
+    const concepts: ReadonlyMap<string, SceneConcept> = new Map([
+      ['a', { type: 'BusinessActor', name: 'A' }],
+      ['b', { type: 'BusinessRole', name: 'B' }],
+      ['assigned', { type: 'AssignmentRelationship', name: 'is assigned' }],
+    ]);
+    const element = (id: string, bounds: ReturnType<typeof at>, extra: Partial<ViewNode> = {}) => ({
+      eClass: 'DiagramModelArchimateObject',
+      id,
+      archimateElement: id,
+      bounds,
+      ...extra,
+    });
+    const scene = buildScene(
+      {
+        id: 'v',
+        children: [
+          element('a', at(0, 0, 120, 55), {
+            sourceConnections: [
+              {
+                eClass: 'DiagramModelArchimateConnection',
+                id: 'c 1',
+                source: 'a',
+                target: 'b',
+                archimateRelationship: 'assigned',
+              },
+            ],
+          }),
+          element('b', at(300, 0, 120, 55)),
+        ],
+      },
+      concepts,
+      APPROXIMATE_MEASURE,
+    );
+    const connection = scene.connections[0];
+    expect(connection?.label?.lines.map((line) => line.text)).toEqual(['is assigned']);
+    const drawing = connection === undefined ? undefined : drawSceneConnection(connection);
+    const markup = drawing === undefined ? '' : svgMarkup(drawing);
+    expect(markup).toContain('<clipPath id="webarchi-label-c_1">');
+    expect(markup).toContain('clip-path="url(#webarchi-label-c_1)"');
+    expect(markup).toContain('>is assigned</text>');
+  });
+});

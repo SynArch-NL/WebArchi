@@ -83,7 +83,8 @@ describe('the image of a view', () => {
     const bounds = imageBounds(view);
     const connection = view.connections[0];
     const leftmost = Math.min(...(connection?.points.map((point) => point.x) ?? []));
-    expect(bounds.x).toBe(Math.floor(leftmost) - IMAGE_MARGIN);
+    // Archi draws a connection 10 wider on every side, for its jumps.
+    expect(bounds.x).toBe(Math.floor(leftmost) - 10 - IMAGE_MARGIN);
     expect(bounds.x).toBeLessThan(100 - IMAGE_MARGIN);
   });
 
