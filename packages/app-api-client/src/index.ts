@@ -62,6 +62,10 @@ export type SearchResponse = GetResponse<'/api/models/{modelId}/search'>;
 /** A node of the filtered tree: a match or a folder, with the folders above it. */
 export type SearchNode = SearchResponse['matches'][number];
 export type PropertyKeysResponse = GetResponse<'/api/models/{modelId}/property-keys'>;
+export type TreePathResponse = GetResponse<'/api/models/{modelId}/tree-path/{objectId}'>;
+/** A relationship of "Model Relations", with its ends. */
+export type Relation = RelationsResponse['items'][number];
+export type ViewRef = ConceptViewsResponse['items'][number];
 export type HealthResponse = GetResponse<'/api/health'>;
 
 /** The error shape of the app-api (development agreements §7). */

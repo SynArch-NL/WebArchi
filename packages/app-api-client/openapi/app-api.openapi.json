@@ -1183,9 +1183,21 @@
                                 "type": "object"
                               },
                               "text": { "type": "string" },
-                              "type": { "type": "string" }
+                              "type": { "type": "string" },
+                              "usedInViews": {
+                                "description": "Whether a view shows the relationship. Archi shows it in italics if not.",
+                                "type": "boolean"
+                              }
                             },
-                            "required": ["id", "kind", "type", "name", "label", "text"],
+                            "required": [
+                              "id",
+                              "kind",
+                              "type",
+                              "name",
+                              "label",
+                              "text",
+                              "usedInViews"
+                            ],
                             "type": "object"
                           },
                           "source": {
@@ -2170,6 +2182,126 @@
           }
         },
         "summary": "The top-level folders of the model tree",
+        "tags": ["model tree"]
+      }
+    },
+    "/api/models/{modelId}/tree-path/{objectId}": {
+      "get": {
+        "description": "The folders above a folder, concept, or view, to open them and show the object in the model tree.",
+        "parameters": [
+          {
+            "description": "The ID of a stored model, as the import answered it.",
+            "in": "path",
+            "name": "modelId",
+            "required": true,
+            "schema": { "maxLength": 200, "pattern": "^[A-Za-z0-9._~-]+$", "type": "string" }
+          },
+          {
+            "description": "An Archi ID, unique within its model.",
+            "in": "path",
+            "name": "objectId",
+            "required": true,
+            "schema": { "maxLength": 200, "minLength": 1, "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "Where an object is in the model tree.",
+                  "properties": {
+                    "id": { "type": "string" },
+                    "kind": {
+                      "anyOf": [
+                        { "enum": ["folder"], "type": "string" },
+                        { "enum": ["element"], "type": "string" },
+                        { "enum": ["relationship"], "type": "string" },
+                        { "enum": ["view"], "type": "string" }
+                      ],
+                      "description": "What a node of the model tree is."
+                    },
+                    "path": {
+                      "description": "The IDs of the folders above the object, from the top-level folder down.",
+                      "items": { "type": "string" },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["id", "kind", "path"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Where an object is in the model tree."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Where an object is in the model tree",
         "tags": ["model tree"]
       }
     },

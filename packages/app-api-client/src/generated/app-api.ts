@@ -549,6 +549,8 @@ export interface paths {
                   };
                   text: string;
                   type: string;
+                  /** @description Whether a view shows the relationship. Archi shows it in italics if not. */
+                  usedInViews: boolean;
                 };
                 /** @description A concept as other read models refer to it. */
                 source: {
@@ -1210,6 +1212,110 @@ export interface paths {
                 /** @description For an ArchiMate view: its viewpoint. */
                 viewpoint?: string;
               }[];
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/models/{modelId}/tree-path/{objectId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Where an object is in the model tree
+     * @description The folders above a folder, concept, or view, to open them and show the object in the model tree.
+     */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The ID of a stored model, as the import answered it. */
+          modelId: string;
+          /** @description An Archi ID, unique within its model. */
+          objectId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Where an object is in the model tree. */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              id: string;
+              /** @description What a node of the model tree is. */
+              kind: 'folder' | 'element' | 'relationship' | 'view';
+              /** @description The IDs of the folders above the object, from the top-level folder down. */
+              path: string[];
             };
           };
         };

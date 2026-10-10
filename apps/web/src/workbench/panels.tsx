@@ -5,6 +5,7 @@ import type { IDockviewPanelProps } from 'dockview-react';
 import type { FunctionComponent } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { PropertiesPanel } from './properties/PropertiesPanel.tsx';
 import { TreePanel } from './tree/TreePanel.tsx';
 import styles from './Workbench.module.css';
 
@@ -25,11 +26,6 @@ function WelcomePanel() {
       <p>{t('workbench.welcome')}</p>
     </div>
   );
-}
-
-function PropertiesPanel() {
-  const { t } = useTranslation();
-  return <Placeholder text={t('workbench.nothingSelected')} />;
 }
 
 function OutlinePanel() {

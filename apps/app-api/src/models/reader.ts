@@ -62,6 +62,7 @@ import type {
   Relation,
   PropertyKeysResponse,
   RelationsResponse,
+  TreePathResponse,
   SearchResponse,
   Specialization,
   TreeNode,
@@ -77,6 +78,8 @@ export type ModelReadErrorCode =
   | 'FolderNotFound'
   | 'ConceptNotFound'
   | 'ViewNotFound'
+  /** No folder, concept, or view with the ID. */
+  | 'ObjectNotFound'
   /** A search without any criterion, or with an unknown concept type. */
   | 'InvalidSearch'
   /** Stored triples that the mapping cannot read. */
@@ -126,6 +129,8 @@ export interface ModelReader {
   search(modelId: string, criteria: SearchCriteria): Promise<SearchResponse>;
   /** The keys of the user properties in the model, to filter the search on. */
   propertyKeys(modelId: string): Promise<PropertyKeysResponse>;
+  /** Where a folder, concept, or view is in the model tree. */
+  treePath(modelId: string, objectId: string): Promise<TreePathResponse>;
 }
 
 export interface ModelReaderOptions {
@@ -851,7 +856,11 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           [...relationships.values()].map((object) => [text(object, 'id'), object]),
         );
         const missing = [...ends].filter((id) => id !== '' && !known.has(id));
-        for (const object of shallow(model, await resourcesById(model, missing)).values()) {
+        const [endGraphs, used] = await Promise.all([
+          resourcesById(model, missing),
+          usedInViews([...relationships]),
+        ]);
+        for (const object of shallow(model, endGraphs).values()) {
           known.set(text(object, 'id'), object);
         }
         const ref = (id: string): ConceptRef => {
@@ -861,7 +870,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           }
           return conceptRef(object);
         };
-        const items: Relation[] = [...relationships.values()].map((object) => {
+        const items: Relation[] = [...relationships].map(([iri, object]) => {
           const source = ref(text(object, 'source'));
           const target = ref(text(object, 'target'));
           const relationship = conceptRef(object);
@@ -869,6 +878,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             relationship: {
               ...relationship,
               text: relationshipTreeText(relationship.label, source.label, target.label),
+              usedInViews: used.has(iri),
             },
             source,
             target,
@@ -1170,6 +1180,39 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
                 objects.get(iri)?.eClass === 'Folder' && (filter.allFolders || shown.has(iri)),
             )
             .map(withPath),
+        };
+      }),
+
+    treePath: (modelId, objectId) =>
+      guarded(async () => {
+        const model = modelIriOf(modelId);
+        const graphs = await resourcesById(model, [objectId]);
+        const objects = shallow(model, graphs);
+        const graph = graphs.find((each) => {
+          const object = objects.get(each.subject);
+          return object !== undefined && TREE_CLASSES.includes(object.eClass);
+        });
+        const object = graph === undefined ? undefined : objects.get(graph.subject);
+        if (graph === undefined || object === undefined) {
+          await assertModel(model, modelId);
+          throw new ModelReadError(
+            'ObjectNotFound',
+            `No folder, concept, or view ${objectId} in model ${modelId}`,
+          );
+        }
+        // Up through the folders above it, one read per level, to the model.
+        const path: string[] = [];
+        let container = valueOf(graph, RDF_TERMS.container);
+        while (container !== undefined && container !== model && !path.includes(container)) {
+          path.unshift(container);
+          container = (await subjectTriples(container)).find(
+            (triple) => triple.predicate === RDF_TERMS.container,
+          )?.object;
+        }
+        return {
+          id: objectId,
+          kind: kindOf(object.eClass),
+          path: path.map((folder) => archiIdOf(model, folder) ?? ''),
         };
       }),
 

@@ -175,6 +175,20 @@ describe('the read routes', () => {
     expect(invalid.response.json()).toMatchObject({ statusCode: 400, code: 'InvalidSearch' });
   });
 
+  it('answers where an object is in the tree, with its calls', async () => {
+    const actor = model.folders
+      .flatMap((folder) => folder.folders)
+      .flatMap((folder) => folder.elements)
+      .find((element) => element.eClass === 'BusinessActor');
+    expect(actor).toBeDefined();
+    const located = await get(`/api/models/m1/tree-path/${actor?.id ?? ''}`);
+    expect(located.response.statusCode).toBe(200);
+    const body = located.response.json<{ id: string; kind: string; path: string[] }>();
+    expect(body).toMatchObject({ id: actor?.id, kind: 'element' });
+    expect(body.path).toHaveLength(2);
+    expect(reportedCalls(located.response.headers['server-timing'])).toBe(3);
+  });
+
   it('answers the property keys of a model', async () => {
     const keys = await get('/api/models/m1/property-keys');
     expect(keys.response.statusCode).toBe(200);
@@ -188,6 +202,7 @@ describe('the read routes', () => {
     for (const [url, code] of [
       ['/api/models/nope', 'ModelNotFound'],
       ['/api/models/nope/property-keys', 'ModelNotFound'],
+      ['/api/models/m1/tree-path/nope', 'ObjectNotFound'],
       ['/api/models/nope/tree', 'ModelNotFound'],
       ['/api/models/m1/tree/nope', 'FolderNotFound'],
       ['/api/models/m1/concepts/nope', 'ConceptNotFound'],

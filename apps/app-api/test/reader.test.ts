@@ -343,11 +343,36 @@ describe('the read models over Archisurance', () => {
         expect(item.relationship.text).toBe(
           relationshipTreeText(labelOf(relationship), item.source.label, item.target.label),
         );
+        expect(item.relationship.usedInViews, item.relationship.id).toBe(
+          index.viewsOf.has(item.relationship.id),
+        );
       }
-      // Two searches, and one more: the ends of the relationships, or, without any, whether the
-      // concept exists.
-      expect(calls, id).toBeLessThanOrEqual(3);
+      // Two searches, and two more in parallel: the ends of the relationships and their use in
+      // views; or, without relationships, whether the concept exists.
+      expect(calls, id).toBeLessThanOrEqual(4);
     }
+  });
+
+  it('tells where every folder, concept, and view is in the tree', async () => {
+    const objects = [...index.byId.values()].filter(
+      (object) =>
+        ['Folder', 'ArchimateDiagramModel', 'SketchModel'].includes(object.eClass) ||
+        concepts.includes(object),
+    );
+    expect(objects.length).toBeGreaterThan(100);
+    for (const object of objects) {
+      const id = str(object, 'id');
+      const path: string[] = [];
+      for (let up = index.parent.get(id); up !== undefined; up = index.parent.get(up)) {
+        path.unshift(up);
+      }
+      const { result, calls } = await counted(() => reader.treePath('m1', id));
+      expect(result, id).toEqual({ id, kind: kindOf(object.eClass), path });
+      // The object, and one read per folder above it.
+      expect(calls, id).toBe(1 + path.length);
+    }
+    await expect(reader.treePath('m1', 'nope')).rejects.toMatchObject({ code: 'ObjectNotFound' });
+    await expect(reader.treePath('nope', 'x')).rejects.toMatchObject({ code: 'ModelNotFound' });
   });
 
   it('reads the views that use every concept, as Archi finds them', async () => {

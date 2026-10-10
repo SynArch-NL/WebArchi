@@ -371,8 +371,14 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
           same(actualViews, expectedViews),
           `the views of ${concept.id} differ: ${JSON.stringify(actualViews)}`,
         );
+        for (const item of relations.json.items) {
+          assert(
+            item.relationship.usedInViews === index.viewsOf.has(item.relationship.id),
+            `the use in views of relationship ${item.relationship.id} differs`,
+          );
+        }
         assert(
-          relations.calls <= 3,
+          relations.calls <= 4,
           `the relations of ${concept.id} took ${relations.calls} calls`,
         );
         assert(used.calls <= 3 + deepest, `the views of ${concept.id} took ${used.calls} calls`);
@@ -380,6 +386,29 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
         maxViews = Math.max(maxViews, used.calls);
       });
       return `${concepts.length} concepts, at most ${maxRelations} and ${maxViews} calls`;
+    });
+
+    await step(`the tree path of every object of ${label} is its folders in the file`, async () => {
+      const objects = [...index.byId.values()].filter((object) =>
+        ['folder', 'element', 'relationship', 'view'].includes(kindOf(object.eClass)),
+      );
+      let maxCalls = 0;
+      await mapLimit(objects, 8, async (object) => {
+        const path = [];
+        for (let up = index.parent.get(object.id); up !== undefined; up = index.parent.get(up)) {
+          path.unshift(up);
+        }
+        const { json, calls } = await read(
+          `/api/models/${id}/tree-path/${encodeURIComponent(object.id)}`,
+        );
+        assert(
+          same(json, { id: object.id, kind: kindOf(object.eClass), path }),
+          `the tree path of ${object.id} differs: ${JSON.stringify(json)}`,
+        );
+        assert(calls === 1 + path.length, `the tree path of ${object.id} took ${calls} calls`);
+        maxCalls = Math.max(maxCalls, calls);
+      });
+      return `${objects.length} objects, at most ${maxCalls} calls`;
     });
 
     await step(`every view of ${label} reads as in its file`, async () => {

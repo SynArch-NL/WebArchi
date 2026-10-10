@@ -30,6 +30,9 @@ export type ConceptParams = Static<typeof ConceptParams>;
 export const ViewParams = Type.Object({ ...ModelParams.properties, viewId: ArchiId });
 export type ViewParams = Static<typeof ViewParams>;
 
+export const ObjectParams = Type.Object({ ...ModelParams.properties, objectId: ArchiId });
+export type ObjectParams = Static<typeof ObjectParams>;
+
 export const NodeKind = Type.Union(
   [
     Type.Literal('folder'),
@@ -193,7 +196,13 @@ export const ConceptDetails = Type.Object(
 export type ConceptDetails = Static<typeof ConceptDetails>;
 
 export const Relation = Type.Object({
-  relationship: Type.Object({ ...ConceptRef.properties, text: Type.String() }),
+  relationship: Type.Object({
+    ...ConceptRef.properties,
+    text: Type.String(),
+    usedInViews: Type.Boolean({
+      description: 'Whether a view shows the relationship. Archi shows it in italics if not.',
+    }),
+  }),
   source: ConceptRef,
   target: ConceptRef,
   direction: Type.Union([Type.Literal('outgoing'), Type.Literal('incoming')], {
@@ -215,6 +224,18 @@ export const ConceptViewsResponse = Type.Object({
   }),
 });
 export type ConceptViewsResponse = Static<typeof ConceptViewsResponse>;
+
+export const TreePathResponse = Type.Object(
+  {
+    id: Type.String(),
+    kind: NodeKind,
+    path: Type.Array(Type.String(), {
+      description: 'The IDs of the folders above the object, from the top-level folder down.',
+    }),
+  },
+  { description: 'Where an object is in the model tree.' },
+);
+export type TreePathResponse = Static<typeof TreePathResponse>;
 
 /** A view as the in-memory model of @webarchi/core holds it; its full schema follows the metamodel. */
 export const ViewObject = Type.Unsafe<Record<string, unknown>>({

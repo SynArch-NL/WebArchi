@@ -14,9 +14,11 @@ import {
   ModelDetails,
   ModelParams,
   RelationsResponse,
+  ObjectParams,
   PropertyKeysResponse,
   SearchQuery,
   SearchResponse,
+  TreePathResponse,
   TreeResponse,
   ViewContent,
   ViewParams,
@@ -38,6 +40,7 @@ export const READ_ERROR_STATUS: Readonly<Record<ModelReadErrorCode, 400 | 404 | 
   FolderNotFound: 404,
   ConceptNotFound: 404,
   ViewNotFound: 404,
+  ObjectNotFound: 404,
   InvalidSearch: 400,
   StoredModelInvalid: 500,
   StorageUnavailable: 503,
@@ -242,6 +245,25 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     (request, reply) =>
       answer(request, reply, () =>
         reader.search(request.params.modelId, searchCriteria(request.query)),
+      ),
+  );
+
+  app.get(
+    '/api/models/:modelId/tree-path/:objectId',
+    {
+      schema: {
+        summary: 'Where an object is in the model tree',
+        description:
+          'The folders above a folder, concept, or view, to open them and show the object in ' +
+          'the model tree.',
+        tags: ['model tree'],
+        params: ObjectParams,
+        response: { 200: TreePathResponse, ...ERRORS },
+      },
+    },
+    (request, reply) =>
+      answer(request, reply, () =>
+        reader.treePath(request.params.modelId, request.params.objectId),
       ),
   );
 

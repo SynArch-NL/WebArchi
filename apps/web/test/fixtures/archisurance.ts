@@ -5,6 +5,7 @@ import type {
   ConceptDetails,
   ConceptViewsResponse,
   PropertyKeysResponse,
+  TreePathResponse,
   FolderResponse,
   ModelDetails,
   ModelList,
@@ -3953,6 +3954,7 @@ export const relations: Readonly<Record<string, RelationsResponse>> = {
           name: '',
           label: 'Aggregation relation',
           text: 'Aggregation relation (Contracting - Customer)',
+          usedInViews: true,
         },
         source: {
           id: '740',
@@ -3978,6 +3980,7 @@ export const relations: Readonly<Record<string, RelationsResponse>> = {
           name: '',
           label: 'Aggregation relation',
           text: 'Aggregation relation (Negotiation - Customer)',
+          usedInViews: true,
         },
         source: {
           id: '733',
@@ -4003,6 +4006,7 @@ export const relations: Readonly<Record<string, RelationsResponse>> = {
           name: '',
           label: 'Association relation',
           text: 'Association relation (Customer - Be Insured)',
+          usedInViews: true,
         },
         source: {
           id: '521',
@@ -4028,6 +4032,7 @@ export const relations: Readonly<Record<string, RelationsResponse>> = {
           name: 'call',
           label: 'call',
           text: 'call (phone - Customer)',
+          usedInViews: true,
         },
         source: {
           id: '1536',
@@ -4053,6 +4058,7 @@ export const relations: Readonly<Record<string, RelationsResponse>> = {
           name: 'claim info',
           label: 'claim info',
           text: 'claim info (Claims Handling - Customer)',
+          usedInViews: true,
         },
         source: {
           id: '489',
@@ -4078,6 +4084,7 @@ export const relations: Readonly<Record<string, RelationsResponse>> = {
           name: 'claims',
           label: 'claims',
           text: 'claims (Customer - Maintaining Customer Relations)',
+          usedInViews: true,
         },
         source: {
           id: '521',
@@ -4103,6 +4110,7 @@ export const relations: Readonly<Record<string, RelationsResponse>> = {
           name: 'Customer Information',
           label: 'Customer Information',
           text: 'Customer Information (Customer - Intermediary)',
+          usedInViews: true,
         },
         source: {
           id: '521',
@@ -4128,6 +4136,7 @@ export const relations: Readonly<Record<string, RelationsResponse>> = {
           name: 'insurance info',
           label: 'insurance info',
           text: 'insurance info (Maintaining Customer Relations - Customer)',
+          usedInViews: true,
         },
         source: {
           id: '477',
@@ -4153,6 +4162,7 @@ export const relations: Readonly<Record<string, RelationsResponse>> = {
           name: 'Product Information',
           label: 'Product Information',
           text: 'Product Information (Intermediary - Customer)',
+          usedInViews: true,
         },
         source: {
           id: '507',
@@ -4178,6 +4188,7 @@ export const relations: Readonly<Record<string, RelationsResponse>> = {
           name: '',
           label: 'Serving relation',
           text: 'Serving relation (Claim Registration Service - Customer)',
+          usedInViews: true,
         },
         source: {
           id: '1202',
@@ -4203,6 +4214,7 @@ export const relations: Readonly<Record<string, RelationsResponse>> = {
           name: '',
           label: 'Serving relation',
           text: 'Serving relation (Claims Payment Service - Customer)',
+          usedInViews: true,
         },
         source: {
           id: '1226',
@@ -4228,6 +4240,7 @@ export const relations: Readonly<Record<string, RelationsResponse>> = {
           name: '',
           label: 'Serving relation',
           text: 'Serving relation (Customer Information Service - Customer)',
+          usedInViews: true,
         },
         source: {
           id: '1214',
@@ -4253,6 +4266,7 @@ export const relations: Readonly<Record<string, RelationsResponse>> = {
           name: '',
           label: 'Serving relation',
           text: 'Serving relation (Insurance Application Service - Customer)',
+          usedInViews: true,
         },
         source: {
           id: '1196',
@@ -4278,6 +4292,7 @@ export const relations: Readonly<Record<string, RelationsResponse>> = {
           name: '',
           label: 'Serving relation',
           text: 'Serving relation (Premium Payment Service - Customer)',
+          usedInViews: true,
         },
         source: {
           id: '1208',
@@ -4303,6 +4318,7 @@ export const relations: Readonly<Record<string, RelationsResponse>> = {
           name: '',
           label: 'Triggering relation',
           text: 'Triggering relation (Customer - Request for Insurance)',
+          usedInViews: true,
         },
         source: {
           id: '521',
@@ -4328,6 +4344,7 @@ export const relations: Readonly<Record<string, RelationsResponse>> = {
           name: 'write',
           label: 'write',
           text: 'write (e-mail - Customer)',
+          usedInViews: true,
         },
         source: {
           id: '1538',
@@ -4353,6 +4370,7 @@ export const relations: Readonly<Record<string, RelationsResponse>> = {
           name: 'write',
           label: 'write',
           text: 'write (mail - Customer)',
+          usedInViews: true,
         },
         source: {
           id: '1544',
@@ -4382,6 +4400,7 @@ export const relations: Readonly<Record<string, RelationsResponse>> = {
           name: '',
           label: 'Assignment relation',
           text: 'Assignment relation (Insurer - Handle Claim)',
+          usedInViews: true,
         },
         source: {
           id: '514',
@@ -4407,6 +4426,7 @@ export const relations: Readonly<Record<string, RelationsResponse>> = {
           name: '',
           label: 'Realization relation',
           text: 'Realization relation (Handle Claim - Claim Registration Service)',
+          usedInViews: true,
         },
         source: {
           id: '556',
@@ -4432,6 +4452,7 @@ export const relations: Readonly<Record<string, RelationsResponse>> = {
           name: '',
           label: 'Realization relation',
           text: 'Realization relation (Handle Claim - Claims Payment Service)',
+          usedInViews: true,
         },
         source: {
           id: '556',
@@ -4457,6 +4478,7 @@ export const relations: Readonly<Record<string, RelationsResponse>> = {
           name: '',
           label: 'Triggering relation',
           text: 'Triggering relation (Handle Claim - Inform Customer)',
+          usedInViews: true,
         },
         source: {
           id: '556',
@@ -4486,6 +4508,7 @@ export const relations: Readonly<Record<string, RelationsResponse>> = {
           name: '',
           label: 'Assignment relation',
           text: 'Assignment relation (Client - Insurant)',
+          usedInViews: true,
         },
         source: {
           id: '1337',
@@ -7755,3 +7778,38 @@ export const searches: Readonly<Record<string, SearchResponse>> = {
 };
 
 export const propertyKeys: PropertyKeysResponse = { keys: [] };
+
+export const treePaths: Readonly<Record<string, TreePathResponse>> = {
+  '521': { id: '521', kind: 'element', path: ['8c90fdfa', 'fa63373b'] },
+  '556': { id: '556', kind: 'element', path: ['8c90fdfa', '2966482c'] },
+  '756': { id: '756', kind: 'relationship', path: ['408ff6d3', '10ad9578', '61671e51'] },
+  '768': { id: '768', kind: 'relationship', path: ['408ff6d3', '10ad9578', '61671e51'] },
+  '1259': { id: '1259', kind: 'relationship', path: ['408ff6d3', '10ad9578', '61671e51'] },
+  '1282': { id: '1282', kind: 'relationship', path: ['408ff6d3', '10ad9578', 'c122a424'] },
+  '1293': { id: '1293', kind: 'relationship', path: ['408ff6d3', '10ad9578', 'c122a424'] },
+  '1295': { id: '1295', kind: 'relationship', path: ['408ff6d3', '10ad9578', 'c122a424'] },
+  '1297': { id: '1297', kind: 'relationship', path: ['408ff6d3', '10ad9578', 'c122a424'] },
+  '1299': { id: '1299', kind: 'relationship', path: ['408ff6d3', '10ad9578', 'c122a424'] },
+  '1323': { id: '1323', kind: 'relationship', path: ['408ff6d3', '10ad9578', 'aedae54a'] },
+  '1325': { id: '1325', kind: 'relationship', path: ['408ff6d3', '10ad9578', 'aedae54a'] },
+  '1333': { id: '1333', kind: 'relationship', path: ['408ff6d3', '10ad9578', 'aedae54a'] },
+  '1337': { id: '1337', kind: 'element', path: ['8c90fdfa', 'fa63373b'] },
+  '1381': { id: '1381', kind: 'relationship', path: ['408ff6d3', '10ad9578', '61671e51'] },
+  '1388': { id: '1388', kind: 'relationship', path: ['408ff6d3', '10ad9578', '61671e51'] },
+  '1750': { id: '1750', kind: 'relationship', path: ['408ff6d3', '10ad9578', '61671e51'] },
+  '1752': { id: '1752', kind: 'relationship', path: ['408ff6d3', '10ad9578', '61671e51'] },
+  '1772': { id: '1772', kind: 'relationship', path: ['408ff6d3', '10ad9578', '61671e51'] },
+  '1774': { id: '1774', kind: 'relationship', path: ['408ff6d3', '10ad9578', '3de37d5c'] },
+  '1784': { id: '1784', kind: 'relationship', path: ['408ff6d3', '10ad9578', '3de37d5c'] },
+  '3722': { id: '3722', kind: 'view', path: ['e64e9b49'] },
+  '3761': { id: '3761', kind: 'view', path: ['e64e9b49'] },
+  '3999': { id: '3999', kind: 'view', path: ['e64e9b49'] },
+  '4025': { id: '4025', kind: 'view', path: ['e64e9b49'] },
+  '4056': { id: '4056', kind: 'view', path: ['e64e9b49'] },
+  '4165': { id: '4165', kind: 'view', path: ['e64e9b49'] },
+  '4224': { id: '4224', kind: 'view', path: ['e64e9b49'] },
+  f19393d1: { id: 'f19393d1', kind: 'relationship', path: ['408ff6d3', '10ad9578', '61671e51'] },
+  '95f13189': { id: '95f13189', kind: 'relationship', path: ['408ff6d3', '10ad9578', '61671e51'] },
+  '7f9b43e9': { id: '7f9b43e9', kind: 'relationship', path: ['408ff6d3', '10ad9578', '61671e51'] },
+  '16871b47': { id: '16871b47', kind: 'relationship', path: ['408ff6d3', '10ad9578', '61671e51'] },
+};

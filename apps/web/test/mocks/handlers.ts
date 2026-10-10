@@ -83,6 +83,15 @@ export const handlers = [
         : HttpResponse.json(view);
     }),
   ),
+  http.get<ModelParams & { objectId: string }>(
+    '*/api/models/:modelId/tree-path/:objectId',
+    ofModel(({ objectId }) => {
+      const path = fixtures.treePaths[objectId];
+      return path === undefined
+        ? notFound('ObjectNotFound', `No folder, concept, or view ${objectId}`)
+        : HttpResponse.json(path);
+    }),
+  ),
   http.get<ModelParams>(
     '*/api/models/:modelId/property-keys',
     ofModel(() => HttpResponse.json(fixtures.propertyKeys)),

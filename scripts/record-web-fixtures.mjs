@@ -87,6 +87,16 @@ for (const id of conceptIds) {
 }
 const views = { 4056: await get(`${model}/views/4056`) };
 const propertyKeys = await get(`${model}/property-keys`);
+// Where the objects that the properties panel links to are in the tree.
+const located = new Set([...conceptIds, '4056']);
+for (const id of conceptIds) {
+  relations[id].items.forEach((item) => located.add(item.relationship.id));
+  conceptViews[id].items.forEach((view) => located.add(view.id));
+}
+const treePaths = {};
+for (const id of located) {
+  treePaths[id] = await get(`${model}/tree-path/${encodeURIComponent(id)}`);
+}
 
 const demoOnly = { items: models.items.filter((item) => item.id === MODEL_ID) };
 const constant = (name, type, value) =>
@@ -99,6 +109,7 @@ const source = [
   '  ConceptDetails,',
   '  ConceptViewsResponse,',
   '  PropertyKeysResponse,',
+  '  TreePathResponse,',
   '  FolderResponse,',
   '  ModelDetails,',
   '  ModelList,',
@@ -120,6 +131,7 @@ const source = [
   '/** Searches by their query string. */',
   constant('searches', 'Readonly<Record<string, SearchResponse>>', searches),
   constant('propertyKeys', 'PropertyKeysResponse', propertyKeys),
+  constant('treePaths', 'Readonly<Record<string, TreePathResponse>>', treePaths),
 ].join('\n');
 
 const file = join(REPO_ROOT, TARGET);

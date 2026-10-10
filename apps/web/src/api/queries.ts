@@ -19,6 +19,15 @@ export const queryKeys = {
   folder: (modelId: string, folderId: string) => ['models', modelId, 'tree', folderId] as const,
   search: (modelId: string, query: string) => ['models', modelId, 'search', query] as const,
   propertyKeys: (modelId: string) => ['models', modelId, 'property-keys'] as const,
+  concept: (modelId: string, conceptId: string) =>
+    ['models', modelId, 'concepts', conceptId] as const,
+  relations: (modelId: string, conceptId: string) =>
+    ['models', modelId, 'concepts', conceptId, 'relations'] as const,
+  conceptViews: (modelId: string, conceptId: string) =>
+    ['models', modelId, 'concepts', conceptId, 'views'] as const,
+  view: (modelId: string, viewId: string) => ['models', modelId, 'views', viewId] as const,
+  treePath: (modelId: string, objectId: string) =>
+    ['models', modelId, 'tree-path', objectId] as const,
 };
 
 export const modelQuery = (modelId: string) =>
@@ -73,6 +82,71 @@ export const propertyKeysQuery = (modelId: string) =>
     queryFn: ({ signal }) =>
       expectData(
         api.GET('/api/models/{modelId}/property-keys', { params: { path: { modelId } }, signal }),
+      ),
+  });
+
+/** A concept with its properties. */
+export const conceptQuery = (modelId: string, conceptId: string) =>
+  queryOptions({
+    queryKey: queryKeys.concept(modelId, conceptId),
+    queryFn: ({ signal }) =>
+      expectData(
+        api.GET('/api/models/{modelId}/concepts/{conceptId}', {
+          params: { path: { modelId, conceptId } },
+          signal,
+        }),
+      ),
+  });
+
+/** "Model Relations" of a concept. */
+export const relationsQuery = (modelId: string, conceptId: string) =>
+  queryOptions({
+    queryKey: queryKeys.relations(modelId, conceptId),
+    queryFn: ({ signal }) =>
+      expectData(
+        api.GET('/api/models/{modelId}/concepts/{conceptId}/relations', {
+          params: { path: { modelId, conceptId } },
+          signal,
+        }),
+      ),
+  });
+
+/** "Used in Views" of a concept. */
+export const conceptViewsQuery = (modelId: string, conceptId: string) =>
+  queryOptions({
+    queryKey: queryKeys.conceptViews(modelId, conceptId),
+    queryFn: ({ signal }) =>
+      expectData(
+        api.GET('/api/models/{modelId}/concepts/{conceptId}/views', {
+          params: { path: { modelId, conceptId } },
+          signal,
+        }),
+      ),
+  });
+
+/** A whole view, ready to render; its own properties too. */
+export const viewQuery = (modelId: string, viewId: string) =>
+  queryOptions({
+    queryKey: queryKeys.view(modelId, viewId),
+    queryFn: ({ signal }) =>
+      expectData(
+        api.GET('/api/models/{modelId}/views/{viewId}', {
+          params: { path: { modelId, viewId } },
+          signal,
+        }),
+      ),
+  });
+
+/** Where a folder, concept, or view is in the model tree. */
+export const treePathQuery = (modelId: string, objectId: string) =>
+  queryOptions({
+    queryKey: queryKeys.treePath(modelId, objectId),
+    queryFn: ({ signal }) =>
+      expectData(
+        api.GET('/api/models/{modelId}/tree-path/{objectId}', {
+          params: { path: { modelId, objectId } },
+          signal,
+        }),
       ),
   });
 
