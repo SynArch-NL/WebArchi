@@ -1,0 +1,118 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  DEFAULT_FONT,
+  drawLabel,
+  fontPixels,
+  layoutLabel,
+  parseFont,
+  svgMarkup,
+  wrapText,
+  type TextMeasure,
+} from '../src/index.ts';
+
+/** One pixel per character and lines of 10 pixels: easy to reason about. */
+const MONO: TextMeasure = {
+  width: (text) => text.length,
+  lineHeight: () => 10,
+  ascent: () => 8,
+};
+
+describe("Archi's fonts", () => {
+  it('reads the SWT font data string', () => {
+    expect(parseFont('1|Arial|8.0|0|WINDOWS|1|0|0|0|0|0|0|0|0|1|0|0|0|0|Arial')).toEqual({
+      family: 'Arial',
+      size: 8,
+      bold: false,
+      italic: false,
+    });
+    expect(parseFont('1|Arial|14.0|3|WINDOWS|1|0')).toMatchObject({
+      size: 14,
+      bold: true,
+      italic: true,
+    });
+  });
+
+  it('falls back to Segoe UI 9 for anything else', () => {
+    expect(parseFont(undefined)).toBe(DEFAULT_FONT);
+    expect(parseFont('')).toBe(DEFAULT_FONT);
+    expect(parseFont('2|Arial|8.0|0')).toBe(DEFAULT_FONT);
+    expect(parseFont('1|Arial|big|0')).toBe(DEFAULT_FONT);
+    expect(fontPixels(DEFAULT_FONT)).toBe(12);
+  });
+});
+
+describe('word wrapping', () => {
+  it('keeps words whole where they fit', () => {
+    expect(wrapText('Customer Data Access', 10, DEFAULT_FONT, MONO)).toEqual([
+      'Customer',
+      'Data',
+      'Access',
+    ]);
+    expect(wrapText('Customer Data Access', 13, DEFAULT_FONT, MONO)).toEqual([
+      'Customer Data',
+      'Access',
+    ]);
+  });
+
+  it('breaks a word wider than the line, and keeps line breaks', () => {
+    expect(wrapText('Abcdefghijkl', 5, DEFAULT_FONT, MONO)).toEqual(['Abcde', 'fghij', 'kl']);
+    expect(wrapText('One\nTwo', 50, DEFAULT_FONT, MONO)).toEqual(['One', 'Two']);
+  });
+});
+
+describe('the place of a label', () => {
+  const bounds = { x: 0, y: 0, width: 40, height: 60 };
+
+  it('aligns lines in the box inside the margins', () => {
+    const top = layoutLabel(
+      'Ab Cd',
+      { bounds, marginWidth: 4, marginHeight: 4, alignment: 2, position: 0 },
+      DEFAULT_FONT,
+      MONO,
+    );
+    expect(top).toEqual([{ text: 'Ab Cd', anchor: 'middle', at: { x: 20, y: 12 } }]);
+    const left = layoutLabel(
+      'Ab',
+      { bounds, marginWidth: 4, marginHeight: 4, alignment: 1, position: 0 },
+      DEFAULT_FONT,
+      MONO,
+    );
+    expect(left[0]).toMatchObject({ anchor: 'start', at: { x: 4 } });
+    const right = layoutLabel(
+      'Ab',
+      { bounds, marginWidth: 4, marginHeight: 4, alignment: 4, position: 0 },
+      DEFAULT_FONT,
+      MONO,
+    );
+    expect(right[0]).toMatchObject({ anchor: 'end', at: { x: 36 } });
+  });
+
+  it('places the lines at the top, the middle, or the bottom', () => {
+    const box = { bounds, marginWidth: 4, marginHeight: 4, alignment: 2 };
+    const text = ['a', 'b', 'c'].map((letter) => letter.repeat(20)).join(' '); // three lines
+    expect(
+      layoutLabel(text, { ...box, position: 0 }, DEFAULT_FONT, MONO).map((l) => l.at.y),
+    ).toEqual([12, 22, 32]);
+    expect(
+      layoutLabel(text, { ...box, position: 1 }, DEFAULT_FONT, MONO).map((l) => l.at.y),
+    ).toEqual([23, 33, 43]);
+    expect(
+      layoutLabel(text, { ...box, position: 2 }, DEFAULT_FONT, MONO).map((l) => l.at.y),
+    ).toEqual([34, 44, 54]);
+    expect(layoutLabel('', { ...box, position: 0 }, DEFAULT_FONT, MONO)).toEqual([]);
+  });
+
+  it('draws the lines as SVG text in the font of the figure', () => {
+    const lines = layoutLabel(
+      'A & B',
+      { bounds, marginWidth: 4, marginHeight: 4, alignment: 2, position: 0 },
+      DEFAULT_FONT,
+      MONO,
+    );
+    expect(svgMarkup(drawLabel(lines, { ...DEFAULT_FONT, bold: true }, '#000000'))).toBe(
+      '<g font-family="Segoe UI" font-size="12" font-weight="bold" fill="#000000">' +
+        '<text x="20" y="12" text-anchor="middle">A &amp; B</text></g>',
+    );
+  });
+});
