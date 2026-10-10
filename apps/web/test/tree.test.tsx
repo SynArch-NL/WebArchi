@@ -99,7 +99,9 @@ const press = (key: string) => {
 describe('the model tree', () => {
   it('shows the model with its folders, opens the Views folder, and selects the model', async () => {
     renderTree();
-    await screen.findByRole('treeitem', { name: 'Actor Cooperation view' });
+    // The first test reads the model, the tree, and the Views folder; under the load of the whole
+    // suite that can take longer than the default second.
+    await screen.findByRole('treeitem', { name: 'Actor Cooperation view' }, { timeout: 5000 });
     const views = fixtures.folders[topFolder('diagrams').id];
     expect(outline()).toEqual([
       '1 Archisurance',

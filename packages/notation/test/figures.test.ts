@@ -112,6 +112,49 @@ describe('the style of a diagram object', () => {
   });
 });
 
+describe('gradients', () => {
+  it('fill from the fill colour to white, past the far side, in four directions', () => {
+    const input = element('BusinessActor', 0);
+    const withGradient = (gradient: number) =>
+      draw({ ...input, style: { ...input.style, gradient } });
+    const top = withGradient(0);
+    // The definition comes first, and the box fills with it.
+    expect(top.shapes[0]?.tag).toBe('defs');
+    const gradient = top.shapes[0]?.children?.[0];
+    expect(gradient?.attributes).toMatchObject({ x1: 0, y1: 0, x2: 0, y2: 1.15 });
+    expect(gradient?.children?.map((stop) => stop.attributes['stop-color'])).toEqual([
+      '#ffffb5',
+      '#ffffff',
+    ]);
+    expect(top.shapes[1]?.attributes.fill).toBe(`url(#${String(gradient?.attributes.id)})`);
+    expect(withGradient(1).shapes[0]?.children?.[0]?.attributes).toMatchObject({ x2: 1.15 });
+    expect(withGradient(2).shapes[0]?.children?.[0]?.attributes).toMatchObject({
+      x1: 1,
+      x2: -0.15,
+    });
+    expect(withGradient(3).shapes[0]?.children?.[0]?.attributes).toMatchObject({
+      y1: 1,
+      y2: -0.15,
+    });
+    // Without a gradient, nothing changes.
+    expect(draw(input).shapes[0]?.tag).toBe('rect');
+    expect(
+      resolveStyle(
+        { eClass: 'DiagramModelArchimateObject', features: [{ name: 'gradient', value: '2' }] },
+        'BusinessActor',
+      ).gradient,
+    ).toBe(2);
+  });
+
+  it('do not fill the parts in other colours', () => {
+    const input = element('Node', 1, bounds(0, 0, 120, 55));
+    const figure = draw({ ...input, style: { ...input.style, gradient: 0 } });
+    // The darker side of the node keeps its colour; its front fills with the gradient.
+    expect(figure.shapes[1]?.attributes.fill).toBe('#b4cfa4');
+    expect(String(figure.shapes[2]?.attributes.fill)).toMatch(/^url\(#webarchi-gradient-0-/);
+  });
+});
+
 describe("Archi's default sizes", () => {
   it('sizes elements, junctions, groups, and notes', () => {
     expect(defaultSize('DiagramModelArchimateObject', 'BusinessActor')).toEqual({

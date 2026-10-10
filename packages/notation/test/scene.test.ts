@@ -446,6 +446,58 @@ function onBorder(
   );
 }
 
+describe('the ghosting of what the viewpoint does not allow', () => {
+  const view = (eClass: string, viewpoint?: string): ViewInput => ({
+    id: 'v',
+    eClass,
+    ...(viewpoint === undefined ? {} : { viewpoint }),
+    children: [
+      element('a', 'actor', at(0, 0, 120, 55), {
+        sourceConnections: [
+          {
+            eClass: 'DiagramModelArchimateConnection',
+            id: 'c',
+            source: 'a',
+            target: 'p',
+            archimateRelationship: 'assigned',
+          },
+        ],
+      }),
+      element('p', 'process', at(300, 0, 120, 55)),
+    ],
+  });
+  const CONCEPTS_WITH_ASSIGNMENT: ReadonlyMap<string, SceneConcept> = new Map([
+    ...CONCEPTS,
+    ['assigned', { type: 'AssignmentRelationship', name: '' }],
+  ]);
+  const build = (input: ViewInput) =>
+    buildScene(input, CONCEPTS_WITH_ASSIGNMENT, APPROXIMATE_MEASURE);
+
+  it('fades the elements and connections the organization viewpoint does not allow', () => {
+    // The organization viewpoint allows actors, not processes.
+    const scene = build(view('ArchimateDiagramModel', 'organization'));
+    const [actor, process] = scene.objects;
+    expect(actor?.style.ghosted).toBe(false);
+    expect(process?.style).toMatchObject({
+      ghosted: true,
+      alpha: 100,
+      lineAlpha: 100,
+      iconColour: '#c0c0c0',
+      fontColour: '#a0a0a0',
+    });
+    // The connection ends on the process, so it fades too.
+    expect(scene.connections[0]?.lineColour).toBe('#a0a0a0');
+  });
+
+  it('fades nothing without a viewpoint, or in a sketch', () => {
+    for (const input of [view('ArchimateDiagramModel'), view('SketchModel', 'organization')]) {
+      const scene = build(input);
+      expect(scene.objects.every((object) => !object.style.ghosted)).toBe(true);
+      expect(scene.connections[0]?.lineColour).not.toBe('#a0a0a0');
+    }
+  });
+});
+
 describe('the three views of the spike, within 1 px of the model', () => {
   const { model } = loadArchimateFile(new Uint8Array(readFileSync(ARCHISURANCE)));
   const index = indexModel(model);

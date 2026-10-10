@@ -26,6 +26,7 @@ import {
   LINE_STYLE_NONE,
   LINE_STYLE_SOLID,
   NO_CORNER,
+  gradientOf,
   ROUNDED_ARC,
   labelBox,
   opacity,
@@ -121,6 +122,8 @@ export function resolveStyle(object: StyledObject, elementClass?: string): Figur
     fontColour: isSet(object.fontColor) ? object.fontColor : '#000000',
     textAlignment: object.textAlignment ?? TEXT_ALIGNMENT_CENTER,
     textPosition: object.textPosition ?? TEXT_POSITION_TOP,
+    gradient: integerFeature(object, 'gradient', -1),
+    ghosted: false,
   };
 }
 
@@ -494,8 +497,26 @@ function placeholderFigure(input: FigureInput): Figure {
   };
 }
 
-/** The figure of a diagram object. `measure` sizes the tab of a group to its name. */
+/**
+ * The figure of a diagram object. `measure` sizes the tab of a group to its name. A figure with
+ * a gradient carries its definition first.
+ */
 export function drawFigure(input: FigureInput, measure: TextMeasure): Figure {
+  const figure = figureOf(input, measure);
+  const gradient = gradientOf(input.style);
+  return gradient === undefined || !figure.shapes.some((shape) => usesGradient(shape, gradient.id))
+    ? figure
+    : { ...figure, shapes: [gradient.definition, ...figure.shapes] };
+}
+
+function usesGradient(shape: SvgElement, id: string): boolean {
+  return (
+    shape.attributes.fill === `url(#${id})` ||
+    (shape.children ?? []).some((child) => usesGradient(child, id))
+  );
+}
+
+function figureOf(input: FigureInput, measure: TextMeasure): Figure {
   const { objectClass, elementClass, figureType } = input;
   if (objectClass === 'DiagramModelGroup') {
     return groupFigure(input, measure);

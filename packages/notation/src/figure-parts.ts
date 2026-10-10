@@ -40,6 +40,10 @@ export interface FigureStyle {
   readonly fontColour: string;
   readonly textAlignment: number;
   readonly textPosition: number;
+  /** The direction of the gradient: -1 none, 0 top, 1 left, 2 right, 3 bottom. */
+  readonly gradient: number;
+  /** Drawn faded, as Archi draws what the viewpoint of its view does not allow. */
+  readonly ghosted: boolean;
 }
 
 /** What a figure is drawn from. */
@@ -82,6 +86,57 @@ export const LINE_STYLE_NONE = 3;
 
 export const NO_CORNER: Corner = { width: 0, height: 0 };
 export const ROUNDED_ARC: Corner = { width: 20, height: 20 };
+
+/**
+ * The style of an object that the viewpoint of its view does not allow, as Archi draws a disabled
+ * figure (`AbstractDiagramModelObjectFigure.getAlpha`, `getLineAlpha`, `getIconColor`, and the
+ * disabled text of draw2d, rebuilt): fill and line at an alpha of at most 100, the icon light grey,
+ * and the text grey.
+ */
+export function ghost(style: FigureStyle): FigureStyle {
+  return {
+    ...style,
+    alpha: Math.min(100, style.alpha),
+    lineAlpha: 100,
+    iconColour: '#c0c0c0',
+    fontColour: '#a0a0a0',
+    ghosted: true,
+  };
+}
+
+/**
+ * The gradient of a fill (`FigureUtils.createGradient`): from the fill colour to white, in the
+ * direction of the style, past the far side by 15% so that it does not reach pure white. It spans
+ * the box of the shape it fills.
+ */
+export function gradientOf(style: FigureStyle): { id: string; definition: SvgElement } | undefined {
+  if (style.gradient < 0 || style.gradient > 3) {
+    return undefined;
+  }
+  const vectors: Readonly<Record<number, readonly [number, number, number, number]>> = {
+    0: [0, 0, 0, 1.15],
+    1: [0, 0, 1.15, 0],
+    2: [1, 0, -0.15, 0],
+    3: [0, 1, 0, -0.15],
+  };
+  const [x1, y1, x2, y2] = vectors[style.gradient] ?? [0, 0, 0, 1.15];
+  const id = `webarchi-gradient-${String(style.gradient)}-${style.fillColour.replace('#', '')}`;
+  return {
+    id,
+    definition: svgElement('defs', {}, [
+      svgElement('linearGradient', { id, x1, y1, x2, y2 }, [
+        svgElement('stop', { offset: 0, 'stop-color': style.fillColour }),
+        svgElement('stop', { offset: 1, 'stop-color': '#ffffff' }),
+      ]),
+    ]),
+  };
+}
+
+/** The fill of the fill colour: the colour itself, or its gradient. */
+function fillPaint(style: FigureStyle, fill: string): string {
+  const gradient = fill === style.fillColour ? gradientOf(style) : undefined;
+  return gradient === undefined ? fill : `url(#${gradient.id})`;
+}
 
 /** The text margin of Archi's text control. */
 export const TEXT_MARGIN = 4;
@@ -154,7 +209,7 @@ export function dash(style: FigureStyle): string | undefined {
 export function paint(style: FigureStyle, fill: string, outline = true): Attributes {
   const stroke = outline && style.lineStyle !== LINE_STYLE_NONE;
   return {
-    fill,
+    fill: fillPaint(style, fill),
     'fill-opacity': fill === 'none' ? undefined : opacity(style.alpha),
     stroke: stroke ? style.lineColour : 'none',
     'stroke-width': stroke ? style.lineWidth : undefined,
@@ -165,7 +220,7 @@ export function paint(style: FigureStyle, fill: string, outline = true): Attribu
 
 /** The paint of a filled part without an outline. */
 export function fillOnly(style: FigureStyle, fill = style.fillColour): Attributes {
-  return { fill, 'fill-opacity': opacity(style.alpha), stroke: 'none' };
+  return { fill: fillPaint(style, fill), 'fill-opacity': opacity(style.alpha), stroke: 'none' };
 }
 
 /** The paint of an outline: solid and always drawn, as the own figures of elements draw it. */

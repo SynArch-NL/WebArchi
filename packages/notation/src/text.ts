@@ -176,7 +176,23 @@ export function layoutLabel(
 }
 
 /** The drawing of the lines of a label, in the font and colour of the figure. */
-export function drawLabel(lines: readonly LabelLine[], font: Font, colour: string): SvgElement {
+export function drawLabel(
+  lines: readonly LabelLine[],
+  font: Font,
+  colour: string,
+  ghosted = false,
+): SvgElement {
+  const text = (dx: number, dy: number, fill?: string): SvgElement[] =>
+    lines.map((line) => ({
+      tag: 'text',
+      attributes: {
+        x: line.at.x + dx,
+        y: line.at.y + dy,
+        'text-anchor': line.anchor,
+        ...(fill === undefined ? {} : { fill }),
+      },
+      text: line.text,
+    }));
   return svgElement(
     'g',
     {
@@ -186,11 +202,8 @@ export function drawLabel(lines: readonly LabelLine[], font: Font, colour: strin
       'font-style': font.italic ? 'italic' : undefined,
       fill: colour,
     },
-    lines.map((line) => ({
-      tag: 'text',
-      attributes: { x: line.at.x, y: line.at.y, 'text-anchor': line.anchor },
-      text: line.text,
-    })),
+    // Disabled text is engraved: a white copy a pixel down and right, under the grey text.
+    ghosted ? [...text(1, 1, '#ffffff'), ...text(0, 0)] : text(0, 0),
   );
 }
 
@@ -218,9 +231,23 @@ export function cssFontFamily(font: Font): string {
   return `${family}, sans-serif`;
 }
 
-/** A measure with a canvas: the browser's own font metrics. */
+/**
+ * The line metrics that Archi gets from Windows where they differ from the browser's: Windows
+ * gives Segoe UI at 9 points, Archi's default font of views, an ascent of 12 and a line of 15
+ * pixels (measured in Archi's images), where the browser rounds its ascent of 12.95 to 13.
+ */
+const ARCHI_LINE_METRICS: ReadonlyMap<
+  string,
+  { readonly ascent: number; readonly height: number }
+> = new Map([['Segoe UI|9', { ascent: 12, height: 15 }]]);
+
+/** A measure with a canvas: the browser's own font metrics, or Archi's where they are known. */
 export function canvasMeasure(context: TextContext): TextMeasure {
   const metrics = (font: Font) => {
+    const archi = ARCHI_LINE_METRICS.get(`${font.family}|${String(font.size)}`);
+    if (archi !== undefined) {
+      return archi;
+    }
     context.font = cssFont(font);
     const sample = context.measureText('Mg');
     const ascent = sample.fontBoundingBoxAscent ?? fontPixels(font) * 0.9;

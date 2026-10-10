@@ -20,6 +20,8 @@
 // changes only its position. Every position is in integers, as in Archi, so that the drawing is
 // the same as drawing at the bounds themselves.
 
+import { getViewpoint, isAllowedConcept, type ConceptType } from '@webarchi/core';
+
 import {
   connectionPoints,
   ellipseAnchor,
@@ -28,6 +30,7 @@ import {
   type Anchor,
 } from './anchors.ts';
 import { defaultLineColour } from './colours.ts';
+import { ghost } from './figure-parts.ts';
 import { connectionStyle, type ConnectionStyle } from './connections.ts';
 import {
   defaultSize,
@@ -77,6 +80,9 @@ export interface ViewConnection {
 
 export interface ViewInput {
   readonly id: string;
+  readonly eClass?: string;
+  /** The viewpoint of an ArchiMate view; what it does not allow is drawn faded. */
+  readonly viewpoint?: string;
   readonly children?: readonly ViewNode[];
 }
 
@@ -177,6 +183,7 @@ function sceneObject(
   parent: SceneObject | undefined,
   concepts: ReadonlyMap<string, SceneConcept>,
   measure: TextMeasure,
+  allowed: (type: string) => boolean,
 ): SceneObject {
   const concept = conceptOf(node.archimateElement, concepts);
   const size = sizeOf(node, concepts);
@@ -185,7 +192,8 @@ function sceneObject(
     y: (node.bounds?.y ?? 0) + (parent?.bounds.y ?? 0),
     ...size,
   };
-  const style = resolveStyle(node, concept?.type);
+  const own = resolveStyle(node, concept?.type);
+  const style = concept === undefined || allowed(concept.type) ? own : ghost(own);
   // The name of an element's object is the name of its element.
   const text =
     node.eClass === 'DiagramModelNote'
@@ -406,6 +414,51 @@ function hiddenConnections(
   return hidden;
 }
 
+/** The grey of a disabled draw2d shape (ColorConstants.buttonDarker), which a faded connection takes. */
+const GHOSTED_LINE = '#a0a0a0';
+
+/**
+ * The ArchiMate connections that the viewpoint does not allow: their relationship type, or an end
+ * that is not allowed, recursively for ends that are connections themselves.
+ */
+function ghostedConnections(
+  objects: readonly SceneObject[],
+  connections: readonly SceneConnection[],
+  allowed: (type: string) => boolean,
+): Set<string> {
+  const objectsById = new Map(objects.map((object) => [object.id, object]));
+  const byId = new Map(connections.map((connection) => [connection.id, connection]));
+  const result = new Map<string, boolean>();
+  const isAllowed = (id: string): boolean => {
+    const object = objectsById.get(id);
+    if (object !== undefined) {
+      return object.elementClass === undefined || allowed(object.elementClass);
+    }
+    const connection = byId.get(id);
+    if (connection?.relationshipClass === undefined) {
+      return true;
+    }
+    const known = result.get(id);
+    if (known !== undefined) {
+      return known;
+    }
+    result.set(id, true);
+    const value =
+      allowed(connection.relationshipClass) &&
+      isAllowed(connection.sourceId) &&
+      isAllowed(connection.targetId);
+    result.set(id, value);
+    return value;
+  };
+  return new Set(
+    connections
+      .filter(
+        (connection) => connection.relationshipClass !== undefined && !isAllowed(connection.id),
+      )
+      .map((connection) => connection.id),
+  );
+}
+
 /** The scene of a view, with the concepts it shows. */
 export function buildScene(
   view: ViewInput,
@@ -421,9 +474,17 @@ export function buildScene(
       collect(connection.sourceConnections, connection.id);
     }
   };
+  // Archi ghosts what the viewpoint of an ArchiMate view does not allow
+  // (VIEWPOINTS_GHOST_DIAGRAM_ELEMENTS, on by default; ViewpointManager.isAllowedDiagramModelComponent).
+  const viewpoint =
+    view.eClass === undefined || view.eClass === 'ArchimateDiagramModel'
+      ? getViewpoint(view.viewpoint)
+      : undefined;
+  const allowed = (type: string) =>
+    viewpoint === undefined || isAllowedConcept(viewpoint, type as ConceptType);
   const visit = (nodes: readonly ViewNode[] | undefined, parent: SceneObject | undefined) => {
     for (const node of nodes ?? []) {
-      const object = sceneObject(node, parent, concepts, measure);
+      const object = sceneObject(node, parent, concepts, measure, allowed);
       objects.push(object);
       const hidesArrows = node.features?.some(
         (feature) => feature.name === 'hideJunctionArrows' && feature.value === 'true',
@@ -440,9 +501,14 @@ export function buildScene(
     sceneConnection(connection, owner, concepts, hideJunctionArrows),
   );
   const hidden = hiddenConnections(objects, unrouted);
+  const ghosted = ghostedConnections(objects, unrouted, allowed);
   const connections = routeConnections(
     objects,
-    unrouted.map((connection) => ({ ...connection, hidden: hidden.has(connection.id) })),
+    unrouted.map((connection) => ({
+      ...connection,
+      hidden: hidden.has(connection.id),
+      ...(ghosted.has(connection.id) ? { lineColour: GHOSTED_LINE } : {}),
+    })),
   );
   return {
     viewId: view.id,

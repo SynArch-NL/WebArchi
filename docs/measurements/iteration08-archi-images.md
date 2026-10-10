@@ -191,3 +191,44 @@ Median 4.42%, largest 59.52%.
 | kitchen-sink | Elements: strategy (`id-view-strategy`) | 0, 0 | 1.48% |
 | kitchen-sink | Elements: technology (`id-view-technology`) | 0, 0 | 3.51% |
 | kitchen-sink | Viewpoint: Application Cooperation (`id-view-viewpoint`) | 0, 0 | 59.52% |
+
+### Workset 7, formatting and ghosting (2026-10-10)
+
+Gradients, the ghosting of what the viewpoint does not allow, and Archi's line metrics of Segoe UI at 9 points (an ascent of 12 and lines of 15 pixels). The viewpoint view went from 59.5% to 13.4%; text moved to Archi's lines in every view, which took most views down by 0.3 to 1 point.
+
+Median 3.84%, largest 21.35%.
+
+| Model | View | Shift | Differing share |
+| --- | --- | --- | ---: |
+| archisurance | Goal and Principle View (`16fe3cf9`) | 0, 0 | 2.58% |
+| archisurance | Archimate View (`3641`) | 0, 0 | 21.35% |
+| archisurance | Organisation Structure View (`3698`) | 0, 0 | 2.10% |
+| archisurance | Business Function View (`3722`) | 0, 0 | 3.43% |
+| archisurance | Business Process View (`3761`) | 0, 0 | 4.97% |
+| archisurance | Information Structure View (`3821`) | 0, 0 | 8.42% |
+| archisurance | Application Behaviour View (`3865`) | 0, 0 | 3.84% |
+| archisurance | Technical Infrastructure View (`3893`) | 0, 0 | 1.93% |
+| archisurance | Application Structure View (`3944`) | 0, 0 | 4.13% |
+| archisurance | Organisation Tree View (`3965`) | 0, 0 | 9.06% |
+| archisurance | Business Product View (`3999`) | 0, 0 | 2.90% |
+| archisurance | Service Realisation View (`4025`) | 0, 0 | 5.07% |
+| archisurance | Layered View (`4056`) | 0, 0 | 2.51% |
+| archisurance | Actor Cooperation view (`4165`) | 0, 0 | 4.80% |
+| archisurance | Business Cooperation View (`4224`) | 0, 0 | 3.97% |
+| archisurance | Application Cooperation View (`4279`) | 0, 0 | 2.57% |
+| archisurance | Implementation and Installation View (`4318`) | 0, 0 | 6.33% |
+| kitchen-sink | Appearance (`id-view-appearance`) | 0, 0 | 20.09% |
+| kitchen-sink | Elements: application (`id-view-application`) | 0, 0 | 2.67% |
+| kitchen-sink | Elements: business (`id-view-business`) | 0, 0 | 2.74% |
+| kitchen-sink | Connection appearance (`id-view-connections`) | 0, 0 | 14.43% |
+| kitchen-sink | Elements: connector (`id-view-connector`) | 0, 0 | 0.28% |
+| kitchen-sink | Elements: implementationMigration (`id-view-implementation-migration`) | 0, 0 | 1.62% |
+| kitchen-sink | Manhattan routing (`id-view-manhattan`) | 0, 0 | 8.12% |
+| kitchen-sink | Elements: motivation (`id-view-motivation`) | 0, 0 | 1.77% |
+| kitchen-sink | Elements: other (`id-view-other`) | 0, 0 | 0.70% |
+| kitchen-sink | Elements: physical (`id-view-physical`) | 0, 0 | 1.44% |
+| kitchen-sink | Relationships (`id-view-relationships`) | -4, 0 | 19.61% |
+| kitchen-sink | Sketch (`id-view-sketch`) | 0, 0 | 12.86% |
+| kitchen-sink | Elements: strategy (`id-view-strategy`) | 0, 0 | 1.30% |
+| kitchen-sink | Elements: technology (`id-view-technology`) | 0, 0 | 3.01% |
+| kitchen-sink | Viewpoint: Application Cooperation (`id-view-viewpoint`) | 0, 0 | 13.43% |

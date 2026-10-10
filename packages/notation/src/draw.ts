@@ -25,7 +25,12 @@ export function drawObject(object: SceneObject): SvgElement[] {
   if (object.label.length === 0 || box === undefined) {
     return shapes;
   }
-  const label = drawLabel(object.label, object.style.font, object.style.fontColour);
+  const label = drawLabel(
+    object.label,
+    object.style.font,
+    object.style.fontColour,
+    object.style.ghosted,
+  );
   return [
     ...shapes,
     svgElement(

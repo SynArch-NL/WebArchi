@@ -25,7 +25,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The figures,
 | 4 | Figure type 0 of every element type: the icons of all 52 element figures and the box of each type | done | `commit-summary-iteration08-figure-type-0.md` |
 | 5 | Figure type 1, part 1: the own shapes of the business, application, technology, and physical elements | done | `commit-summary-iteration08-figure-type-1-core.md` |
 | 6 | Figure type 1, part 2: the own shapes of the strategy, motivation, and implementation and migration elements, location, and grouping | done | `commit-summary-iteration08-figure-type-1-other.md` |
-| 7 | Formatting: gradients, fonts, transparency of fill and line, line width, text position and alignment, icon colour and visibility, derived line colours, and the dimming of what the viewpoint does not allow | open | |
+| 7 | Formatting: gradients, fonts, transparency of fill and line, line width, text position and alignment, icon colour and visibility, derived line colours, and the dimming of what the viewpoint does not allow | done | `commit-summary-iteration08-formatting.md` |
 | 8 | Connections: Archi's curves and line jumps (`RoundedPolylineConnection`), connection labels, the line style and arrows of plain connections, junction arrows, and the checks of association directions and access types | open | |
 | 9 | Manhattan routing, rebuilt from draw2d's behaviour, for views with `connectionRouterType` Manhattan | open | |
 | 10 | Images, view references, and legends: an app-api route for the images of a model, image objects, images in elements and from specializations, the figure of a view reference, and Archi's legend | open | |
@@ -44,7 +44,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The figures,
 
 ## Next step
 
-Workset 7: formatting and the dimming by viewpoint. Read `AbstractDiagramModelObjectFigure` (alpha, gradient, `isEnabled`), `FigureUtils.createGradient`, `AbstractArchimateElementEditPart.refreshFigure` (`VIEWPOINTS_GHOST_DIAGRAM_ELEMENTS`), and `TextPositionDelegate` with draw2d's text layout for the position and line height of text. Compare the Appearance and Viewpoint views of the kitchen sink, and add the measurement.
+Workset 8: connections. Port `RoundedPolylineConnection` (curves and line jumps, on by default), draw connection labels (`AbstractDiagramConnectionFigure`: text position, font, `CONNECTION_LABEL_CLIPPED`), and the line style and arrows of plain connections (the `type` bitmask of `DiagramModelConnection`, `LineConnectionFigure`). Compare the Relationships, Connection appearance, and Appearance views of the kitchen sink, and add the measurement.
 
 ## Decisions taken
 
