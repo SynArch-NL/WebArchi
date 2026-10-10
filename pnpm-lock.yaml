@@ -349,6 +349,25 @@ importers:
         specifier: ^5.0.0
         version: 5.0.3(@types/node@24.19.1)(vite@8.3.2(@types/node@24.19.1)(yaml@2.9.1))
 
+  packages/notation:
+    dependencies:
+      '@webarchi/core':
+        specifier: workspace:*
+        version: link:../core
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.1
+      '@webarchi/archimate-io':
+        specifier: workspace:*
+        version: link:../archimate-io
+      typescript:
+        specifier: ~6.0.2
+        version: 6.0.3
+      vitest:
+        specifier: ^5.0.0
+        version: 5.0.3(@types/node@24.19.1)(vite@8.3.2(@types/node@24.19.1)(yaml@2.9.1))
+
   packages/semantic-install:
     dependencies:
       '@webarchi/archimate-io':

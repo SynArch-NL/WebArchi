@@ -18,8 +18,8 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 
 | # | Workset | Status | Commit summary |
 | --- | --- | --- | --- |
-| 1 | Refine iteration 6 into worksets: the Archi sources of geometry, anchors, and figures, the licence boundary with draw2d, the three views of the spike, and where the prototypes live | in progress | `commit-summary-iteration06-refinement.md` |
-| 2 | `packages/notation`, geometry: absolute bounds and bendpoints with Archi's integer arithmetic (port of `DiagramModelUtils`, its tests translated), and the anchors: `OrthogonalAnchor` and `LineConnectionAnchor` ported, the chopbox anchor rebuilt from its behaviour, and the anchor on a connection | open | |
+| 1 | Refine iteration 6 into worksets: the Archi sources of geometry, anchors, and figures, the licence boundary with draw2d, the three views of the spike, and where the prototypes live | done | `commit-summary-iteration06-refinement.md` |
+| 2 | `packages/notation`, geometry: absolute bounds and bendpoints with Archi's integer arithmetic (port of `DiagramModelUtils`, its tests translated), and the anchors: `OrthogonalAnchor` and `LineConnectionAnchor` ported, the chopbox anchor rebuilt from its behaviour, and the anchor on a connection | done | `commit-summary-iteration06-notation-geometry.md` |
 | 3 | `packages/notation`, figures: rectangle, rounded rectangle, process, service, junction, group, and note as pure functions (bounds and style to drawing primitives) with their SVG form, Archi's default sizes and colours, and the place of the label | open | |
 | 4 | The view scene: from the view of `GET /api/models/:modelId/views/:viewId` to an engine-neutral scene (absolute bounds, z-order, figures, connection routes), checked against the model within 1 px for the three views of the spike | open | |
 | 5 | Prototype A, an own SVG engine: renders the scene, with pan and zoom, and the two interactions on a local copy of the view (moving a nested element with its connections, and drawing a relationship to a relationship within the relationship rules) | open | |
@@ -48,7 +48,7 @@ Archisurance has no junctions, notes, or relationships to relationships. The kit
 
 ## Next step
 
-Workset 2: `packages/notation` with the geometry. Port `DiagramModelUtils.getAbsoluteBounds`, `getAbsoluteBendpointPositions`, and `createBendPointFromAbsolutePosition` with Java's integer arithmetic, and translate `DiagramModelUtilsTests`. Then port `OrthogonalAnchor` and `LineConnectionAnchor`, and rebuild the chopbox anchor from its behaviour, without draw2d code.
+Workset 3: `packages/notation` with the figures. Study the figure delegates of Archi (rectangle, rounded rectangle, process, service), `GroupFigure`, `NoteFigure`, and `JunctionFigure`, with the default sizes and colours of `PreferenceInitializer` and `ColorFactory`. Then write them as pure functions from bounds and style to drawing primitives, with their SVG form and the place of the label.
 
 ## Decisions taken
 
