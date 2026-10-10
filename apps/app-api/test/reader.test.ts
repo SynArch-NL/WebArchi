@@ -13,8 +13,11 @@ import {
   createObject,
   indexModel,
   isSubtypeOf,
+  ancestorFolderExpression,
   labelContext,
   labelExpressionOf,
+  normaliseLineBreaks,
+  renderLabelExpression,
   relationshipTreeText,
   renderLabel,
   supportsLabelExpression,
@@ -153,6 +156,15 @@ function indexOf(model: ArchimateModel) {
 
 type Index = ReturnType<typeof indexOf>;
 
+/** The number of folders above an object. */
+function foldersAbove(index: Index, id: string): number {
+  let count = 0;
+  for (let parent = index.parent.get(id); parent !== undefined; parent = index.parent.get(parent)) {
+    count += 1;
+  }
+  return count;
+}
+
 function kindOf(eClass: string): TreeNode['kind'] {
   if (eClass === 'Folder') {
     return 'folder';
@@ -284,8 +296,11 @@ describe('the read models over Archisurance', () => {
           value: str(property, 'value'),
         })),
       );
-      // ADR-0011: five, plus one per subfolder; Archisurance has no folder of over 100 items.
-      expect(calls, str(folder, 'name')).toBeLessThanOrEqual(5 + list(folder, 'folders').length);
+      // ADR-0011: five, plus one per subfolder, plus two per folder above it for the label
+      // expressions of folders; Archisurance has no folder of over 100 items.
+      expect(calls, str(folder, 'name')).toBeLessThanOrEqual(
+        5 + list(folder, 'folders').length + 2 * foldersAbove(index, str(folder, 'id')),
+      );
     }
   });
 
@@ -407,8 +422,13 @@ describe('the read models over Archisurance', () => {
         };
       });
       expect(new Set(result.items), id).toEqual(new Set(expected));
-      // Three, plus one per nesting level of the components that refer to the concept.
-      expect(calls, id).toBeLessThanOrEqual(3 + index.depth);
+      // Three, plus one per nesting level of the components that refer to the concept, plus two
+      // per level of the folders of its views, for their label expressions.
+      const folderLevels = Math.max(
+        0,
+        ...[...(index.viewsOf.get(id) ?? [])].map((viewId) => foldersAbove(index, viewId)),
+      );
+      expect(calls, id).toBeLessThanOrEqual(3 + index.depth + 2 * folderLevels);
     }
   });
 
@@ -1123,6 +1143,143 @@ describe('the labels of components with a label expression', () => {
     expect(labels['v-connection']).toBe('$source{content}|Role|Connection');
     // An empty expression renders nothing of its own.
     expect(labels).not.toHaveProperty('v-group');
+  });
+});
+
+describe('the label expressions of folders in the model tree', () => {
+  let next = 0;
+  const base = createModel('Tree labels', { newId: () => `id-${String(++next)}` });
+  const feature = (value: string) => [createObject('Feature', { name: 'labelExpression', value })];
+  const property = (key: string, value: string) => createObject('Property', { key, value });
+  const alpha = createObject('BusinessActor', {
+    id: 'alpha',
+    name: 'Alpha',
+    properties: [property('rank', '2')],
+    profiles: ['special'],
+  });
+  const beta = createObject('BusinessRole', {
+    id: 'beta',
+    name: 'Beta',
+    properties: [property('rank', '1')],
+  });
+  const unranked = createObject('BusinessEvent', { id: 'gamma', name: 'Gamma' });
+  const long = createObject('BusinessObject', {
+    id: 'long',
+    name: 'Long',
+    documentation: `first line\nsecond line ${'x'.repeat(300)}`,
+  });
+  const assignment = createObject('AssignmentRelationship', {
+    id: 'assigned',
+    name: 'assigns',
+    source: 'alpha',
+    target: 'beta',
+  });
+  const dmo = createObject('DiagramModelArchimateObject', { id: 'dmo', archimateElement: 'alpha' });
+  const view = createObject('ArchimateDiagramModel', {
+    id: 'view',
+    name: 'Org view',
+    viewpoint: 'organization',
+    children: [dmo],
+  });
+  const inner = createObject('Folder', {
+    id: 'inner',
+    name: 'Inner',
+    properties: [property('k', 'inner value')],
+    elements: [alpha, beta, unranked],
+  });
+  const documents = createObject('Folder', {
+    id: 'documents',
+    name: 'Documents',
+    features: feature('${doc}'),
+    elements: [long],
+  });
+  const model: ArchimateModel = {
+    ...base,
+    profiles: [createObject('Profile', { id: 'special', name: 'Special' })],
+    folders: base.folders.map((folder) =>
+      folder.type === 'business'
+        ? {
+            ...folder,
+            features: feature(
+              '${if:${property:rank}:${property:rank}. ${name} ${specialization} in $mfolder{name} ($parent{property:k}) of $model{name}}',
+            ),
+            folders: [inner, documents],
+          }
+        : folder.type === 'relations'
+          ? { ...folder, features: feature('${name} [${type}]'), elements: [assignment] }
+          : folder.type === 'diagrams'
+            ? {
+                ...folder,
+                features: feature('${viewpoint}: ${name} in $vfolder{name}'),
+                elements: [view],
+              }
+            : folder,
+    ),
+  };
+  const { reader } = readerOver([['m1', model]]);
+  const index = indexModel(model);
+  const context = labelContext(index);
+  /** The oracle: the text that Archi's tree shows for an object. */
+  const rendered = (id: string): string | undefined => {
+    const object = index.byId.get(id);
+    const expression = object === undefined ? undefined : ancestorFolderExpression(object, context);
+    if (object === undefined || expression === undefined) {
+      return undefined;
+    }
+    const text = normaliseLineBreaks(
+      renderLabelExpression(object, expression, context, '', { documentationText: markdownText }),
+    );
+    return text === '' ? undefined : text.slice(0, 256);
+  };
+
+  it('shows the rendered text of what lies below, and orders it by that text', async () => {
+    const { items } = await reader.folder('m1', 'inner');
+    expect(items.map((item) => [item.id, item.text])).toEqual([
+      ['beta', rendered('beta')],
+      ['alpha', rendered('alpha')],
+      // An empty rendered text leaves the label.
+      ['gamma', 'Gamma'],
+    ]);
+    expect(rendered('alpha')).toBe('2. Alpha Special in Inner (inner value) of Tree labels');
+    expect(rendered('beta')).toBe('1. Beta  in Inner (inner value) of Tree labels');
+    expect(items.find((item) => item.id === 'alpha')?.label).toBe('Alpha');
+  });
+
+  it('shows at most 256 characters, with line breaks as spaces', async () => {
+    const { items } = await reader.folder('m1', 'documents');
+    const text = items[0]?.text ?? '';
+    expect(text).toHaveLength(256);
+    expect(text.startsWith('first line second line xxx')).toBe(true);
+    expect(text).toBe(rendered('long'));
+  });
+
+  it('renders relationships and views with the expressions of their folders', async () => {
+    const relations = await reader.folder(
+      'm1',
+      str(
+        model.folders.find((f) => f.type === 'relations'),
+        'id',
+      ),
+    );
+    expect(relations.items.map((item) => item.text)).toEqual(['assigns [Assignment relation]']);
+    const views = await reader.folder(
+      'm1',
+      str(
+        model.folders.find((f) => f.type === 'diagrams'),
+        'id',
+      ),
+    );
+    expect(views.items.map((item) => item.text)).toEqual(['Organization: Org view in Views']);
+  });
+
+  it('shows the rendered text in the search, and in the views that use a concept', async () => {
+    const { matches } = await reader.search('m1', { text: 'a' });
+    for (const match of matches) {
+      expect(match.text, match.id).toBe(rendered(match.id) ?? match.text);
+    }
+    expect(matches.find((match) => match.id === 'alpha')?.text).toBe(rendered('alpha'));
+    const { items } = await reader.conceptViews('m1', 'alpha');
+    expect(items.map((item) => item.label)).toEqual(['Organization: Org view in Views']);
   });
 });
 

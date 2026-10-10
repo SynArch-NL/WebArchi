@@ -34,13 +34,13 @@ Every read route of a model's content is under `/api/models/:modelId`. The IDs o
 | `GET /api/models` | the model library (exists since iteration 4) | 1, plus pages |
 | `GET /api/models/:modelId` | the model: name, purpose, provenance, properties, metadata, and profiles (specializations) | 2, plus pages |
 | `GET /api/models/:modelId/tree` | the top-level folders, in model order | 1, plus one per folder |
-| `GET /api/models/:modelId/tree/:folderId` | one folder and its contents, sorted as Archi's model tree | 5, plus one per subfolder, plus chunks |
+| `GET /api/models/:modelId/tree/:folderId` | one folder and its contents, sorted as Archi's model tree, with the text of a folder's label expression (since iteration 8) | 5, plus one per subfolder, plus two per folder above it, plus chunks; with a label expression, up to 3 more |
 | `GET /api/models/:modelId/concepts/:conceptId` | a concept: name, documentation, properties, specializations, and for a relationship its ends and attributes | 3 |
 | `GET /api/models/:modelId/concepts/:conceptId/relations` | "Model Relations": the relationships with the concept as source or target, and whether a view shows each (since iteration 7) | 4 |
-| `GET /api/models/:modelId/concepts/:conceptId/views` | "Used in Views": the views with a component that references the concept | 3, plus one per nesting level of those components |
+| `GET /api/models/:modelId/concepts/:conceptId/views` | "Used in Views": the views with a component that references the concept, with the text of their folders' label expressions (since iteration 8) | 3, plus one per nesting level of those components, plus two per level of the folders of those views; with a label expression, up to 4 more |
 | `GET /api/models/:modelId/views/:viewId` | the whole content of a view in one response, ready to render, with the concepts it references, the images of their specializations, and the rendered label of every component with a label expression (both since iteration 8) | 4, plus one per further level of contained resources; with label expressions, up to 8 more, plus chunks |
 | `GET /api/models/:modelId/image?path=` | the bytes of one image of the model (ADR-0007), for the figures that show it, with its media type from its bytes; cached by the browser, as the bytes at a path never change (added in iteration 8) | 1; 2 when the image is missing |
-| `GET /api/models/:modelId/search` | the search of the model tree | one per class group, plus pages, plus the profiles, the properties (with property criteria), the ends of relationships outside the result, and the use of the matches in views, in chunks |
+| `GET /api/models/:modelId/search` | the search of the model tree | one per class group, plus pages, plus the profiles, the properties (with property criteria), the ends of relationships outside the result, the use of the matches in views, and the features of the folders (since iteration 8), in chunks; with a folder's label expression, up to 3 more |
 | `GET /api/models/:modelId/tree-path/:objectId` | the folders above a folder, concept, or view, to show it in the model tree (added in iteration 7) | 1, plus one per folder level |
 | `GET /api/models/:modelId/property-keys` | the keys of the user properties, for the search filter (added in iteration 7) | 1, plus pages |
 
@@ -67,6 +67,11 @@ Each route reads what it shows with targeted queries, and runs independent queri
   - the relationships of its concepts and their other ends, with a connection prefix such as `$serving:target`.
 
   Where several relationships of a concept match such a prefix, Archi takes the first in model order; the app-api, which does not know that order, takes the first by ID.
+- **The label expressions of folders** (since iteration 8), as Archi's model tree applies them (`TreeModelViewer.getAncestorFolderRenderText`): a concept or view below a folder with a label expression shows that expression rendered, with its line breaks as spaces and at most 256 characters, unless it renders empty, and the tree orders by it. The search and "Used in Views" show the same text; "Used in Views" also when it is empty and longer, as Archi's table does.
+  - The folder route finds the folder's own expression among its contents, and walks up the folders above it, two searches per level (their triples and their features), until a folder has one.
+  - The search reads the features of all folders, which it reads anyway.
+  - "Used in Views" walks up from the folders of the views.
+  - With an expression, the app-api reads what it names, as for the labels of a view: the properties of the objects and their folders, and the model.
 - **An image:** the triples of its subject, whose IRI holds the model and the path (ADR-0007). They carry its bytes in hexadecimal, or its SVG source.
 - **The search:**
   - The concepts, folders, and views of the model, in one search per class group (`mdl:model` together with `rdf:type` and the classes of the group). The groups are the layers of the elements, each type of relationship, the views, and the folders, so their pages run in parallel.

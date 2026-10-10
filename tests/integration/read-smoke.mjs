@@ -6,12 +6,15 @@
 import { createHash } from 'node:crypto';
 
 import {
+  ancestorFolderExpression,
   indexModel,
   isSubtypeOf,
   labelContext,
   labelExpressionOf,
+  normaliseLineBreaks,
   relationshipTreeText,
   renderLabel,
+  renderLabelExpression,
   sortTreeNodes,
   supportsLabelExpression,
   treeLabel,
@@ -132,7 +135,40 @@ function indexOf(model) {
     visitFolder(folder);
   });
   const profiles = new Map(list(model, 'profiles').map((profile) => [profile.id, profile]));
-  return { byId, parent, position, viewsOf, depthOf, profiles };
+  // The text of concepts and views below a folder with a label expression, line breaks as
+  // spaces (TreeModelViewer.getAncestorFolderRenderText), by ID.
+  const context = labelContext(indexModel(model));
+  const rendered = new Map();
+  for (const object of byId.values()) {
+    const expression =
+      kindOf(object.eClass) === 'folder' ? undefined : ancestorFolderExpression(object, context);
+    if (expression !== undefined) {
+      rendered.set(
+        object.id,
+        normaliseLineBreaks(
+          renderLabelExpression(object, expression, context, '', {
+            documentationText: markdownText,
+          }),
+        ),
+      );
+    }
+  }
+  return { byId, parent, position, viewsOf, depthOf, profiles, rendered };
+}
+
+/** The number of folders above an object. */
+function foldersAbove(id, index) {
+  let count = 0;
+  for (let parent = index.parent.get(id); parent !== undefined; parent = index.parent.get(parent)) {
+    count += 1;
+  }
+  return count;
+}
+
+/** The text that the model tree shows rendered for an object: not empty, at most 256 characters. */
+function treeText(object, index) {
+  const text = index.rendered.get(object.id);
+  return text === undefined || text === '' ? undefined : text.slice(0, 256);
 }
 
 const labelOf = (object) => treeLabel(object?.eClass ?? '', str(object, 'name'));
@@ -148,13 +184,14 @@ function expectedNode(object, index) {
     name: str(object, 'name'),
     label,
     text:
-      kind === 'relationship'
+      treeText(object, index) ??
+      (kind === 'relationship'
         ? relationshipTreeText(
             label,
             labelOf(index.byId.get(str(object, 'source'))),
             labelOf(index.byId.get(str(object, 'target'))),
           )
-        : label,
+        : label),
     ...(kind === 'folder' ? { folderType: str(object, 'type') } : {}),
     ...(primary === undefined
       ? {}
@@ -181,7 +218,7 @@ function expectedContents(folder, index) {
       node: expectedNode(object, index),
       isFolder: object.eClass === 'Folder',
       isUserFolder: object.eClass === 'Folder' && str(object, 'type') === 'user',
-      label: labelOf(object),
+      label: treeText(object, index) ?? labelOf(object),
       position: index.position.get(object.id) ?? 0,
     })),
   ).map((item) => item.node);
@@ -339,7 +376,9 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
           `folder ${folder.name} differs in its documentation or properties`,
         );
         const pages = Math.floor(expected.length / 100);
-        const bound = 5 + list(folder, 'folders').length + 3 * pages;
+        // Plus two per folder above it, for the label expressions of folders.
+        const bound =
+          5 + list(folder, 'folders').length + 3 * pages + 2 * foldersAbove(folder.id, index);
         assert(calls <= bound, `folder ${folder.name} took ${calls} calls, more than ${bound}`);
         maxCalls = Math.max(maxCalls, calls);
       });
@@ -411,6 +450,13 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
           same(actualViews, expectedViews),
           `the views of ${concept.id} differ: ${JSON.stringify(actualViews)}`,
         );
+        for (const item of used.json.items) {
+          const view = index.byId.get(item.id);
+          assert(
+            item.label === (index.rendered.get(item.id) ?? labelOf(view)),
+            `the view ${item.id} that uses ${concept.id} has the label ${item.label}`,
+          );
+        }
         for (const item of relations.json.items) {
           assert(
             item.relationship.usedInViews === index.viewsOf.has(item.relationship.id),
@@ -421,7 +467,15 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
           relations.calls <= 4,
           `the relations of ${concept.id} took ${relations.calls} calls`,
         );
-        assert(used.calls <= 3 + deepest, `the views of ${concept.id} took ${used.calls} calls`);
+        // Plus two per level of the folders of the views, for their label expressions.
+        const folderLevels = Math.max(
+          0,
+          ...[...(index.viewsOf.get(concept.id) ?? [])].map((view) => foldersAbove(view, index)),
+        );
+        assert(
+          used.calls <= 3 + deepest + 2 * folderLevels,
+          `the views of ${concept.id} took ${used.calls} calls`,
+        );
         maxRelations = Math.max(maxRelations, relations.calls);
         maxViews = Math.max(maxViews, used.calls);
       });

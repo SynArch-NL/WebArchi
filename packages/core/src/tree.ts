@@ -13,6 +13,11 @@ import { DEFAULT_NAMES, TOOL_DEFAULT_NAMES } from './generated/metamodel.ts';
 /** Line breaks, as Archi's `normaliseNewLineCharacters` replaces them with one space. */
 const LINE_BREAKS = /(\r\n|\r|\n)+/g;
 
+/** Text with every run of line breaks as one space (`normaliseNewLineCharacters`). */
+export function normaliseLineBreaks(text: string): string {
+  return text.replace(LINE_BREAKS, ' ');
+}
+
 /** Archi's default name of a class: a concept type, a folder, or a kind of view. */
 export function defaultName(className: string): string {
   return (
@@ -28,7 +33,7 @@ export function defaultName(className: string): string {
  */
 export function treeLabel(className: string, name: string | undefined): string {
   const label = name !== undefined && name.length > 0 ? name : defaultName(className);
-  return label.replace(LINE_BREAKS, ' ');
+  return normaliseLineBreaks(label);
 }
 
 /** The text of a relationship in the model tree: "label (source label - target label)". */
