@@ -116,7 +116,12 @@ The rationale is in [technology-choices.md](technology-choices.md). In summary:
 
 - TypeScript (strict, ESM) across the whole stack. Runtime: Node.js 26 LTS, with Node 24 LTS as the fallback until the LTS promotion.
 - Workspaces with pnpm ([ADR-0002](adr/0002-pnpm-workspaces.md)). TypeScript project references for incremental type checks. Node runs the TypeScript sources of the app-api and the packages directly; only the web app is bundled (technology-choices §7).
-- `apps/app-api`: Fastify, schema-first with TypeBox, from which OpenAPI is generated. The HealthyData client is to be generated from the HealthyData OpenAPI together with the contract check (iteration 5). Until then there are two small, hand-written, generic clients: the read client of the app-api (`apps/app-api/src/healthydata/client.ts`) and the client of the semantic installation (`packages/semantic-install/src/healthydata.ts`), which also writes.
+- `apps/app-api`: Fastify, schema-first with TypeBox, from which OpenAPI is generated.
+- `packages/healthydata-client`: the typed HealthyData client, for server-side code only (since iteration 5):
+  - its types are generated from a committed snapshot of HealthyData's OpenAPI (`pnpm generate:healthydata-client`);
+  - the snapshot follows HealthyData `main` (`pnpm healthydata:contract:update`), and the smoke suite fails when it differs;
+  - the snapshot leaves out HealthyData's descriptions, which are in Dutch;
+  - the app-api (`apps/app-api/src/healthydata/client.ts`) and the semantic installation (`packages/semantic-install/src/healthydata.ts`) build their generic clients on it.
 - `apps/web`: React and Vite. The diagram engine is framework-independent; a spike decides which one it will be (§12-C).
 - Testing: Vitest, Playwright, fast-check, and MSW. Quality: ESLint (type-aware), Prettier, dependency-cruiser, and knip.
 
@@ -194,7 +199,7 @@ All tests, fixtures, and scripts live in the repository. Local prerequisites (Do
 | --- | --- | --- |
 | Unit | metamodel, relationship rules, XML↔RDF mapping, view models, command stack; property-based tests (random models, random command sequences with undo) | no Docker |
 | Contract / round-trip | import `.archimate` → RDF → export and compare canonically; fixtures: Archisurance, `compatibility_test1..3`, `testmodel1`, and `model_zipped` from `archi-master/tests` | no Docker for the pure mapping; smoke for the storage round trip |
-| HealthyData contract | regenerate the client types from the OpenAPI of the current HealthyData `main`; validate assets with the same SHACL engine version as HealthyData | CI |
+| HealthyData contract | the snapshot of HealthyData's OpenAPI equals that of the current HealthyData `main` (a smoke step); the client types are current with the snapshot (`pnpm generate:check`); validate assets with the same SHACL engine version as HealthyData | CI |
 | Integration / smoke | installation, Archisurance import, read models, mutations with 400/404/409 paths, concurrency conflict, deletion impact, `POST /validation/dataset` | `webarchi-smoke` |
 | E2E / GUI | Playwright on desktop; views compared visually with reference exports from Archi desktop (golden images) | `webarchi-smoke` |
 | Performance | triples per model, duration of a single mutation at increasing dataset size, view opening time, number of HealthyData calls per read model (through `Server-Timing`) | `webarchi-smoke` |
@@ -292,8 +297,8 @@ Examples of suitable slices: `model-tree`, `properties-panel`, `view-render-read
 ### CI and contracts
 
 - **CI jobs:**
-  - `checks`: checkout with the Archi submodule, install, generator check (`pnpm generate:check`), typecheck, lint, formatting, architecture rules (depcruise), unit tests, and build. Planned addition: the HealthyData contract check (from iteration 5);
-  - `integration-smoke`: check HealthyData out at `main` (secret `HEALTHYDATA_REPO_TOKEN`), start the smoke stack, run the smoke suite, and keep `test-results/` as an artifact;
+  - `checks`: checkout with the Archi submodule, install, generator check (`pnpm generate:check`, which also covers the generated HealthyData client), typecheck, lint, formatting, architecture rules (depcruise), unit tests, and build;
+  - `integration-smoke`: check HealthyData out at `main` (secret `HEALTHYDATA_REPO_TOKEN`), start the smoke stack, run the smoke suite, and keep `test-results/` as an artifact. The smoke suite includes the HealthyData contract check;
   - a scheduled daily run of `integration-smoke` (§10).
 - **OpenAPI:** the app-api publishes an OpenAPI contract. Contract changes are therefore visible in the diff, and the web client and mocks are derived from it.
 

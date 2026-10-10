@@ -1,0 +1,21 @@
+{
+  "name": "@webarchi/healthydata-client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Typed client of the HealthyData API, generated from its OpenAPI contract; for server-side code only.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -b"
+  },
+  "dependencies": {
+    "openapi-fetch": "^0.17.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "~6.0.2",
+    "vitest": "^5.0.0"
+  }
+}

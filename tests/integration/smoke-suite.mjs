@@ -25,6 +25,11 @@ import {
 } from '../../packages/semantic-install/src/index.ts';
 import { waitForMetamodel } from '../../scripts/lib/app-api-readiness.mjs';
 import { REPO_ROOT, checkStack } from '../../scripts/lib/healthydata.mjs';
+import {
+  OPENAPI_SNAPSHOT_PATH,
+  compareSnapshots,
+  renderSnapshot,
+} from '../../scripts/lib/healthydata-openapi.mjs';
 
 const WEB_URL = process.env.WEBARCHI_SMOKE_WEB_URL ?? 'http://localhost:5274';
 const APP_API_URL = process.env.WEBARCHI_SMOKE_APP_API_URL ?? 'http://localhost:3201';
@@ -94,6 +99,25 @@ await step('HealthyData offers SHACL Core 1.0 validation', async () => {
   const { json } = await getJson(`${HEALTHYDATA_URL}/validation/capabilities`);
   assert(json.profile === 'SHACL Core 1.0', `unexpected profile ${JSON.stringify(json.profile)}`);
   return `${json.engine} ${json.engineVersion}, max ${json.limits?.maxDataTriples} triples`;
+});
+
+// The generated HealthyData client is only as good as its snapshot of the contract
+// (scripts/healthydata-contract.mjs); the daily CI run reports a change of HealthyData `main`.
+await step("HealthyData's contract equals the snapshot of the generated client", async () => {
+  const { json } = await getJson(`${HEALTHYDATA_URL}/docs/openapi.json`);
+  const path = join(REPO_ROOT, OPENAPI_SNAPSHOT_PATH);
+  const difference = compareSnapshots(readFileSync(path, 'utf8'), await renderSnapshot(json, path));
+  const changes = [
+    ...difference.added.map((name) => `added ${name}`),
+    ...difference.removed.map((name) => `removed ${name}`),
+    ...difference.changed.map((name) => `changed ${name}`),
+  ];
+  assert(
+    difference.equal,
+    `the contract differs (${changes.join(', ') || 'outside its paths and schemas'}); run ` +
+      'pnpm healthydata:contract:update and pnpm generate:healthydata-client',
+  );
+  return `${Object.keys(json.paths ?? {}).length} paths`;
 });
 
 const AM = 'https://synarch.nl/ns/archimate#';

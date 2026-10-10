@@ -9,12 +9,14 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/core/package.json packages/core/
 COPY packages/archimate-io/package.json packages/archimate-io/
 COPY packages/model-rdf/package.json packages/model-rdf/
+COPY packages/healthydata-client/package.json packages/healthydata-client/
 COPY packages/semantic-install/package.json packages/semantic-install/
 RUN pnpm install --frozen-lockfile --prod --filter @webarchi/semantic-install...
 
 COPY packages/core/src packages/core/src
 COPY packages/archimate-io/src packages/archimate-io/src
 COPY packages/model-rdf/src packages/model-rdf/src
+COPY packages/healthydata-client/src packages/healthydata-client/src
 COPY packages/semantic-install/src packages/semantic-install/src
 COPY packages/semantic-install/assets packages/semantic-install/assets
 

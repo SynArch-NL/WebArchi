@@ -17,7 +17,7 @@ All tests, fixtures, and scripts live in the repository. Local prerequisites (Do
 
 | Layer | Where | Command | Requires |
 | --- | --- | --- | --- |
-| Generated code | `packages/core/src/generated/`, `packages/semantic-install/assets/generated/` | `pnpm generate:check` | the Archi submodule |
+| Generated code | `packages/core/src/generated/`, `packages/semantic-install/assets/generated/`, `packages/healthydata-client/src/generated/` | `pnpm generate:check` | the Archi submodule |
 | Unit | `apps/*/test`, `packages/*/test`, `scripts/**/*.test.mjs` | `pnpm test` | the Archi submodule |
 | Typecheck | all TypeScript workspaces | `pnpm typecheck` | nothing beyond Node |
 | Lint and formatting | whole repository | `pnpm lint`, `pnpm format:check` | nothing beyond Node |
@@ -29,7 +29,7 @@ All tests, fixtures, and scripts live in the repository. Local prerequisites (Do
 
 The architecture rules guard, among others, these boundaries:
 
-- the web app imports nothing from the app-api;
+- the web app imports nothing from the app-api, and not the HealthyData client;
 - the app-api uses no database drivers;
 - browser code uses no Node built-ins;
 - nothing imports from `archi-master/`;
@@ -37,6 +37,14 @@ The architecture rules guard, among others, these boundaries:
 - production code imports no devDependencies.
 
 The generated metamodel in `packages/core/src/generated/` and the generated Turtle in `packages/semantic-install/assets/generated/` are committed. After changing the generator or moving the Archi submodule to another commit, run `pnpm generate:metamodel` and review the diff of the generated module like any other change. Four checks catch generated output that is not current: `pnpm generate:check`, the generator test in `scripts/lib/archi-metamodel.test.mjs`, the `packages/core` tests that compare the tables with the Archi XML files, and the `packages/semantic-install` tests that compare the Turtle with the tables.
+
+The types of the HealthyData client in `packages/healthydata-client/src/generated/` are generated from `packages/healthydata-client/openapi/healthydata.openapi.json`, a committed snapshot of HealthyData's OpenAPI document without its prose (descriptions, summaries, and examples, which are in Dutch). When HealthyData `main` changes its contract, the smoke step "HealthyData contract" fails, also in the daily CI run. Then:
+
+1. update the snapshot from the running smoke stack (`pnpm healthydata:contract:update`, or `pnpm healthydata:contract` to only compare);
+2. regenerate the types (`pnpm generate:healthydata-client`);
+3. adapt the clients to what changed, and review the diff of both files.
+
+Some HealthyData responses have no schema in its OpenAPI (the validation capabilities, the triple transaction, and the dataset audit). Their types are written by hand in `packages/healthydata-client/src/untyped.ts`, and the contract check does not cover them.
 
 The tests of `packages/semantic-install` validate the shapes the way HealthyData does: `shacl-engine` 1.1.2 with `@rdfjs/data-model` and `@rdfjs/dataset`, shapes and data in one graph. A hand-made stored model (`test/model-data.ts`) has every predicate with a shape, and the tests break one thing at a time. Models mapped by `packages/model-rdf` must conform as well: Archisurance, the kitchen sink, two Archi 5.5 fixtures, and generated models (`test/mapped-models.test.ts`). The generator tests in `scripts/lib/rdf-mapping.test.mjs` check that the RDF mapping fails on clashing predicates and on features it cannot store. They also check the assets against HealthyData's storage contract: no language tags, only the supported literal datatypes, and blank nodes only in RDF lists.
 
@@ -180,6 +188,7 @@ PostgreSQL does not follow automatically: a PostgreSQL major upgrade requires an
 | HealthyData runs origin/main | revision label of the running container = `origin/main` |
 | HealthyData is healthy | `GET /health` |
 | SHACL Core 1.0 | `GET /validation/capabilities` reports the profile `SHACL Core 1.0` |
+| HealthyData contract | the OpenAPI document of the running HealthyData, without its prose, equals the snapshot that `packages/healthydata-client` is generated from |
 | semantic assets | the viewpoints, a relationship rule, the `mdl:` vocabulary, and the model shapes are installed |
 | installation profile | the installer's read-only comparison (`readInstallationState`) finds the assets and the demo model of the profile `demo` current |
 | dataset audit | `POST /validation/dataset` is valid, before and after the imports |

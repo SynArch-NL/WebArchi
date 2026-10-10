@@ -1,0 +1,887 @@
+{
+  "components": {
+    "schemas": {
+      "CreateTripleBatchDto": {
+        "properties": {
+          "includeItems": { "default": true, "type": "boolean" },
+          "items": { "items": { "$ref": "#/components/schemas/CreateTripleDto" }, "type": "array" },
+          "mode": {
+            "default": "all-or-nothing",
+            "enum": ["all-or-nothing", "best-effort"],
+            "type": "string"
+          }
+        },
+        "required": ["items"],
+        "type": "object"
+      },
+      "CreateTripleDto": {
+        "properties": {
+          "object": { "$ref": "#/components/schemas/TripleComponentDto" },
+          "predicate": { "$ref": "#/components/schemas/TripleComponentDto" },
+          "subject": { "$ref": "#/components/schemas/TripleComponentDto" }
+        },
+        "required": ["subject", "predicate", "object"],
+        "type": "object"
+      },
+      "ResolvedShapeCollectionResponseDto": {
+        "properties": {
+          "shapeTriples": { "items": { "type": "string" }, "type": "array" },
+          "shapes": {
+            "items": { "$ref": "#/components/schemas/ResolvedShapeSummaryDto" },
+            "type": "array"
+          },
+          "subject": { "$ref": "#/components/schemas/SubjectValidationGraphValueDto" },
+          "triples": {
+            "items": { "$ref": "#/components/schemas/SubjectValidationGraphTripleDto" },
+            "type": "array"
+          }
+        },
+        "required": ["shapes"],
+        "type": "object"
+      },
+      "ResolvedShapePropertyDefinitionDto": {
+        "properties": {
+          "class": { "type": "string" },
+          "datatype": {
+            "enum": [
+              "xsd:string",
+              "xsd:boolean",
+              "xsd:short",
+              "xsd:int",
+              "xsd:long",
+              "xsd:integer",
+              "xsd:decimal",
+              "xsd:double",
+              "xsd:float",
+              "xsd:date",
+              "xsd:time",
+              "xsd:anyURI",
+              "xsd:dateTime",
+              "xsd:hexBinary"
+            ],
+            "type": "string"
+          },
+          "in": {
+            "items": { "$ref": "#/components/schemas/ShapeAllowedValueResponseDto" },
+            "type": "array"
+          },
+          "maxCount": { "type": "number" },
+          "minCount": { "type": "number" },
+          "nodeKind": {
+            "enum": [
+              "sh:IRI",
+              "sh:Literal",
+              "sh:BlankNode",
+              "sh:BlankNodeOrIRI",
+              "sh:BlankNodeOrLiteral",
+              "sh:IRIOrLiteral"
+            ],
+            "type": "string"
+          },
+          "path": { "type": "string" }
+        },
+        "required": ["path"],
+        "type": "object"
+      },
+      "ResolvedShapeSummaryDto": {
+        "properties": {
+          "description": { "type": "string" },
+          "id": { "type": "string" },
+          "properties": {
+            "items": { "$ref": "#/components/schemas/ResolvedShapePropertyDefinitionDto" },
+            "type": "array"
+          },
+          "source": { "type": "string" },
+          "targetClass": { "type": "string" }
+        },
+        "required": ["id", "targetClass", "source", "properties"],
+        "type": "object"
+      },
+      "ShapeAllowedValueDto": {
+        "properties": {
+          "datatype": { "type": "string" },
+          "term": { "type": "string" },
+          "termType": { "enum": ["iri", "literal"], "type": "string" },
+          "type": {
+            "enum": [
+              "boolean",
+              "short",
+              "int",
+              "long",
+              "integer",
+              "decimal",
+              "numeric",
+              "double",
+              "float",
+              "date",
+              "time",
+              "dateTime",
+              "hexBinary",
+              "string",
+              "uri"
+            ],
+            "type": "string"
+          },
+          "value": { "oneOf": [{ "type": "boolean" }, { "type": "number" }, { "type": "string" }] }
+        },
+        "type": "object"
+      },
+      "ShapeAllowedValueResponseDto": {
+        "properties": {
+          "rawValue": {
+            "oneOf": [{ "type": "boolean" }, { "type": "number" }, { "type": "string" }]
+          },
+          "rdfDatatype": { "type": "string" },
+          "rdfTermType": { "enum": ["iri", "literal"], "type": "string" }
+        },
+        "required": ["rdfTermType", "rawValue"],
+        "type": "object"
+      },
+      "ShapeDefinitionDto": {
+        "properties": {
+          "description": { "type": "string" },
+          "id": { "type": "string" },
+          "properties": {
+            "items": { "$ref": "#/components/schemas/ShapePropertyDefinitionDto" },
+            "type": "array"
+          },
+          "source": { "type": "object" },
+          "targetClass": { "type": "string" }
+        },
+        "required": ["id", "targetClass", "properties"],
+        "type": "object"
+      },
+      "ShapePropertyDefinitionDto": {
+        "properties": {
+          "class": { "type": "string" },
+          "datatype": {
+            "enum": [
+              "xsd:string",
+              "xsd:boolean",
+              "xsd:short",
+              "xsd:int",
+              "xsd:long",
+              "xsd:integer",
+              "xsd:decimal",
+              "xsd:double",
+              "xsd:float",
+              "xsd:date",
+              "xsd:time",
+              "xsd:anyURI",
+              "xsd:dateTime",
+              "xsd:hexBinary"
+            ],
+            "type": "string"
+          },
+          "in": {
+            "items": { "$ref": "#/components/schemas/ShapeAllowedValueDto" },
+            "type": "array"
+          },
+          "maxCount": { "minimum": 0, "type": "number" },
+          "minCount": { "minimum": 0, "type": "number" },
+          "nodeKind": {
+            "enum": [
+              "sh:IRI",
+              "sh:Literal",
+              "sh:BlankNode",
+              "sh:BlankNodeOrIRI",
+              "sh:BlankNodeOrLiteral",
+              "sh:IRIOrLiteral"
+            ],
+            "type": "string"
+          },
+          "path": { "type": "string" }
+        },
+        "required": ["path"],
+        "type": "object"
+      },
+      "ShapeValidationResponseDto": {
+        "properties": {
+          "appliedShapeIds": { "items": { "type": "array" }, "type": "array" },
+          "conforms": { "type": "boolean" },
+          "errors": {
+            "items": { "$ref": "#/components/schemas/ValidationErrorDto" },
+            "type": "array"
+          },
+          "valid": { "type": "boolean" },
+          "warnings": {
+            "items": { "$ref": "#/components/schemas/ValidationErrorDto" },
+            "type": "array"
+          }
+        },
+        "required": ["valid", "appliedShapeIds", "errors"],
+        "type": "object"
+      },
+      "SubjectGraphCollectionResponseDto": {
+        "properties": {
+          "items": {
+            "items": { "$ref": "#/components/schemas/SubjectGraphResponseDto" },
+            "type": "array"
+          },
+          "limit": { "type": "number" },
+          "nextCursor": { "type": "string" }
+        },
+        "required": ["items", "limit"],
+        "type": "object"
+      },
+      "SubjectGraphPatternDto": {
+        "properties": {
+          "objects": {
+            "items": { "$ref": "#/components/schemas/TripleComponentDto" },
+            "type": "array"
+          },
+          "predicate": { "allOf": [{ "$ref": "#/components/schemas/TripleComponentDto" }] }
+        },
+        "required": ["predicate", "objects"],
+        "type": "object"
+      },
+      "SubjectGraphResponseDto": {
+        "properties": {
+          "subject": { "$ref": "#/components/schemas/TripleValueResponseDto" },
+          "subjectValueListId": { "type": "string" },
+          "triples": {
+            "items": { "$ref": "#/components/schemas/TripleResponseDto" },
+            "type": "array"
+          }
+        },
+        "required": ["subjectValueListId", "subject", "triples"],
+        "type": "object"
+      },
+      "SubjectGraphSearchDto": {
+        "properties": {
+          "cursor": { "type": "string" },
+          "includeMetadata": { "default": false, "type": "boolean" },
+          "limit": { "default": 50, "maximum": 100, "minimum": 1, "type": "number" },
+          "patterns": {
+            "items": { "$ref": "#/components/schemas/SubjectGraphPatternDto" },
+            "type": "array"
+          }
+        },
+        "required": ["patterns"],
+        "type": "object"
+      },
+      "SubjectValidationGraphTripleDto": {
+        "properties": {
+          "object": { "$ref": "#/components/schemas/SubjectValidationGraphValueDto" },
+          "objectValueListId": { "type": "string" },
+          "predicate": { "$ref": "#/components/schemas/SubjectValidationGraphValueDto" },
+          "predicateValueListId": { "type": "string" },
+          "subject": { "$ref": "#/components/schemas/SubjectValidationGraphValueDto" },
+          "subjectValueListId": { "type": "string" },
+          "tripleId": { "type": "string" }
+        },
+        "required": [
+          "tripleId",
+          "subjectValueListId",
+          "predicateValueListId",
+          "objectValueListId",
+          "subject",
+          "predicate",
+          "object"
+        ],
+        "type": "object"
+      },
+      "SubjectValidationGraphValueDto": {
+        "properties": {
+          "dataType": { "type": "string" },
+          "dataTypeId": { "type": "number" },
+          "rawValue": { "type": "object" },
+          "rdfDatatype": { "type": "string" },
+          "rdfTermType": { "type": "string" },
+          "valueListId": { "type": "string" }
+        },
+        "required": ["valueListId", "dataTypeId", "dataType", "rawValue", "rdfTermType"],
+        "type": "object"
+      },
+      "TripleBatchItemErrorResponseDto": {
+        "properties": { "message": { "type": "string" }, "statusCode": { "type": "number" } },
+        "required": ["statusCode", "message"],
+        "type": "object"
+      },
+      "TripleBatchItemResponseDto": {
+        "properties": {
+          "error": { "$ref": "#/components/schemas/TripleBatchItemErrorResponseDto" },
+          "index": { "type": "number" },
+          "success": { "type": "boolean" },
+          "triple": { "$ref": "#/components/schemas/TripleResponseDto" }
+        },
+        "required": ["index", "success"],
+        "type": "object"
+      },
+      "TripleBatchResponseDto": {
+        "properties": {
+          "failed": { "type": "number" },
+          "items": {
+            "items": { "$ref": "#/components/schemas/TripleBatchItemResponseDto" },
+            "type": "array"
+          },
+          "mode": { "enum": ["all-or-nothing", "best-effort"], "type": "string" },
+          "succeeded": { "type": "number" },
+          "total": { "type": "number" }
+        },
+        "required": ["mode", "total", "succeeded", "failed", "items"],
+        "type": "object"
+      },
+      "TripleCollectionResponseDto": {
+        "properties": {
+          "items": {
+            "items": { "$ref": "#/components/schemas/TripleResponseDto" },
+            "type": "array"
+          },
+          "limit": { "type": "number" },
+          "nextCursor": { "type": "string" },
+          "offset": { "type": "number" }
+        },
+        "required": ["items", "limit", "offset"],
+        "type": "object"
+      },
+      "TripleComponentDto": {
+        "properties": {
+          "datatype": { "type": "string" },
+          "term": { "type": "string" },
+          "termType": { "enum": ["iri", "literal"], "type": "string" },
+          "type": {
+            "enum": [
+              "boolean",
+              "short",
+              "int",
+              "long",
+              "integer",
+              "decimal",
+              "numeric",
+              "double",
+              "float",
+              "date",
+              "time",
+              "dateTime",
+              "hexBinary",
+              "string",
+              "uri"
+            ],
+            "type": "string"
+          },
+          "value": { "oneOf": [{ "type": "boolean" }, { "type": "number" }, { "type": "string" }] }
+        },
+        "type": "object"
+      },
+      "TripleResponseDto": {
+        "properties": {
+          "object": { "$ref": "#/components/schemas/TripleValueResponseDto" },
+          "objectValueListId": { "type": "string" },
+          "predicate": { "$ref": "#/components/schemas/TripleValueResponseDto" },
+          "predicateValueListId": { "type": "string" },
+          "subject": { "$ref": "#/components/schemas/TripleValueResponseDto" },
+          "subjectValueListId": { "type": "string" },
+          "tripleId": { "type": "string" }
+        },
+        "required": [
+          "tripleId",
+          "subjectValueListId",
+          "predicateValueListId",
+          "objectValueListId",
+          "subject",
+          "predicate",
+          "object"
+        ],
+        "type": "object"
+      },
+      "TripleTransactionDto": {
+        "properties": {
+          "deleteTripleIds": { "items": { "type": "string" }, "type": "array" },
+          "dryRun": { "default": false, "type": "boolean" },
+          "expectedStateHash": { "type": "string" },
+          "insert": { "items": { "$ref": "#/components/schemas/CreateTripleDto" }, "type": "array" }
+        },
+        "required": ["deleteTripleIds", "insert"],
+        "type": "object"
+      },
+      "TripleValueResponseDto": {
+        "properties": {
+          "dataType": {
+            "enum": [
+              "dtShort",
+              "dtInt",
+              "dtLong",
+              "dtDecimal",
+              "dtInteger",
+              "dtFloat",
+              "dtDouble",
+              "dtDate",
+              "dtTime",
+              "dtDateTime",
+              "dtString",
+              "dtBoolean",
+              "dtBinary"
+            ],
+            "type": "string"
+          },
+          "dataTypeId": { "type": "number" },
+          "rawValue": {
+            "oneOf": [{ "type": "boolean" }, { "type": "number" }, { "type": "string" }]
+          },
+          "rdfDatatype": { "type": "string" },
+          "rdfTerm": { "type": "string" },
+          "rdfTermType": { "enum": ["iri", "literal"], "type": "string" },
+          "valueListId": { "type": "string" }
+        },
+        "required": ["valueListId", "dataTypeId", "dataType", "rawValue"],
+        "type": "object"
+      },
+      "ValidateSubjectAgainstShapeDto": {
+        "properties": { "shape": { "$ref": "#/components/schemas/ShapeDefinitionDto" } },
+        "required": ["shape"],
+        "type": "object"
+      },
+      "ValidationErrorDto": {
+        "properties": {
+          "actualCount": { "type": "number" },
+          "actualDatatype": { "type": "string" },
+          "actualNodeKind": { "type": "string" },
+          "code": { "type": "object" },
+          "constraintComponent": { "type": "string" },
+          "details": {
+            "items": { "$ref": "#/components/schemas/ValidationErrorDto" },
+            "type": "array"
+          },
+          "expectedClass": { "type": "string" },
+          "expectedDatatype": { "type": "string" },
+          "expectedNodeKind": { "type": "string" },
+          "focusNode": { "type": "string" },
+          "message": { "type": "string" },
+          "path": { "type": "string" },
+          "severity": { "type": "string" },
+          "shapeId": { "type": "string" },
+          "sourceShape": { "type": "string" },
+          "subject": { "type": "string" }
+        },
+        "required": ["code", "shapeId", "subject", "message"],
+        "type": "object"
+      }
+    }
+  },
+  "info": { "contact": {}, "title": "HealthyData OneDB Core API", "version": "0.1.0" },
+  "openapi": "3.0.0",
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "HealthController_getHealth",
+        "parameters": [],
+        "responses": { "200": {} }
+      }
+    },
+    "/triples": {
+      "get": {
+        "operationId": "TriplesController_findTriples",
+        "parameters": [
+          { "in": "query", "name": "tripleId", "required": false, "schema": { "type": "string" } },
+          { "in": "query", "name": "subjectId", "required": false, "schema": { "type": "string" } },
+          {
+            "in": "query",
+            "name": "predicateId",
+            "required": false,
+            "schema": { "type": "string" }
+          },
+          { "in": "query", "name": "objectId", "required": false, "schema": { "type": "string" } },
+          {
+            "in": "query",
+            "name": "subjectType",
+            "required": false,
+            "schema": {
+              "enum": [
+                "boolean",
+                "short",
+                "int",
+                "long",
+                "integer",
+                "decimal",
+                "numeric",
+                "double",
+                "float",
+                "date",
+                "time",
+                "dateTime",
+                "hexBinary",
+                "string",
+                "uri"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "subjectValue",
+            "required": false,
+            "schema": { "type": "string" }
+          },
+          {
+            "in": "query",
+            "name": "predicateType",
+            "required": false,
+            "schema": {
+              "enum": [
+                "boolean",
+                "short",
+                "int",
+                "long",
+                "integer",
+                "decimal",
+                "numeric",
+                "double",
+                "float",
+                "date",
+                "time",
+                "dateTime",
+                "hexBinary",
+                "string",
+                "uri"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "predicateValue",
+            "required": false,
+            "schema": { "type": "string" }
+          },
+          {
+            "in": "query",
+            "name": "objectType",
+            "required": false,
+            "schema": {
+              "enum": [
+                "boolean",
+                "short",
+                "int",
+                "long",
+                "integer",
+                "decimal",
+                "numeric",
+                "double",
+                "float",
+                "date",
+                "time",
+                "dateTime",
+                "hexBinary",
+                "string",
+                "uri"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "objectValue",
+            "required": false,
+            "schema": { "type": "string" }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": { "default": 50, "maximum": 100, "minimum": 1, "type": "number" }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": { "default": 0, "minimum": 0, "type": "number" }
+          },
+          { "in": "query", "name": "cursor", "required": false, "schema": { "type": "string" } },
+          {
+            "in": "query",
+            "name": "includeMetadata",
+            "required": false,
+            "schema": { "default": true, "type": "boolean" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TripleCollectionResponseDto" }
+              }
+            }
+          },
+          "400": {}
+        },
+        "tags": ["triples"]
+      },
+      "post": {
+        "operationId": "TriplesController_createTriple",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/CreateTripleDto" } }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/TripleResponseDto" } }
+            }
+          },
+          "400": {}
+        },
+        "tags": ["triples"]
+      }
+    },
+    "/triples/batch": {
+      "post": {
+        "operationId": "TriplesController_createTripleBatch",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/CreateTripleBatchDto" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TripleBatchResponseDto" }
+              }
+            }
+          },
+          "400": {}
+        },
+        "tags": ["triples"]
+      }
+    },
+    "/triples/subjects/search": {
+      "post": {
+        "operationId": "TriplesController_findSubjectGraphs",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/SubjectGraphSearchDto" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/SubjectGraphCollectionResponseDto" }
+              }
+            }
+          },
+          "400": {}
+        },
+        "tags": ["triples"]
+      }
+    },
+    "/triples/subjects/{subjectValueListId}": {
+      "get": {
+        "operationId": "TriplesController_getTriplesBySubject",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subjectValueListId",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "in": "query",
+            "name": "includeMetadata",
+            "required": false,
+            "schema": { "default": true, "type": "boolean" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TripleCollectionResponseDto" }
+              }
+            }
+          }
+        },
+        "tags": ["triples"]
+      }
+    },
+    "/triples/subjects/{subjectValueListId}/predicates/{predicateValueListId}": {
+      "get": {
+        "operationId": "TriplesController_getTriplesBySubjectAndPredicate",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subjectValueListId",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "in": "path",
+            "name": "predicateValueListId",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "in": "query",
+            "name": "includeMetadata",
+            "required": false,
+            "schema": { "default": true, "type": "boolean" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TripleCollectionResponseDto" }
+              }
+            }
+          }
+        },
+        "tags": ["triples"]
+      }
+    },
+    "/triples/transaction": {
+      "post": {
+        "operationId": "TripleTransactionController_execute",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-triple-mutation-token",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/TripleTransactionDto" }
+            }
+          },
+          "required": true
+        },
+        "responses": { "200": {} },
+        "tags": ["triples"]
+      }
+    },
+    "/triples/{tripleId}": {
+      "get": {
+        "operationId": "TriplesController_getTripleById",
+        "parameters": [
+          { "in": "path", "name": "tripleId", "required": true, "schema": { "type": "string" } }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/TripleResponseDto" } }
+            }
+          },
+          "404": {}
+        },
+        "tags": ["triples"]
+      }
+    },
+    "/validation/capabilities": {
+      "get": {
+        "operationId": "ValidationController_capabilities",
+        "parameters": [],
+        "responses": { "200": {} },
+        "tags": ["validation"]
+      }
+    },
+    "/validation/dataset": {
+      "post": {
+        "operationId": "ValidationController_audit",
+        "parameters": [],
+        "responses": { "200": {} },
+        "tags": ["validation"]
+      }
+    },
+    "/validation/subjects/{subjectValueListId}": {
+      "post": {
+        "operationId": "ValidationController_validateSubjectAgainstShape",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subjectValueListId",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/ValidateSubjectAgainstShapeDto" }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ShapeValidationResponseDto" }
+              }
+            }
+          },
+          "400": {}
+        },
+        "tags": ["validation"]
+      }
+    },
+    "/validation/subjects/{subjectValueListId}/resolved": {
+      "post": {
+        "operationId": "ValidationController_validateSubjectAgainstResolvedShapes",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subjectValueListId",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ShapeValidationResponseDto" }
+              }
+            }
+          }
+        },
+        "tags": ["validation"]
+      }
+    },
+    "/validation/subjects/{subjectValueListId}/shapes": {
+      "get": {
+        "operationId": "ValidationController_getResolvedShapesForSubject",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subjectValueListId",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "in": "query",
+            "name": "includeGraph",
+            "required": false,
+            "schema": { "default": false, "type": "boolean" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/ResolvedShapeCollectionResponseDto" }
+              }
+            }
+          }
+        },
+        "tags": ["validation"]
+      }
+    }
+  },
+  "servers": [],
+  "tags": []
+}

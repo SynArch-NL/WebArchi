@@ -95,12 +95,13 @@ export class FakeHealthyData {
   }
 
   readonly fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
-    const url = new URL(
-      typeof input === 'string' ? input : input instanceof URL ? input : input.url,
-    );
-    const method = init?.method ?? 'GET';
+    // The typed HealthyData API passes a Request; plain calls pass a URL and init.
+    const request = input instanceof Request ? input : new Request(input, init);
+    const url = new URL(request.url);
+    const method = request.method;
     this.requests.push(`${method} ${url.pathname}`);
-    const body: unknown = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+    const text = await request.text();
+    const body: unknown = text === '' ? undefined : JSON.parse(text);
     await Promise.resolve();
 
     if (method === 'GET' && url.pathname === '/validation/capabilities') {
@@ -159,7 +160,7 @@ export class FakeHealthyData {
       });
     }
     if (method === 'POST' && url.pathname === '/triples/transaction') {
-      const headers = new Headers(init?.headers);
+      const headers = request.headers;
       if (
         !this.#options.mutationToken ||
         headers.get('x-triple-mutation-token') !== this.#options.mutationToken

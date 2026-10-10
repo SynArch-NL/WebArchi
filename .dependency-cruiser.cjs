@@ -29,6 +29,13 @@ module.exports = {
       to: { path: '^apps/app-api/' },
     },
     {
+      name: 'web-not-to-healthydata',
+      comment: 'The web talks to the app-api only; HealthyData is reached by server-side code.',
+      severity: 'error',
+      from: { path: '^apps/web/' },
+      to: { path: '^packages/healthydata-client/' },
+    },
+    {
       name: 'app-api-not-to-web',
       severity: 'error',
       from: { path: '^apps/app-api/' },
