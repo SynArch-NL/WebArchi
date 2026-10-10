@@ -21,7 +21,14 @@ import {
   type TreeItem,
 } from './items.ts';
 import styles from './ModelTree.module.css';
-import { archiKeys, archiPointer, TreeRows, useScrollToItem, useSelection } from './TreeRows.tsx';
+import {
+  archiKeys,
+  archiPointer,
+  TreeRows,
+  useOpenItem,
+  useScrollToItem,
+  useSelection,
+} from './TreeRows.tsx';
 
 /** The nodes of the filtered tree, each under the last folder of its path. */
 function filteredTree(model: ModelItem, result: SearchResponse) {
@@ -114,6 +121,7 @@ function FilteredRows({
     selected !== undefined && data.has(selected.id) ? selected.id : MODEL_ITEM,
   );
   const { virtualizer, scrollToItem } = useScrollToItem();
+  const openItem = useOpenItem();
   const tree = useTree<TreeItem>({
     rootItemId: ROOT_ITEM,
     state: { expandedItems, focusedItem },
@@ -126,6 +134,7 @@ function FilteredRows({
       getChildren: (itemId) => children.get(itemId) ?? [],
     },
     scrollToItem,
+    onPrimaryAction: openItem,
     hotkeys: archiKeys,
     features: [syncDataLoaderFeature, hotkeysCoreFeature, archiPointer],
   });

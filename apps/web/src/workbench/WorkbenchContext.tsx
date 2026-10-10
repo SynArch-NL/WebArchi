@@ -1,8 +1,20 @@
 // What the panels of the workbench share: the open model, what is selected in it, the view that is
-// active in the editor area, and the item that the model tree has to show. The panels read the
-// app-api themselves; this context only says which objects they are about.
+// active in the editor area and its diagram, the item that the model tree has to show, opening a
+// view, and whether the tree is linked to the views. The panels read the app-api themselves; this
+// context only says which objects they are about.
 
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+} from 'react';
+
+import { createDiagramHub, type DiagramHub } from './diagrams.ts';
 
 /** An object of the model as the tree shows it: enough to read its details. */
 export interface Selected {
@@ -28,37 +40,87 @@ export interface Revealed {
   readonly serial: number;
 }
 
+/** A view to open in the editor area, and the concept to select in it. */
+export interface OpenView {
+  readonly id: string;
+  readonly label: string;
+  readonly select?: string;
+}
+
 export interface Workbench {
   readonly modelId: string;
   readonly selected: Selected | undefined;
   readonly select: (selected: Selected | undefined) => void;
   readonly activeView: ActiveView | undefined;
-  readonly setActiveView: (view: ActiveView | undefined) => void;
+  readonly setActiveView: Dispatch<SetStateAction<ActiveView | undefined>>;
   readonly revealed: Revealed | undefined;
   readonly reveal: (id: string, path: readonly string[]) => void;
+  /** Opens a view in the editor area, or brings its tab to the front. */
+  readonly openView: (view: OpenView) => void;
+  /** Archi's "Link to Editor" of the model tree: off by default (`LINK_VIEW`). */
+  readonly linked: boolean;
+  readonly setLinked: (linked: boolean) => void;
+  readonly diagrams: DiagramHub;
+}
+
+const LINKED_KEY = 'webarchi.tree.linked';
+
+function savedLinked(): boolean {
+  try {
+    return window.localStorage.getItem(LINKED_KEY) === 'true';
+  } catch {
+    return false;
+  }
 }
 
 const WorkbenchContext = createContext<Workbench | undefined>(undefined);
 
+const NO_EDITOR_AREA = () => undefined;
+
 export function WorkbenchProvider({
   modelId,
   activeView: initialView,
+  openView = NO_EDITOR_AREA,
   children,
 }: {
   modelId: string;
-  /** The active view to start with, for tests until the editor area sets it. */
+  /** The active view to start with, for tests. */
   activeView?: ActiveView;
+  /** How the workbench opens a view; without an editor area, nothing opens. */
+  openView?: (view: OpenView) => void;
   children: ReactNode;
 }) {
   const [selected, select] = useState<Selected | undefined>(undefined);
   const [activeView, setActiveView] = useState<ActiveView | undefined>(initialView);
   const [revealed, setRevealed] = useState<Revealed | undefined>(undefined);
+  const [linked, setLinkedState] = useState(savedLinked);
+  const [diagrams] = useState(createDiagramHub);
   const reveal = useCallback((id: string, path: readonly string[]) => {
     setRevealed((previous) => ({ id, path, serial: (previous?.serial ?? 0) + 1 }));
   }, []);
+  const setLinked = useCallback((next: boolean) => {
+    setLinkedState(next);
+    try {
+      window.localStorage.setItem(LINKED_KEY, String(next));
+    } catch {
+      // Without storage the choice holds for this workbench only.
+    }
+  }, []);
   const value = useMemo(
-    () => ({ modelId, selected, select, activeView, setActiveView, revealed, reveal }),
-    [modelId, selected, activeView, revealed, reveal],
+    () => ({
+      modelId,
+      selected,
+      select,
+      activeView,
+      setActiveView,
+      revealed,
+      reveal,
+      openView,
+      linked,
+      setLinked,
+      diagrams,
+    }),
+    [modelId, selected, activeView, revealed, reveal, openView, linked, setLinked, diagrams],
   );
   return <WorkbenchContext.Provider value={value}>{children}</WorkbenchContext.Provider>;
 }

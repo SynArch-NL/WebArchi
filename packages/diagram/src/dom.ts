@@ -1,7 +1,9 @@
 // The DOM binding of the engine: an SVG element in the page that draws a scene, keeps it up to
 // date with as few DOM changes as possible, pans and zooms with d3-zoom, and turns pointer events
 // into the gestures of `interactions.ts`. Every change stays on the local copy of the scene;
-// `onChange` hands it to the caller.
+// `onChange` hands it to the caller. Read-only, a press selects instead: `onSelect` reports the
+// object or connection under the pointer, and `select` shows a selection with GEF-like handles
+// (rebuilt, no GEF code; archi-analysis §4.13).
 
 import { select } from 'd3-selection';
 import { zoom, zoomIdentity, type D3ZoomEvent } from 'd3-zoom';
@@ -51,24 +53,48 @@ export function createSvgElement(document: Document, element: SvgElement): SVGEl
 
 export type DiagramMode = 'select' | 'connect';
 
+/** What a press selected: an object or a connection of the scene. */
+export interface DiagramTarget {
+  readonly id: string;
+  readonly kind: 'object' | 'connection';
+}
+
 export interface DiagramOptions {
   /** The relationship types allowed between two concepts, for drawing a relationship. */
-  readonly rules: RelationshipRules;
+  readonly rules?: RelationshipRules;
   /** Called with the scene after a gesture changed it. */
   readonly onChange?: (scene: Scene) => void;
   /** The ID of a new connection and its relationship. */
   readonly newId?: () => string;
+  /** No gestures change the scene: a press selects what is under the pointer. */
+  readonly readOnly?: boolean;
+  /** Called on a press in read-only mode, with the target, or nothing on the background. */
+  readonly onSelect?: (target: DiagramTarget | undefined) => void;
+  /** Called whenever the viewport changes: by panning, zooming, or fitting. */
+  readonly onViewport?: (viewport: Viewport) => void;
 }
 
 export interface Diagram {
   readonly svg: SVGSVGElement;
   scene(): Scene;
   viewport(): Viewport;
+  /** The size of the diagram's area on screen, in pixels. */
+  size(): { readonly width: number; readonly height: number };
   update(scene: Scene): void;
   setMode(mode: DiagramMode): void;
+  /** Shows these objects and connections as selected; others are not. */
+  select(ids: readonly string[]): void;
+  /** Scrolls the diagram so that the object or connection is in view, if it is not. */
+  reveal(id: string): void;
   fit(): void;
+  /** Zooms to a scale around the centre of the area, within the engine's limits. */
+  zoomTo(scale: number): void;
+  /** Puts a point of the model in the centre of the area, at the current scale. */
+  panTo(centre: Point): void;
   destroy(): void;
 }
+
+const HANDLE = 6;
 
 /** A layer of keyed nodes: each item has one DOM node, patched or replaced when it changes. */
 function keyedLayer<T extends { readonly id: string }>(
@@ -134,7 +160,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   const objectLayer = document.createElementNS(SVG_NS, 'g');
   const connectionLayer = document.createElementNS(SVG_NS, 'g');
   const feedbackLayer = document.createElementNS(SVG_NS, 'g');
-  root.append(objectLayer, connectionLayer, feedbackLayer);
+  const selectionLayer = document.createElementNS(SVG_NS, 'g');
+  selectionLayer.setAttribute('pointer-events', 'none');
+  root.append(objectLayer, connectionLayer, feedbackLayer, selectionLayer);
   svg.append(root);
   host.append(svg);
 
@@ -144,6 +172,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   let drag: Drag | undefined;
   let connect: Connect | undefined;
   let next = 0;
+  let selected: readonly string[] = [];
+  // Without rules, no relationship can be drawn.
+  const rules: RelationshipRules = options.rules ?? (() => []);
   const newId = options.newId ?? (() => `new-${String(++next)}`);
 
   const placeObject = (node: SVGElement, object: SceneObject) => {
@@ -182,9 +213,68 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     () => false,
   );
 
+  /** The selection: a border with handles at the corners and sides of an object, as GEF draws
+   * it, and a handle at each point of a connection; the handles keep their size when zoomed. */
+  const showSelection = () => {
+    selectionLayer.replaceChildren();
+    const size = HANDLE / viewport.k;
+    const handle = (x: number, y: number) =>
+      createSvgElement(document, {
+        tag: 'rect',
+        attributes: {
+          x: x - size / 2,
+          y: y - size / 2,
+          width: size,
+          height: size,
+          fill: '#000000',
+          stroke: '#ffffff',
+          'stroke-width': 1 / viewport.k,
+        },
+      });
+    for (const id of selected) {
+      const object = scene.objects.find((each) => each.id === id);
+      if (object !== undefined) {
+        const { x, y, width, height } = object.bounds;
+        selectionLayer.appendChild(
+          createSvgElement(document, {
+            tag: 'rect',
+            attributes: {
+              x,
+              y,
+              width,
+              height,
+              fill: 'none',
+              stroke: '#000000',
+              'stroke-width': 1 / viewport.k,
+              'stroke-dasharray': `${String(3 / viewport.k)} ${String(2 / viewport.k)}`,
+            },
+          }),
+        );
+        for (const [hx, hy] of [
+          [x, y],
+          [x + width / 2, y],
+          [x + width, y],
+          [x + width, y + height / 2],
+          [x + width, y + height],
+          [x + width / 2, y + height],
+          [x, y + height],
+          [x, y + height / 2],
+        ] as const) {
+          selectionLayer.appendChild(handle(hx, hy));
+        }
+        continue;
+      }
+      const connection = scene.connections.find((each) => each.id === id && !each.hidden);
+      for (const point of connection?.points ?? []) {
+        selectionLayer.appendChild(handle(point.x, point.y));
+      }
+    }
+  };
+
   const render = () => {
     updateObjects(scene.objects);
     updateConnections(scene.connections);
+    showSelection();
   };
 
   const showFeedback = () => {
@@ -233,6 +323,11 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   // Pan on the background and with the wheel; objects and connections take their own gestures.
   const zoomBehaviour = zoom<SVGSVGElement, unknown>()
     .scaleExtent([MIN_SCALE, MAX_SCALE])
+    // The area is the host's, which the SVG fills.
+    .extent(() => [
+      [0, 0],
+      [host.clientWidth, host.clientHeight],
+    ])
     .filter((event: Event) => {
       if (event.type === 'wheel') {
         return true;
@@ -245,8 +340,13 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       return objectAt(scene, at) === undefined && connectionAt(scene, at) === undefined;
     })
     .on('zoom', (event: D3ZoomEvent<SVGSVGElement, unknown>) => {
+      const scaled = event.transform.k !== viewport.k;
       viewport = { x: event.transform.x, y: event.transform.y, k: event.transform.k };
       root.setAttribute('transform', event.transform.toString());
+      if (scaled) {
+        showSelection();
+      }
+      options.onViewport?.(viewport);
     });
   const selection = select(svg);
   selection.call(zoomBehaviour);
@@ -256,6 +356,19 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       return;
     }
     const at = modelPoint(event);
+    if (options.readOnly === true) {
+      // Connections lie above the objects, so they are hit first.
+      const connection = connectionAt(scene, at);
+      const object = connection === undefined ? objectAt(scene, at) : undefined;
+      options.onSelect?.(
+        connection !== undefined
+          ? { id: connection.id, kind: 'connection' }
+          : object !== undefined
+            ? { id: object.id, kind: 'object' }
+            : undefined,
+      );
+      return;
+    }
     if (mode === 'connect') {
       connect = startConnect(scene, at);
     } else {
@@ -273,12 +386,15 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     }
   };
   const onPointerMove = (event: PointerEvent) => {
+    if (drag === undefined && connect === undefined) {
+      return;
+    }
     const at = modelPoint(event);
     if (drag !== undefined) {
       scene = dragTo(drag, at);
       render();
     } else if (connect !== undefined) {
-      connect = connectTo(connect, scene, at, options.rules);
+      connect = connectTo(connect, scene, at, rules);
       showFeedback();
     }
   };
@@ -315,9 +431,36 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   svg.addEventListener('pointerup', onPointerUp);
   svg.addEventListener('pointercancel', cancelGesture);
 
+  const setViewport = (next: Viewport) => {
+    zoomBehaviour.transform(selection, zoomIdentity.translate(next.x, next.y).scale(next.k));
+  };
   const fit = () => {
-    const fitted = fitViewport(sceneExtent(scene), host.clientWidth, host.clientHeight);
-    zoomBehaviour.transform(selection, zoomIdentity.translate(fitted.x, fitted.y).scale(fitted.k));
+    setViewport(fitViewport(sceneExtent(scene), host.clientWidth, host.clientHeight));
+  };
+  /** The point of the model in the centre of the area. */
+  const centreOfView = (): Point =>
+    toModel(viewport, { x: host.clientWidth / 2, y: host.clientHeight / 2 });
+  const panTo = (centre: Point, k = viewport.k) => {
+    setViewport({
+      x: host.clientWidth / 2 - centre.x * k,
+      y: host.clientHeight / 2 - centre.y * k,
+      k,
+    });
+  };
+  const boundsOf = (id: string) => {
+    const object = scene.objects.find((each) => each.id === id);
+    if (object !== undefined) {
+      return object.bounds;
+    }
+    const points = scene.connections.find((each) => each.id === id)?.points ?? [];
+    if (points.length === 0) {
+      return undefined;
+    }
+    const xs = points.map((point) => point.x);
+    const ys = points.map((point) => point.y);
+    const x = Math.min(...xs);
+    const y = Math.min(...ys);
+    return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
   };
 
   render();
@@ -325,6 +468,33 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     svg,
     scene: () => scene,
     viewport: () => viewport,
+    size: () => ({ width: host.clientWidth, height: host.clientHeight }),
+    select(ids) {
+      selected = [...ids];
+      showSelection();
+    },
+    reveal(id) {
+      const bounds = boundsOf(id);
+      if (bounds === undefined) {
+        return;
+      }
+      const topLeft = toModel(viewport, { x: 0, y: 0 });
+      const bottomRight = toModel(viewport, { x: host.clientWidth, y: host.clientHeight });
+      const inView =
+        bounds.x >= topLeft.x &&
+        bounds.y >= topLeft.y &&
+        bounds.x + bounds.width <= bottomRight.x &&
+        bounds.y + bounds.height <= bottomRight.y;
+      if (!inView) {
+        panTo({ x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 });
+      }
+    },
+    zoomTo(scale) {
+      panTo(centreOfView(), Math.min(MAX_SCALE, Math.max(MIN_SCALE, scale)));
+    },
+    panTo(centre) {
+      panTo(centre);
+    },
     update(nextScene) {
       // A scene from outside wins over a gesture in progress.
       drag = undefined;

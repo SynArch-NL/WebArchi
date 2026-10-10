@@ -290,7 +290,7 @@ function useConceptSheet(conceptId: string): SheetResult {
         analysis: (
           <>
             <ModelRelations relations={relationsData} />
-            <UsedInViews views={viewsData} />
+            <UsedInViews views={viewsData} conceptId={conceptId} />
           </>
         ),
       },

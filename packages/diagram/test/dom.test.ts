@@ -12,7 +12,13 @@ import {
   type ViewNode,
 } from '@webarchi/notation';
 
-import { mountDiagram, type Diagram } from '../src/index.ts';
+import {
+  MAX_SCALE,
+  mountDiagram,
+  type Diagram,
+  type DiagramTarget,
+  type Viewport,
+} from '../src/index.ts';
 
 const at = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
 
@@ -221,5 +227,88 @@ describe('the DOM of the own engine', () => {
     diagram.destroy();
     mounted = undefined;
     expect(host?.children).toHaveLength(0);
+  });
+});
+
+describe('the own engine, read-only', () => {
+  function mountReadOnly(
+    selections: (DiagramTarget | undefined)[] = [],
+    viewports: Viewport[] = [],
+    size = { width: 800, height: 600 },
+  ) {
+    const host = document.createElement('div');
+    Object.defineProperty(host, 'clientWidth', { value: size.width });
+    Object.defineProperty(host, 'clientHeight', { value: size.height });
+    document.body.append(host);
+    const changes: Scene[] = [];
+    mounted = mountDiagram(host, scene, {
+      readOnly: true,
+      onChange: (changed) => changes.push(changed),
+      onSelect: (target) => selections.push(target),
+      onViewport: (viewport) => viewports.push(viewport),
+    });
+    const layers = [...(mounted.svg.firstElementChild?.children ?? [])];
+    return { diagram: mounted, objects: layers[0], selection: layers[3], changes };
+  }
+
+  it('selects on a press: the topmost object, a connection, or nothing on the background', () => {
+    const selections: (DiagramTarget | undefined)[] = [];
+    const { diagram } = mountReadOnly(selections);
+    fire(diagram.svg, 'pointerdown', 60, 60);
+    fire(diagram.svg, 'pointerdown', 200, 150);
+    fire(diagram.svg, 'pointerdown', 560, 200);
+    fire(diagram.svg, 'pointerdown', 700, 500);
+    expect(selections).toEqual([
+      { id: 'r', kind: 'object' },
+      { id: 'a', kind: 'object' },
+      { id: 'c2', kind: 'connection' },
+      undefined,
+    ]);
+  });
+
+  it('moves nothing and adds nothing', () => {
+    const { diagram, objects, changes } = mountReadOnly();
+    fire(diagram.svg, 'pointerdown', 200, 150);
+    fire(diagram.svg, 'pointermove', 260, 190);
+    fire(diagram.svg, 'pointerup', 260, 190);
+    diagram.setMode('connect');
+    fire(diagram.svg, 'pointerdown', 200, 150);
+    fire(diagram.svg, 'pointermove', 560, 60);
+    fire(diagram.svg, 'pointerup', 560, 60);
+    expect(objects?.children[0]?.getAttribute('transform')).toBe('translate(0 0)');
+    expect(diagram.scene()).toBe(scene);
+    expect(changes).toHaveLength(0);
+  });
+
+  it('shows a selection: a border and eight handles per object, a handle per connection point', () => {
+    const { diagram, selection } = mountReadOnly();
+    diagram.select(['r2', 'c2']);
+    const c2 = scene.connections.find((connection) => connection.id === 'c2');
+    expect(selection?.children).toHaveLength(1 + 8 + (c2?.points.length ?? 0));
+    expect(selection?.children[0]?.getAttribute('x')).toBe('500');
+    diagram.select([]);
+    expect(selection?.children).toHaveLength(0);
+  });
+
+  it('zooms within its limits, pans to a point, and reports the viewport', () => {
+    const viewports: Viewport[] = [];
+    const { diagram } = mountReadOnly([], viewports);
+    diagram.zoomTo(2);
+    expect(diagram.viewport().k).toBe(2);
+    diagram.zoomTo(100);
+    expect(diagram.viewport().k).toBe(MAX_SCALE);
+    diagram.zoomTo(1);
+    diagram.panTo({ x: 560, y: 327 });
+    expect(diagram.viewport()).toEqual({ x: 400 - 560, y: 300 - 327, k: 1 });
+    expect(viewports.at(-1)).toEqual(diagram.viewport());
+    expect(viewports.length).toBeGreaterThanOrEqual(4);
+  });
+
+  it('reveals an object out of view, and leaves the view alone when it is in view', () => {
+    const { diagram } = mountReadOnly([], [], { width: 400, height: 300 });
+    diagram.reveal('r');
+    expect(diagram.viewport()).toEqual({ x: 0, y: 0, k: 1 });
+    diagram.reveal('s');
+    expect(diagram.viewport()).toEqual({ x: 200 - 560, y: 150 - 327.5, k: 1 });
   });
 });

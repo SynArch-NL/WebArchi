@@ -1,5 +1,5 @@
-// The panels of the workbench. The properties, outline, hints, and views follow in worksets 6 to
-// 9 of iteration 7; until then each panel says so.
+// The panels of the workbench, and the editor tab of a view. The hints follow in workset 9 of
+// iteration 7; until then the panel says so.
 
 import type { IDockviewPanelProps } from 'dockview-react';
 import type { FunctionComponent } from 'react';
@@ -7,6 +7,8 @@ import { useTranslation } from 'react-i18next';
 
 import { PropertiesPanel } from './properties/PropertiesPanel.tsx';
 import { TreePanel } from './tree/TreePanel.tsx';
+import { OutlinePanel } from './views/OutlinePanel.tsx';
+import { ViewPanel } from './views/ViewEditor.tsx';
 import styles from './Workbench.module.css';
 
 function Placeholder({ text }: { text: string }) {
@@ -28,11 +30,6 @@ function WelcomePanel() {
   );
 }
 
-function OutlinePanel() {
-  const { t } = useTranslation();
-  return <Placeholder text={t('workbench.outlineEmpty')} />;
-}
-
 function HintsPanel() {
   const { t } = useTranslation();
   return <Placeholder text={t('workbench.nothingSelected')} />;
@@ -44,4 +41,5 @@ export const PANELS: Record<string, FunctionComponent<IDockviewPanelProps>> = {
   properties: PropertiesPanel,
   outline: OutlinePanel,
   hints: HintsPanel,
+  view: ViewPanel,
 };

@@ -10,6 +10,13 @@ import type { DockviewApi } from 'dockview-react';
 export const PANEL_IDS = ['welcome', 'tree', 'outline', 'properties', 'hints'] as const;
 export type PanelId = (typeof PANEL_IDS)[number];
 
+export function isPanelId(id: string): id is PanelId {
+  return (PANEL_IDS as readonly string[]).includes(id);
+}
+
+/** The ID of a view's editor tab. */
+export const viewPanelId = (viewId: string) => `view:${viewId}`;
+
 const STORAGE_KEY = 'webarchi.workbench.layout.v1';
 
 export function defaultLayout(api: DockviewApi, title: (id: PanelId) => string): void {

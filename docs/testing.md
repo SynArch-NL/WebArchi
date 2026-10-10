@@ -208,7 +208,6 @@ PostgreSQL does not follow automatically: a PostgreSQL major upgrade requires an
 | read smoke | `tests/integration/read-smoke.mjs`, on the demo model and on the imported kitchen sink, each against the in-memory model of its file (ADR-0011):<br>- the tree and every folder: its nodes, their order, labels, relationship texts, `usedInViews`, `hasChildren`, and specializations;<br>- every concept, with its relations, whether a view shows each relation, and the views that use it;<br>- the tree path of every folder, concept, and view;<br>- every view: its components, bounds, connections, and bendpoints, and the concepts it shows;<br>- a search on names, with the folder path of every match, and the matches and folders in the order of the model tree;<br>- a regular expression, with every folder;<br>- the property keys, against every property in the file.<br>The HealthyData calls in `Server-Timing` stay within the bounds of ADR-0011, and every read within 10 seconds. |
 | reading writes nothing | a dataset fingerprint before and after the read smoke: the number of triples, the highest triple ID, and a SHA-256 of all triple IDs, paged through `GET /triples` |
 | web | the application shell is served |
-| web spike page | the spike page of the diagram engines and its script are served |
 | web icons | Archi's icons of the model tree are served as PNG, with their @2x images |
 | proxy | `GET /api/health` through the web container reaches the app-api |
 | proxy body limit | an import body of 2 MiB through the web container reaches the app-api, which refuses it with `400` `InvalidFile` (nginx allows up to 32 MiB and 180 s for `/api/`, above the app-api's import limit and write timeout) |
@@ -247,21 +246,9 @@ The results are written to `test-results/measurements/reads.json`. The report of
 
 ## Diagram engine measurements
 
-`tests/integration/measure-engines.mjs` (`pnpm measure:engines`) measures the own diagram engine of ADR-0012, as it measured both prototypes of the spike in iteration 6. The spike page measures them itself (`/spike.html?measure=1`). The script opens that page on the smoke stack in headless Chromium, where animation frames run, and collects the results. It reads only, so a running smoke stack with the demo model suffices:
+The diagram engines of iteration 6 (ADR-0012) were measured on the spike page of the web app, with `pnpm measure:engines`. The page and the script left in iteration 7, when the workbench began to show views; their report stays in [measurements/iteration06-engines.md](measurements/iteration06-engines.md). Iteration 8 measures opening views in the workbench, for its budget of a view with 500 objects.
 
-```bash
-pnpm stack:test:up && pnpm measure:engines
-```
-
-- **Per view of the spike:**
-  - the time to read the view and to build its scene;
-  - per engine, the time until its DOM is complete;
-  - the fidelity: the largest deviation of the drawn positions and routes from the scene, and what is missing.
-- **A synthetic view of 500 objects:**
-  - the first render;
-  - dragging a group with 24 nested elements, and a nested element, in 60 steps each. Per step it records the time until the next frame, and the JavaScript work: the event handling plus the frame callbacks before the measurement's own.
-
-Chromium is no dependency of the repository. The script takes it from `WEBARCHI_CHROMIUM`, or else from Playwright's browser cache. The results are written to `test-results/measurements/engines.json`. The report of iteration 6 is [measurements/iteration06-engines.md](measurements/iteration06-engines.md).
+## Component tests of the web app
 
 The component tests of the web app (`apps/web/test/*.test.tsx`) render screens with React Testing Library in happy-dom (`// @vitest-environment happy-dom`). `test/render.tsx` gives each screen i18n and a fresh TanStack Query client. MSW (`msw/node`) answers the app-api with the handlers of `test/mocks/handlers.ts`, and any request without a handler fails the test (`onUnhandledFrame: 'error'`). The handlers answer from `test/fixtures/archisurance.ts`: real answers of the app-api for the demo model, recorded by `node scripts/record-web-fixtures.mjs` from the smoke stack (3201) and typed by `@webarchi/app-api-client`, so that a contract change the fixtures no longer fit fails the typecheck. The fixtures are frozen: record them again only deliberately, after a contract change, and review the diff. A test that needs another answer (an empty list, an error, an import) overrides one handler with `server.use`. After each test, the reads still under way are cancelled, so that none reaches the network once the server has closed. A test that renders the model tree stubs `offsetHeight`, because happy-dom lays nothing out and the tree is virtualised. The sanitising of Markdown is tested in jsdom (`// @vitest-environment jsdom`), because DOMPurify sanitises wrongly in happy-dom.
 

@@ -30,7 +30,10 @@ export function toggle(item: ItemInstance<TreeItem>): void {
   }
 }
 
-/** Archi's mouse: a click selects without opening, a double click opens or closes a folder. */
+/**
+ * Archi's mouse: a click selects without opening; a double click opens or closes a folder, and
+ * opens anything else (`handleOpenAction` of TreeModelView: a view opens in the editor area).
+ */
 export const archiPointer: FeatureImplementation<TreeItem> = {
   key: 'archi-pointer',
   itemInstance: {
@@ -43,13 +46,15 @@ export const archiPointer: FeatureImplementation<TreeItem> = {
       onDoubleClick: () => {
         if (item.isFolder()) {
           toggle(item);
+        } else {
+          item.primaryAction();
         }
       },
     }),
   },
 };
 
-/** Enter opens or closes a folder, as a double click does. */
+/** Enter does what a double click does. */
 export const archiKeys: CustomHotkeysConfig<TreeItem> = {
   customOpenOrClose: {
     hotkey: 'Enter',
@@ -58,10 +63,23 @@ export const archiKeys: CustomHotkeysConfig<TreeItem> = {
       const item = tree.getFocusedItem();
       if (item.isFolder()) {
         toggle(item);
+      } else {
+        item.primaryAction();
       }
     },
   },
 };
+
+/** The primary action of an item: a view opens in the editor area. */
+export function useOpenItem(): (item: ItemInstance<TreeItem>) => void {
+  const { openView } = useWorkbench();
+  return (item) => {
+    const data = item.getItemData();
+    if (data.kind === 'view') {
+      openView({ id: data.id, label: data.label });
+    }
+  };
+}
 
 export type RowVirtualizer = Virtualizer<HTMLDivElement, Element>;
 

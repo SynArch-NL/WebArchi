@@ -19,7 +19,7 @@ export const TEXT_DELAY_MS = 600;
 
 export function TreePanel() {
   const { t } = useTranslation();
-  const { reveal } = useWorkbench();
+  const { reveal, linked, setLinked } = useWorkbench();
   const [searching, setSearching] = useState(false);
   const [filter, setFilter] = useState<TreeFilter>(NO_FILTER);
   const [text, setText] = useState('');
@@ -54,6 +54,18 @@ export function TreePanel() {
   return (
     <div className={styles.panel}>
       <div className={styles.toolbar} role="toolbar" aria-label={t('workbench.panels.tree')}>
+        <button
+          type="button"
+          className={styles.tool}
+          aria-pressed={linked}
+          title={t('workbench.tree.link')}
+          onClick={() => {
+            setLinked(!linked);
+          }}
+        >
+          <LinkIcon />
+          <span className={styles.hidden}>{t('workbench.tree.link')}</span>
+        </button>
         <button
           type="button"
           className={styles.tool}
@@ -96,6 +108,20 @@ export function TreePanel() {
         ) : null}
       </div>
     </div>
+  );
+}
+
+function LinkIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      <path
+        d="M6.5 9.5l3-3M7 4.5l1.2-1.2a2.5 2.5 0 013.5 3.5L10.5 8M9 11.5l-1.2 1.2a2.5 2.5 0 01-3.5-3.5L5.5 8"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+      />
+    </svg>
   );
 }
 

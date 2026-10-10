@@ -158,18 +158,28 @@ function AnalysisList({
   label,
   items,
   icon,
+  hint,
+  onOpen,
 }: {
   label: string;
   items: readonly AnalysisItem[];
   icon?: string;
+  /** The tooltip of an item: what a double click does. */
+  hint?: string;
+  /** What a double click does; without it, the item shows in the model tree. */
+  onOpen?: (item: AnalysisItem) => void;
 }) {
   const { t } = useTranslation();
   const revealInTree = useRevealInTree();
   const [chosen, setChosen] = useState<string | undefined>(undefined);
   const [failed, setFailed] = useState<string | undefined>(undefined);
-  const open = (id: string) => {
+  const open = (item: AnalysisItem) => {
     setFailed(undefined);
-    revealInTree(id).catch((error: unknown) => {
+    if (onOpen !== undefined) {
+      onOpen(item);
+      return;
+    }
+    revealInTree(item.id).catch((error: unknown) => {
       setFailed(error instanceof Error ? error.message : String(error));
     });
   };
@@ -182,17 +192,17 @@ function AnalysisList({
               type="button"
               className={styles.item}
               aria-current={chosen === item.id || undefined}
-              title={t('properties.showInTree')}
+              title={hint ?? t('properties.showInTree')}
               onClick={() => {
                 setChosen(item.id);
               }}
               onDoubleClick={() => {
-                open(item.id);
+                open(item);
               }}
               onKeyDown={(event) => {
                 if (event.key === 'Enter') {
                   event.preventDefault();
-                  open(item.id);
+                  open(item);
                 }
               }}
             >
@@ -227,14 +237,28 @@ export function ModelRelations({ relations }: { relations: RelationsResponse }) 
   );
 }
 
-/** "Used in Views": the views that show the concept, all with Archi's view icon. */
-export function UsedInViews({ views }: { views: ConceptViewsResponse }) {
+/**
+ * "Used in Views": the views that show the concept, all with Archi's view icon. A double click
+ * opens the view with the concept selected in it.
+ */
+export function UsedInViews({
+  views,
+  conceptId,
+}: {
+  views: ConceptViewsResponse;
+  conceptId: string;
+}) {
   const { t } = useTranslation();
+  const { openView } = useWorkbench();
   return (
     <AnalysisList
       label={t('properties.usedInViews')}
       icon="ArchimateDiagramModel"
+      hint={t('properties.openView')}
       items={views.items.map((view) => ({ id: view.id, type: view.type, text: view.label }))}
+      onOpen={(item) => {
+        openView({ id: item.id, label: item.text, select: conceptId });
+      }}
     />
   );
 }

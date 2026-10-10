@@ -29,7 +29,14 @@ import {
   ROOT_ITEM,
   type TreeItem,
 } from './items.ts';
-import { archiKeys, archiPointer, TreeRows, useScrollToItem, useSelection } from './TreeRows.tsx';
+import {
+  archiKeys,
+  archiPointer,
+  TreeRows,
+  useOpenItem,
+  useScrollToItem,
+  useSelection,
+} from './TreeRows.tsx';
 
 export function ModelTree() {
   const { modelId, revealed } = useWorkbench();
@@ -38,6 +45,7 @@ export function ModelTree() {
   const [focusedItem, setFocusedItem] = useState<string | null>(MODEL_ITEM);
   const [failed, setFailed] = useState<Readonly<Record<string, string>>>({});
   const { virtualizer, scrollToItem } = useScrollToItem();
+  const openItem = useOpenItem();
   const viewsFolderOpened = useRef(false);
   const read = useRef(new Map<string, TreeItem>());
   const wasExpanded = useRef<readonly string[]>(expandedItems);
@@ -93,6 +101,7 @@ export function ModelTree() {
       getChildrenWithData: children,
     },
     scrollToItem,
+    onPrimaryAction: openItem,
     hotkeys: archiKeys,
     features: [asyncDataLoaderFeature, hotkeysCoreFeature, archiPointer],
   });

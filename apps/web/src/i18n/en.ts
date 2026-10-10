@@ -50,6 +50,7 @@ export const en = {
       label: 'Model tree',
       loading: 'Reading…',
       failed: 'could not be read: {{message}}',
+      link: 'Link to Editor',
     },
     search: {
       toggle: 'Search',
@@ -84,6 +85,16 @@ export const en = {
       limited: 'The first {{shown}} of {{total}} matches are shown.',
     },
   },
+  views: {
+    toolbar: 'View',
+    zoomIn: 'Zoom In',
+    zoomOut: 'Zoom Out',
+    actualSize: 'Normal (100%)',
+    fit: 'Fit',
+    loading: 'Reading the view…',
+    failed: 'The view could not be read: {{message}}',
+    outline: 'Outline of the active view',
+  },
   properties: {
     tabs: { main: 'Main', properties: 'Properties', analysis: 'Analysis' },
     nameField: 'Name:',
@@ -104,6 +115,7 @@ export const en = {
     modelRelations: 'Model Relations:',
     usedInViews: 'Used in Views:',
     showInTree: 'Double-click to show it in the model tree',
+    openView: 'Double-click to open the view',
     preview: 'Preview',
     text: 'Text',
     showPreview: 'Show the documentation as Markdown',
