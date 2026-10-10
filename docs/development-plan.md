@@ -284,7 +284,7 @@ At the start of an iteration, the contents are refined into worksets and recorde
       - install variants per stack;
       - in HealthyData, one validation per commit (#22) and incremental validation with its triple limit (#23, #24).
 
-      Since then, a small change takes below 0.1 s per step at every dataset size.
+      Since then, a small change takes below 0.1 s per step at every dataset size. The user raised the capacity budget to 200,000 triples on 2026-10-09 (ADR-0010).
 
 #### Iteration 5: Read models and model library
 
@@ -311,6 +311,40 @@ At the start of an iteration, the contents are refined into worksets and recorde
   - A database fingerprint before and after the read smoke proves that reading writes nothing.
 - **Depends on:** 4.
 - **Size:** M.
+- **Refinement (2026-10-10):** nine worksets in `docs/todo.md`. Findings from HealthyData `main` (`a896b3c`), the RDF mapping of ADR-0007, and the Archi sources:
+  - **Routes under the model.** Archi IDs are unique only within a model, and the smoke stack already holds Archisurance twice (the demo model and an import). A concept or view is therefore addressed as `/api/models/:modelId/concepts/:conceptId` and `/api/models/:modelId/views/:viewId`, not `/api/concepts/:id` and `/api/views/:id` as in the table above. ADR-0011 fixes the routes.
+  - **Targeted queries.** The mapping lets each read model query what it shows, with `POST /triples/subjects/search` and a set of objects per pattern:
+    - `mdl:container` gives the contents of a folder, and a view's content level by level;
+    - `am:source` and `am:target` give the relations;
+    - `mdl:archimateElement` and `mdl:archimateRelationship` give "used in views";
+    - `mdl:archiId` together with `mdl:model` gives a set of resources by ID. A literal object needs an explicit `xsd:string` datatype, because HealthyData reads `"2"` as an integer.
+  - **Cost of the queries**, measured on the smoke stack with the demo model:
+    - 7–60 ms per call;
+    - all contents of the 26 folders: 4 calls, 0.12 s;
+    - a view's content: 3 calls, 25 ms;
+    - the relations of a concept: 2 calls, about 20 ms;
+    - the whole model, as the export reads it: 9 calls, 0.17 s.
+  - **What HealthyData lacks:** a read of a set of subjects, text search, and a count. A set of subjects is read through `mdl:archiId`. The search reads the names of the model's resources and filters in the app-api. Whether a subfolder has contents takes one call of one result per subfolder.
+  - **The HealthyData client:** HealthyData publishes OpenAPI 3.0 at `/docs/openapi.json`, with Dutch descriptions. The generated types leave the descriptions out, because repository content is in English.
+  - **Archi's behaviour** (strategy rebuild, `archi-analysis.md` §10):
+    - **The model tree** (`TreeModelViewer`):
+      - folders before other items;
+      - top-level folders in model order;
+      - user folders and other items by label, with a collator (alphanumeric sorting is off by default);
+      - the label is the name, or the default name of the class;
+      - a relationship is shown as "name (source - target)";
+      - a concept that no view references is shown in italics.
+    - **The search filter** (`SearchFilter`):
+      - text in the name, the documentation (the purpose of a model), and property values, optionally only for chosen property keys;
+      - filters on concept types, specializations, and views;
+      - match case and regular expressions;
+      - "show all folders".
+    - **The analysis tabs:**
+      - "Model Relations" is the set of relationships with the concept as source or target (`ArchimateModelUtils.getAllRelationshipsForConcept`);
+      - "Used in Views" is the set of views with a component that references it (`DiagramModelUtils.findReferencedDiagramsForArchimateConcept`).
+  - **Elsewhere:**
+    - the predicates of the last change (ADR-0009) stay with the first mutation contract (iteration 9);
+    - the "large model" of the acceptance is the largest generated model that the capacity budget admits (197,051 triples), because the large model of iteration 3 cannot be stored.
 
 ### Phase B: Reading in the browser (milestone M1)
 
