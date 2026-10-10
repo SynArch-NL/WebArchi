@@ -179,6 +179,12 @@ function expectedNode(object: ModelObject, index: Index, inFolder: boolean): Tre
         }
       : {}),
     ...(object.eClass === 'ArchimateDiagramModel' ? { viewpoint: str(object, 'viewpoint') } : {}),
+    ...(kind === 'relationship'
+      ? {
+          sourceType: index.byId.get(str(object, 'source'))?.eClass ?? '',
+          targetType: index.byId.get(str(object, 'target'))?.eClass ?? '',
+        }
+      : {}),
   };
 }
 
@@ -256,6 +262,13 @@ describe('the read models over Archisurance', () => {
       });
       const contents = [...list(folder, 'folders'), ...list(folder, 'elements')] as ModelObject[];
       expect(result.items, str(folder, 'name')).toEqual(expectedOrder(contents, index));
+      expect(result.documentation, str(folder, 'name')).toBe(str(folder, 'documentation'));
+      expect(result.properties, str(folder, 'name')).toEqual(
+        list(folder, 'properties').map((property) => ({
+          key: str(property, 'key'),
+          value: str(property, 'value'),
+        })),
+      );
       // ADR-0011: five, plus one per subfolder; Archisurance has no folder of over 100 items.
       expect(calls, str(folder, 'name')).toBeLessThanOrEqual(5 + list(folder, 'folders').length);
     }
@@ -463,6 +476,29 @@ describe('the read models over Archisurance', () => {
       views.map((object) => str(object, 'id')).sort(),
     );
   });
+
+  it('answers at most the limit, the first matches, with the count of all of them', async () => {
+    const all = await reader.search('m1', { text: 'a' });
+    expect(all.total).toBe(all.matches.length);
+    const limited = await reader.search('m1', { text: 'a', limit: 3 });
+    expect(limited.total).toBe(all.total);
+    expect(limited.matches).toEqual(all.matches.slice(0, 3));
+    // Only the folders on the paths of the matches answered.
+    const paths = new Set(limited.matches.flatMap((match) => match.path));
+    expect(limited.folders.map((folder) => folder.id).sort()).toEqual([...paths].sort());
+  });
+
+  it('gives a relationship in the tree the classes of its ends', async () => {
+    const { matches } = await reader.search('m1', { types: ['AssignmentRelationship'] });
+    expect(matches.length).toBeGreaterThan(0);
+    for (const match of matches) {
+      const relationship = index.byId.get(match.id);
+      expect(match, match.id).toMatchObject({
+        sourceType: index.byId.get(str(relationship, 'source'))?.eClass,
+        targetType: index.byId.get(str(relationship, 'target'))?.eClass,
+      });
+    }
+  });
 });
 
 describe('the search criteria of Archi', () => {
@@ -629,6 +665,15 @@ describe('folders with properties of their own', () => {
     expect(items.map((item) => [item.id, item.kind])).toEqual([
       ['only-properties', 'folder'],
       ['actor', 'element'],
+    ]);
+  });
+
+  it("gives a folder's own properties apart from its contents", async () => {
+    const result = await reader.folder('f1', business?.id ?? '');
+    expect(result.properties).toEqual([{ key: 'k', value: 'v' }]);
+    expect(result.documentation).toBe('');
+    expect((await reader.folder('f1', 'only-properties')).properties).toEqual([
+      { key: 'k', value: 'v' },
     ]);
   });
 

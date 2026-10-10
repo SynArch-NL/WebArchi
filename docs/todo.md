@@ -21,7 +21,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Every screen
 | --- | --- | --- | --- |
 | 1 | Refine iteration 7 into worksets: the screen intents, the contract matrix, the Archi sources, and the libraries of technology choices §4 | done | `commit-summary-iteration07-refinement.md` |
 | 2 | Remove JointJS from the web app (ADR-0012): the spike page keeps the own engine, and `pnpm measure:engines` measures it alone | done | `commit-summary-iteration07-remove-jointjs.md` |
-| 3 | The contracts of the workbench: the app-api client generated from the app-api's OpenAPI (types, a contract check, and MSW fixtures in the same shape); the folder's documentation and properties; the end types of a relationship in the tree (for the viewpoint filter); and a limit with a count on the search (backlog) | open | |
+| 3 | The contracts of the workbench: the app-api client generated from the app-api's OpenAPI (types, a contract check, and MSW fixtures in the same shape); the folder's documentation and properties; the end types of a relationship in the tree (for the viewpoint filter); and a limit with a count on the search (backlog) | done | `commit-summary-iteration07-contracts.md` |
 | 4 | The workbench shell: dockable panels (model tree, editor area with tabs, properties, outline, hints) with `dockview`; the model library as the start screen, with import (upload) and export (download) of `.archimate`; TanStack Query; an i18n structure with English (decision G, proposed) | open | |
 | 5 | The model tree: Archi's folders and order, icons per concept type (generated from Archi's icons), italics for concepts that no view shows, lazy folders, virtualisation, keyboard, and selection that drives the properties and hints | open | |
 | 6 | The tree filters: Archi's search filter (name, documentation, properties, specializations, element and relationship types, views) and the viewpoint filter, which greys what the viewpoint of the active view does not allow | open | |
@@ -43,7 +43,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Every screen
 
 ## Next step
 
-Workset 3: the contracts of the workbench. Generate a typed app-api client (`packages/app-api-client`) from the app-api's OpenAPI, with a snapshot and a check in `pnpm generate:check`; add the folder's documentation and properties, the end types of a relationship node, and a limit with a count on the search; and record fixtures in the shape of the app-api for the MSW step.
+Workset 4: the workbench shell in `apps/web`: dockview with the panels model tree, editor area, properties, outline, and hints; the model library as the start screen with import and export of `.archimate`; TanStack Query over `@webarchi/app-api-client`; an i18n structure with English (decision G); and MSW fixtures, recorded in the shape of the client's types, for the component tests.
 
 ## Decisions taken
 

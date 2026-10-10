@@ -82,6 +82,16 @@ export const TreeNode = Type.Object(
       }),
     ),
     viewpoint: Type.Optional(Type.String({ description: 'For an ArchiMate view: its viewpoint.' })),
+    sourceType: Type.Optional(
+      Type.String({
+        description: "For a relationship: the class of its source, for Archi's viewpoint filter.",
+      }),
+    ),
+    targetType: Type.Optional(
+      Type.String({
+        description: "For a relationship: the class of its target, for Archi's viewpoint filter.",
+      }),
+    ),
   },
   { description: 'A node of the model tree.' },
 );
@@ -139,6 +149,10 @@ export type TreeResponse = Static<typeof TreeResponse>;
 
 export const FolderResponse = Type.Object({
   folder: TreeNode,
+  documentation: Type.String({
+    description: "The folder's documentation; empty when it has none.",
+  }),
+  properties: Type.Array(KeyValue, { description: "The folder's user properties, in order." }),
   items: Type.Array(TreeNode, {
     description: "The contents of the folder, in the order of Archi's model tree.",
   }),
@@ -233,6 +247,10 @@ export type ViewContent = Static<typeof ViewContent>;
 const Flag = Type.Union([Type.Literal('true'), Type.Literal('false')]);
 const List = (description: string) => Type.String({ maxLength: 4000, description });
 
+/** How many matches a search answers when it asks for no limit, and at most. */
+export const DEFAULT_SEARCH_LIMIT = 1000;
+export const MAX_SEARCH_LIMIT = 5000;
+
 export const SearchQuery = Type.Object({
   text: Type.Optional(Type.String({ maxLength: 500, description: 'The text to find.' })),
   in: Type.Optional(
@@ -247,6 +265,13 @@ export const SearchQuery = Type.Object({
   specializations: Type.Optional(List('Only concepts with these specializations (IDs).')),
   views: Type.Optional(Flag),
   matchCase: Type.Optional(Flag),
+  limit: Type.Optional(
+    Type.Integer({
+      minimum: 1,
+      maximum: MAX_SEARCH_LIMIT,
+      description: `At most this many matches, the first in the order of the answer (default ${String(DEFAULT_SEARCH_LIMIT)}).`,
+    }),
+  ),
 });
 export type SearchQuery = Static<typeof SearchQuery>;
 
@@ -258,10 +283,14 @@ export const SearchResponse = Type.Object({
         description: 'The IDs of the folders above the node, from the top-level folder down.',
       }),
     }),
-    { description: 'The nodes that match, by text.' },
+    { description: 'The nodes that match, by text; at most the limit.' },
   ),
+  total: Type.Integer({
+    minimum: 0,
+    description: 'How many nodes match in all; more than the matches when the limit cut them off.',
+  }),
   folders: Type.Array(TreeNode, {
-    description: 'Every folder on the paths of the matches, to show the filtered tree.',
+    description: 'Every folder on the paths of the matches answered, to show the filtered tree.',
   }),
 });
 export type SearchResponse = Static<typeof SearchResponse>;

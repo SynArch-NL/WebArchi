@@ -1,0 +1,2476 @@
+{
+  "components": { "schemas": {} },
+  "info": {
+    "description": "WebArchi application contracts on top of the generic HealthyData OneDB API.",
+    "title": "WebArchi app-api",
+    "version": "0.0.0"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/health": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dependencies": {
+                      "properties": {
+                        "healthyData": {
+                          "properties": {
+                            "detail": { "type": "string" },
+                            "durationMs": { "type": "number" },
+                            "status": {
+                              "anyOf": [
+                                { "enum": ["up"], "type": "string" },
+                                { "enum": ["down"], "type": "string" }
+                              ]
+                            }
+                          },
+                          "required": ["status", "durationMs"],
+                          "type": "object"
+                        },
+                        "metamodel": {
+                          "properties": {
+                            "code": { "type": "string" },
+                            "detail": { "type": "string" },
+                            "durationMs": { "type": "number" },
+                            "status": {
+                              "anyOf": [
+                                { "enum": ["idle"], "type": "string" },
+                                { "enum": ["loading"], "type": "string" },
+                                { "enum": ["loaded"], "type": "string" },
+                                { "enum": ["failed"], "type": "string" }
+                              ]
+                            }
+                          },
+                          "required": ["status"],
+                          "type": "object"
+                        }
+                      },
+                      "required": ["healthyData", "metamodel"],
+                      "type": "object"
+                    },
+                    "revision": { "type": "string" },
+                    "service": { "enum": ["webarchi-app-api"], "type": "string" },
+                    "status": {
+                      "anyOf": [
+                        { "enum": ["ok"], "type": "string" },
+                        { "enum": ["degraded"], "type": "string" }
+                      ],
+                      "description": "ok when HealthyData is up and the installed metamodel is loaded."
+                    }
+                  },
+                  "required": ["status", "service", "revision", "dependencies"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Service health and dependency status",
+        "tags": ["system"]
+      }
+    },
+    "/api/metamodel": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The ArchiMate metamodel as installed in OneDB.",
+                  "properties": {
+                    "accessTypes": {
+                      "items": {
+                        "properties": {
+                          "id": { "type": "string" },
+                          "iri": { "type": "string" },
+                          "notation": {
+                            "description": "The value that Archi stores in .archimate files.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["id", "iri", "notation"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "conceptTypes": {
+                      "description": "Element types, then relationship types, in Archi's order.",
+                      "items": {
+                        "properties": {
+                          "category": { "type": "string" },
+                          "id": {
+                            "description": "Type name, for example BusinessActor.",
+                            "type": "string"
+                          },
+                          "iri": { "type": "string" },
+                          "kind": {
+                            "anyOf": [
+                              { "enum": ["element"], "type": "string" },
+                              { "enum": ["relationship"], "type": "string" }
+                            ]
+                          },
+                          "label": {
+                            "description": "Archi's default name of a new concept.",
+                            "type": "string"
+                          },
+                          "relationshipKey": {
+                            "description": "Key letter in relationshipRules.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["id", "iri", "label", "kind"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "elementCategories": {
+                      "description": "Element types per category, in Archi's order.",
+                      "items": {
+                        "properties": {
+                          "elementTypes": { "items": { "type": "string" }, "type": "array" },
+                          "id": { "type": "string" }
+                        },
+                        "required": ["id", "elementTypes"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "junctionTypes": {
+                      "items": {
+                        "properties": {
+                          "id": { "type": "string" },
+                          "iri": { "type": "string" },
+                          "notation": {
+                            "description": "The value that Archi stores in .archimate files.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["id", "iri", "notation"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "relationshipRules": {
+                      "additionalProperties": {
+                        "additionalProperties": { "type": "string" },
+                        "type": "object"
+                      },
+                      "description": "Key letters of the allowed relationships per source and target type; Relationship stands for every relationship type. A lowercase letter is derived, an uppercase letter direct.",
+                      "type": "object"
+                    },
+                    "source": {
+                      "properties": {
+                        "iri": {
+                          "anyOf": [{ "type": "string" }, { "type": "null" }],
+                          "description": "The Archi source the installed metamodel was generated from."
+                        },
+                        "versionInfo": { "anyOf": [{ "type": "string" }, { "type": "null" }] }
+                      },
+                      "required": ["iri", "versionInfo"],
+                      "type": "object"
+                    },
+                    "viewpoints": {
+                      "description": "Sorted by label.",
+                      "items": {
+                        "properties": {
+                          "allowedConceptTypes": {
+                            "description": "Junction and Grouping are always allowed; without element or relationship types, all of that kind are allowed.",
+                            "items": { "type": "string" },
+                            "type": "array"
+                          },
+                          "id": { "type": "string" },
+                          "iri": { "type": "string" },
+                          "label": { "type": "string" }
+                        },
+                        "required": ["id", "iri", "label", "allowedConceptTypes"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "source",
+                    "elementCategories",
+                    "conceptTypes",
+                    "relationshipRules",
+                    "viewpoints",
+                    "accessTypes",
+                    "junctionTypes"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The ArchiMate metamodel as installed in OneDB."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "ArchiMate concept types, relationship rules, and viewpoints",
+        "tags": ["metamodel"]
+      }
+    },
+    "/api/models": {
+      "get": {
+        "description": "The models under the base IRI of this installation, with their provenance.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "description": "The stored models, by name and then by import time.",
+                      "items": {
+                        "properties": {
+                          "id": { "type": "string" },
+                          "importedAt": { "format": "date-time", "type": "string" },
+                          "iri": { "type": "string" },
+                          "name": { "type": "string" },
+                          "source": {
+                            "description": "The name of the imported file.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["id", "iri", "name"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["items"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "The stored models",
+        "tags": ["models"]
+      }
+    },
+    "/api/models/import": {
+      "post": {
+        "description": "The body is the file (`application/octet-stream`), as Archi saves it: XML or an archive with images. The file is opened as Archi opens it; a file with problems of Archi's model checker is refused, because Archi would not save it. The model is stored under a new ID, all or nothing, with its provenance.",
+        "parameters": [
+          {
+            "description": "The name of the imported file, stored with the model as its source.",
+            "in": "query",
+            "name": "fileName",
+            "required": false,
+            "schema": { "maxLength": 255, "type": "string" }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "compatibilityHandlers": {
+                      "description": "The conversions of an older model, in the order they ran.",
+                      "items": { "type": "string" },
+                      "type": "array"
+                    },
+                    "counts": {
+                      "properties": {
+                        "elements": { "type": "integer" },
+                        "images": {
+                          "description": "The images that the model uses and that were stored.",
+                          "type": "integer"
+                        },
+                        "relationships": { "type": "integer" },
+                        "triples": {
+                          "description": "The triples written to HealthyData.",
+                          "type": "integer"
+                        },
+                        "views": { "type": "integer" }
+                      },
+                      "required": ["elements", "relationships", "views", "images", "triples"],
+                      "type": "object"
+                    },
+                    "id": { "description": "The ID of the stored model.", "type": "string" },
+                    "importedAt": { "format": "date-time", "type": "string" },
+                    "iri": { "description": "The IRI of the stored model.", "type": "string" },
+                    "name": { "type": "string" },
+                    "source": { "description": "The name of the imported file.", "type": "string" },
+                    "warnings": {
+                      "description": "Problems that did not stop the import, such as a missing image.",
+                      "items": {
+                        "properties": {
+                          "code": {
+                            "description": "For example UnknownFeature, MissingImage, or WrongFolder.",
+                            "type": "string"
+                          },
+                          "column": { "type": "integer" },
+                          "line": {
+                            "description": "The line in the XML, from 1.",
+                            "type": "integer"
+                          },
+                          "message": { "type": "string" },
+                          "objectId": {
+                            "description": "The Archi ID of the object concerned.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["code", "message"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "iri",
+                    "name",
+                    "importedAt",
+                    "counts",
+                    "warnings",
+                    "compatibilityHandlers"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The error shape of the app-api, with the details of a refused import.",
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "issues": {
+                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).",
+                      "items": {
+                        "properties": {
+                          "code": {
+                            "description": "For example UnknownFeature, MissingImage, or WrongFolder.",
+                            "type": "string"
+                          },
+                          "column": { "type": "integer" },
+                          "line": {
+                            "description": "The line in the XML, from 1.",
+                            "type": "integer"
+                          },
+                          "message": { "type": "string" },
+                          "objectId": {
+                            "description": "The Archi ID of the object concerned.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["code", "message"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" },
+                    "violations": {
+                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "focusNode": { "type": "string" },
+                          "message": { "type": "string" },
+                          "path": { "type": "string" },
+                          "sourceShape": { "type": "string" }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error shape of the app-api, with the details of a refused import."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The error shape of the app-api, with the details of a refused import.",
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "issues": {
+                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).",
+                      "items": {
+                        "properties": {
+                          "code": {
+                            "description": "For example UnknownFeature, MissingImage, or WrongFolder.",
+                            "type": "string"
+                          },
+                          "column": { "type": "integer" },
+                          "line": {
+                            "description": "The line in the XML, from 1.",
+                            "type": "integer"
+                          },
+                          "message": { "type": "string" },
+                          "objectId": {
+                            "description": "The Archi ID of the object concerned.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["code", "message"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" },
+                    "violations": {
+                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "focusNode": { "type": "string" },
+                          "message": { "type": "string" },
+                          "path": { "type": "string" },
+                          "sourceShape": { "type": "string" }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error shape of the app-api, with the details of a refused import."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The error shape of the app-api, with the details of a refused import.",
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "issues": {
+                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).",
+                      "items": {
+                        "properties": {
+                          "code": {
+                            "description": "For example UnknownFeature, MissingImage, or WrongFolder.",
+                            "type": "string"
+                          },
+                          "column": { "type": "integer" },
+                          "line": {
+                            "description": "The line in the XML, from 1.",
+                            "type": "integer"
+                          },
+                          "message": { "type": "string" },
+                          "objectId": {
+                            "description": "The Archi ID of the object concerned.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["code", "message"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" },
+                    "violations": {
+                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "focusNode": { "type": "string" },
+                          "message": { "type": "string" },
+                          "path": { "type": "string" },
+                          "sourceShape": { "type": "string" }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error shape of the app-api, with the details of a refused import."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The error shape of the app-api, with the details of a refused import.",
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "issues": {
+                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).",
+                      "items": {
+                        "properties": {
+                          "code": {
+                            "description": "For example UnknownFeature, MissingImage, or WrongFolder.",
+                            "type": "string"
+                          },
+                          "column": { "type": "integer" },
+                          "line": {
+                            "description": "The line in the XML, from 1.",
+                            "type": "integer"
+                          },
+                          "message": { "type": "string" },
+                          "objectId": {
+                            "description": "The Archi ID of the object concerned.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["code", "message"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" },
+                    "violations": {
+                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "focusNode": { "type": "string" },
+                          "message": { "type": "string" },
+                          "path": { "type": "string" },
+                          "sourceShape": { "type": "string" }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error shape of the app-api, with the details of a refused import."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The error shape of the app-api, with the details of a refused import.",
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "issues": {
+                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).",
+                      "items": {
+                        "properties": {
+                          "code": {
+                            "description": "For example UnknownFeature, MissingImage, or WrongFolder.",
+                            "type": "string"
+                          },
+                          "column": { "type": "integer" },
+                          "line": {
+                            "description": "The line in the XML, from 1.",
+                            "type": "integer"
+                          },
+                          "message": { "type": "string" },
+                          "objectId": {
+                            "description": "The Archi ID of the object concerned.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["code", "message"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" },
+                    "violations": {
+                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "focusNode": { "type": "string" },
+                          "message": { "type": "string" },
+                          "path": { "type": "string" },
+                          "sourceShape": { "type": "string" }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error shape of the app-api, with the details of a refused import."
+          },
+          "507": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The error shape of the app-api, with the details of a refused import.",
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "issues": {
+                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).",
+                      "items": {
+                        "properties": {
+                          "code": {
+                            "description": "For example UnknownFeature, MissingImage, or WrongFolder.",
+                            "type": "string"
+                          },
+                          "column": { "type": "integer" },
+                          "line": {
+                            "description": "The line in the XML, from 1.",
+                            "type": "integer"
+                          },
+                          "message": { "type": "string" },
+                          "objectId": {
+                            "description": "The Archi ID of the object concerned.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["code", "message"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" },
+                    "violations": {
+                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "focusNode": { "type": "string" },
+                          "message": { "type": "string" },
+                          "path": { "type": "string" },
+                          "sourceShape": { "type": "string" }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error shape of the app-api, with the details of a refused import."
+          }
+        },
+        "summary": "Import an .archimate file as a new model",
+        "tags": ["models"]
+      }
+    },
+    "/api/models/{modelId}": {
+      "get": {
+        "description": "The model with its provenance, purpose, properties, metadata, and specializations. The import answers this route as the location of a new model.",
+        "parameters": [
+          {
+            "description": "The ID of a stored model, as the import answered it.",
+            "in": "path",
+            "name": "modelId",
+            "required": true,
+            "schema": { "maxLength": 200, "pattern": "^[A-Za-z0-9._~-]+$", "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "A stored model with its properties.",
+                  "properties": {
+                    "id": { "type": "string" },
+                    "importedAt": { "format": "date-time", "type": "string" },
+                    "iri": { "type": "string" },
+                    "metadata": {
+                      "description": "The model's metadata entries, in order.",
+                      "items": {
+                        "properties": {
+                          "key": { "type": "string" },
+                          "value": { "type": "string" }
+                        },
+                        "required": ["key", "value"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "name": { "type": "string" },
+                    "profiles": {
+                      "description": "The specializations, in order.",
+                      "items": {
+                        "properties": {
+                          "conceptType": { "type": "string" },
+                          "id": { "type": "string" },
+                          "imagePath": { "type": "string" },
+                          "name": { "type": "string" }
+                        },
+                        "required": ["id", "name", "conceptType"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "properties": {
+                      "description": "The user properties, in order.",
+                      "items": {
+                        "properties": {
+                          "key": { "type": "string" },
+                          "value": { "type": "string" }
+                        },
+                        "required": ["key", "value"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "purpose": {
+                      "description": "The model's purpose; empty when it has none.",
+                      "type": "string"
+                    },
+                    "source": { "description": "The name of the imported file.", "type": "string" }
+                  },
+                  "required": [
+                    "id",
+                    "iri",
+                    "name",
+                    "purpose",
+                    "properties",
+                    "metadata",
+                    "profiles"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A stored model with its properties."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "A stored model",
+        "tags": ["models"]
+      }
+    },
+    "/api/models/{modelId}/concepts/{conceptId}": {
+      "get": {
+        "description": "The properties, specializations, and, for a relationship, its ends and attributes.",
+        "parameters": [
+          {
+            "description": "The ID of a stored model, as the import answered it.",
+            "in": "path",
+            "name": "modelId",
+            "required": true,
+            "schema": { "maxLength": 200, "pattern": "^[A-Za-z0-9._~-]+$", "type": "string" }
+          },
+          {
+            "description": "An Archi ID, unique within its model.",
+            "in": "path",
+            "name": "conceptId",
+            "required": true,
+            "schema": { "maxLength": 200, "minLength": 1, "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "A concept with its properties.",
+                  "properties": {
+                    "accessType": {
+                      "description": "Of an access relationship: write, read, access, or readWrite.",
+                      "type": "string"
+                    },
+                    "directed": {
+                      "description": "Of an association relationship.",
+                      "type": "boolean"
+                    },
+                    "documentation": { "type": "string" },
+                    "folderId": {
+                      "description": "The folder that holds the concept.",
+                      "type": "string"
+                    },
+                    "id": { "type": "string" },
+                    "junctionType": {
+                      "description": "Of a junction: and or or.",
+                      "type": "string"
+                    },
+                    "kind": {
+                      "anyOf": [
+                        { "enum": ["element"], "type": "string" },
+                        { "enum": ["relationship"], "type": "string" }
+                      ]
+                    },
+                    "label": { "type": "string" },
+                    "name": { "type": "string" },
+                    "properties": {
+                      "description": "The user properties, in order.",
+                      "items": {
+                        "properties": {
+                          "key": { "type": "string" },
+                          "value": { "type": "string" }
+                        },
+                        "required": ["key", "value"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "source": {
+                      "description": "A concept as other read models refer to it.",
+                      "properties": {
+                        "id": { "type": "string" },
+                        "kind": {
+                          "anyOf": [
+                            { "enum": ["element"], "type": "string" },
+                            { "enum": ["relationship"], "type": "string" }
+                          ]
+                        },
+                        "label": { "type": "string" },
+                        "name": { "type": "string" },
+                        "specialization": {
+                          "description": "A specialization (profile) of the model.",
+                          "properties": {
+                            "id": { "type": "string" },
+                            "name": { "type": "string" }
+                          },
+                          "required": ["id", "name"],
+                          "type": "object"
+                        },
+                        "type": { "type": "string" }
+                      },
+                      "required": ["id", "kind", "type", "name", "label"],
+                      "type": "object"
+                    },
+                    "specializations": {
+                      "description": "The specializations; the first is the primary one.",
+                      "items": {
+                        "description": "A specialization (profile) of the model.",
+                        "properties": { "id": { "type": "string" }, "name": { "type": "string" } },
+                        "required": ["id", "name"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "strength": {
+                      "description": "Of an influence relationship.",
+                      "type": "string"
+                    },
+                    "target": {
+                      "description": "A concept as other read models refer to it.",
+                      "properties": {
+                        "id": { "type": "string" },
+                        "kind": {
+                          "anyOf": [
+                            { "enum": ["element"], "type": "string" },
+                            { "enum": ["relationship"], "type": "string" }
+                          ]
+                        },
+                        "label": { "type": "string" },
+                        "name": { "type": "string" },
+                        "specialization": {
+                          "description": "A specialization (profile) of the model.",
+                          "properties": {
+                            "id": { "type": "string" },
+                            "name": { "type": "string" }
+                          },
+                          "required": ["id", "name"],
+                          "type": "object"
+                        },
+                        "type": { "type": "string" }
+                      },
+                      "required": ["id", "kind", "type", "name", "label"],
+                      "type": "object"
+                    },
+                    "type": { "type": "string" }
+                  },
+                  "required": [
+                    "id",
+                    "kind",
+                    "type",
+                    "name",
+                    "label",
+                    "documentation",
+                    "folderId",
+                    "properties",
+                    "specializations"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A concept with its properties."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "A concept",
+        "tags": ["concepts"]
+      }
+    },
+    "/api/models/{modelId}/concepts/{conceptId}/relations": {
+      "get": {
+        "description": "The relationships with the concept as source or target, by text.",
+        "parameters": [
+          {
+            "description": "The ID of a stored model, as the import answered it.",
+            "in": "path",
+            "name": "modelId",
+            "required": true,
+            "schema": { "maxLength": 200, "pattern": "^[A-Za-z0-9._~-]+$", "type": "string" }
+          },
+          {
+            "description": "An Archi ID, unique within its model.",
+            "in": "path",
+            "name": "conceptId",
+            "required": true,
+            "schema": { "maxLength": 200, "minLength": 1, "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "description": "\"Model Relations\": the relationships with the concept as source or target.",
+                      "items": {
+                        "properties": {
+                          "direction": {
+                            "anyOf": [
+                              { "enum": ["outgoing"], "type": "string" },
+                              { "enum": ["incoming"], "type": "string" }
+                            ],
+                            "description": "Outgoing when the concept is the source, including a relationship to itself."
+                          },
+                          "relationship": {
+                            "properties": {
+                              "id": { "type": "string" },
+                              "kind": {
+                                "anyOf": [
+                                  { "enum": ["element"], "type": "string" },
+                                  { "enum": ["relationship"], "type": "string" }
+                                ]
+                              },
+                              "label": { "type": "string" },
+                              "name": { "type": "string" },
+                              "specialization": {
+                                "description": "A specialization (profile) of the model.",
+                                "properties": {
+                                  "id": { "type": "string" },
+                                  "name": { "type": "string" }
+                                },
+                                "required": ["id", "name"],
+                                "type": "object"
+                              },
+                              "text": { "type": "string" },
+                              "type": { "type": "string" }
+                            },
+                            "required": ["id", "kind", "type", "name", "label", "text"],
+                            "type": "object"
+                          },
+                          "source": {
+                            "description": "A concept as other read models refer to it.",
+                            "properties": {
+                              "id": { "type": "string" },
+                              "kind": {
+                                "anyOf": [
+                                  { "enum": ["element"], "type": "string" },
+                                  { "enum": ["relationship"], "type": "string" }
+                                ]
+                              },
+                              "label": { "type": "string" },
+                              "name": { "type": "string" },
+                              "specialization": {
+                                "description": "A specialization (profile) of the model.",
+                                "properties": {
+                                  "id": { "type": "string" },
+                                  "name": { "type": "string" }
+                                },
+                                "required": ["id", "name"],
+                                "type": "object"
+                              },
+                              "type": { "type": "string" }
+                            },
+                            "required": ["id", "kind", "type", "name", "label"],
+                            "type": "object"
+                          },
+                          "target": {
+                            "description": "A concept as other read models refer to it.",
+                            "properties": {
+                              "id": { "type": "string" },
+                              "kind": {
+                                "anyOf": [
+                                  { "enum": ["element"], "type": "string" },
+                                  { "enum": ["relationship"], "type": "string" }
+                                ]
+                              },
+                              "label": { "type": "string" },
+                              "name": { "type": "string" },
+                              "specialization": {
+                                "description": "A specialization (profile) of the model.",
+                                "properties": {
+                                  "id": { "type": "string" },
+                                  "name": { "type": "string" }
+                                },
+                                "required": ["id", "name"],
+                                "type": "object"
+                              },
+                              "type": { "type": "string" }
+                            },
+                            "required": ["id", "kind", "type", "name", "label"],
+                            "type": "object"
+                          }
+                        },
+                        "required": ["relationship", "source", "target", "direction"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["items"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "The relations of a concept (\"Model Relations\")",
+        "tags": ["concepts"]
+      }
+    },
+    "/api/models/{modelId}/concepts/{conceptId}/views": {
+      "get": {
+        "description": "The views with a component that refers to the concept, by label.",
+        "parameters": [
+          {
+            "description": "The ID of a stored model, as the import answered it.",
+            "in": "path",
+            "name": "modelId",
+            "required": true,
+            "schema": { "maxLength": 200, "pattern": "^[A-Za-z0-9._~-]+$", "type": "string" }
+          },
+          {
+            "description": "An Archi ID, unique within its model.",
+            "in": "path",
+            "name": "conceptId",
+            "required": true,
+            "schema": { "maxLength": 200, "minLength": 1, "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "description": "\"Used in Views\": the views with a component that refers to the concept.",
+                      "items": {
+                        "description": "A view as other read models refer to it.",
+                        "properties": {
+                          "id": { "type": "string" },
+                          "label": { "type": "string" },
+                          "name": { "type": "string" },
+                          "type": {
+                            "description": "ArchimateDiagramModel, SketchModel, or CanvasModel.",
+                            "type": "string"
+                          },
+                          "viewpoint": { "type": "string" }
+                        },
+                        "required": ["id", "type", "name", "label"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["items"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "The views that use a concept (\"Used in Views\")",
+        "tags": ["concepts"]
+      }
+    },
+    "/api/models/{modelId}/export": {
+      "get": {
+        "description": "Reads the model from HealthyData and writes it as Archi saves it. The file name is the imported file, or the model name.",
+        "parameters": [
+          {
+            "description": "The ID of a stored model, as the import answered it.",
+            "in": "path",
+            "name": "modelId",
+            "required": true,
+            "schema": { "maxLength": 200, "pattern": "^[A-Za-z0-9._~-]+$", "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "description": "The .archimate file as Archi saves it: plain XML, or an archive with model.xml and the images that the model uses.",
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The .archimate file as Archi saves it: plain XML, or an archive with model.xml and the images that the model uses."
+          },
+          "404": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "500": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Export a stored model as an .archimate file",
+        "tags": ["models"]
+      }
+    },
+    "/api/models/{modelId}/search": {
+      "get": {
+        "description": "The criteria of Archi's search filter, without regular expressions: text in the name, documentation, or property values (optionally for chosen property keys), concept types, specializations, views, and match case. Every match has the folders above it.",
+        "parameters": [
+          {
+            "description": "The text to find.",
+            "in": "query",
+            "name": "text",
+            "required": false,
+            "schema": { "maxLength": 500, "type": "string" }
+          },
+          {
+            "description": "Where to find the text, comma-separated: name, documentation, properties (default name).",
+            "in": "query",
+            "name": "in",
+            "required": false,
+            "schema": { "maxLength": 4000, "type": "string" }
+          },
+          {
+            "description": "Only properties with these keys, comma-separated; with no text, any value matches.",
+            "in": "query",
+            "name": "propertyKeys",
+            "required": false,
+            "schema": { "maxLength": 4000, "type": "string" }
+          },
+          {
+            "description": "Only concepts of these types, comma-separated.",
+            "in": "query",
+            "name": "types",
+            "required": false,
+            "schema": { "maxLength": 4000, "type": "string" }
+          },
+          {
+            "description": "Only concepts with these specializations (IDs).",
+            "in": "query",
+            "name": "specializations",
+            "required": false,
+            "schema": { "maxLength": 4000, "type": "string" }
+          },
+          {
+            "in": "query",
+            "name": "views",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                { "enum": ["true"], "type": "string" },
+                { "enum": ["false"], "type": "string" }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "matchCase",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                { "enum": ["true"], "type": "string" },
+                { "enum": ["false"], "type": "string" }
+              ]
+            }
+          },
+          {
+            "description": "At most this many matches, the first in the order of the answer (default 1000).",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": { "maximum": 5000, "minimum": 1, "type": "integer" }
+          },
+          {
+            "description": "The ID of a stored model, as the import answered it.",
+            "in": "path",
+            "name": "modelId",
+            "required": true,
+            "schema": { "maxLength": 200, "pattern": "^[A-Za-z0-9._~-]+$", "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "folders": {
+                      "description": "Every folder on the paths of the matches answered, to show the filtered tree.",
+                      "items": {
+                        "description": "A node of the model tree.",
+                        "properties": {
+                          "folderType": {
+                            "description": "The folder type, such as user or business.",
+                            "type": "string"
+                          },
+                          "hasChildren": {
+                            "description": "For a folder: whether it has contents. Left out above 100 subfolders of one folder.",
+                            "type": "boolean"
+                          },
+                          "id": { "type": "string" },
+                          "kind": {
+                            "anyOf": [
+                              { "enum": ["folder"], "type": "string" },
+                              { "enum": ["element"], "type": "string" },
+                              { "enum": ["relationship"], "type": "string" },
+                              { "enum": ["view"], "type": "string" }
+                            ],
+                            "description": "What a node of the model tree is."
+                          },
+                          "label": {
+                            "description": "Archi's label: the name with line breaks as spaces, or the default name of the class.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "The stored name; empty when it has none.",
+                            "type": "string"
+                          },
+                          "sourceType": {
+                            "description": "For a relationship: the class of its source, for Archi's viewpoint filter.",
+                            "type": "string"
+                          },
+                          "specialization": {
+                            "description": "A specialization (profile) of the model.",
+                            "properties": {
+                              "id": { "type": "string" },
+                              "name": { "type": "string" }
+                            },
+                            "required": ["id", "name"],
+                            "type": "object"
+                          },
+                          "targetType": {
+                            "description": "For a relationship: the class of its target, for Archi's viewpoint filter.",
+                            "type": "string"
+                          },
+                          "text": {
+                            "description": "The text in the model tree: the label, and for a relationship \"label (source - target)\".",
+                            "type": "string"
+                          },
+                          "type": {
+                            "description": "The class, such as BusinessActor, Folder, or ArchimateDiagramModel.",
+                            "type": "string"
+                          },
+                          "usedInViews": {
+                            "description": "For a concept: whether a view shows it. Archi shows it in italics if not.",
+                            "type": "boolean"
+                          },
+                          "viewpoint": {
+                            "description": "For an ArchiMate view: its viewpoint.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["id", "kind", "type", "name", "label", "text"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "matches": {
+                      "description": "The nodes that match, by text; at most the limit.",
+                      "items": {
+                        "properties": {
+                          "folderType": {
+                            "description": "The folder type, such as user or business.",
+                            "type": "string"
+                          },
+                          "hasChildren": {
+                            "description": "For a folder: whether it has contents. Left out above 100 subfolders of one folder.",
+                            "type": "boolean"
+                          },
+                          "id": { "type": "string" },
+                          "kind": {
+                            "anyOf": [
+                              { "enum": ["folder"], "type": "string" },
+                              { "enum": ["element"], "type": "string" },
+                              { "enum": ["relationship"], "type": "string" },
+                              { "enum": ["view"], "type": "string" }
+                            ],
+                            "description": "What a node of the model tree is."
+                          },
+                          "label": {
+                            "description": "Archi's label: the name with line breaks as spaces, or the default name of the class.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "The stored name; empty when it has none.",
+                            "type": "string"
+                          },
+                          "path": {
+                            "description": "The IDs of the folders above the node, from the top-level folder down.",
+                            "items": { "type": "string" },
+                            "type": "array"
+                          },
+                          "sourceType": {
+                            "description": "For a relationship: the class of its source, for Archi's viewpoint filter.",
+                            "type": "string"
+                          },
+                          "specialization": {
+                            "description": "A specialization (profile) of the model.",
+                            "properties": {
+                              "id": { "type": "string" },
+                              "name": { "type": "string" }
+                            },
+                            "required": ["id", "name"],
+                            "type": "object"
+                          },
+                          "targetType": {
+                            "description": "For a relationship: the class of its target, for Archi's viewpoint filter.",
+                            "type": "string"
+                          },
+                          "text": {
+                            "description": "The text in the model tree: the label, and for a relationship \"label (source - target)\".",
+                            "type": "string"
+                          },
+                          "type": {
+                            "description": "The class, such as BusinessActor, Folder, or ArchimateDiagramModel.",
+                            "type": "string"
+                          },
+                          "usedInViews": {
+                            "description": "For a concept: whether a view shows it. Archi shows it in italics if not.",
+                            "type": "boolean"
+                          },
+                          "viewpoint": {
+                            "description": "For an ArchiMate view: its viewpoint.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["id", "kind", "type", "name", "label", "text", "path"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "total": {
+                      "description": "How many nodes match in all; more than the matches when the limit cut them off.",
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": ["matches", "total", "folders"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Search the model tree",
+        "tags": ["model tree"]
+      }
+    },
+    "/api/models/{modelId}/tree": {
+      "get": {
+        "description": "The folders of the model in model order. The contents of a folder follow from /api/models/{modelId}/tree/{folderId}.",
+        "parameters": [
+          {
+            "description": "The ID of a stored model, as the import answered it.",
+            "in": "path",
+            "name": "modelId",
+            "required": true,
+            "schema": { "maxLength": 200, "pattern": "^[A-Za-z0-9._~-]+$", "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "description": "The top-level folders, in model order.",
+                      "items": {
+                        "description": "A node of the model tree.",
+                        "properties": {
+                          "folderType": {
+                            "description": "The folder type, such as user or business.",
+                            "type": "string"
+                          },
+                          "hasChildren": {
+                            "description": "For a folder: whether it has contents. Left out above 100 subfolders of one folder.",
+                            "type": "boolean"
+                          },
+                          "id": { "type": "string" },
+                          "kind": {
+                            "anyOf": [
+                              { "enum": ["folder"], "type": "string" },
+                              { "enum": ["element"], "type": "string" },
+                              { "enum": ["relationship"], "type": "string" },
+                              { "enum": ["view"], "type": "string" }
+                            ],
+                            "description": "What a node of the model tree is."
+                          },
+                          "label": {
+                            "description": "Archi's label: the name with line breaks as spaces, or the default name of the class.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "The stored name; empty when it has none.",
+                            "type": "string"
+                          },
+                          "sourceType": {
+                            "description": "For a relationship: the class of its source, for Archi's viewpoint filter.",
+                            "type": "string"
+                          },
+                          "specialization": {
+                            "description": "A specialization (profile) of the model.",
+                            "properties": {
+                              "id": { "type": "string" },
+                              "name": { "type": "string" }
+                            },
+                            "required": ["id", "name"],
+                            "type": "object"
+                          },
+                          "targetType": {
+                            "description": "For a relationship: the class of its target, for Archi's viewpoint filter.",
+                            "type": "string"
+                          },
+                          "text": {
+                            "description": "The text in the model tree: the label, and for a relationship \"label (source - target)\".",
+                            "type": "string"
+                          },
+                          "type": {
+                            "description": "The class, such as BusinessActor, Folder, or ArchimateDiagramModel.",
+                            "type": "string"
+                          },
+                          "usedInViews": {
+                            "description": "For a concept: whether a view shows it. Archi shows it in italics if not.",
+                            "type": "boolean"
+                          },
+                          "viewpoint": {
+                            "description": "For an ArchiMate view: its viewpoint.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["id", "kind", "type", "name", "label", "text"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["items"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "The top-level folders of the model tree",
+        "tags": ["model tree"]
+      }
+    },
+    "/api/models/{modelId}/tree/{folderId}": {
+      "get": {
+        "description": "The contents in the order of Archi's model tree: folders first, then the rest by label; a relationship as \"label (source - target)\".",
+        "parameters": [
+          {
+            "description": "The ID of a stored model, as the import answered it.",
+            "in": "path",
+            "name": "modelId",
+            "required": true,
+            "schema": { "maxLength": 200, "pattern": "^[A-Za-z0-9._~-]+$", "type": "string" }
+          },
+          {
+            "description": "An Archi ID, unique within its model.",
+            "in": "path",
+            "name": "folderId",
+            "required": true,
+            "schema": { "maxLength": 200, "minLength": 1, "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "documentation": {
+                      "description": "The folder's documentation; empty when it has none.",
+                      "type": "string"
+                    },
+                    "folder": {
+                      "description": "A node of the model tree.",
+                      "properties": {
+                        "folderType": {
+                          "description": "The folder type, such as user or business.",
+                          "type": "string"
+                        },
+                        "hasChildren": {
+                          "description": "For a folder: whether it has contents. Left out above 100 subfolders of one folder.",
+                          "type": "boolean"
+                        },
+                        "id": { "type": "string" },
+                        "kind": {
+                          "anyOf": [
+                            { "enum": ["folder"], "type": "string" },
+                            { "enum": ["element"], "type": "string" },
+                            { "enum": ["relationship"], "type": "string" },
+                            { "enum": ["view"], "type": "string" }
+                          ],
+                          "description": "What a node of the model tree is."
+                        },
+                        "label": {
+                          "description": "Archi's label: the name with line breaks as spaces, or the default name of the class.",
+                          "type": "string"
+                        },
+                        "name": {
+                          "description": "The stored name; empty when it has none.",
+                          "type": "string"
+                        },
+                        "sourceType": {
+                          "description": "For a relationship: the class of its source, for Archi's viewpoint filter.",
+                          "type": "string"
+                        },
+                        "specialization": {
+                          "description": "A specialization (profile) of the model.",
+                          "properties": {
+                            "id": { "type": "string" },
+                            "name": { "type": "string" }
+                          },
+                          "required": ["id", "name"],
+                          "type": "object"
+                        },
+                        "targetType": {
+                          "description": "For a relationship: the class of its target, for Archi's viewpoint filter.",
+                          "type": "string"
+                        },
+                        "text": {
+                          "description": "The text in the model tree: the label, and for a relationship \"label (source - target)\".",
+                          "type": "string"
+                        },
+                        "type": {
+                          "description": "The class, such as BusinessActor, Folder, or ArchimateDiagramModel.",
+                          "type": "string"
+                        },
+                        "usedInViews": {
+                          "description": "For a concept: whether a view shows it. Archi shows it in italics if not.",
+                          "type": "boolean"
+                        },
+                        "viewpoint": {
+                          "description": "For an ArchiMate view: its viewpoint.",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["id", "kind", "type", "name", "label", "text"],
+                      "type": "object"
+                    },
+                    "items": {
+                      "description": "The contents of the folder, in the order of Archi's model tree.",
+                      "items": {
+                        "description": "A node of the model tree.",
+                        "properties": {
+                          "folderType": {
+                            "description": "The folder type, such as user or business.",
+                            "type": "string"
+                          },
+                          "hasChildren": {
+                            "description": "For a folder: whether it has contents. Left out above 100 subfolders of one folder.",
+                            "type": "boolean"
+                          },
+                          "id": { "type": "string" },
+                          "kind": {
+                            "anyOf": [
+                              { "enum": ["folder"], "type": "string" },
+                              { "enum": ["element"], "type": "string" },
+                              { "enum": ["relationship"], "type": "string" },
+                              { "enum": ["view"], "type": "string" }
+                            ],
+                            "description": "What a node of the model tree is."
+                          },
+                          "label": {
+                            "description": "Archi's label: the name with line breaks as spaces, or the default name of the class.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "The stored name; empty when it has none.",
+                            "type": "string"
+                          },
+                          "sourceType": {
+                            "description": "For a relationship: the class of its source, for Archi's viewpoint filter.",
+                            "type": "string"
+                          },
+                          "specialization": {
+                            "description": "A specialization (profile) of the model.",
+                            "properties": {
+                              "id": { "type": "string" },
+                              "name": { "type": "string" }
+                            },
+                            "required": ["id", "name"],
+                            "type": "object"
+                          },
+                          "targetType": {
+                            "description": "For a relationship: the class of its target, for Archi's viewpoint filter.",
+                            "type": "string"
+                          },
+                          "text": {
+                            "description": "The text in the model tree: the label, and for a relationship \"label (source - target)\".",
+                            "type": "string"
+                          },
+                          "type": {
+                            "description": "The class, such as BusinessActor, Folder, or ArchimateDiagramModel.",
+                            "type": "string"
+                          },
+                          "usedInViews": {
+                            "description": "For a concept: whether a view shows it. Archi shows it in italics if not.",
+                            "type": "boolean"
+                          },
+                          "viewpoint": {
+                            "description": "For an ArchiMate view: its viewpoint.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["id", "kind", "type", "name", "label", "text"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "properties": {
+                      "description": "The folder's user properties, in order.",
+                      "items": {
+                        "properties": {
+                          "key": { "type": "string" },
+                          "value": { "type": "string" }
+                        },
+                        "required": ["key", "value"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["folder", "documentation", "properties", "items"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "One folder of the model tree with its contents",
+        "tags": ["model tree"]
+      }
+    },
+    "/api/models/{modelId}/views/{viewId}": {
+      "get": {
+        "description": "The view with its diagram components in one response, ready to render, with the concepts and views it refers to.",
+        "parameters": [
+          {
+            "description": "The ID of a stored model, as the import answered it.",
+            "in": "path",
+            "name": "modelId",
+            "required": true,
+            "schema": { "maxLength": 200, "pattern": "^[A-Za-z0-9._~-]+$", "type": "string" }
+          },
+          {
+            "description": "An Archi ID, unique within its model.",
+            "in": "path",
+            "name": "viewId",
+            "required": true,
+            "schema": { "maxLength": 200, "minLength": 1, "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The whole content of a view, ready to render.",
+                  "properties": {
+                    "concepts": {
+                      "description": "The concepts that the view shows.",
+                      "items": {
+                        "description": "A concept that a view shows, with what its figure depends on.",
+                        "properties": {
+                          "accessType": {
+                            "description": "Of an access relationship: write, read, access, or readWrite.",
+                            "type": "string"
+                          },
+                          "directed": {
+                            "description": "Of an association relationship.",
+                            "type": "boolean"
+                          },
+                          "id": { "type": "string" },
+                          "junctionType": {
+                            "description": "Of a junction: and or or.",
+                            "type": "string"
+                          },
+                          "kind": {
+                            "anyOf": [
+                              { "enum": ["element"], "type": "string" },
+                              { "enum": ["relationship"], "type": "string" }
+                            ]
+                          },
+                          "label": { "type": "string" },
+                          "name": { "type": "string" },
+                          "specialization": {
+                            "description": "A specialization (profile) of the model.",
+                            "properties": {
+                              "id": { "type": "string" },
+                              "name": { "type": "string" }
+                            },
+                            "required": ["id", "name"],
+                            "type": "object"
+                          },
+                          "type": { "type": "string" }
+                        },
+                        "required": ["id", "kind", "type", "name", "label"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "view": {
+                      "additionalProperties": true,
+                      "description": "The view with its diagram components, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, children, sourceConnections, bounds, and bendpoints. References are Archi IDs.",
+                      "properties": { "eClass": { "type": "string" }, "id": { "type": "string" } },
+                      "required": ["eClass", "id"],
+                      "type": "object"
+                    },
+                    "views": {
+                      "description": "The views that the view refers to.",
+                      "items": {
+                        "description": "A view as other read models refer to it.",
+                        "properties": {
+                          "id": { "type": "string" },
+                          "label": { "type": "string" },
+                          "name": { "type": "string" },
+                          "type": {
+                            "description": "ArchimateDiagramModel, SketchModel, or CanvasModel.",
+                            "type": "string"
+                          },
+                          "viewpoint": { "type": "string" }
+                        },
+                        "required": ["id", "type", "name", "label"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["view", "concepts", "views"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The whole content of a view, ready to render."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "The whole content of a view",
+        "tags": ["views"]
+      }
+    }
+  }
+}

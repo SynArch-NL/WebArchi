@@ -66,6 +66,7 @@ import type {
   ViewContent,
   ViewRef,
 } from './read-contract.ts';
+import { DEFAULT_SEARCH_LIMIT } from './read-contract.ts';
 
 export type ModelReadErrorCode =
   | 'ModelNotFound'
@@ -99,6 +100,8 @@ export interface SearchCriteria {
   readonly specializations?: readonly string[];
   readonly views?: boolean;
   readonly matchCase?: boolean;
+  /** At most this many matches (default `DEFAULT_SEARCH_LIMIT`). */
+  readonly limit?: number;
 }
 
 export interface ModelReader {
@@ -458,22 +461,34 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
     return { id: primary, name: profiles.get(primary) ?? '' };
   }
 
+  /** A resource that a relationship ends at: its label in the tree, and its class. */
+  interface End {
+    readonly label: string;
+    readonly type: string;
+  }
+
+  /** The end of a relationship as a tree node shows it. */
+  const endOf = (object: ModelObject): End => ({
+    label: treeLabel(object.eClass, text(object, 'name')),
+    type: object.eClass,
+  });
+
   interface NodeContext {
-    /** Labels of the resources that relationships end at, by Archi ID. */
-    readonly labels: ReadonlyMap<string, string>;
+    /** The resources that relationships end at, by Archi ID. */
+    readonly labels: ReadonlyMap<string, End>;
     readonly profiles?: ReadonlyMap<string, string>;
     /** The IRIs of concepts that a view shows; without it, no flag. */
     readonly used?: ReadonlySet<string>;
     readonly contents?: ReadonlyMap<string, boolean>;
   }
 
-  /** The label of a relationship end; an end that the read did not find is broken data. */
-  function endLabel(context: NodeContext, id: string): string {
-    const label = context.labels.get(id);
-    if (label === undefined) {
+  /** A relationship end; an end that the read did not find is broken data. */
+  function endAt(context: NodeContext, id: string): End {
+    const end = context.labels.get(id);
+    if (end === undefined) {
       throw missingEnd(id);
     }
-    return label;
+    return end;
   }
 
   /** A node of the model tree, with what its order needs. */
@@ -484,6 +499,13 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
     const id = text(object, 'id');
     const folderType = kind === 'folder' ? text(object, 'type') : undefined;
     const specialization = specializationOf(object, context.profiles);
+    const ends =
+      kind === 'relationship'
+        ? {
+            source: endAt(context, text(object, 'source')),
+            target: endAt(context, text(object, 'target')),
+          }
+        : undefined;
     const node: TreeNode = {
       id,
       kind,
@@ -491,13 +513,9 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
       name,
       label,
       text:
-        kind === 'relationship'
-          ? relationshipTreeText(
-              label,
-              endLabel(context, text(object, 'source')),
-              endLabel(context, text(object, 'target')),
-            )
-          : label,
+        ends === undefined
+          ? label
+          : relationshipTreeText(label, ends.source.label, ends.target.label),
       ...(folderType === undefined ? {} : { folderType }),
       ...(specialization === undefined ? {} : { specialization }),
       ...((kind === 'element' || kind === 'relationship') && context.used !== undefined
@@ -509,6 +527,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
       ...(object.eClass === 'ArchimateDiagramModel'
         ? { viewpoint: text(object, 'viewpoint') }
         : {}),
+      ...(ends === undefined ? {} : { sourceType: ends.source.type, targetType: ends.target.type }),
     };
     return {
       node,
@@ -641,13 +660,28 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
       guarded(async () => {
         const model = modelIriOf(modelId);
         const folder = resourceIri(model, 'folder', folderId);
-        const [own, children] = await Promise.all([
+        // The contents and the folder's own properties, in one search.
+        const [own, contained] = await Promise.all([
           subjectTriples(folder),
           search([
             { predicate: RDF_TERMS.container, objects: [iriObject(folder)] },
-            treeClassPattern,
+            {
+              predicate: RDF_TERMS.type,
+              objects: [...treeClassPattern.objects, iriObject(classIri('Property'))],
+            },
           ]),
         ]);
+        const isProperty = (graph: SubjectGraph) => hasType(graph, 'Property');
+        const children = contained.filter((graph) => !isProperty(graph));
+        const properties = contained
+          .filter(isProperty)
+          .map((graph) => ({
+            key: valueOf(graph, PREDICATES.key) ?? '',
+            value: valueOf(graph, PREDICATES.value) ?? '',
+            position: positionOf(graph),
+          }))
+          .sort((a, b) => a.position - b.position)
+          .map(({ key, value }) => ({ key, value }));
         if (own.length === 0) {
           await assertModel(model, modelId);
           throw new ModelReadError('FolderNotFound', `No folder ${folderId} in model ${modelId}`);
@@ -655,10 +689,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         const folderObject = shallow(model, [{ subject: folder, triples: own }]).get(folder);
         const objects = shallow(model, children);
         const childLabels = new Map(
-          [...objects.values()].map((object) => [
-            text(object, 'id'),
-            treeLabel(object.eClass, text(object, 'name')),
-          ]),
+          [...objects.values()].map((object) => [text(object, 'id'), endOf(object)]),
         );
         const concepts = [...objects].filter(([, object]) => {
           const kind = kindOf(object.eClass);
@@ -688,7 +719,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           if (object.eClass === 'Profile') {
             profiles.set(text(object, 'id'), text(object, 'name'));
           } else {
-            labels.set(text(object, 'id'), treeLabel(object.eClass, text(object, 'name')));
+            labels.set(text(object, 'id'), endOf(object));
           }
         }
         const context: NodeContext = { labels, profiles, used, contents };
@@ -700,6 +731,8 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             labels: new Map(),
             contents: new Map([[folder, children.length > 0]]),
           }).node,
+          documentation: text(folderObject, 'documentation'),
+          properties,
           items: sorted(
             children.flatMap((graph) => {
               const object = objects.get(graph.subject);
@@ -998,7 +1031,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         const graphs = groupGraphs.flat();
         if (graphs.length === 0) {
           await assertModel(model, modelId);
-          return { matches: [], folders: [] };
+          return { matches: [], total: 0, folders: [] };
         }
         const objects = shallow(model, graphs);
         const graphBySubject = new Map(graphs.map((graph) => [graph.subject, graph]));
@@ -1043,10 +1076,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         };
 
         const labels = new Map(
-          [...objects.values()].map((object) => [
-            text(object, 'id'),
-            treeLabel(object.eClass, text(object, 'name')),
-          ]),
+          [...objects.values()].map((object) => [text(object, 'id'), endOf(object)]),
         );
         const missingEnds = new Set<string>();
         for (const [, object] of matched) {
@@ -1065,7 +1095,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           usedInViews(concepts),
         ]);
         for (const object of shallow(model, ends).values()) {
-          labels.set(text(object, 'id'), treeLabel(object.eClass, text(object, 'name')));
+          labels.set(text(object, 'id'), endOf(object));
         }
         const context: NodeContext = { labels, profiles: profileNames(profiles), used };
         const matches = matched.map(([iri, object]) => ({
@@ -1078,13 +1108,20 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           path: pathOf(iri).map((folder) => archiIdOf(model, folder) ?? ''),
         }));
         matches.sort((a, b) => compareLabels(a.text, b.text) || a.id.localeCompare(b.id));
-        const folderIris = new Set(matched.flatMap(([iri]) => pathOf(iri)));
+        // At most the limit, the first in this order; the folders only of the matches answered.
+        const answered = matches.slice(0, criteria.limit ?? DEFAULT_SEARCH_LIMIT);
+        const answeredIds = new Set(answered.map((match) => match.id));
+        const folderIris = new Set(
+          matched
+            .filter(([, object]) => answeredIds.has(text(object, 'id')))
+            .flatMap(([iri]) => pathOf(iri)),
+        );
         const folders = [...folderIris].flatMap((iri) => {
           const object = objects.get(iri);
           return object === undefined ? [] : [treeNode(iri, object, 0, { labels }).node];
         });
         folders.sort((a, b) => a.id.localeCompare(b.id));
-        return { matches, folders };
+        return { matches: answered, total: matches.length, folders };
       }),
   };
 }

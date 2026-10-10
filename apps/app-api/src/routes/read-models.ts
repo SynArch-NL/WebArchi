@@ -74,6 +74,7 @@ export function searchCriteria(query: SearchQuery): SearchCriteria {
     specializations: listOf(query.specializations),
     views: query.views === 'true',
     matchCase: query.matchCase === 'true',
+    ...(query.limit === undefined ? {} : { limit: query.limit }),
   };
 }
 

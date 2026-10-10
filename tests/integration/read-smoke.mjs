@@ -160,6 +160,12 @@ function expectedNode(object, index) {
       ? { hasChildren: list(object, 'folders').length + list(object, 'elements').length > 0 }
       : {}),
     ...(object.eClass === 'ArchimateDiagramModel' ? { viewpoint: str(object, 'viewpoint') } : {}),
+    ...(kind === 'relationship'
+      ? {
+          sourceType: index.byId.get(str(object, 'source'))?.eClass ?? '',
+          targetType: index.byId.get(str(object, 'target'))?.eClass ?? '',
+        }
+      : {}),
   };
 }
 
@@ -280,6 +286,17 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
         assert(
           same(json.items, expected),
           `folder ${folder.name} differs: ${JSON.stringify(json.items.map((item) => item.text))}`,
+        );
+        assert(
+          json.documentation === str(folder, 'documentation') &&
+            same(
+              json.properties,
+              list(folder, 'properties').map((property) => ({
+                key: str(property, 'key'),
+                value: str(property, 'value'),
+              })),
+            ),
+          `folder ${folder.name} differs in its documentation or properties`,
         );
         const pages = Math.floor(expected.length / 100);
         const bound = 5 + list(folder, 'folders').length + 3 * pages;

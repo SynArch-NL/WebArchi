@@ -141,6 +141,21 @@ describe('the read routes', () => {
     expect(invalidFlag.response.json()).toMatchObject({ statusCode: 400, code: 'InvalidRequest' });
   });
 
+  it('limits the search to the matches asked for and counts them all', async () => {
+    const limited = await get('/api/models/m1/search?text=a&limit=2');
+    expect(limited.response.statusCode).toBe(200);
+    const body = limited.response.json<SearchResponse>();
+    expect(body.matches).toHaveLength(2);
+    expect(body.total).toBeGreaterThan(2);
+    for (const limit of ['0', '5001', 'two']) {
+      const refused = await get(`/api/models/m1/search?text=a&limit=${limit}`);
+      expect(refused.response.json(), limit).toMatchObject({
+        statusCode: 400,
+        code: 'InvalidRequest',
+      });
+    }
+  });
+
   it('answers 404 with the reason for a missing model, folder, concept, or view', async () => {
     for (const [url, code] of [
       ['/api/models/nope', 'ModelNotFound'],

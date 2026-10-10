@@ -1,0 +1,101 @@
+// The typed client of the WebArchi app-api (openapi-fetch over the types generated from the
+// app-api's OpenAPI contract, scripts/generate-app-api-client.mjs), and the response types that
+// the web app and its fixtures share.
+
+import createClient, { type Client } from 'openapi-fetch';
+
+import type { paths } from './generated/app-api.ts';
+
+export type { paths } from './generated/app-api.ts';
+
+export type AppApi = Client<paths>;
+
+export interface AppApiOptions {
+  /** The base URL of the app-api; by default the origin of the page, as the web app is served. */
+  readonly baseUrl?: string;
+  readonly fetch?: typeof globalThis.fetch;
+}
+
+export function createAppApi(options: AppApiOptions = {}): AppApi {
+  const doFetch = options.fetch;
+  return createClient<paths>({
+    // Without a base URL, the origin of the page: the web app reaches the app-api through /api.
+    baseUrl: (options.baseUrl ?? (typeof location === 'undefined' ? '' : location.origin)).replace(
+      /\/+$/,
+      '',
+    ),
+    // Late binding, so that a test or a mock can replace globalThis.fetch after the client exists.
+    fetch: (request) => (doFetch ?? globalThis.fetch)(request),
+  });
+}
+
+type Json<Response> = Response extends { content: { 'application/json': infer Body } }
+  ? Body
+  : never;
+
+/** The JSON body of the successful answer to a GET of a path. */
+export type GetResponse<Path extends keyof paths> = paths[Path] extends {
+  get: { responses: { 200: infer Response } };
+}
+  ? Json<Response>
+  : never;
+
+/** The query of a GET of a path. */
+export type GetQuery<Path extends keyof paths> = paths[Path] extends {
+  get: { parameters: { query?: infer Query } };
+}
+  ? NonNullable<Query>
+  : never;
+
+export type ModelList = GetResponse<'/api/models'>;
+export type ModelSummary = ModelList['items'][number];
+export type ModelDetails = GetResponse<'/api/models/{modelId}'>;
+export type TreeResponse = GetResponse<'/api/models/{modelId}/tree'>;
+export type TreeNode = TreeResponse['items'][number];
+export type FolderResponse = GetResponse<'/api/models/{modelId}/tree/{folderId}'>;
+export type ConceptDetails = GetResponse<'/api/models/{modelId}/concepts/{conceptId}'>;
+export type RelationsResponse = GetResponse<'/api/models/{modelId}/concepts/{conceptId}/relations'>;
+export type ConceptViewsResponse = GetResponse<'/api/models/{modelId}/concepts/{conceptId}/views'>;
+export type ViewContent = GetResponse<'/api/models/{modelId}/views/{viewId}'>;
+export type SearchQuery = GetQuery<'/api/models/{modelId}/search'>;
+export type SearchResponse = GetResponse<'/api/models/{modelId}/search'>;
+export type HealthResponse = GetResponse<'/api/health'>;
+
+/** The error shape of the app-api (development agreements §7). */
+export interface ErrorBody {
+  readonly statusCode: number;
+  readonly error?: string;
+  readonly message: string;
+  readonly code?: string;
+}
+
+/** A failed call: the status and the app-api's reason, such as `ModelNotFound`. */
+export class AppApiError extends Error {
+  readonly status: number;
+  readonly code: string | undefined;
+
+  constructor(status: number, message: string, code?: string) {
+    super(message);
+    this.name = 'AppApiError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+/** The data of a call, or an `AppApiError` with the app-api's reason. */
+export async function expectData<Data>(
+  call: Promise<{ data?: Data; error?: unknown; response: Response }>,
+): Promise<Data> {
+  const { data, error, response } = await call;
+  if (data !== undefined && response.ok) {
+    return data;
+  }
+  const body = (error ?? {}) as Partial<ErrorBody>;
+  throw new AppApiError(
+    response.status,
+    typeof body.message === 'string'
+      ? body.message
+      : `${String(response.status)} ${response.statusText}`,
+    typeof body.code === 'string' ? body.code : undefined,
+  );
+}
