@@ -9,6 +9,9 @@
   --color-border: #d9dde3;
   --color-text: #1d2330;
   --color-muted: #5b6475;
+  --color-accent: #2f5fb3;
+  --color-on-accent: #ffffff;
+  --color-selection: #dbe7fb;
   --color-ok: #2e8540;
   --color-warning: #b7791f;
   --color-error: #c53030;
@@ -31,6 +34,9 @@
     --color-border: #2e3646;
     --color-text: #e6e9ef;
     --color-muted: #a3acbd;
+    --color-accent: #7aa2e8;
+    --color-on-accent: #10151f;
+    --color-selection: #2a3a57;
     --color-ok: #48bb78;
     --color-warning: #ecc94b;
     --color-error: #fc8181;
@@ -47,59 +53,20 @@ body {
   min-height: 100vh;
 }
 
-.shell {
-  max-width: 720px;
-  margin: 0 auto;
-  padding: 48px 16px;
+a {
+  color: var(--color-accent);
 }
 
-.shell__header h1 {
-  margin: 16px 0 4px;
-  font-size: 2rem;
-  letter-spacing: -0.01em;
-}
+/* The system status, below the model library. */
 
-.shell__tagline {
-  margin: 0;
-  color: var(--color-muted);
-}
-
-.layer-strip {
-  display: flex;
-  width: 96px;
-  height: 8px;
-  border-radius: 4px;
-  overflow: hidden;
-}
-
-.layer-strip span {
-  flex: 1;
-}
-
-.layer-strip__business {
-  background: var(--layer-business);
-}
-
-.layer-strip__application {
-  background: var(--layer-application);
-}
-
-.layer-strip__technology {
-  background: var(--layer-technology);
-}
-
-.shell__main {
-  margin-top: 32px;
-}
-
-.panel {
+.status-panel {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   padding: 20px 24px;
 }
 
-.panel h2 {
+.status-panel h2 {
   margin: 0 0 12px;
   font-size: 1rem;
   font-weight: 600;
@@ -153,12 +120,6 @@ body {
   color: var(--color-muted);
   font-size: 0.875rem;
   overflow-wrap: anywhere;
-}
-
-.shell__note {
-  margin-top: 24px;
-  color: var(--color-muted);
-  font-size: 0.875rem;
 }
 
 @media (max-width: 480px) {

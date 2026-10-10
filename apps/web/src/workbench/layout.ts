@@ -1,0 +1,71 @@
+// The layout of the workbench's dockable panels, as Archi lays out its workbench (rebuilt after
+// `createInitialLayout` of archi-master/com.archimatetool.editor/src/com/archimatetool/editor/
+// perspectives/MainPerspective.java): the model tree on the left with the outline below it, the
+// editor area in the middle with the properties below it. Unlike Archi, which opens its hints on
+// request, the hints are visible on the right from the start. The user's own layout is kept per
+// browser.
+
+import type { DockviewApi } from 'dockview-react';
+
+export const PANEL_IDS = ['welcome', 'tree', 'outline', 'properties', 'hints'] as const;
+export type PanelId = (typeof PANEL_IDS)[number];
+
+const STORAGE_KEY = 'webarchi.workbench.layout.v1';
+
+export function defaultLayout(api: DockviewApi, title: (id: PanelId) => string): void {
+  api.addPanel({ id: 'welcome', component: 'welcome', title: title('welcome') });
+  api.addPanel({
+    id: 'tree',
+    component: 'tree',
+    title: title('tree'),
+    position: { referencePanel: 'welcome', direction: 'left' },
+    initialWidth: 320,
+  });
+  api.addPanel({
+    id: 'outline',
+    component: 'outline',
+    title: title('outline'),
+    position: { referencePanel: 'tree', direction: 'below' },
+    initialHeight: 220,
+  });
+  api.addPanel({
+    id: 'properties',
+    component: 'properties',
+    title: title('properties'),
+    position: { referencePanel: 'welcome', direction: 'below' },
+    initialHeight: 260,
+  });
+  api.addPanel({
+    id: 'hints',
+    component: 'hints',
+    title: title('hints'),
+    position: { referencePanel: 'welcome', direction: 'right' },
+    initialWidth: 300,
+  });
+}
+
+/** The saved layout, if this browser has one that still fits the panels. */
+export function savedLayout(): ReturnType<DockviewApi['toJSON']> | undefined {
+  try {
+    const saved = window.localStorage.getItem(STORAGE_KEY);
+    return saved === null ? undefined : (JSON.parse(saved) as ReturnType<DockviewApi['toJSON']>);
+  } catch {
+    return undefined;
+  }
+}
+
+export function saveLayout(api: DockviewApi): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(api.toJSON()));
+  } catch {
+    // Without storage the layout is simply not kept.
+  }
+}
+
+export function forgetLayout(): void {
+  try {
+    window.localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    // Nothing to forget.
+  }
+}

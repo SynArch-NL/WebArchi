@@ -99,3 +99,11 @@ export async function expectData<Data>(
     typeof body.code === 'string' ? body.code : undefined,
   );
 }
+
+type ImportOperation = paths['/api/models/import']['post'];
+
+/** The answer to an import: the stored model with its counts and warnings. */
+export type ImportResponse = Json<ImportOperation['responses'][201]>;
+
+/** A refused import, with the problems of the file or the model when there are any. */
+export type ImportErrorResponse = Json<ImportOperation['responses'][400]>;

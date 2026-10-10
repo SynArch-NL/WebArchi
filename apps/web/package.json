@@ -11,17 +11,26 @@
     "typecheck": "tsc -b"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.104.1",
+    "@webarchi/app-api-client": "workspace:*",
     "@webarchi/core": "workspace:*",
     "@webarchi/diagram": "workspace:*",
     "@webarchi/notation": "workspace:*",
+    "dockview-react": "^8.4.1",
+    "i18next": "^26.4.2",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "react-i18next": "^17.0.16"
   },
   "devDependencies": {
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/react": "^16.3.3",
     "@types/node": "^24.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^6.0.0",
+    "happy-dom": "^20.14.6",
+    "msw": "^3.0.2",
     "typescript": "~6.0.2",
     "vite": "^8.0.0",
     "vitest": "^5.0.0"

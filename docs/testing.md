@@ -259,6 +259,8 @@ pnpm stack:test:up && pnpm measure:engines
 
 Chromium is no dependency of the repository. The script takes it from `WEBARCHI_CHROMIUM`, or else from Playwright's browser cache. The results are written to `test-results/measurements/engines.json`. The report of iteration 6 is [measurements/iteration06-engines.md](measurements/iteration06-engines.md).
 
+The component tests of the web app (`apps/web/test/*.test.tsx`) render screens with React Testing Library in happy-dom (`// @vitest-environment happy-dom`). `test/render.tsx` gives each screen i18n and a fresh TanStack Query client. MSW (`msw/node`) answers the app-api with the handlers of `test/mocks/handlers.ts`, and any request without a handler fails the test (`onUnhandledFrame: 'error'`). The handlers answer from `test/fixtures/archisurance.ts`: real answers of the app-api for the demo model, recorded by `node scripts/record-web-fixtures.mjs` from the smoke stack (3201) and typed by `@webarchi/app-api-client`, so that a contract change the fixtures no longer fit fails the typecheck. The fixtures are frozen: record them again only deliberately, after a contract change, and review the diff. A test that needs another answer (an empty list, an error, an import) overrides one handler with `server.use`.
+
 ## Local development
 
 `pnpm dev` starts:

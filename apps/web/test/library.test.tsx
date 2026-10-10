@@ -1,0 +1,111 @@
+// @vitest-environment happy-dom
+
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
+import { afterEach, describe, expect, it } from 'vitest';
+
+import { ModelLibrary } from '../src/library/ModelLibrary.tsx';
+import * as fixtures from './fixtures/archisurance.ts';
+import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+
+useFixtureServer();
+afterEach(() => {
+  cleanup();
+  window.location.hash = '';
+});
+
+describe('the model library', () => {
+  it('lists the stored models with a link to open and to export each', async () => {
+    renderWithProviders(<ModelLibrary />);
+    const open = await screen.findByRole('link', { name: 'Open Archisurance' });
+    expect(open.getAttribute('href')).toBe(`#/models/${fixtures.MODEL_ID}`);
+    const exportLink = screen.getByRole('link', {
+      name: 'Export Archisurance as an .archimate file',
+    });
+    expect(exportLink.getAttribute('href')).toBe(`/api/models/${fixtures.MODEL_ID}/export`);
+    expect(exportLink.hasAttribute('download')).toBe(true);
+  });
+
+  it('says so when no models are stored, and when the app-api cannot be reached', async () => {
+    server.use(http.get('*/api/models', () => HttpResponse.json({ items: [] })));
+    renderWithProviders(<ModelLibrary />);
+    expect(await screen.findByText(/No models are stored yet/)).toBeTruthy();
+    cleanup();
+
+    server.use(
+      http.get('*/api/models', () =>
+        HttpResponse.json(
+          { statusCode: 503, message: 'HealthyData is unavailable', code: 'StorageUnavailable' },
+          { status: 503 },
+        ),
+      ),
+    );
+    renderWithProviders(<ModelLibrary />);
+    expect((await screen.findByRole('alert')).textContent).toContain('HealthyData is unavailable');
+  });
+
+  it('imports a file and opens the new model', async () => {
+    let received: { type: string | null; fileName: string | null; size: number } | undefined;
+    server.use(
+      http.post('*/api/models/import', async ({ request }) => {
+        received = {
+          type: request.headers.get('content-type'),
+          fileName: new URL(request.url).searchParams.get('fileName'),
+          size: (await request.arrayBuffer()).byteLength,
+        };
+        return HttpResponse.json(
+          {
+            id: 'new-model',
+            iri: 'https://synarch.nl/id/model/new-model',
+            name: 'New model',
+            source: 'new.archimate',
+            importedAt: '2026-10-10T12:00:00.000Z',
+            counts: { elements: 1, relationships: 0, views: 0, images: 0, triples: 20 },
+            warnings: [],
+            compatibilityHandlers: [],
+          },
+          { status: 201 },
+        );
+      }),
+    );
+    renderWithProviders(<ModelLibrary />);
+    const input = await screen.findByLabelText('Import .archimate file…');
+    fireEvent.change(input, {
+      target: { files: [new File(['<archimate:model/>'], 'new.archimate')] },
+    });
+    await waitFor(() => {
+      expect(window.location.hash).toBe('#/models/new-model');
+    });
+    expect(received).toEqual({
+      type: 'application/octet-stream',
+      fileName: 'new.archimate',
+      size: 18,
+    });
+  });
+
+  it('shows why an import was refused, with the problems of the file', async () => {
+    server.use(
+      http.post('*/api/models/import', () =>
+        HttpResponse.json(
+          {
+            statusCode: 400,
+            message: 'The model has problems that Archi would not save',
+            code: 'ModelCheckFailed',
+            issues: [{ code: 'MissingEnd', message: 'Relationship r1 has no target' }],
+          },
+          { status: 400 },
+        ),
+      ),
+    );
+    renderWithProviders(<ModelLibrary />);
+    const input = await screen.findByLabelText('Import .archimate file…');
+    fireEvent.change(input, { target: { files: [new File(['x'], 'broken.archimate')] } });
+    expect(
+      await screen.findByText(
+        'The import of broken.archimate failed: The model has problems that Archi would not save',
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText('Relationship r1 has no target')).toBeTruthy();
+    expect(window.location.hash).toBe('');
+  });
+});
