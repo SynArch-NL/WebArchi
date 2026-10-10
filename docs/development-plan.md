@@ -464,6 +464,36 @@ At the start of an iteration, the contents are refined into worksets and recorde
   - Visual check and Playwright tests on desktop.
 - **Depends on:** 5.
 - **Size:** L.
+- **Refinement (2026-10-10):** eleven worksets in `docs/todo.md`. What shapes them:
+  - **The contracts mostly exist.**
+    - The read models of iteration 5 already give: the model library, the model with its properties and specializations, the tree and its folders, a concept with its relations and views, a view whole, and the search.
+    - The import and export of iteration 4 complete the model library.
+    - Still missing:
+      - the documentation and properties of a folder, for the properties panel;
+      - the types of a relationship's ends in the tree, for the viewpoint filter;
+      - a limit with a count on the search, from the backlog of iteration 5;
+      - a web client typed by the app-api's OpenAPI, which the mock/fixture step of the GUI slices also needs.
+  - **The Archi sources:**
+    - the model tree: `views/tree/TreeModelViewer`, its search filter `views/tree/search/SearchFilter` and `SearchWidget`, and the viewpoint filter `TreeViewpointFilterProvider`. The filter is on by default (`VIEWPOINTS_FILTER_MODEL_TREE`). It greys a concept that the viewpoint of the active view does not allow, and a relationship whose ends it does not allow;
+    - labels and icons: `ui/ArchiLabelProvider`, `ui/IArchiImages`, and the `ui/factory/**/*UIProvider` classes. The icons are Archi's PNG images of 16 px with @2x variants (MIT), which a generator in `scripts/` copies for the web app;
+    - the properties: `propertysections/` (`AbstractNameDocumentationSection`, `UserPropertiesSection`, `SpecializationSection`, `ViewpointSection`, `UsedInViewsSection`, `UsedInRelationshipsSection`) and the property tabs of the editor's `plugin.xml`;
+    - the hints: `com.archimatetool.help`, 109 hint registrations in its `plugin.xml` (class name, page, and title) and 110 pages in `hints/` (MIT), which a generator turns into an asset.
+  - **The libraries of technology choices §4,** all under a permissive licence:
+    - `dockview` for the dockable panels;
+    - a virtualised tree, `headless-tree` or `react-arborist`, chosen in the tree workset;
+    - React Aria Components for focus and keyboard;
+    - TanStack Query for the read models;
+    - `markdown-it` with DOMPurify for documentation;
+    - MSW for the fixtures, and Playwright for the GUI tests.
+  - **The editor area shows views read-only with the own engine of ADR-0012.** The engine and the notation exist, so the workbench opens views in tabs now; iteration 8 completes the rendering. JointJS leaves the web app first (ADR-0012).
+  - **Decision G (UI language):**
+    - the GUI is built in English with an i18n structure, the recommendation of the development agreements §12;
+    - ADR-0013 proposes it at the close, and the user decides;
+    - a Dutch catalogue would be an addition, not a rebuild.
+  - **The acceptance runs on Archisurance:**
+    - tree and properties show it completely;
+    - the search results equal Archi's;
+    - Playwright on desktop and a visual check against Archi's workbench.
 
 #### Iteration 8: Complete view rendering (milestone M1)
 
