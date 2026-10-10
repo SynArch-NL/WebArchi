@@ -345,6 +345,38 @@ At the start of an iteration, the contents are refined into worksets and recorde
   - **Elsewhere:**
     - the predicates of the last change (ADR-0009) stay with the first mutation contract (iteration 9);
     - the "large model" of the acceptance is the largest generated model that the capacity budget admits (197,051 triples), because the large model of iteration 3 cannot be stored.
+- **Result (done 2026-10-10, nine worksets, commit summaries `commit-summary-iteration05-*.md`):**
+  - **Delivered:**
+    - [ADR-0011](adr/0011-read-models-over-healthydata.md), read models over HealthyData: routes under the model, a bounded query plan per route without a cache, and the model tree as Archi orders and labels it;
+    - `packages/healthydata-client`: typed calls through `openapi-fetch`, on types generated from a snapshot of HealthyData's OpenAPI without its Dutch prose. The app-api and the semantic installation call HealthyData through it, and a smoke step fails when HealthyData `main` changes the contract;
+    - `triplesToObjects` in `model-rdf`, which reads part of a stored model, and the tree labels and order in `core`, with Archi's default names of folders and views generated;
+    - the read layer of the app-api and eight routes: the model, the tree and one folder, a concept with its relations and the views that use it, a view, and the search. Every request reports its HealthyData calls in `Server-Timing`;
+    - the read smoke with a dataset fingerprint, and `pnpm measure:reads` with its report [measurements/iteration05-reads.md](measurements/iteration05-reads.md).
+  - **Acceptance:**
+    - All read routes are in the OpenAPI; a smoke step checks them.
+    - **The budgets of iteration 4 hold** for Archisurance and the largest model within the capacity budget (197,051 triples):
+      - every read stays below the hard limit of 10 s;
+      - a view opens in at most 0.3 s, against a budget of 2 s;
+      - the export of Archisurance takes about 0.2 s.
+
+      New budgets for the read models are calibrated in the development agreements §9.
+    - A dataset fingerprint before and after the read smoke, over all triple IDs, proves that reading writes nothing.
+  - **Findings that the refinement did not foresee:**
+    - HealthyData pages a subject search one page at a time, so a search over thousands of subjects is a long chain of calls. The first measurement found the search on the large model at 21 s. Large sets of objects are now searched in parallel chunks of 200, which brings it to about 4 s.
+    - A folder in Archi has properties of its own, which the first version of the tree showed as nodes. The read smoke on the kitchen sink found it.
+    - HealthyData's OpenAPI leaves three responses without a schema (the validation capabilities, the triple transaction, and the dataset audit). Their types are written by hand.
+  - **Deviations from the plan:**
+    - the routes are under `/api/models/:modelId`, because Archi IDs are unique only within a model;
+    - the search has no regular expressions, because a pattern from a request cannot be interrupted in JavaScript;
+    - canvas views are not stored, so the read models do not look for them;
+    - the view is answered as the in-memory model of `core`, with a loose schema in OpenAPI.
+  - **Iteration 6 inherits:**
+    - `GET /api/models/:modelId/views/:viewId`: every view in one response, with its components, bounds, bendpoints, and the concepts it shows, for the diagram engine spike;
+    - the model tree and the search for the reading GUI of iteration 7;
+    - follow-up work:
+      - a schema of the view generated from the metamodel, for a typed web client;
+      - a faster search for large models (an index of names, or a text search in HealthyData with the user's approval);
+      - response schemas for the three untyped HealthyData routes (a HealthyData change, with the user's approval).
 
 ### Phase B: Reading in the browser (milestone M1)
 
