@@ -38,23 +38,17 @@ Archisurance has no junctions, notes, or relationships to relationships. The kit
 
 ## Waiting for the user
 
-- **Reference exports from Archi** (optional, does not block the worksets). For the check of archi-analysis §4.3: whether draw2d places bendpoints and anchors on screen exactly as `DiagramModelUtils` computes them. In Archi 5.x:
+- **Reference exports from Archi** (optional, does not block the worksets; the user will make them, 2026-10-10). For the check of archi-analysis §4.3: whether draw2d places bendpoints and anchors on screen exactly as `DiagramModelUtils` computes them. In Archi 5.x:
   1. open `archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate`;
   2. open each of the three views above, and export it with *File > Export > View As Image…* (or right-click on the canvas), format *SVG Image*, at 100%;
   3. place the files in `packages/notation/test/fixtures/archi-exports/` as `layered-view.svg`, `business-function-view.svg`, and `actor-cooperation-view.svg`.
 
   Without them, the spike checks against the model and `DiagramModelUtils` only.
-- **The merge** of the pull request of iteration 6, after the review and with green CI.
-- **Decision C:** the diagram engine. [ADR-0012](adr/0012-diagram-engine.md) proposes the own SVG engine on the notation package, from the measurements in [measurements/iteration06-engines.md](measurements/iteration06-engines.md):
-  - equal fidelity (0 px);
-  - somewhat faster (first render of 500 objects 25 against 117 ms, both dragging at the display rate);
-  - one model instead of two;
-  - no commercial edition needed.
-- **The spike on the preview:** the preview stores no models (install profile `empty`). Installing the `demo` profile (`pnpm stack:preview:update -- --profile demo`) lets the spike page show Archisurance there; only on the user's request.
+- **The merge** of the pull request of iteration 6: asked for by the user on 2026-10-10, once CI is green.
 
 ## Next step
 
-The user decides on ADR-0012 (decision C) and merges the pull request of iteration 6 once CI is green. Then iteration 7 starts on a new branch that the user asks for, beginning with its refinement (and, if ADR-0012 is accepted, the removal of JointJS from the web app).
+The pull request of iteration 6 is merged once CI is green, as the user asked. Then iteration 7 starts on a new branch that the user asks for, beginning with its refinement and with the removal of JointJS from the web app (ADR-0012). The preview runs the install profile `demo` since 2026-10-10, at the user's request, so the spike page shows Archisurance there.
 
 ## Decisions taken
 
@@ -63,6 +57,7 @@ The user decides on ADR-0012 (decision C) and merges the pull request of iterati
 | A | Diagrams stored as triples, as ADR-0007 maps them | [ADR-0008](adr/0008-diagram-storage.md) |
 | B | The current state with provenance as the last change; no history in the validated dataset | [ADR-0009](adr/0009-current-state-with-provenance.md) |
 | E | Several models per dataset within a capacity budget of 200,000 triples (raised from 120,000 by the user on 2026-10-09); option 1 stays since HealthyData validates incrementally | [ADR-0010](adr/0010-models-per-dataset.md) |
+| C | The diagram engine: an own SVG engine (`packages/diagram`) on the notation package; JointJS leaves the web app at the start of iteration 7 | [ADR-0012](adr/0012-diagram-engine.md) |
 | D | Relationship rules as data in OneDB, enforced in the app-api | [ADR-0003](adr/0003-relationship-rules-as-data.md) |
 | NS | Own vocabularies `am:` and `mdl:` under `https://synarch.nl/ns/`, aligned to `purl.org/archimate`; instance base configurable, default `https://synarch.nl/id/` | [ADR-0005](adr/0005-rdf-namespaces.md) |
 | K | Images in OneDB, at most 2 MiB each: SVG images as their SVG source (`xsd:string`), other images as `xsd:hexBinary`; new images preferably SVG (revised by the user on 2026-10-09) | [ADR-0007](adr/0007-rdf-mapping-of-models.md) |

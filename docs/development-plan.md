@@ -425,7 +425,7 @@ At the start of an iteration, the contents are refined into worksets and recorde
   - **Acceptance:**
     - The three views of the spike match the model within 1 px in the scene: every object at its absolute bounds, every bendpoint where `DiagramModelUtils` puts it, every connection end on the border of its figure.
     - Both engines draw that scene with a largest deviation of 0 px, in a real browser, also for 500 objects after dragging.
-    - **Open: decision C,** ADR-0012 awaits the user.
+    - **Decision C is taken:** the user accepted ADR-0012, the own SVG engine on the notation package (2026-10-10).
   - **Findings that the refinement did not foresee:**
     - Java multiplies an `int` by a `float` in single precision, which changes Archi's darker and derived colours by one step; `Math.fround` reproduces it.
     - Archi hides every relationship between an object and the object nested in it by default, which matters for nested views such as the Layered View.
@@ -436,7 +436,7 @@ At the start of an iteration, the contents are refined into worksets and recorde
     - the figures cover the element types of the three views, not every type, which iteration 8 completes;
     - the reference exports of Archi were not available, so the 1 px check is against the model and `DiagramModelUtils`, not against Archi's pixels.
   - **Iteration 7 inherits:**
-    - if ADR-0012 is accepted: the removal of JointJS from the web app, and the engine and the notation for showing views in the workbench;
+    - the removal of JointJS from the web app (ADR-0012), and the own engine and the notation for showing views in the workbench;
     - the comparison with Archi's pixels once the reference exports exist;
     - the relationships of the concepts involved, for the junction rules when drawing relationships.
 

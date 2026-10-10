@@ -1,7 +1,7 @@
 # 0012. The diagram engine: an own SVG engine on the notation package
 
-- Status: Proposed
-- Date: 2026-10-10
+- Status: Accepted
+- Date: 2026-10-10 (proposed and accepted by the user)
 - Decides: decision C, the diagram engine ([development-plan.md](../development-plan.md), iteration 6; [technology-choices.md](../technology-choices.md) §3)
 - Builds on: [ADR-0008](0008-diagram-storage.md) (diagrams as triples), [ADR-0011](0011-read-models-over-healthydata.md) (the view read model)
 
@@ -51,7 +51,7 @@ It keeps its own graph, which the prototype synchronises with the scene in both 
 | Licence | own code, with Archi's MIT notice for the ports; `d3` helpers under ISC and BSD-3-Clause | MPL-2.0: changes to JointJS files must be published under the MPL; the editor features are commercial |
 | Tests | gestures, viewport, and DOM tested without a browser (happy-dom) | the integration is tested only in a browser |
 
-## Decision (proposed)
+## Decision
 
 **Option A: WebArchi draws its views with its own SVG engine, `packages/diagram`, on the notation package.**
 
