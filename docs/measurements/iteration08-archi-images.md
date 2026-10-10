@@ -32,6 +32,8 @@ Before the figures of this iteration: the drawing of iteration 7. What differs m
 
 The image sizes equal Archi's for all views but two: Appearance (ours 900 wide, Archi's 860) and Relationships (ours 940, Archi's 948).
 
+Median 6.76%, largest 59.52%.
+
 | Model | View | Shift | Differing share |
 | --- | --- | --- | ---: |
 | archisurance | Goal and Principle View (`16fe3cf9`) | 0, 0 | 4.44% |
@@ -65,4 +67,45 @@ The image sizes equal Archi's for all views but two: Appearance (ours 900 wide, 
 | kitchen-sink | Sketch (`id-view-sketch`) | 0, 0 | 12.94% |
 | kitchen-sink | Elements: strategy (`id-view-strategy`) | 0, 0 | 6.54% |
 | kitchen-sink | Elements: technology (`id-view-technology`) | 0, 0 | 11.34% |
+| kitchen-sink | Viewpoint: Application Cooperation (`id-view-viewpoint`) | 0, 0 | 59.52% |
+
+### Workset 4, figure type 0 (2026-10-10)
+
+Every element type draws its box and icon in figure type 0, among them the octagon of the motivation elements and the dashed grouping. The icons are small, so the shares move little; the images of the element views show them in place, as Archi draws them.
+
+Median 6.72%, largest 59.52%.
+
+| Model | View | Shift | Differing share |
+| --- | --- | --- | ---: |
+| archisurance | Goal and Principle View (`16fe3cf9`) | 0, 0 | 3.10% |
+| archisurance | Archimate View (`3641`) | 0, 0 | 21.35% |
+| archisurance | Organisation Structure View (`3698`) | 0, 0 | 2.34% |
+| archisurance | Business Function View (`3722`) | 0, 0 | 3.84% |
+| archisurance | Business Process View (`3761`) | 0, 0 | 6.49% |
+| archisurance | Information Structure View (`3821`) | 0, 0 | 15.09% |
+| archisurance | Application Behaviour View (`3865`) | 0, 0 | 5.29% |
+| archisurance | Technical Infrastructure View (`3893`) | 0, 0 | 2.22% |
+| archisurance | Application Structure View (`3944`) | 0, 0 | 5.80% |
+| archisurance | Organisation Tree View (`3965`) | 0, 0 | 9.06% |
+| archisurance | Business Product View (`3999`) | 0, 0 | 4.92% |
+| archisurance | Service Realisation View (`4025`) | 0, 0 | 6.27% |
+| archisurance | Layered View (`4056`) | 0, 0 | 2.92% |
+| archisurance | Actor Cooperation view (`4165`) | 0, 0 | 5.15% |
+| archisurance | Business Cooperation View (`4224`) | 0, 0 | 4.92% |
+| archisurance | Application Cooperation View (`4279`) | 0, 0 | 3.07% |
+| archisurance | Implementation and Installation View (`4318`) | 0, 0 | 7.20% |
+| kitchen-sink | Appearance (`id-view-appearance`) | 0, 0 | 24.32% |
+| kitchen-sink | Elements: application (`id-view-application`) | 0, 0 | 6.72% |
+| kitchen-sink | Elements: business (`id-view-business`) | 0, 0 | 8.81% |
+| kitchen-sink | Connection appearance (`id-view-connections`) | 0, 0 | 15.71% |
+| kitchen-sink | Elements: connector (`id-view-connector`) | 0, 0 | 0.31% |
+| kitchen-sink | Elements: implementationMigration (`id-view-implementation-migration`) | 0, 0 | 9.72% |
+| kitchen-sink | Manhattan routing (`id-view-manhattan`) | 0, 0 | 9.11% |
+| kitchen-sink | Elements: motivation (`id-view-motivation`) | 0, 0 | 9.27% |
+| kitchen-sink | Elements: other (`id-view-other`) | 0, 0 | 3.45% |
+| kitchen-sink | Elements: physical (`id-view-physical`) | 0, 0 | 9.91% |
+| kitchen-sink | Relationships (`id-view-relationships`) | -4, 0 | 20.09% |
+| kitchen-sink | Sketch (`id-view-sketch`) | 0, 0 | 12.94% |
+| kitchen-sink | Elements: strategy (`id-view-strategy`) | 0, 0 | 6.45% |
+| kitchen-sink | Elements: technology (`id-view-technology`) | 0, 0 | 11.29% |
 | kitchen-sink | Viewpoint: Application Cooperation (`id-view-viewpoint`) | 0, 0 | 59.52% |

@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
+import { ELEMENT_TYPES } from '@webarchi/core';
+
 import {
   APPROXIMATE_MEASURE,
   defaultSize,
   drawFigure,
+  iconOf,
   resolveStyle,
   svgMarkup,
   type FigureInput,
@@ -176,9 +179,56 @@ describe('figure type 0: a box with an icon', () => {
     expect(figure.fidelity).toBe('archi');
   });
 
-  it('marks the elements that have no icon or figure yet as placeholders', () => {
-    expect(draw(element('Goal', 0)).fidelity).toBe('placeholder');
-    expect(draw(element('Artifact', 0)).fidelity).toBe('placeholder');
+  it('draws every element type but the junction with its box and icon', () => {
+    for (const type of ELEMENT_TYPES.filter((each) => each !== 'Junction')) {
+      const figure = draw(element(type, 0));
+      expect(figure.fidelity, type).toBe('archi');
+      expect(iconOf(type), type).toBeDefined();
+      // The icon is drawn, after the box.
+      expect(figure.shapes.length, type).toBe(2);
+      const icon = figure.shapes[1];
+      expect(icon === undefined ? '' : svgMarkup(icon), type).toMatch(/^<g .{60,}/);
+    }
+    expect(iconOf('Junction')).toBeUndefined();
+  });
+
+  it('draws motivation elements as an octagon, with corners of 10', () => {
+    const figure = draw(element('Goal', 0, bounds(0, 0, 120, 55)));
+    // The outline lies half a line inside the bounds.
+    expect(figure.shapes[0]?.attributes.d).toBe(
+      'M 10.5 0.5 L 109.5 0.5 L 119.5 10.5 L 119.5 44.5 L 109.5 54.5 L 10.5 54.5 L 0.5 44.5 L 0.5 10.5 Z',
+    );
+    expect(figure.label?.bounds).toEqual(bounds(18, 0, 84, 55));
+  });
+
+  it('draws a grouping dashed, with its text a little higher and as wide as the box', () => {
+    const figure = draw(element('Grouping', 0));
+    expect(figure.shapes[0]?.attributes).toMatchObject({ 'stroke-dasharray': '8 4' });
+    expect(figure.label?.bounds).toEqual(bounds(10, 18, 120, 55));
+    const solid = resolveStyle(
+      { eClass: 'DiagramModelArchimateObject', features: [{ name: 'lineStyle', value: '0' }] },
+      'Grouping',
+    );
+    expect(solid.lineStyle).toBe(0);
+  });
+
+  it('draws the cogs of equipment on whole pixels, and fills arrow heads with the icon colour', () => {
+    const iconMarkup = (type: string) => {
+      const icon = draw(element(type, 0)).shapes[1];
+      return icon === undefined ? '' : svgMarkup(icon);
+    };
+    const equipment = iconMarkup('Equipment');
+    const cogs = [...equipment.matchAll(/<polygon points="([^"]*)"/g)].map(
+      (match) => match[1]?.split(' ') ?? [],
+    );
+    expect(cogs.map((points) => points.length)).toEqual([32, 24]);
+    expect(cogs.flat().every((point) => /^-?\d+,-?\d+$/.test(point))).toBe(true);
+    const workPackage = iconMarkup('WorkPackage');
+    expect(workPackage).toContain('fill="currentColor"');
+    expect(workPackage).toContain('color="#000000"');
+  });
+
+  it('marks the elements whose own figure the notation lacks yet as placeholders', () => {
     expect(draw(element('Goal', 1)).fidelity).toBe('placeholder');
   });
 

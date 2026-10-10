@@ -6,14 +6,16 @@
 //   elements/ProcessFigureDelegate, ServiceFigureDelegate, BoxFigureDelegate
 //   elements/DeviceFigure, ApplicationComponentFigure (figure type 1), JunctionFigure
 //   elements/*Figure                          which delegate figure type 0 uses
+//   elements/AbstractMotivationFigure         figure type 0 of motivation elements (an octagon)
+//   elements/GroupingFigure                   figure type 0 of a grouping, and its text box
 //   diagram/GroupFigure, diagram/NoteFigure
 // and the default sizes of com.archimatetool.editor/…/ui/factory/**/*UIProvider (getDefaultSize).
 //
 // Archi draws with SWT on pixels; SVG draws on the edges between pixels. A line of width w that
 // Archi draws inside the bounds lies here at w / 2 inside them, which covers the same pixels.
-// Not yet here (iteration 8): the own figures of the other element types (they are drawn as a
-// rectangle and marked `placeholder`), gradients, images, and the figures of sketch and canvas
-// views.
+// Not yet here (iteration 8): the own figures (figure type 1) of the other element types (they
+// are drawn as a rectangle and marked `placeholder`), gradients, images, and the figures of
+// sketch and canvas views.
 
 import {
   darkerColour,
@@ -105,7 +107,12 @@ export function resolveStyle(object: StyledObject, elementClass?: string): Figur
       : defaultLineColour(colourClass);
   const iconVisibility = integerFeature(object, 'iconVisible', 0);
   const iconColour = feature(object, 'iconColor');
-  const lineStyle = integerFeature(object, 'lineStyle', -1);
+  // A grouping is dashed unless it says otherwise (GroupingUIProvider.getDefaultFeatureValue).
+  const lineStyle = integerFeature(
+    object,
+    'lineStyle',
+    elementClass === 'Grouping' ? LINE_STYLE_DASHED : -1,
+  );
   return {
     fillColour,
     lineColour,
@@ -193,8 +200,25 @@ const RECTANGLE_FIGURE_0 = new Set(
       'Gap',
       'Plateau',
       'Location',
+      'Representation',
+      'Path',
+      'Grouping',
     ]),
 );
+/** The elements whose figure type 0 is the octagon of AbstractMotivationFigure. */
+const MOTIVATION_FIGURE_0 = new Set([
+  'Stakeholder',
+  'Driver',
+  'Assessment',
+  'Goal',
+  'Outcome',
+  'Principle',
+  'Requirement',
+  'Constraint',
+  'Meaning',
+  'Value',
+]);
+const MOTIVATION_INSET = 10;
 const PROCESSES = new Set(['BusinessProcess', 'ApplicationProcess', 'TechnologyProcess']);
 const SERVICES = new Set(['BusinessService', 'ApplicationService', 'TechnologyService']);
 
@@ -329,6 +353,8 @@ function iconShapes(input: FigureInput, elementClass: string): SvgElement[] {
         transform: `translate(${origin.x + 0.5} ${origin.y + 0.5})`,
         fill: 'none',
         stroke: input.style.iconColour,
+        // Some icons fill a part with the icon colour.
+        color: input.style.iconColour,
         'stroke-width': 1,
       },
       icon.draw(),
@@ -336,21 +362,87 @@ function iconShapes(input: FigureInput, elementClass: string): SvgElement[] {
   ];
 }
 
-/** Figure type 0: a rectangle or rounded rectangle with the icon of the element. */
+/** The octagon of a motivation element in figure type 0 (`createFigurePath`). */
+function octagonShape(rect: Bounds, attributes: Record<string, string | number | undefined>) {
+  const { x, y, width, height } = rect;
+  const inset = MOTIVATION_INSET;
+  return pathShape(
+    [
+      'M',
+      x + inset,
+      y,
+      'L',
+      x + width - inset,
+      y,
+      'L',
+      x + width,
+      y + inset,
+      'L',
+      x + width,
+      y + height - inset,
+      'L',
+      x + width - inset,
+      y + height,
+      'L',
+      x + inset,
+      y + height,
+      'L',
+      x,
+      y + height - inset,
+      'L',
+      x,
+      y + inset,
+      'Z',
+    ],
+    attributes,
+  );
+}
+
+/**
+ * The text box of a grouping (`calculateTextControlBounds` of GroupingFigure): a little higher at
+ * the top, and narrower for its icon only when the text is on the right.
+ */
+function groupingTextBox(input: FigureInput, iconOffset: number): LabelBox {
+  const { bounds, style } = input;
+  const margin = 4;
+  if (style.textPosition !== TEXT_POSITION_TOP) {
+    return labelBox(bounds, style, margin, margin);
+  }
+  const narrower =
+    style.iconVisible && style.textAlignment === TEXT_ALIGNMENT_RIGHT ? iconOffset - margin : 0;
+  return labelBox(
+    { ...bounds, y: bounds.y + 5 - margin - 3, width: bounds.width - narrower },
+    style,
+    margin,
+    margin,
+  );
+}
+
+/**
+ * Figure type 0: a rectangle, a rounded rectangle, or the octagon of a motivation element, with
+ * the icon of the element.
+ */
 function boxFigure(input: FigureInput, elementClass: string): Figure {
   const { bounds, style } = input;
   const rounded = ROUNDED_FIGURE_0.has(elementClass);
-  const known = rounded || RECTANGLE_FIGURE_0.has(elementClass);
+  const motivation = MOTIVATION_FIGURE_0.has(elementClass);
+  const known = rounded || motivation || RECTANGLE_FIGURE_0.has(elementClass);
   const arc = rounded ? ROUNDED_ARC : NO_CORNER;
   const outline = style.lineStyle !== LINE_STYLE_NONE;
   const icon = iconOf(elementClass);
+  const rect = outlineRect(bounds, style.lineWidth, outline);
   return {
     shapes: [
-      rectShape(outlineRect(bounds, style.lineWidth, outline), paint(style, style.fillColour), arc),
+      motivation
+        ? octagonShape(rect, paint(style, style.fillColour))
+        : rectShape(rect, paint(style, style.fillColour), arc),
       ...iconShapes(input, elementClass),
     ],
     anchor: { kind: 'orthogonal', corner: arc },
-    label: textBoxWithIcon(input, icon?.offset ?? 20),
+    label:
+      elementClass === 'Grouping'
+        ? groupingTextBox(input, icon?.offset ?? 20)
+        : textBoxWithIcon(input, icon?.offset ?? 20),
     fidelity: known && icon !== undefined ? 'archi' : 'placeholder',
   };
 }

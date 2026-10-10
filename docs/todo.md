@@ -22,7 +22,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The figures,
 | 1 | Refine iteration 8 into worksets: the Archi sources, what iterations 6 and 7 left, the reference images, and the place of the label expressions | done | `commit-summary-iteration08-refinement.md` |
 | 2 | Export of a view as SVG and PNG from its toolbar, as Archi's image export makes them (margin, scale), drawn from the scene | done | `commit-summary-iteration08-export.md` |
 | 3 | Archi's reference images: every view of Archisurance and the kitchen sink as PNG from Archi 5.5's command line (`--html.createReport`), a frozen fixture; the pixel comparison with the export, its report, and a proposed tolerance | done | `commit-summary-iteration08-reference-images.md` |
-| 4 | Figure type 0 of every element type: the icons of all 52 element figures and the box of each type | open | |
+| 4 | Figure type 0 of every element type: the icons of all 52 element figures and the box of each type | done | `commit-summary-iteration08-figure-type-0.md` |
 | 5 | Figure type 1, part 1: the own shapes of the business, application, technology, and physical elements | open | |
 | 6 | Figure type 1, part 2: the own shapes of the strategy, motivation, and implementation and migration elements, location, and grouping | open | |
 | 7 | Formatting: gradients, fonts, transparency of fill and line, line width, text position and alignment, icon colour and visibility, derived line colours, and the dimming of what the viewpoint does not allow | open | |
@@ -44,7 +44,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The figures,
 
 ## Next step
 
-Workset 4: figure type 0 of every element type. Port `drawIcon`, `getIconOrigin`, and `getIconOffset` of the 52 element figures (`diagram/figures/elements/*Figure.java`) to `packages/notation/src/icons.ts`, and give every element type its box (rectangle or rounded rectangle). Then run `pnpm compare:archi` and add the measurement.
+Workset 5: figure type 1 of the business, application, technology, and physical elements. Port the `drawFigure` of their figures and delegates (`BusinessActorFigure`, `CylinderFigureDelegate`, `CollaborationFigure`, `InterfaceFigure`, `EventFigure`, `FunctionFigure`, `InteractionFigure`, `ObjectFigureDelegate`, `ContractFigure`, `RepresentationFigure`, `ProductFigure`, `ArtifactFigure`, `SystemSoftwareFigure`, `CommunicationNetworkFigure`, `PathFigure`, `EquipmentFigure`, `FacilityFigure`, `DistributionNetworkFigure`, `MaterialFigure`), with their default sizes and text boxes. Then run `pnpm compare:archi` and add the measurement.
 
 ## Decisions taken
 
