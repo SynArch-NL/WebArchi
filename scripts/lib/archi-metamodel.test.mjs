@@ -194,6 +194,14 @@ function sources() {
     accessTypes: parseAccessTypes(ACCESS_RELATIONSHIP),
     junctionTypes: parseJunctionTypes(JUNCTION),
     modelMessages: parseProperties(MODEL_MESSAGES),
+    toolNames: parseProperties(
+      [
+        'FolderUIProvider_0=Folder',
+        'ArchimateDiagramModelUIProvider_0=View',
+        'SketchModelUIProvider_0=Sketch',
+        'CanvasModelUIProvider_0=Canvas',
+      ].join('\n'),
+    ),
     defaultFolders: parseDefaultFolders(ARCHIMATE_MODEL),
     defaultFolderRules: parseDefaultFolderRules(ARCHIMATE_MODEL),
     legacyNames: parseLegacyNames(CONVERTER),
@@ -457,6 +465,18 @@ describe('buildMetamodel', () => {
     const input = sources();
     input.elementNames.delete('JunctionUIProvider_0');
     expect(() => buildMetamodel(input)).toThrow('no default name for Junction');
+  });
+
+  it('keeps the default names of folders and views, and rejects one that is missing', () => {
+    expect(buildMetamodel(sources()).toolDefaultNames).toEqual([
+      { type: 'Folder', name: 'Folder' },
+      { type: 'ArchimateDiagramModel', name: 'View' },
+      { type: 'SketchModel', name: 'Sketch' },
+      { type: 'CanvasModel', name: 'Canvas' },
+    ]);
+    const input = sources();
+    input.toolNames.delete('SketchModelUIProvider_0');
+    expect(() => buildMetamodel(input)).toThrow('no default name for SketchModel');
   });
 
   it('keeps the namespace, the model version, and the legacy names', () => {

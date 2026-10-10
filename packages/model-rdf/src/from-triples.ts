@@ -14,11 +14,13 @@ import {
   type ArchimateModel,
   type ModelClassName,
   type ModelFeature,
+  type ModelObject,
 } from '@webarchi/core';
 
 import { ModelRdfError } from './errors.ts';
 import { fromHex } from './hex.ts';
 import { svgBytes } from './images.ts';
+import { archiIdOf } from './iris.ts';
 import { featurePlan } from './plan.ts';
 import {
   XSD_BOOLEAN,
@@ -94,6 +96,11 @@ function literalValue(object: RdfObject, datatype: string): string | number | bo
 
 class Reader {
   readonly #root: string;
+  /**
+   * Whether the triples hold only part of the model (ADR-0011): a reference to a resource outside
+   * them resolves to the Archi ID in its IRI, and connections are linked within the part.
+   */
+  readonly #partial: boolean;
   readonly #subjects = new Map<string, Predicates>();
   /** The resources in each container, by the container's IRI. */
   readonly #contents = new Map<string, string[]>();
@@ -101,8 +108,9 @@ class Reader {
   readonly #classes = new Map<string, ModelClassName>();
   readonly #connections: { target: string; position: number; id: string; subject: string }[] = [];
 
-  constructor(triples: Iterable<RdfTriple>, root: string) {
+  constructor(triples: Iterable<RdfTriple>, root: string, partial = false) {
     this.#root = root;
+    this.#partial = partial;
     for (const { subject, predicate, object } of triples) {
       let predicates = this.#subjects.get(subject);
       if (predicates === undefined) {
@@ -188,6 +196,12 @@ class Reader {
 
   /** The Archi ID of a referenced resource of the model. */
   #referencedId(subject: string, object: RdfObject, predicate: string): string {
+    if (this.#partial && object.termType === 'iri' && !this.#subjects.has(object.value)) {
+      const fromIri = archiIdOf(this.#root, object.value);
+      if (fromIri !== undefined) {
+        return fromIri;
+      }
+    }
     const id =
       object.termType === 'iri' && this.#belongsToModel(object.value)
         ? this.#single(object.value, ARCHI_ID)
@@ -263,8 +277,11 @@ class Reader {
     return positioned.map(({ member }) => member);
   }
 
-  /** Builds the object of a resource and everything it contains. */
-  build(subject: string): MutableObject {
+  /**
+   * Builds the object of a resource and everything it contains; without contents, the lists of
+   * contained objects keep their defaults and the contents need not be in the triples.
+   */
+  build(subject: string, withContents = true): MutableObject {
     const className = this.#classOf(subject);
     const values: MutableObject = {};
     const used = new Set<string>();
@@ -311,6 +328,9 @@ class Reader {
           break;
         }
         case 'contained': {
+          if (!withContents) {
+            break;
+          }
           if (feature.kind !== 'reference') {
             throw new Error(`${feature.owner}.${feature.name} is not a reference`);
           }
@@ -334,7 +354,7 @@ class Reader {
     if (isSubtypeOf(className, 'Identifier') && typeof id !== 'string') {
       throw new ModelRdfError('MissingValue', `<${subject}> has no Archi ID`, subject);
     }
-    for (const member of this.#contents.get(subject) ?? []) {
+    for (const member of withContents ? (this.#contents.get(subject) ?? []) : []) {
       if (!used.has(member)) {
         throw new ModelRdfError(
           'UnexpectedResource',
@@ -393,6 +413,10 @@ class Reader {
     }
     for (const [targetId, connections] of byTarget) {
       const target = objectsById.get(targetId);
+      if (target === undefined && this.#partial) {
+        // The target lies outside the part that was read.
+        continue;
+      }
       if (target === undefined) {
         throw new ModelRdfError(
           'UnresolvedReference',
@@ -502,4 +526,44 @@ export function triplesToModel(triples: Iterable<RdfTriple>, modelIri: string): 
     model: { ...(model as unknown as ArchimateModel), version: ARCHI_MODEL_VERSION },
     images: reader.images(),
   };
+}
+
+/**
+ * Reads the objects of the given resources, with everything they contain, from the triples of a
+ * part of a stored model, as the read models of the app-api read it (ADR-0011): a folder with its
+ * contents, a concept with its properties, or a view with its diagram components. The objects
+ * get Archi's defaults as {@link triplesToModel} gives them.
+ *
+ * A reference to a resource outside the triples resolves to the Archi ID in its IRI, so a view
+ * reads without the concepts it shows. The connections that end at an object of the part are
+ * linked as its `targetConnections`. Throws {@link ModelRdfError} as {@link triplesToModel} does,
+ * and with `ResourceNotFound` for a requested resource without triples.
+ *
+ * With `withContents: false`, only the resources themselves are read: their lists of contained
+ * objects (properties, folder contents, diagram children) keep their defaults, so the triples of
+ * the contents are not needed. The model tree reads the nodes of a folder that way.
+ */
+export function triplesToObjects(
+  triples: Iterable<RdfTriple>,
+  modelIri: string,
+  subjects: readonly string[],
+  options: { readonly withContents?: boolean } = {},
+): Map<string, ModelObject> {
+  const reader = new Reader(triples, modelIri, true);
+  const objects = new Map<string, ModelObject>();
+  for (const subject of subjects) {
+    if (!reader.has(subject)) {
+      throw new ModelRdfError(
+        'ResourceNotFound',
+        `The triples hold no resource <${subject}>`,
+        subject,
+      );
+    }
+    objects.set(
+      subject,
+      reader.build(subject, options.withContents ?? true) as unknown as ModelObject,
+    );
+  }
+  reader.linkTargetConnections();
+  return objects;
 }

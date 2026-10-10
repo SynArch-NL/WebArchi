@@ -128,6 +128,10 @@ export function renderMetamodelModule(metamodel) {
     .map(({ type, name }) => `${type}: ${literal(name)}`)
     .join(',\n');
 
+  const toolDefaultNames = metamodel.toolDefaultNames
+    .map(({ type, name }) => `${type}: ${literal(name)}`)
+    .join(',\n');
+
   const accessTypes = metamodel.accessTypes
     .map(({ name, value }) => `{ name: ${literal(name)}, value: ${literal(value)} }`)
     .join(',\n');
@@ -210,6 +214,14 @@ export type ConceptType = ElementType | RelationshipType;
 export const DEFAULT_NAMES: Readonly<Record<ConceptType, string>> = {
 ${defaultNames},
 };
+
+/**
+ * Archi's default name of a folder and of each kind of view (\`<Class>UIProvider_0\` in the
+ * messages.properties of their UI providers), shown for one without a name.
+ */
+export const TOOL_DEFAULT_NAMES = {
+${toolDefaultNames},
+} as const;
 
 /**
  * The values of \`AccessRelationship.accessType\` (\`IAccessRelationship\`); the first one is the

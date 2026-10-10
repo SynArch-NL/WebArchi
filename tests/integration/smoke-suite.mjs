@@ -24,7 +24,13 @@ import {
   readInstallationState,
 } from '../../packages/semantic-install/src/index.ts';
 import { waitForMetamodel } from '../../scripts/lib/app-api-readiness.mjs';
+import { readSmoke } from './read-smoke.mjs';
 import { REPO_ROOT, checkStack } from '../../scripts/lib/healthydata.mjs';
+import {
+  OPENAPI_SNAPSHOT_PATH,
+  compareSnapshots,
+  renderSnapshot,
+} from '../../scripts/lib/healthydata-openapi.mjs';
 
 const WEB_URL = process.env.WEBARCHI_SMOKE_WEB_URL ?? 'http://localhost:5274';
 const APP_API_URL = process.env.WEBARCHI_SMOKE_APP_API_URL ?? 'http://localhost:3201';
@@ -94,6 +100,25 @@ await step('HealthyData offers SHACL Core 1.0 validation', async () => {
   const { json } = await getJson(`${HEALTHYDATA_URL}/validation/capabilities`);
   assert(json.profile === 'SHACL Core 1.0', `unexpected profile ${JSON.stringify(json.profile)}`);
   return `${json.engine} ${json.engineVersion}, max ${json.limits?.maxDataTriples} triples`;
+});
+
+// The generated HealthyData client is only as good as its snapshot of the contract
+// (scripts/healthydata-contract.mjs); the daily CI run reports a change of HealthyData `main`.
+await step("HealthyData's contract equals the snapshot of the generated client", async () => {
+  const { json } = await getJson(`${HEALTHYDATA_URL}/docs/openapi.json`);
+  const path = join(REPO_ROOT, OPENAPI_SNAPSHOT_PATH);
+  const difference = compareSnapshots(readFileSync(path, 'utf8'), await renderSnapshot(json, path));
+  const changes = [
+    ...difference.added.map((name) => `added ${name}`),
+    ...difference.removed.map((name) => `removed ${name}`),
+    ...difference.changed.map((name) => `changed ${name}`),
+  ];
+  assert(
+    difference.equal,
+    `the contract differs (${changes.join(', ') || 'outside its paths and schemas'}); run ` +
+      'pnpm healthydata:contract:update and pnpm generate:healthydata-client',
+  );
+  return `${Object.keys(json.paths ?? {}).length} paths`;
 });
 
 const AM = 'https://synarch.nl/ns/archimate#';
@@ -200,8 +225,15 @@ await step('app-api publishes its OpenAPI contract', async () => {
   for (const path of [
     '/api/models',
     '/api/models/import',
-    '/api/models/{id}',
-    '/api/models/{id}/export',
+    '/api/models/{modelId}',
+    '/api/models/{modelId}/export',
+    '/api/models/{modelId}/tree',
+    '/api/models/{modelId}/tree/{folderId}',
+    '/api/models/{modelId}/concepts/{conceptId}',
+    '/api/models/{modelId}/concepts/{conceptId}/relations',
+    '/api/models/{modelId}/concepts/{conceptId}/views',
+    '/api/models/{modelId}/views/{viewId}',
+    '/api/models/{modelId}/search',
   ]) {
     assert(path in (json.paths ?? {}), `OpenAPI lacks ${path}`);
   }
@@ -456,6 +488,32 @@ await step('app-api answers an unknown model with 404', async () => {
   assert(response.status === 404, `answered HTTP ${response.status}`);
   const json = await response.json();
   assert(json.code === 'ModelNotFound', `answered ${json.code}`);
+});
+
+// The read smoke: every read route on the demo model and on the imported kitchen sink, against
+// their files, with a dataset fingerprint around it (read-smoke.mjs).
+await readSmoke({
+  step,
+  assert,
+  appApiUrl: APP_API_URL,
+  healthyDataUrl: HEALTHYDATA_URL,
+  readBudgetMs: READ_BUDGET_MS,
+  models: [
+    {
+      label: 'the demo model',
+      id: DEMO_MODEL_ID,
+      model: loadArchimateFile(readFileSync(MODEL_FILES.archisurance.path)).model,
+    },
+    ...(imported.has('kitchenSink')
+      ? [
+          {
+            label: 'the imported kitchen sink',
+            id: imported.get('kitchenSink').id,
+            model: loadArchimateFile(readFileSync(MODEL_FILES.kitchenSink.path)).model,
+          },
+        ]
+      : []),
+  ],
 });
 
 await step('the dataset still conforms to the shapes after the imports', auditDataset);

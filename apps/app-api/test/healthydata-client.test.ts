@@ -21,8 +21,8 @@ describe('createHealthyDataClient', () => {
 
     await expect(client.probeHealth()).resolves.toEqual({ status: 'up', durationMs: 12.5 });
     expect(fetchStub).toHaveBeenCalledOnce();
-    expect(fetchStub.mock.calls[0]?.[0]).toEqual(
-      new URL('http://healthydata.test:3000/onedb/health'),
+    expect(calledUrl(fetchStub.mock.calls[0]).href).toBe(
+      'http://healthydata.test:3000/onedb/health',
     );
   });
 
@@ -72,13 +72,23 @@ describe('createHealthyDataClient', () => {
   });
 });
 
+/** The request that fetch was called with: the typed API passes a Request. */
+function calledRequest(call: Parameters<typeof fetch> | undefined): Request {
+  const input = call?.[0];
+  if (!(input instanceof Request)) {
+    throw new Error('fetch was not called with a Request');
+  }
+  return input;
+}
+
 /** The URL that fetch was called with. */
 function calledUrl(call: Parameters<typeof fetch> | undefined): URL {
-  const input = call?.[0];
-  if (input === undefined) {
-    throw new Error('fetch was not called');
-  }
-  return new URL(input instanceof Request ? input.url : input);
+  return new URL(calledRequest(call).url);
+}
+
+/** The JSON body that fetch was called with. */
+function calledBody(call: Parameters<typeof fetch> | undefined): Promise<unknown> {
+  return calledRequest(call).clone().json();
 }
 
 describe('reading triples', () => {
@@ -147,9 +157,8 @@ describe('reading triples', () => {
     ]);
     const call = fetchStub.mock.calls[0];
     expect(calledUrl(call).href).toBe('http://healthydata.test:3000/triples/subjects/search');
-    const init = call?.[1];
-    expect(init?.method).toBe('POST');
-    expect(typeof init?.body === 'string' ? JSON.parse(init.body) : undefined).toMatchObject({
+    expect(calledRequest(call).method).toBe('POST');
+    expect(await calledBody(call)).toMatchObject({
       patterns: [{ objects: [{ termType: 'iri', value: 'https://example.org/Type' }] }],
     });
   });
@@ -195,9 +204,8 @@ describe('writing triples', () => {
     await expect(client.insertAll(items)).resolves.toBe(1);
     const call = fetchStub.mock.calls[0];
     expect(calledUrl(call).pathname).toBe('/triples/batch');
-    const init = call?.[1];
-    expect(init?.method).toBe('POST');
-    expect(typeof init?.body === 'string' ? JSON.parse(init.body) : undefined).toEqual({
+    expect(calledRequest(call).method).toBe('POST');
+    expect(await calledBody(call)).toEqual({
       mode: 'all-or-nothing',
       includeItems: false,
       items,
@@ -298,8 +306,7 @@ describe('writing triples', () => {
     await expect(
       client.subjectGraphsWith('https://example.org/p', 'https://example.org/o'),
     ).resolves.toEqual([]);
-    const init = fetchStub.mock.calls[1]?.[1];
-    expect(typeof init?.body === 'string' ? JSON.parse(init.body) : undefined).toMatchObject({
+    expect(await calledBody(fetchStub.mock.calls[1])).toMatchObject({
       patterns: [
         {
           predicate: { termType: 'iri', value: 'https://example.org/p' },

@@ -8,10 +8,12 @@ const IRI = {
   rdfTermType: 'iri',
 };
 
-function clientAnswering(status: number, body: string, seen?: (init?: RequestInit) => void) {
+function clientAnswering(status: number, body: string, seen?: (request: Request) => void) {
   return new HealthyDataClient('http://healthydata.test', {
-    fetch: (_input, init) => {
-      seen?.(init);
+    fetch: (input) => {
+      if (input instanceof Request) {
+        seen?.(input);
+      }
       return Promise.resolve(new Response(body, { status }));
     },
   });
@@ -33,7 +35,7 @@ describe('HealthyDataClient of the installation', () => {
         413,
         JSON.stringify({ statusCode: 413, message: 'Body too large' }),
       ).insertBatch([]),
-    ).rejects.toThrow('POST /triples/batch answered HTTP 413: "Body too large"');
+    ).rejects.toThrow('POST /triples/batch answered HTTP 413: Body too large');
   });
 
   it('rejects a successful answer that is not JSON', async () => {
@@ -57,7 +59,6 @@ describe('HealthyDataClient of the installation', () => {
   });
 
   it('reads fixed-shape subjects without metadata, with the object kind of each predicate', async () => {
-    let request: unknown;
     const body = JSON.stringify({
       items: [
         {
@@ -78,8 +79,9 @@ describe('HealthyDataClient of the installation', () => {
         },
       ],
     });
-    const client = clientAnswering(200, body, (init) => {
-      request = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined;
+    let sent: Promise<unknown> | undefined;
+    const client = clientAnswering(200, body, (seenRequest) => {
+      sent = seenRequest.clone().json();
     });
 
     const triples = await client.triplesOfSubjectsOfType('https://example.org/Rule', (predicate) =>
@@ -87,6 +89,7 @@ describe('HealthyDataClient of the installation', () => {
         ? { termType: 'literal', datatype: 'xsd:string' }
         : { termType: 'iri' },
     );
+    const request = await sent;
     expect(request).toMatchObject({ includeMetadata: false });
     expect(triples.map(({ key, objectIri }) => ({ key, objectIri }))).toEqual([
       {

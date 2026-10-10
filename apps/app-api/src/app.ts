@@ -5,13 +5,16 @@ import Fastify, { type FastifyError } from 'fastify';
 import type { AppInstance } from './app-instance.ts';
 import type { AppConfig } from './config.ts';
 import { errorBody } from './errors.ts';
+import { currentCallLog, serverTiming, withCallLog } from './healthydata/call-log.ts';
 import type { HealthyDataClient } from './healthydata/client.ts';
 import type { MetamodelService } from './metamodel/service.ts';
 import type { ModelCatalog } from './models/catalog.ts';
 import type { ModelImporter } from './models/import.ts';
+import type { ModelReader } from './models/reader.ts';
 import { registerHealthRoute } from './routes/health.ts';
 import { registerMetamodelRoute } from './routes/metamodel.ts';
 import { registerModelRoutes } from './routes/models.ts';
+import { registerReadModelRoutes } from './routes/read-models.ts';
 
 export interface AppDependencies {
   readonly config: Pick<AppConfig, 'logLevel' | 'revision' | 'importMaxBytes'>;
@@ -19,6 +22,7 @@ export interface AppDependencies {
   readonly metamodel: MetamodelService;
   readonly models: ModelImporter;
   readonly catalog: ModelCatalog;
+  readonly reader: ModelReader;
 }
 
 /** Codes of Fastify's own errors, in the words of the app-api. */
@@ -45,6 +49,21 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     },
   });
 
+  // Every request keeps a log of its HealthyData calls, which Server-Timing reports
+  // (development agreements §2, ADR-0011). A route that sets the header itself keeps its own.
+  app.addHook('onRequest', (_request, _reply, done) => {
+    withCallLog(() => {
+      done();
+    });
+  });
+  app.addHook('onSend', (_request, reply, payload, done) => {
+    const log = currentCallLog();
+    if (log !== undefined && !reply.hasHeader('server-timing')) {
+      void reply.header('server-timing', serverTiming(log, reply.elapsedTime));
+    }
+    done(null, payload);
+  });
+
   registerHealthRoute(app, {
     revision: deps.config.revision,
     healthyData: deps.healthyData,
@@ -56,6 +75,7 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     catalog: deps.catalog,
     importMaxBytes: deps.config.importMaxBytes,
   });
+  registerReadModelRoutes(app, { reader: deps.reader });
 
   // Every error answers in the error shape of the app-api, which is HealthyData's (§7).
   app.setErrorHandler((error: FastifyError, request, reply) => {

@@ -71,14 +71,6 @@ export const ModelImportErrorResponse = Type.Object(
 
 export type ModelImportErrorResponse = Static<typeof ModelImportErrorResponse>;
 
-export const ModelIdParams = Type.Object({
-  id: Type.String({
-    pattern: '^[A-Za-z0-9._~-]+$',
-    maxLength: 200,
-    description: 'The ID of a stored model, as the import answered it.',
-  }),
-});
-
 /** A stored model with its provenance, as the list and `GET /api/models/:id` give it. */
 export const ModelSummary = Type.Object({
   id: Type.String(),

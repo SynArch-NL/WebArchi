@@ -15,6 +15,8 @@ export const MODEL_RDF_ERROR_CODES = [
   'ImageTooLarge',
   /** The triples hold no model with the given IRI. */
   'ModelNotFound',
+  /** The triples hold no resource with the given IRI, in a read of part of a model. */
+  'ResourceNotFound',
   /** A resource has no known class, or more than one. */
   'UnknownClass',
   /** A resource lacks a value that it must have, such as its Archi ID or its position. */

@@ -1,0 +1,254 @@
+// The contracts of the read models (ADR-0011): the model, its tree, a concept with its relations
+// and the views that use it, a view, and the search. The TypeBox schemas are the single source for
+// validation, OpenAPI, and the TypeScript types.
+
+import { Type, type Static } from 'typebox';
+
+import { ModelSummary } from './contract.ts';
+
+const ArchiId = Type.String({
+  minLength: 1,
+  maxLength: 200,
+  description: 'An Archi ID, unique within its model.',
+});
+
+export const ModelParams = Type.Object({
+  modelId: Type.String({
+    pattern: '^[A-Za-z0-9._~-]+$',
+    maxLength: 200,
+    description: 'The ID of a stored model, as the import answered it.',
+  }),
+});
+export type ModelParams = Static<typeof ModelParams>;
+
+export const FolderParams = Type.Object({ ...ModelParams.properties, folderId: ArchiId });
+export type FolderParams = Static<typeof FolderParams>;
+
+export const ConceptParams = Type.Object({ ...ModelParams.properties, conceptId: ArchiId });
+export type ConceptParams = Static<typeof ConceptParams>;
+
+export const ViewParams = Type.Object({ ...ModelParams.properties, viewId: ArchiId });
+export type ViewParams = Static<typeof ViewParams>;
+
+export const NodeKind = Type.Union(
+  [
+    Type.Literal('folder'),
+    Type.Literal('element'),
+    Type.Literal('relationship'),
+    Type.Literal('view'),
+  ],
+  { description: 'What a node of the model tree is.' },
+);
+export type NodeKind = Static<typeof NodeKind>;
+
+export const KeyValue = Type.Object({ key: Type.String(), value: Type.String() });
+export type KeyValue = Static<typeof KeyValue>;
+
+export const Specialization = Type.Object(
+  { id: Type.String(), name: Type.String() },
+  { description: 'A specialization (profile) of the model.' },
+);
+export type Specialization = Static<typeof Specialization>;
+
+export const TreeNode = Type.Object(
+  {
+    id: Type.String(),
+    kind: NodeKind,
+    type: Type.String({
+      description: 'The class, such as BusinessActor, Folder, or ArchimateDiagramModel.',
+    }),
+    name: Type.String({ description: 'The stored name; empty when it has none.' }),
+    label: Type.String({
+      description:
+        "Archi's label: the name with line breaks as spaces, or the default name of the class.",
+    }),
+    text: Type.String({
+      description:
+        'The text in the model tree: the label, and for a relationship "label (source - target)".',
+    }),
+    folderType: Type.Optional(
+      Type.String({ description: 'The folder type, such as user or business.' }),
+    ),
+    specialization: Type.Optional(Specialization),
+    usedInViews: Type.Optional(
+      Type.Boolean({
+        description: 'For a concept: whether a view shows it. Archi shows it in italics if not.',
+      }),
+    ),
+    hasChildren: Type.Optional(
+      Type.Boolean({
+        description:
+          'For a folder: whether it has contents. Left out above 100 subfolders of one folder.',
+      }),
+    ),
+    viewpoint: Type.Optional(Type.String({ description: 'For an ArchiMate view: its viewpoint.' })),
+  },
+  { description: 'A node of the model tree.' },
+);
+export type TreeNode = Static<typeof TreeNode>;
+
+export const ConceptRef = Type.Object(
+  {
+    id: Type.String(),
+    kind: Type.Union([Type.Literal('element'), Type.Literal('relationship')]),
+    type: Type.String(),
+    name: Type.String(),
+    label: Type.String(),
+    specialization: Type.Optional(Specialization),
+  },
+  { description: 'A concept as other read models refer to it.' },
+);
+export type ConceptRef = Static<typeof ConceptRef>;
+
+export const ViewRef = Type.Object(
+  {
+    id: Type.String(),
+    type: Type.String({ description: 'ArchimateDiagramModel, SketchModel, or CanvasModel.' }),
+    name: Type.String(),
+    label: Type.String(),
+    viewpoint: Type.Optional(Type.String()),
+  },
+  { description: 'A view as other read models refer to it.' },
+);
+export type ViewRef = Static<typeof ViewRef>;
+
+export const Profile = Type.Object({
+  id: Type.String(),
+  name: Type.String(),
+  conceptType: Type.String(),
+  imagePath: Type.Optional(Type.String()),
+});
+export type Profile = Static<typeof Profile>;
+
+export const ModelDetails = Type.Object(
+  {
+    ...ModelSummary.properties,
+    purpose: Type.String({ description: "The model's purpose; empty when it has none." }),
+    properties: Type.Array(KeyValue, { description: 'The user properties, in order.' }),
+    metadata: Type.Array(KeyValue, { description: "The model's metadata entries, in order." }),
+    profiles: Type.Array(Profile, { description: 'The specializations, in order.' }),
+  },
+  { description: 'A stored model with its properties.' },
+);
+export type ModelDetails = Static<typeof ModelDetails>;
+
+export const TreeResponse = Type.Object({
+  items: Type.Array(TreeNode, { description: 'The top-level folders, in model order.' }),
+});
+export type TreeResponse = Static<typeof TreeResponse>;
+
+export const FolderResponse = Type.Object({
+  folder: TreeNode,
+  items: Type.Array(TreeNode, {
+    description: "The contents of the folder, in the order of Archi's model tree.",
+  }),
+});
+export type FolderResponse = Static<typeof FolderResponse>;
+
+export const ConceptDetails = Type.Object(
+  {
+    id: Type.String(),
+    kind: Type.Union([Type.Literal('element'), Type.Literal('relationship')]),
+    type: Type.String(),
+    name: Type.String(),
+    label: Type.String(),
+    documentation: Type.String(),
+    folderId: Type.String({ description: 'The folder that holds the concept.' }),
+    properties: Type.Array(KeyValue, { description: 'The user properties, in order.' }),
+    specializations: Type.Array(Specialization, {
+      description: 'The specializations; the first is the primary one.',
+    }),
+    source: Type.Optional(ConceptRef),
+    target: Type.Optional(ConceptRef),
+    accessType: Type.Optional(
+      Type.String({ description: 'Of an access relationship: write, read, access, or readwrite.' }),
+    ),
+    strength: Type.Optional(Type.String({ description: 'Of an influence relationship.' })),
+    directed: Type.Optional(Type.Boolean({ description: 'Of an association relationship.' })),
+    junctionType: Type.Optional(Type.String({ description: 'Of a junction: and or or.' })),
+  },
+  { description: 'A concept with its properties.' },
+);
+export type ConceptDetails = Static<typeof ConceptDetails>;
+
+export const Relation = Type.Object({
+  relationship: Type.Object({ ...ConceptRef.properties, text: Type.String() }),
+  source: ConceptRef,
+  target: ConceptRef,
+  direction: Type.Union([Type.Literal('outgoing'), Type.Literal('incoming')], {
+    description: 'Outgoing when the concept is the source, including a relationship to itself.',
+  }),
+});
+export type Relation = Static<typeof Relation>;
+
+export const RelationsResponse = Type.Object({
+  items: Type.Array(Relation, {
+    description: '"Model Relations": the relationships with the concept as source or target.',
+  }),
+});
+export type RelationsResponse = Static<typeof RelationsResponse>;
+
+export const ConceptViewsResponse = Type.Object({
+  items: Type.Array(ViewRef, {
+    description: '"Used in Views": the views with a component that refers to the concept.',
+  }),
+});
+export type ConceptViewsResponse = Static<typeof ConceptViewsResponse>;
+
+/** A view as the in-memory model of @webarchi/core holds it; its full schema follows the metamodel. */
+export const ViewObject = Type.Unsafe<Record<string, unknown>>({
+  type: 'object',
+  required: ['eClass', 'id'],
+  properties: { eClass: { type: 'string' }, id: { type: 'string' } },
+  additionalProperties: true,
+  description:
+    'The view with its diagram components, as the in-memory model of @webarchi/core holds it: ' +
+    'eClass, the features of its class, children, sourceConnections, bounds, and bendpoints. ' +
+    'References are Archi IDs.',
+});
+
+export const ViewContent = Type.Object(
+  {
+    view: ViewObject,
+    concepts: Type.Array(ConceptRef, { description: 'The concepts that the view shows.' }),
+    views: Type.Array(ViewRef, { description: 'The views that the view refers to.' }),
+  },
+  { description: 'The whole content of a view, ready to render.' },
+);
+export type ViewContent = Static<typeof ViewContent>;
+
+const Flag = Type.Union([Type.Literal('true'), Type.Literal('false')]);
+const List = (description: string) => Type.String({ maxLength: 4000, description });
+
+export const SearchQuery = Type.Object({
+  text: Type.Optional(Type.String({ maxLength: 500, description: 'The text to find.' })),
+  in: Type.Optional(
+    List(
+      'Where to find the text, comma-separated: name, documentation, properties (default name).',
+    ),
+  ),
+  propertyKeys: Type.Optional(
+    List('Only properties with these keys, comma-separated; with no text, any value matches.'),
+  ),
+  types: Type.Optional(List('Only concepts of these types, comma-separated.')),
+  specializations: Type.Optional(List('Only concepts with these specializations (IDs).')),
+  views: Type.Optional(Flag),
+  matchCase: Type.Optional(Flag),
+});
+export type SearchQuery = Static<typeof SearchQuery>;
+
+export const SearchResponse = Type.Object({
+  matches: Type.Array(
+    Type.Object({
+      ...TreeNode.properties,
+      path: Type.Array(Type.String(), {
+        description: 'The IDs of the folders above the node, from the top-level folder down.',
+      }),
+    }),
+    { description: 'The nodes that match, by text.' },
+  ),
+  folders: Type.Array(TreeNode, {
+    description: 'Every folder on the paths of the matches, to show the filtered tree.',
+  }),
+});
+export type SearchResponse = Static<typeof SearchResponse>;

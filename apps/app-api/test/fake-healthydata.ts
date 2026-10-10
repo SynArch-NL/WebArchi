@@ -84,6 +84,23 @@ export function fakeHealthyData(
       reads++;
       return Promise.resolve(graphsWith(predicate, objectIri));
     },
+    subjectGraphsMatching(patterns, options = {}) {
+      reads++;
+      const matches = [...bySubject.entries()]
+        .filter(([, graph]) =>
+          patterns.every((pattern) =>
+            graph.some(
+              (triple) =>
+                triple.predicate === pattern.predicate &&
+                pattern.objects.some((object) => object.value === triple.object),
+            ),
+          ),
+        )
+        .map(([subject, graph]) => ({ subject, triples: graph }));
+      return Promise.resolve(
+        options.firstPage === undefined ? matches : matches.slice(0, options.firstPage),
+      );
+    },
     insertAll(items) {
       for (const { subject, predicate, object } of items) {
         const triple = { subject: subject.value, predicate: predicate.value, object: object.value };

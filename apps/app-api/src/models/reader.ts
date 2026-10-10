@@ -1,0 +1,1153 @@
+/**
+ * The read models of a stored model (ADR-0011). Each reads what it shows from HealthyData with a
+ * bounded number of targeted subject searches, decodes it with `triplesToObjects` of model-rdf, and
+ * labels and orders it as Archi's model tree does (`tree.ts` of core). Nothing here writes.
+ *
+ * Archi behaviour rebuilt here (archi-analysis.md §10, strategy rebuild):
+ *   com.archimatetool.editor/…/views/tree/TreeModelViewer.java     the nodes of the model tree
+ *   com.archimatetool.editor/…/views/tree/search/SearchFilter.java the search criteria
+ *   ArchimateModelUtils.getAllRelationshipsForConcept               "Model Relations"
+ *   DiagramModelUtils.findReferencedDiagramsForArchimateConcept     "Used in Views"
+ */
+
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+import {
+  ACCESS_TYPES,
+  ELEMENT_CATEGORIES,
+  ELEMENT_TYPES,
+  RDF_CLASSES,
+  RDF_FEATURES,
+  RDF_TERMS,
+  RELATIONSHIP_TYPES,
+  compareLabels,
+  isSubtypeOf,
+  relationshipTreeText,
+  sortTreeNodes,
+  treeLabel,
+  type ModelObject,
+} from '@webarchi/core';
+import {
+  ModelRdfError,
+  archiIdOf,
+  isModelId,
+  modelIri,
+  resourceIri,
+  storedObject,
+  triplesToObjects,
+  type RdfTriple,
+} from '@webarchi/model-rdf';
+
+import {
+  HealthyDataError,
+  type HealthyDataClient,
+  type SearchObject,
+  type StoredTriple,
+  type SubjectGraph,
+  type SubjectPattern,
+} from '../healthydata/client.ts';
+import { summaryOf } from './catalog.ts';
+import type {
+  ConceptDetails,
+  ConceptRef,
+  ConceptViewsResponse,
+  FolderResponse,
+  KeyValue,
+  ModelDetails,
+  NodeKind,
+  Profile,
+  Relation,
+  RelationsResponse,
+  SearchResponse,
+  Specialization,
+  TreeNode,
+  TreeResponse,
+  ViewContent,
+  ViewRef,
+} from './read-contract.ts';
+
+export type ModelReadErrorCode =
+  | 'ModelNotFound'
+  | 'FolderNotFound'
+  | 'ConceptNotFound'
+  | 'ViewNotFound'
+  /** A search without any criterion, or with an unknown concept type. */
+  | 'InvalidSearch'
+  /** Stored triples that the mapping cannot read. */
+  | 'StoredModelInvalid'
+  /** HealthyData could not be read. */
+  | 'StorageUnavailable';
+
+export class ModelReadError extends Error {
+  override readonly name = 'ModelReadError';
+  readonly code: ModelReadErrorCode;
+
+  constructor(code: ModelReadErrorCode, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+/** The criteria of the search, as Archi's `SearchFilter` has them, without regular expressions. */
+export interface SearchCriteria {
+  readonly text?: string;
+  /** Where to find the text; without it, the name. */
+  readonly in?: readonly ('name' | 'documentation' | 'properties')[];
+  readonly propertyKeys?: readonly string[];
+  readonly types?: readonly string[];
+  readonly specializations?: readonly string[];
+  readonly views?: boolean;
+  readonly matchCase?: boolean;
+}
+
+export interface ModelReader {
+  /** The model with its purpose, properties, metadata, and specializations. */
+  model(modelId: string): Promise<ModelDetails>;
+  /** The top-level folders. */
+  tree(modelId: string): Promise<TreeResponse>;
+  /** One folder and its contents, in the order of Archi's model tree. */
+  folder(modelId: string, folderId: string): Promise<FolderResponse>;
+  concept(modelId: string, conceptId: string): Promise<ConceptDetails>;
+  relations(modelId: string, conceptId: string): Promise<RelationsResponse>;
+  conceptViews(modelId: string, conceptId: string): Promise<ConceptViewsResponse>;
+  view(modelId: string, viewId: string): Promise<ViewContent>;
+  search(modelId: string, criteria: SearchCriteria): Promise<SearchResponse>;
+}
+
+export interface ModelReaderOptions {
+  readonly client: HealthyDataClient;
+  /** The base of instance IRIs (`SEMANTIC_BASE_IRI`). */
+  readonly baseIri: string;
+}
+
+/** Above this many subfolders, a folder's contents do not say whether each subfolder has any. */
+const MAX_CONTENT_PROBES = 100;
+/**
+ * A large set of objects is searched in chunks of this many, in parallel: HealthyData pages each
+ * search one page at a time, so one search over thousands of objects is a long chain of calls.
+ */
+const CHUNK = 200;
+/** At most this many HealthyData calls of one read run at the same time. */
+const PARALLEL = 12;
+
+/** Permits for the HealthyData calls of one read: a call waits while all are taken. */
+class Permits {
+  #free: number;
+  readonly #waiting: (() => void)[] = [];
+
+  constructor(count: number) {
+    this.#free = count;
+  }
+
+  async run<T>(task: () => Promise<T>): Promise<T> {
+    if (this.#free > 0) {
+      this.#free--;
+    } else {
+      await new Promise<void>((resolve) => {
+        this.#waiting.push(resolve);
+      });
+    }
+    try {
+      return await task();
+    } finally {
+      const next = this.#waiting.shift();
+      if (next === undefined) {
+        this.#free++;
+      } else {
+        next();
+      }
+    }
+  }
+}
+
+/** The permits of the read that is running; every read gets its own (`guarded`). */
+const readPermits = new AsyncLocalStorage<Permits>();
+
+/** Runs one HealthyData call within the permits of the running read. */
+function limited<T>(task: () => Promise<T>): Promise<T> {
+  const permits = readPermits.getStore();
+  return permits === undefined ? task() : permits.run(task);
+}
+
+function chunks<T>(items: readonly T[]): T[][] {
+  const result: T[][] = [];
+  for (let start = 0; start < items.length; start += CHUNK) {
+    result.push(items.slice(start, start + CHUNK));
+  }
+  return result;
+}
+// Canvas views belong to a plug-in of Archi outside archimate.ecore, which WebArchi does not store.
+const VIEW_CLASSES = ['ArchimateDiagramModel', 'SketchModel'];
+/**
+ * The classes of the nodes of the model tree. A folder also contains its own properties and
+ * features, which are no nodes, so the contents of a folder are read by these classes.
+ */
+const TREE_CLASSES = ['Folder', ...ELEMENT_TYPES, ...RELATIONSHIP_TYPES, ...VIEW_CLASSES];
+
+function predicateOf(feature: string): string {
+  const mapping = RDF_FEATURES[feature];
+  if (mapping?.kind === 'literal' || mapping?.kind === 'reference' || mapping?.kind === 'value') {
+    return mapping.predicate;
+  }
+  throw new Error(`The RDF mapping stores no predicate for ${feature}`);
+}
+
+const PREDICATES = {
+  archiId: predicateOf('Identifier.id'),
+  source: predicateOf('ArchimateRelationship.source'),
+  target: predicateOf('ArchimateRelationship.target'),
+  element: predicateOf('DiagramModelArchimateObject.archimateElement'),
+  relationship: predicateOf('DiagramModelArchimateConnection.archimateRelationship'),
+  key: predicateOf('Property.key'),
+  value: predicateOf('Property.value'),
+};
+
+function classIri(className: string): string {
+  const mapping = (RDF_CLASSES as Readonly<Record<string, { readonly iri: string } | undefined>>)[
+    className
+  ];
+  if (mapping === undefined) {
+    throw new Error(`The RDF mapping has no class ${className}`);
+  }
+  return mapping.iri;
+}
+
+const iriObject = (value: string): SearchObject => ({ termType: 'iri', value });
+const idObject = (value: string): SearchObject => ({
+  termType: 'literal',
+  value,
+  datatype: 'xsd:string',
+});
+
+/** The fields of a decoded object, without its class-specific type. */
+function fields(object: ModelObject): Readonly<Record<string, unknown>> {
+  return object as unknown as Readonly<Record<string, unknown>>;
+}
+
+function text(object: ModelObject, name: string): string {
+  const value = fields(object)[name];
+  return typeof value === 'string' ? value : '';
+}
+
+function ids(object: ModelObject, name: string): string[] {
+  const value = fields(object)[name];
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === 'string')
+    : [];
+}
+
+function keyValues(list: unknown): KeyValue[] {
+  return Array.isArray(list)
+    ? list.map((item) => {
+        const property = item as Readonly<Record<string, unknown>>;
+        return {
+          key: typeof property.key === 'string' ? property.key : '',
+          value: typeof property.value === 'string' ? property.value : '',
+        };
+      })
+    : [];
+}
+
+function kindOf(className: string): NodeKind {
+  if (className === 'Folder') {
+    return 'folder';
+  }
+  if (isSubtypeOf(className, 'DiagramModel')) {
+    return 'view';
+  }
+  if (isSubtypeOf(className, 'ArchimateRelationship')) {
+    return 'relationship';
+  }
+  return 'element';
+}
+
+function toRdf(triples: Iterable<StoredTriple>): RdfTriple[] {
+  const result: RdfTriple[] = [];
+  for (const { subject, predicate, object } of triples) {
+    const term = storedObject(predicate, object);
+    if (term !== undefined) {
+      result.push({ subject, predicate, object: term });
+    }
+  }
+  return result;
+}
+
+const triplesOf = (graphs: readonly SubjectGraph[]) => graphs.flatMap((graph) => graph.triples);
+
+function valueOf(graph: SubjectGraph, predicate: string): string | undefined {
+  return graph.triples.find((triple) => triple.predicate === predicate)?.object;
+}
+
+function hasType(graph: SubjectGraph, className: string): boolean {
+  const iri = classIri(className);
+  return graph.triples.some(
+    (triple) => triple.predicate === RDF_TERMS.type && triple.object === iri,
+  );
+}
+
+function positionOf(graph: SubjectGraph): number {
+  const position = Number(valueOf(graph, RDF_TERMS.position));
+  return Number.isInteger(position) ? position : 0;
+}
+
+/** A relationship end that the stored model does not have: the model cannot be read. */
+function missingEnd(id: string): ModelReadError {
+  return new ModelReadError(
+    'StoredModelInvalid',
+    `The stored model cannot be read: a relationship ends at ${id}, which it does not hold`,
+  );
+}
+
+/**
+ * Runs a read with its own permits for HealthyData calls, and turns the failures of HealthyData
+ * and of the mapping into read errors.
+ */
+async function guarded<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await readPermits.run(new Permits(PARALLEL), run);
+  } catch (error: unknown) {
+    if (error instanceof HealthyDataError) {
+      throw new ModelReadError('StorageUnavailable', error.message);
+    }
+    if (error instanceof ModelRdfError) {
+      throw new ModelReadError(
+        'StoredModelInvalid',
+        `The stored model cannot be read: ${error.message}`,
+      );
+    }
+    throw error;
+  }
+}
+
+export function createModelReader(options: ModelReaderOptions): ModelReader {
+  const { client } = options;
+
+  function modelIriOf(modelId: string): string {
+    if (!isModelId(modelId)) {
+      throw new ModelReadError('ModelNotFound', `No model ${modelId} is stored`);
+    }
+    return modelIri(options.baseIri, modelId);
+  }
+
+  function isModel(triples: readonly StoredTriple[]): boolean {
+    return triples.some(
+      (triple) => triple.predicate === RDF_TERMS.type && triple.object === RDF_TERMS.modelClass,
+    );
+  }
+
+  /** After a lookup that found nothing: fails with ModelNotFound when the model is missing. */
+  async function assertModel(model: string, modelId: string): Promise<void> {
+    if (!isModel(await subjectTriples(model))) {
+      throw new ModelReadError('ModelNotFound', `No model ${modelId} is stored`);
+    }
+  }
+
+  const search = (patterns: readonly SubjectPattern[]) =>
+    limited(() => client.subjectGraphsMatching(patterns));
+  const subjectTriples = (subject: string) => limited(() => client.triplesOfSubject(subject));
+  const treeClassPattern: SubjectPattern = {
+    predicate: RDF_TERMS.type,
+    objects: TREE_CLASSES.map((name) => iriObject(classIri(name))),
+  };
+  /**
+   * The graphs of the subjects that match `fixed` and have one of `objects` for `predicate`:
+   * one search per chunk of objects, in parallel. No objects make no call.
+   */
+  async function searchByObjects(
+    fixed: readonly SubjectPattern[],
+    predicate: string,
+    objects: readonly SearchObject[],
+  ): Promise<SubjectGraph[]> {
+    const found = await Promise.all(
+      chunks(objects).map((chunk) => search([...fixed, { predicate, objects: chunk }])),
+    );
+    return found.flat();
+  }
+
+  const contentsOf = (containers: readonly string[]) =>
+    searchByObjects([], RDF_TERMS.container, containers.map(iriObject));
+
+  /** The graphs of the resources of a model with the given Archi IDs. */
+  function resourcesById(model: string, archiIds: Iterable<string>): Promise<SubjectGraph[]> {
+    return searchByObjects(
+      [{ predicate: RDF_TERMS.model, objects: [iriObject(model)] }],
+      PREDICATES.archiId,
+      [...new Set(archiIds)].map(idObject),
+    );
+  }
+
+  /** Whether each folder has contents: one search of one result per folder, in parallel. */
+  async function contentFlags(folders: readonly string[]): Promise<Map<string, boolean>> {
+    if (folders.length > MAX_CONTENT_PROBES) {
+      return new Map();
+    }
+    const flags = await Promise.all(
+      folders.map(async (folder) => {
+        const first = await limited(() =>
+          client.subjectGraphsMatching(
+            [{ predicate: RDF_TERMS.container, objects: [iriObject(folder)] }, treeClassPattern],
+            { firstPage: 1 },
+          ),
+        );
+        return [folder, first.length > 0] as const;
+      }),
+    );
+    return new Map(flags);
+  }
+
+  /** The objects of resources without what they contain, by IRI. */
+  function shallow(model: string, graphs: readonly SubjectGraph[]): Map<string, ModelObject> {
+    return triplesToObjects(
+      toRdf(triplesOf(graphs)),
+      model,
+      graphs.map((graph) => graph.subject),
+      { withContents: false },
+    );
+  }
+
+  function conceptRef(object: ModelObject, profiles?: ReadonlyMap<string, string>): ConceptRef {
+    const kind = kindOf(object.eClass);
+    const specialization = specializationOf(object, profiles);
+    return {
+      id: text(object, 'id'),
+      kind: kind === 'relationship' ? 'relationship' : 'element',
+      type: object.eClass,
+      name: text(object, 'name'),
+      label: treeLabel(object.eClass, text(object, 'name')),
+      ...(specialization === undefined ? {} : { specialization }),
+    };
+  }
+
+  function viewRef(object: ModelObject): ViewRef {
+    const viewpoint = text(object, 'viewpoint');
+    return {
+      id: text(object, 'id'),
+      type: object.eClass,
+      name: text(object, 'name'),
+      label: treeLabel(object.eClass, text(object, 'name')),
+      ...(object.eClass === 'ArchimateDiagramModel' ? { viewpoint } : {}),
+    };
+  }
+
+  function specializationOf(
+    object: ModelObject,
+    profiles: ReadonlyMap<string, string> | undefined,
+  ): Specialization | undefined {
+    const [primary] = ids(object, 'profiles');
+    if (primary === undefined || profiles === undefined) {
+      return undefined;
+    }
+    return { id: primary, name: profiles.get(primary) ?? '' };
+  }
+
+  interface NodeContext {
+    /** Labels of the resources that relationships end at, by Archi ID. */
+    readonly labels: ReadonlyMap<string, string>;
+    readonly profiles?: ReadonlyMap<string, string>;
+    /** The IRIs of concepts that a view shows; without it, no flag. */
+    readonly used?: ReadonlySet<string>;
+    readonly contents?: ReadonlyMap<string, boolean>;
+  }
+
+  /** The label of a relationship end; an end that the read did not find is broken data. */
+  function endLabel(context: NodeContext, id: string): string {
+    const label = context.labels.get(id);
+    if (label === undefined) {
+      throw missingEnd(id);
+    }
+    return label;
+  }
+
+  /** A node of the model tree, with what its order needs. */
+  function treeNode(iri: string, object: ModelObject, position: number, context: NodeContext) {
+    const kind = kindOf(object.eClass);
+    const name = text(object, 'name');
+    const label = treeLabel(object.eClass, name);
+    const id = text(object, 'id');
+    const folderType = kind === 'folder' ? text(object, 'type') : undefined;
+    const specialization = specializationOf(object, context.profiles);
+    const node: TreeNode = {
+      id,
+      kind,
+      type: object.eClass,
+      name,
+      label,
+      text:
+        kind === 'relationship'
+          ? relationshipTreeText(
+              label,
+              endLabel(context, text(object, 'source')),
+              endLabel(context, text(object, 'target')),
+            )
+          : label,
+      ...(folderType === undefined ? {} : { folderType }),
+      ...(specialization === undefined ? {} : { specialization }),
+      ...((kind === 'element' || kind === 'relationship') && context.used !== undefined
+        ? { usedInViews: context.used.has(iri) }
+        : {}),
+      ...(kind === 'folder' && context.contents?.has(iri) === true
+        ? { hasChildren: context.contents.get(iri) === true }
+        : {}),
+      ...(object.eClass === 'ArchimateDiagramModel'
+        ? { viewpoint: text(object, 'viewpoint') }
+        : {}),
+    };
+    return {
+      node,
+      key: {
+        isFolder: kind === 'folder',
+        isUserFolder: folderType === 'user',
+        label,
+        position,
+      },
+    };
+  }
+
+  function sorted(items: readonly ReturnType<typeof treeNode>[]): TreeNode[] {
+    return sortTreeNodes(items.map((item) => ({ ...item.key, item }))).map(({ item }) => item.node);
+  }
+
+  /** The IRIs of the concepts among `concepts` that a diagram component refers to. */
+  async function usedInViews(concepts: readonly [string, ModelObject][]): Promise<Set<string>> {
+    const elements = concepts.filter(([, object]) => kindOf(object.eClass) === 'element');
+    const relationships = concepts.filter(([, object]) => kindOf(object.eClass) === 'relationship');
+    const [elementUses, relationshipUses] = await Promise.all([
+      searchByObjects(
+        [],
+        PREDICATES.element,
+        elements.map(([iri]) => iriObject(iri)),
+      ),
+      searchByObjects(
+        [],
+        PREDICATES.relationship,
+        relationships.map(([iri]) => iriObject(iri)),
+      ),
+    ]);
+    const used = new Set<string>();
+    for (const graph of elementUses) {
+      const target = valueOf(graph, PREDICATES.element);
+      if (target !== undefined) {
+        used.add(target);
+      }
+    }
+    for (const graph of relationshipUses) {
+      const target = valueOf(graph, PREDICATES.relationship);
+      if (target !== undefined) {
+        used.add(target);
+      }
+    }
+    return used;
+  }
+
+  /** The profiles of a model (specializations), in one search. */
+  async function profilesOf(model: string): Promise<Map<string, ModelObject>> {
+    const graphs = await search([
+      { predicate: RDF_TERMS.container, objects: [iriObject(model)] },
+      { predicate: RDF_TERMS.type, objects: [iriObject(classIri('Profile'))] },
+    ]);
+    return shallow(model, graphs);
+  }
+
+  const profileNames = (profiles: ReadonlyMap<string, ModelObject>) =>
+    new Map([...profiles.values()].map((profile) => [text(profile, 'id'), text(profile, 'name')]));
+
+  return {
+    model: (modelId) =>
+      guarded(async () => {
+        const model = modelIriOf(modelId);
+        const [own, contents] = await Promise.all([
+          subjectTriples(model),
+          contentsOf([model, `${model}/metadata`]),
+        ]);
+        if (!isModel(own)) {
+          throw new ModelReadError('ModelNotFound', `No model ${modelId} is stored`);
+        }
+        // Everything but the folders: their contents are the tree's.
+        const parts = contents.filter((graph) => !hasType(graph, 'Folder'));
+        const object = triplesToObjects(toRdf([...own, ...triplesOf(parts)]), model, [model]).get(
+          model,
+        );
+        const values = object === undefined ? {} : fields(object);
+        const metadata = values.metadata as Readonly<Record<string, unknown>> | undefined;
+        const profiles: Profile[] = Array.isArray(values.profiles)
+          ? (values.profiles as Readonly<Record<string, unknown>>[]).map((profile) => ({
+              id: String(profile.id),
+              name: typeof profile.name === 'string' ? profile.name : '',
+              conceptType: typeof profile.conceptType === 'string' ? profile.conceptType : '',
+              ...(typeof profile.imagePath === 'string' && profile.imagePath !== ''
+                ? { imagePath: profile.imagePath }
+                : {}),
+            }))
+          : [];
+        const summary = summaryOf(modelId, model, own);
+        return {
+          id: summary.id,
+          iri: summary.iri,
+          name: summary.name,
+          ...(summary.source === undefined ? {} : { source: summary.source }),
+          ...(summary.importedAt === undefined ? {} : { importedAt: summary.importedAt }),
+          purpose: typeof values.purpose === 'string' ? values.purpose : '',
+          properties: keyValues(values.properties),
+          metadata: keyValues(metadata?.entries),
+          profiles,
+        };
+      }),
+
+    tree: (modelId) =>
+      guarded(async () => {
+        const model = modelIriOf(modelId);
+        const graphs = await search([
+          { predicate: RDF_TERMS.container, objects: [iriObject(model)] },
+          { predicate: RDF_TERMS.type, objects: [iriObject(classIri('Folder'))] },
+        ]);
+        if (graphs.length === 0) {
+          await assertModel(model, modelId);
+          return { items: [] };
+        }
+        const objects = shallow(model, graphs);
+        const contents = await contentFlags(graphs.map((graph) => graph.subject));
+        const context: NodeContext = { labels: new Map(), contents };
+        return {
+          items: sorted(
+            graphs.flatMap((graph) => {
+              const object = objects.get(graph.subject);
+              return object === undefined
+                ? []
+                : [treeNode(graph.subject, object, positionOf(graph), context)];
+            }),
+          ),
+        };
+      }),
+
+    folder: (modelId, folderId) =>
+      guarded(async () => {
+        const model = modelIriOf(modelId);
+        const folder = resourceIri(model, 'folder', folderId);
+        const [own, children] = await Promise.all([
+          subjectTriples(folder),
+          search([
+            { predicate: RDF_TERMS.container, objects: [iriObject(folder)] },
+            treeClassPattern,
+          ]),
+        ]);
+        if (own.length === 0) {
+          await assertModel(model, modelId);
+          throw new ModelReadError('FolderNotFound', `No folder ${folderId} in model ${modelId}`);
+        }
+        const folderObject = shallow(model, [{ subject: folder, triples: own }]).get(folder);
+        const objects = shallow(model, children);
+        const childLabels = new Map(
+          [...objects.values()].map((object) => [
+            text(object, 'id'),
+            treeLabel(object.eClass, text(object, 'name')),
+          ]),
+        );
+        const concepts = [...objects].filter(([, object]) => {
+          const kind = kindOf(object.eClass);
+          return kind === 'element' || kind === 'relationship';
+        });
+        const lookups = new Set<string>();
+        for (const [, object] of concepts) {
+          ids(object, 'profiles').forEach((id) => lookups.add(id));
+          for (const end of [text(object, 'source'), text(object, 'target')]) {
+            if (end !== '' && !childLabels.has(end)) {
+              lookups.add(end);
+            }
+          }
+        }
+        const subfolders = children
+          .filter((graph) => objects.get(graph.subject)?.eClass === 'Folder')
+          .map((graph) => graph.subject);
+        const [used, references, contents] = await Promise.all([
+          usedInViews(concepts),
+          resourcesById(model, lookups),
+          contentFlags(subfolders),
+        ]);
+        const referenced = shallow(model, references);
+        const labels = new Map(childLabels);
+        const profiles = new Map<string, string>();
+        for (const object of referenced.values()) {
+          if (object.eClass === 'Profile') {
+            profiles.set(text(object, 'id'), text(object, 'name'));
+          } else {
+            labels.set(text(object, 'id'), treeLabel(object.eClass, text(object, 'name')));
+          }
+        }
+        const context: NodeContext = { labels, profiles, used, contents };
+        if (folderObject === undefined) {
+          throw new ModelReadError('FolderNotFound', `No folder ${folderId} in model ${modelId}`);
+        }
+        return {
+          folder: treeNode(folder, folderObject, 0, {
+            labels: new Map(),
+            contents: new Map([[folder, children.length > 0]]),
+          }).node,
+          items: sorted(
+            children.flatMap((graph) => {
+              const object = objects.get(graph.subject);
+              return object === undefined
+                ? []
+                : [treeNode(graph.subject, object, positionOf(graph), context)];
+            }),
+          ),
+        };
+      }),
+
+    concept: (modelId, conceptId) =>
+      guarded(async () => {
+        const model = modelIriOf(modelId);
+        const concept = resourceIri(model, 'concept', conceptId);
+        const [own, contents] = await Promise.all([subjectTriples(concept), contentsOf([concept])]);
+        if (own.length === 0) {
+          await assertModel(model, modelId);
+          throw new ModelReadError(
+            'ConceptNotFound',
+            `No concept ${conceptId} in model ${modelId}`,
+          );
+        }
+        const object = triplesToObjects(toRdf([...own, ...triplesOf(contents)]), model, [
+          concept,
+        ]).get(concept);
+        if (object === undefined) {
+          throw new ModelReadError(
+            'ConceptNotFound',
+            `No concept ${conceptId} in model ${modelId}`,
+          );
+        }
+        const source = text(object, 'source');
+        const target = text(object, 'target');
+        const profileIds = ids(object, 'profiles');
+        const referenced = shallow(
+          model,
+          await resourcesById(
+            model,
+            [source, target, ...profileIds].filter((id) => id !== ''),
+          ),
+        );
+        const byId = new Map([...referenced.values()].map((item) => [text(item, 'id'), item]));
+        const container = own.find((triple) => triple.predicate === RDF_TERMS.container)?.object;
+        const values = fields(object);
+        const accessType = ACCESS_TYPES.find((type) => type.value === values.accessType)?.name;
+        const kind = kindOf(object.eClass);
+        const ref = (id: string) => {
+          const end = byId.get(id);
+          if (end === undefined) {
+            throw missingEnd(id);
+          }
+          return conceptRef(end);
+        };
+        const sourceRef = source === '' ? undefined : ref(source);
+        const targetRef = target === '' ? undefined : ref(target);
+        return {
+          id: conceptId,
+          kind: kind === 'relationship' ? 'relationship' : 'element',
+          type: object.eClass,
+          name: text(object, 'name'),
+          label: treeLabel(object.eClass, text(object, 'name')),
+          documentation: text(object, 'documentation'),
+          folderId: container === undefined ? '' : (archiIdOf(model, container) ?? ''),
+          properties: keyValues(values.properties),
+          specializations: profileIds.map((id) => {
+            const profile = byId.get(id);
+            return { id, name: profile === undefined ? '' : text(profile, 'name') };
+          }),
+          ...(sourceRef === undefined ? {} : { source: sourceRef }),
+          ...(targetRef === undefined ? {} : { target: targetRef }),
+          ...(object.eClass === 'AccessRelationship' && accessType !== undefined
+            ? { accessType: accessType === 'unspecified' ? 'access' : accessType }
+            : {}),
+          ...(object.eClass === 'InfluenceRelationship'
+            ? { strength: text(object, 'strength') }
+            : {}),
+          ...(object.eClass === 'AssociationRelationship'
+            ? { directed: values.directed === true }
+            : {}),
+          ...(object.eClass === 'Junction'
+            ? { junctionType: text(object, 'type') === 'or' ? 'or' : 'and' }
+            : {}),
+        };
+      }),
+
+    relations: (modelId, conceptId) =>
+      guarded(async () => {
+        const model = modelIriOf(modelId);
+        const concept = resourceIri(model, 'concept', conceptId);
+        const [asSource, asTarget] = await Promise.all([
+          search([{ predicate: PREDICATES.source, objects: [iriObject(concept)] }]),
+          search([{ predicate: PREDICATES.target, objects: [iriObject(concept)] }]),
+        ]);
+        const graphs = [
+          ...new Map([...asSource, ...asTarget].map((graph) => [graph.subject, graph])).values(),
+        ];
+        if (graphs.length === 0) {
+          if ((await subjectTriples(concept)).length === 0) {
+            await assertModel(model, modelId);
+            throw new ModelReadError(
+              'ConceptNotFound',
+              `No concept ${conceptId} in model ${modelId}`,
+            );
+          }
+          return { items: [] };
+        }
+        const relationships = shallow(model, graphs);
+        const ends = new Set<string>([conceptId]);
+        for (const object of relationships.values()) {
+          ends.add(text(object, 'source'));
+          ends.add(text(object, 'target'));
+        }
+        const known = new Map(
+          [...relationships.values()].map((object) => [text(object, 'id'), object]),
+        );
+        const missing = [...ends].filter((id) => id !== '' && !known.has(id));
+        for (const object of shallow(model, await resourcesById(model, missing)).values()) {
+          known.set(text(object, 'id'), object);
+        }
+        const ref = (id: string): ConceptRef => {
+          const object = known.get(id);
+          if (object === undefined) {
+            throw missingEnd(id);
+          }
+          return conceptRef(object);
+        };
+        const items: Relation[] = [...relationships.values()].map((object) => {
+          const source = ref(text(object, 'source'));
+          const target = ref(text(object, 'target'));
+          const relationship = conceptRef(object);
+          return {
+            relationship: {
+              ...relationship,
+              text: relationshipTreeText(relationship.label, source.label, target.label),
+            },
+            source,
+            target,
+            direction: source.id === conceptId ? 'outgoing' : 'incoming',
+          };
+        });
+        items.sort(
+          (a, b) =>
+            compareLabels(a.relationship.text, b.relationship.text) ||
+            a.relationship.id.localeCompare(b.relationship.id),
+        );
+        return { items };
+      }),
+
+    conceptViews: (modelId, conceptId) =>
+      guarded(async () => {
+        const model = modelIriOf(modelId);
+        const concept = resourceIri(model, 'concept', conceptId);
+        const [asElement, asRelationship] = await Promise.all([
+          search([{ predicate: PREDICATES.element, objects: [iriObject(concept)] }]),
+          search([{ predicate: PREDICATES.relationship, objects: [iriObject(concept)] }]),
+        ]);
+        let pending = [...asElement, ...asRelationship];
+        if (pending.length === 0) {
+          if ((await subjectTriples(concept)).length === 0) {
+            await assertModel(model, modelId);
+            throw new ModelReadError(
+              'ConceptNotFound',
+              `No concept ${conceptId} in model ${modelId}`,
+            );
+          }
+          return { items: [] };
+        }
+        // Up through the containers of the components, one search per level, to their views.
+        const viewPrefix = `${model}/view/`;
+        const views = new Set<string>();
+        const visited = new Set<string>();
+        while (pending.length > 0) {
+          const containers = new Set<string>();
+          for (const graph of pending) {
+            visited.add(graph.subject);
+            const container = valueOf(graph, RDF_TERMS.container);
+            if (container === undefined) {
+              continue;
+            }
+            if (container.startsWith(viewPrefix)) {
+              views.add(container);
+            } else if (!visited.has(container)) {
+              containers.add(container);
+            }
+          }
+          const next = [...containers].flatMap((iri) => {
+            const id = archiIdOf(model, iri);
+            return id === undefined ? [] : [id];
+          });
+          pending = next.length === 0 ? [] : await resourcesById(model, next);
+        }
+        const viewIds = [...views].flatMap((iri) => {
+          const id = archiIdOf(model, iri);
+          return id === undefined ? [] : [id];
+        });
+        const objects = shallow(model, await resourcesById(model, viewIds));
+        const items = [...objects.values()].map(viewRef);
+        items.sort((a, b) => compareLabels(a.label, b.label) || a.id.localeCompare(b.id));
+        return { items };
+      }),
+
+    view: (modelId, viewId) =>
+      guarded(async () => {
+        const model = modelIriOf(modelId);
+        const view = resourceIri(model, 'view', viewId);
+        const [own, first, profiles] = await Promise.all([
+          subjectTriples(view),
+          contentsOf([view]),
+          profilesOf(model),
+        ]);
+        if (own.length === 0) {
+          await assertModel(model, modelId);
+          throw new ModelReadError('ViewNotFound', `No view ${viewId} in model ${modelId}`);
+        }
+        // Down through the contained resources, one search per level. Resources without an Archi
+        // ID (bendpoints, properties, features) contain nothing, so they end the descent.
+        const graphs = [...first];
+        let level = first;
+        for (;;) {
+          const containers = level
+            .map((graph) => graph.subject)
+            .filter((subject) => archiIdOf(model, subject) !== undefined);
+          if (containers.length === 0) {
+            break;
+          }
+          level = await contentsOf(containers);
+          graphs.push(...level);
+        }
+        const object = triplesToObjects(toRdf([...own, ...triplesOf(graphs)]), model, [view]).get(
+          view,
+        );
+        if (object === undefined) {
+          throw new ModelReadError('ViewNotFound', `No view ${viewId} in model ${modelId}`);
+        }
+        const referenced = new Set<string>();
+        for (const graph of graphs) {
+          for (const predicate of [PREDICATES.element, PREDICATES.relationship]) {
+            const target = valueOf(graph, predicate);
+            const id = target === undefined ? undefined : archiIdOf(model, target);
+            if (id !== undefined) {
+              referenced.add(id);
+            }
+          }
+          const viewTarget = valueOf(graph, predicateOf('DiagramModelReference.referencedModel'));
+          const id = viewTarget === undefined ? undefined : archiIdOf(model, viewTarget);
+          if (id !== undefined) {
+            referenced.add(id);
+          }
+        }
+        const references = shallow(model, await resourcesById(model, referenced));
+        const names = profileNames(profiles);
+        const concepts: ConceptRef[] = [];
+        const views: ViewRef[] = [];
+        for (const item of references.values()) {
+          if (kindOf(item.eClass) === 'view') {
+            views.push(viewRef(item));
+          } else {
+            concepts.push(conceptRef(item, names));
+          }
+        }
+        concepts.sort((a, b) => a.id.localeCompare(b.id));
+        views.sort((a, b) => a.id.localeCompare(b.id));
+        return { view: fields(object), concepts, views };
+      }),
+
+    search: (modelId, criteria) =>
+      guarded(async () => {
+        const model = modelIriOf(modelId);
+        const filter = filterOf(criteria);
+        const types = filter.types;
+        const groups: string[][] = [];
+        if (types.size > 0) {
+          groups.push([...types]);
+        } else {
+          const categorised = new Set<string>();
+          for (const category of ELEMENT_CATEGORIES) {
+            groups.push([...category.elementTypes]);
+            category.elementTypes.forEach((type) => categorised.add(type));
+          }
+          const others = ELEMENT_TYPES.filter((type) => !categorised.has(type));
+          if (others.length > 0) {
+            groups.push([...others]);
+          }
+          // Most concepts of a large model are relationships: one group per type.
+          groups.push(...RELATIONSHIP_TYPES.map((type) => [type]));
+        }
+        if (types.size === 0 || filter.views) {
+          groups.push(VIEW_CLASSES);
+        }
+        groups.push(['Folder']);
+        const byType = (classes: readonly string[]) =>
+          search([
+            { predicate: RDF_TERMS.model, objects: [iriObject(model)] },
+            {
+              predicate: RDF_TERMS.type,
+              objects: classes.map((name) => iriObject(classIri(name))),
+            },
+          ]);
+        const [groupGraphs, profiles, propertyGraphs] = await Promise.all([
+          Promise.all(groups.map(byType)),
+          profilesOf(model),
+          filter.properties ? byType(['Property']) : Promise.resolve([] as SubjectGraph[]),
+        ]);
+        const graphs = groupGraphs.flat();
+        if (graphs.length === 0) {
+          await assertModel(model, modelId);
+          return { matches: [], folders: [] };
+        }
+        const objects = shallow(model, graphs);
+        const graphBySubject = new Map(graphs.map((graph) => [graph.subject, graph]));
+        const propertiesOf = new Map<string, { key: string; value: string; position: number }[]>();
+        for (const graph of propertyGraphs) {
+          const owner = valueOf(graph, RDF_TERMS.container);
+          if (owner === undefined || !objects.has(owner)) {
+            continue;
+          }
+          const list = propertiesOf.get(owner) ?? [];
+          list.push({
+            key: valueOf(graph, PREDICATES.key) ?? '',
+            value: valueOf(graph, PREDICATES.value) ?? '',
+            position: positionOf(graph),
+          });
+          propertiesOf.set(owner, list);
+        }
+        for (const list of propertiesOf.values()) {
+          list.sort((a, b) => a.position - b.position);
+        }
+        const matched = [...objects].filter(([iri, object]) =>
+          filter.matches(object, propertiesOf.get(iri) ?? []),
+        );
+
+        // The folders above each match, from the top-level folder down.
+        const folderOf = (iri: string): string | undefined => {
+          const graph = graphBySubject.get(iri);
+          const container = graph === undefined ? undefined : valueOf(graph, RDF_TERMS.container);
+          return container !== undefined && objects.get(container)?.eClass === 'Folder'
+            ? container
+            : undefined;
+        };
+        const pathOf = (iri: string): string[] => {
+          const path: string[] = [];
+          for (let folder = folderOf(iri); folder !== undefined; folder = folderOf(folder)) {
+            if (path.includes(folder)) {
+              break;
+            }
+            path.unshift(folder);
+          }
+          return path;
+        };
+
+        const labels = new Map(
+          [...objects.values()].map((object) => [
+            text(object, 'id'),
+            treeLabel(object.eClass, text(object, 'name')),
+          ]),
+        );
+        const missingEnds = new Set<string>();
+        for (const [, object] of matched) {
+          for (const end of [text(object, 'source'), text(object, 'target')]) {
+            if (end !== '' && !labels.has(end)) {
+              missingEnds.add(end);
+            }
+          }
+        }
+        const concepts = matched.filter(([, object]) => {
+          const kind = kindOf(object.eClass);
+          return kind === 'element' || kind === 'relationship';
+        });
+        const [ends, used] = await Promise.all([
+          resourcesById(model, missingEnds),
+          usedInViews(concepts),
+        ]);
+        for (const object of shallow(model, ends).values()) {
+          labels.set(text(object, 'id'), treeLabel(object.eClass, text(object, 'name')));
+        }
+        const context: NodeContext = { labels, profiles: profileNames(profiles), used };
+        const matches = matched.map(([iri, object]) => ({
+          ...treeNode(
+            iri,
+            object,
+            positionOf(graphBySubject.get(iri) ?? { subject: iri, triples: [] }),
+            context,
+          ).node,
+          path: pathOf(iri).map((folder) => archiIdOf(model, folder) ?? ''),
+        }));
+        matches.sort((a, b) => compareLabels(a.text, b.text) || a.id.localeCompare(b.id));
+        const folderIris = new Set(matched.flatMap(([iri]) => pathOf(iri)));
+        const folders = [...folderIris].flatMap((iri) => {
+          const object = objects.get(iri);
+          return object === undefined ? [] : [treeNode(iri, object, 0, { labels }).node];
+        });
+        folders.sort((a, b) => a.id.localeCompare(b.id));
+        return { matches, folders };
+      }),
+  };
+}
+
+const CONCEPT_TYPES: ReadonlySet<string> = new Set([...ELEMENT_TYPES, ...RELATIONSHIP_TYPES]);
+
+/** The criteria of a search, checked and ready to apply as Archi's `SearchFilter` applies them. */
+function filterOf(criteria: SearchCriteria) {
+  const searchText = criteria.text ?? '';
+  const hasText = searchText.length > 0;
+  const where = new Set(criteria.in ?? ['name']);
+  const filterName = where.has('name') && hasText;
+  const filterDocumentation = where.has('documentation') && hasText;
+  const filterPropertyValues = where.has('properties') && hasText;
+  const propertyKeys = new Set(criteria.propertyKeys ?? []);
+  const types = new Set(criteria.types ?? []);
+  const specializations = new Set(criteria.specializations ?? []);
+  const views = criteria.views === true;
+  for (const type of types) {
+    if (!CONCEPT_TYPES.has(type)) {
+      throw new ModelReadError('InvalidSearch', `Unknown concept type ${type}`);
+    }
+  }
+  const filterConcepts = types.size > 0 || specializations.size > 0 || views;
+  const filterText =
+    filterName || filterDocumentation || propertyKeys.size > 0 || filterPropertyValues;
+  if (!filterConcepts && !filterText) {
+    throw new ModelReadError(
+      'InvalidSearch',
+      'A search needs a text, property keys, concept types, specializations, or views',
+    );
+  }
+  const matchCase = criteria.matchCase === true;
+  const needle = matchCase ? searchText : searchText.toLowerCase();
+  const matchesString = (value: string) =>
+    value.length > 0 && (matchCase ? value : value.toLowerCase()).includes(needle);
+
+  return {
+    types,
+    views,
+    /** Whether properties have to be read. */
+    properties: propertyKeys.size > 0 || filterPropertyValues,
+    matches(object: ModelObject, properties: readonly { key: string; value: string }[]): boolean {
+      let show = true;
+      if (filterConcepts) {
+        show =
+          types.has(object.eClass) ||
+          (specializations.size > 0 &&
+            ids(object, 'profiles').some((id) => specializations.has(id))) ||
+          (views && kindOf(object.eClass) === 'view');
+      }
+      if (filterText) {
+        show &&=
+          (filterName && matchesString(text(object, 'name'))) ||
+          (filterDocumentation && matchesString(text(object, 'documentation'))) ||
+          ((propertyKeys.size > 0 || filterPropertyValues) && matchesProperty(properties));
+      }
+      return show;
+    },
+  };
+
+  function matchesProperty(properties: readonly { key: string; value: string }[]): boolean {
+    for (const property of properties) {
+      if (propertyKeys.size > 0) {
+        // Archi decides on the first property with a chosen key.
+        if (propertyKeys.has(property.key)) {
+          return filterPropertyValues ? matchesString(property.value) : true;
+        }
+      } else if (matchesString(property.value)) {
+        return true;
+      }
+    }
+    return false;
+  }
+}

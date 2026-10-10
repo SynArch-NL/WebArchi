@@ -22,6 +22,7 @@ import { createMetamodelService } from '../src/metamodel/service.ts';
 import { createModelCatalog } from '../src/models/catalog.ts';
 import { createModelImporter, localActorIri } from '../src/models/import.ts';
 import { createModelStore } from '../src/models/model-store.ts';
+import { createModelReader } from '../src/models/reader.ts';
 import { attachment } from '../src/routes/models.ts';
 import { fakeHealthyData } from './fake-healthydata.ts';
 
@@ -82,6 +83,7 @@ beforeAll(async () => {
       now: () => new Date(NOW),
     }),
     catalog: createModelCatalog({ client, store, baseIri: BASE }),
+    reader: createModelReader({ client, baseIri: BASE }),
   });
   await app.ready();
 }, 30_000);
@@ -315,7 +317,7 @@ describe('stored models', () => {
     expect(items.every((item) => item.iri.startsWith(BASE))).toBe(true);
   });
 
-  it('answers the location of an import with the summary of the model', async () => {
+  it('answers the location of an import with the model and its properties', async () => {
     const created = await postFile(
       new Uint8Array(readFileSync(ARCHISURANCE)),
       '?fileName=Archisurance.archimate',
@@ -326,12 +328,17 @@ describe('stored models', () => {
     const response = await get(String(location));
     expect(response.statusCode).toBe(200);
     const { id } = created.json<{ id: string }>();
+    const { model } = loadArchimateFile(new Uint8Array(readFileSync(ARCHISURANCE)));
     expect(response.json()).toEqual({
       id,
       iri: modelIri(BASE, id),
       name: 'Archisurance',
       source: 'Archisurance.archimate',
       importedAt: NOW,
+      purpose: model.purpose,
+      properties: model.properties.map(({ key, value }) => ({ key, value })),
+      metadata: [],
+      profiles: [],
     });
   });
 

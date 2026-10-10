@@ -11,6 +11,9 @@
 //   …/model/IAccessRelationship.java, …/model/IJunction.java  access types and junction types
 //   com.archimatetool.editor/…/ui/factory/{elements,relationships}/messages.properties
 //                                                             default names of the concept types
+//   com.archimatetool.editor/…/ui/factory/{model,diagram,sketch}/messages.properties and
+//   com.archimatetool.canvas/…/canvas/factory/messages.properties
+//                                                             default names of folders and views
 //   …/model/messages.properties                               folder type labels
 //   …/model/impl/ArchimateModel.java                          default folders and folder placement
 //   …/model/util/ConverterExtendedMetadata.java               legacy type and attribute names
@@ -47,6 +50,10 @@ export const ARCHI_SOURCE_FILES = {
   elementNames: `${UI_FACTORY}/elements/messages.properties`,
   relationshipNames: `${UI_FACTORY}/relationships/messages.properties`,
   modelMessages: `${MODEL_SRC}/messages.properties`,
+  folderNames: `${UI_FACTORY}/model/messages.properties`,
+  diagramNames: `${UI_FACTORY}/diagram/messages.properties`,
+  sketchNames: `${UI_FACTORY}/sketch/messages.properties`,
+  canvasNames: 'com.archimatetool.canvas/src/com/archimatetool/canvas/factory/messages.properties',
   archimateModel: `${MODEL_SRC}/impl/ArchimateModel.java`,
   converter: `${MODEL_SRC}/util/ConverterExtendedMetadata.java`,
   modelVersion: `${MODEL_SRC}/ModelVersion.java`,
@@ -62,6 +69,8 @@ const RELATIONSHIP_ROOT = 'ArchimateRelationship';
 const CONNECTOR_GROUP = 'Connector';
 const RELATIONS_GROUP = 'Relations';
 const EXTENDED_METADATA = 'http:///org/eclipse/emf/ecore/util/ExtendedMetaData';
+/** The classes outside the concepts with a default name: folders and the kinds of view. */
+const TOOL_NAMED_CLASSES = ['Folder', 'ArchimateDiagramModel', 'SketchModel', 'CanvasModel'];
 
 // ---------------------------------------------------------------------------------------------
 // archimate.ecore
@@ -669,6 +678,7 @@ function applyJavaDefaults(classes, javaDefaults, enumsByName) {
  * @property {MetamodelClass[]} classes
  * @property {EcoreEnum[]} enums
  * @property {{ type: string, name: string }[]} defaultNames Archi's default name per concept type
+ * @property {{ type: string, name: string }[]} toolDefaultNames Archi's default name of a folder and of each kind of view
  * @property {{ name: string, value: number }[]} accessTypes the values of AccessRelationship.accessType
  * @property {{ name: string, value: string }[]} junctionTypes the values of Junction.type
  * @property {{ name: string, value: number, label: string }[]} folderTypes the folder types with their labels
@@ -745,6 +755,7 @@ export const EOBJECT_REFERENCE_TYPES = new Map([
  * @property {{ name: string, value: number }[]} accessTypes
  * @property {{ name: string, value: string }[]} junctionTypes
  * @property {Map<string, string>} modelMessages messages.properties of the model plug-in
+ * @property {Map<string, string>} toolNames messages.properties of the UI providers of folders and views
  * @property {string[]} defaultFolders FolderType constant names
  * @property {{ interfaceName: string, folderType: string }[]} defaultFolderRules
  * @property {{ types: { legacyName: string, className: string }[], attributes: { className: string, xmlName: string, featureName: string }[] }} legacyNames
@@ -935,6 +946,15 @@ export function buildMetamodel(sources) {
     return { type, name };
   });
 
+  // Default names of folders and views, as their UI providers name them (`<Class>UIProvider_0`).
+  const toolDefaultNames = TOOL_NAMED_CLASSES.map((type) => {
+    const name = sources.toolNames.get(`${type}UIProvider_0`);
+    if (!name) {
+      throw new Error(`messages.properties: no default name for ${type}`);
+    }
+    return { type, name };
+  });
+
   expectUnique(
     'access types',
     sources.accessTypes.map((type) => type.name),
@@ -1013,6 +1033,7 @@ export function buildMetamodel(sources) {
     ),
     enums: ecore.enums,
     defaultNames,
+    toolDefaultNames,
     accessTypes: sources.accessTypes,
     junctionTypes: sources.junctionTypes,
     folderTypes,
@@ -1207,6 +1228,12 @@ export function readArchiSources(repoRoot) {
     accessTypes: parseAccessTypes(read(ARCHI_SOURCE_FILES.accessRelationship)),
     junctionTypes: parseJunctionTypes(read(ARCHI_SOURCE_FILES.junction)),
     modelMessages: parseProperties(read(ARCHI_SOURCE_FILES.modelMessages)),
+    toolNames: new Map([
+      ...parseProperties(read(ARCHI_SOURCE_FILES.folderNames)),
+      ...parseProperties(read(ARCHI_SOURCE_FILES.diagramNames)),
+      ...parseProperties(read(ARCHI_SOURCE_FILES.sketchNames)),
+      ...parseProperties(read(ARCHI_SOURCE_FILES.canvasNames)),
+    ]),
     defaultFolders: parseDefaultFolders(read(ARCHI_SOURCE_FILES.archimateModel)),
     defaultFolderRules: parseDefaultFolderRules(read(ARCHI_SOURCE_FILES.archimateModel)),
     legacyNames: parseLegacyNames(read(ARCHI_SOURCE_FILES.converter)),

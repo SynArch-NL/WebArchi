@@ -2,59 +2,39 @@
 
 The single source for the current state of work. Updated at the start and end of every workset (see `AGENTS.md`). To resume after an interruption: read this file, check `git status`, and continue with the next step.
 
-Last updated: 2026-10-09
+Last updated: 2026-10-10
 
 ## Current
 
-- **Iteration:** follow-up of iteration 4, after its merge in pull request [#5](https://github.com/SynArch-NL/WebArchi/pull/5) (`bb70da0`, 2026-10-09)
-- **Branch:** `iteration04`, brought up to `main` at `c742718` (the merge of follow-up pull request [#6](https://github.com/SynArch-NL/WebArchi/pull/6)); pull request [#7](https://github.com/SynArch-NL/WebArchi/pull/7) for F6
-- **HealthyData:** the user approved the improvements that the measurements call for, including a look at database indexes (2026-10-09). They are done on HealthyData branches with their own pull requests, as `AGENTS.md` describes.
+- **Iteration:** 5, read models and model library ([development-plan.md](development-plan.md))
+- **Branch:** `iteration05`, from `main` at `fca3dea` (2026-10-10, asked for by the user)
+- **HealthyData:** `main` `a896b3c`, with incremental validation and a worker heap of 2048 MB in both stacks
 
-## Worksets of iteration 4
+Iteration 4 and its follow-up are merged through pull requests [#5](https://github.com/SynArch-NL/WebArchi/pull/5), [#6](https://github.com/SynArch-NL/WebArchi/pull/6), and [#7](https://github.com/SynArch-NL/WebArchi/pull/7). Their worksets are described in the development plan and in `commit-summaries/commit-summary-iteration04-*.md`.
+
+## Worksets of iteration 5
 
 All commit summaries are in [commit-summaries/](commit-summaries/).
 
 | # | Workset | Status | Commit summary |
 | --- | --- | --- | --- |
-| 1 | Refine iteration 4 into worksets (HealthyData limits and routes, mapping questions, order, open decisions) | done | `commit-summary-iteration04-refinement.md` |
-| 2 | ADR-0007: the RDF mapping of models: IRIs with model scope per kind (model, folder, concept, profile, view, diagram component, and the objects without an Archi ID: bounds, bendpoints, properties, features, metadata entries), which predicates (`am:` for concepts, a generated `mdl:` vocabulary for the tool structure, derived from `METAMODEL_CLASSES`), explicit order, defaults left out, delegated features not stored, provenance, images (decision K), and an estimate of the triples per model | done | `commit-summary-iteration04-mapping-adr.md` |
-| 3 | Generator and assets: the `mdl:` vocabulary of the tool structure and the SHACL shapes of model data, generated; the installer installs them; tests validate mapped models with `shacl-engine` as HealthyData does | done | `commit-summary-iteration04-mapping-assets.md` |
-| 4 | New isomorphic package `packages/model-rdf`: `modelToTriples` and `triplesToModel`, no HealthyData; round trips of all reference models, the kitchen sink, generated models (fast-check), and the large model with `compareModels`; triple counts per model | done | `commit-summary-iteration04-model-rdf.md` (and the fix `commit-summary-iteration04-string-shapes.md`) |
-| 5 | App-api storage layer: HealthyData client for atomic writes (`POST /triples/transaction` with the mutation token in the app-api configuration only, or `POST /triples/batch` all-or-nothing) and for reading all subjects of one model; the request body limit of the WebArchi stacks raised so that one model is one atomic write; a capacity check against the triple limit before writing | done | `commit-summary-iteration04-storage-layer.md` |
-| 5a | Images as SVG text (decision K revised by the user: SVG images as `xsd:string`, raster images as `xsd:hexBinary`), and HealthyData `main` `993c2da` taken over (PR #20: large values, error codes) | done | `commit-summary-iteration04-svg-images.md` |
-| 6 | `POST /api/models/import`: load (`loadArchimateFile`), refuse a file with model-checker problems, map, write atomically with provenance (`prov:wasAttributedTo`, `prov:generatedAtTime`); the result holds the model ID, the counts, the warnings, and the check report; reason codes for an invalid file, a model above the capacity, and HealthyData's validation errors | done | `commit-summary-iteration04-model-import.md` |
-| 7 | `GET /api/models` and `GET /api/models/:id/export`: read a model back from OneDB and write it as `.archimate`; GET routes stay free of side effects | done | `commit-summary-iteration04-model-export.md` |
-| 8 | Smoke test on `webarchi-smoke`: import, export, and round trip of Archisurance and the kitchen sink, canonically equal | done | `commit-summary-iteration04-model-smoke.md` |
-| 9 | Installation profile `demo`: Archisurance through the same mapping, under the fixed model ID `demo-archisurance`; idempotent, stale triples replaced together with stale assets; the smoke stack installs `demo` | done | `commit-summary-iteration04-demo-profile.md` |
-| 10 | Measurements on `webarchi-smoke`: triples per model (Archisurance, kitchen sink, large model), import duration, the duration of one small mutation through `/triples/transaction` at 0, 50k, 150k, and 250k triples, and the behaviour at the SHACL limit; HealthyData `main` `45f1402` taken over (pull request #21: batches above 21,845 triples) | done | `commit-summary-iteration04-measurements.md`, report `measurements/iteration04-storage.md` |
-| 11 | ADRs for decisions A (diagram storage), B (current state with provenance), and E (models per dataset) on the measurements, with concrete budgets in the development agreements §9 | done (ADRs proposed, for the user to accept) | `commit-summary-iteration04-storage-decisions.md` |
-| 12 | Iteration close: plan update, acceptance, full smoke suite, pull request with GitHub review | done up to the merge: plan, acceptance, smoke suite 22/22, pull request #5 reviewed and fixed; the merge is the user's | `commit-summary-iteration04-close.md`, `commit-summary-iteration04-review-fixes.md` |
-
-## Follow-up of iteration 4
-
-The user's answers at the iteration close (2026-10-09):
-
-- **ADRs:** ADR-0008, ADR-0009, and ADR-0010 are accepted.
-- **HealthyData:** work on the improvements may start, and database indexes should be examined too.
-- **Install variants:** `empty` and `demo` become install variants that the user can ask for per stack.
-- **Mutation token:** the measurement script may use the smoke stack's fixed mutation token, for now.
-
-| # | Workset | Status | Commit summary |
-| --- | --- | --- | --- |
-| F1 | ADR-0008 to ADR-0010 accepted; AGENTS.md names the measurement script's use of the smoke token; install variants `empty` and `demo` per stack, kept across updates, with `empty` removing the demo model | done | `commit-summary-iteration04-followup-variants.md` |
-| F2 | HealthyData: a configurable heap for the validation worker, one validation per commit, and an index analysis with `EXPLAIN ANALYZE` on a filled dataset, with the indexes it calls for; its own pull request | done: HealthyData pull request #22 (`e2fc7be`) | HealthyData `docs/commits/2026-10-09-validation-performance.md` (summarised in `commit-summary-iteration04-followup-capacity.md`) |
-| F3 | WebArchi on the new HealthyData `main`: the capacity check against the budget of ADR-0010, the measurements again, and the budgets updated | done | `commit-summary-iteration04-followup-capacity.md` |
-| F4 | HealthyData: an analysis of incremental validation (only the subjects that a write touches, and what depends on them), then an implementation if it can keep SHACL's guarantee; the stacks enable it with a worker heap of 2048 MB, and the measurements, budgets, and ADR-0010 are updated | done: HealthyData pull requests #23 (`94b4380`) and #24 (`a896b3c`) | `commit-summary-iteration04-followup-incremental.md` |
-| F5 | Follow-up pull request from `iteration04` to `main`, with a GitHub review and its fixes | done: pull request #6 reviewed (8 findings), fixed, and merged by the user (`c742718`) | `commit-summary-iteration04-followup-review-fixes.md` |
-| F6 | The capacity budget of ADR-0010 raised to 200,000 triples (the user's decision, 2026-10-09), with the large measurement again | done up to the merge: pull request #7 reviewed (5 findings) and fixed; the merge is the user's | `commit-summary-iteration04-followup-budget.md`, `commit-summary-iteration04-followup-budget-review-fixes.md` |
+| 1 | Refine iteration 5 into worksets: what the RDF mapping lets read models query, what HealthyData offers, Archi's tree, search, and analysis behaviour, and the route scheme | done | `commit-summary-iteration05-refinement.md` |
+| 2 | ADR-0011, read models over HealthyData: routes under the model; one targeted query plan per route with a fixed bound on HealthyData calls and no cache; the labels and order of the model tree as Archi has them; the search semantics; `Server-Timing`; how the read smoke proves that reading writes nothing | done | `commit-summary-iteration05-read-models-adr.md` |
+| 3 | Generated HealthyData client `packages/healthydata-client`: types from a checked-in snapshot of HealthyData's OpenAPI (`openapi-typescript`, without its Dutch descriptions) and `openapi-fetch`; `pnpm generate:check` covers it; a contract check in CI compares the snapshot with HealthyData `main`; the app-api and the semantic installation move to it | done | `commit-summary-iteration05-healthydata-client.md` |
+| 4 | Read decoding: in `packages/model-rdf`, typed read structures from resource graphs (folders, concepts, views, diagram components with bounds, bendpoints, properties, and features) without a whole model; in `packages/core`, the tree labels and order; tests against the in-memory model of `archimate-io` as the oracle | done | `commit-summary-iteration05-read-decoding.md` |
+| 5 | App-api read layer: model properties, folder contents (with the "used in views" flag and the relationship ends), concept details, relations, used in views, view content, and search, each with counted HealthyData calls and `Server-Timing`; unit tests with a fake HealthyData that count the calls | done | `commit-summary-iteration05-read-layer.md` |
+| 6 | Routes and contracts under `/api/models/:modelId`: the model, the tree (top level and one folder), a concept with its relations and views, a view, and the search; TypeBox schemas, OpenAPI, reason codes, and contract tests | done | `commit-summary-iteration05-read-routes.md` |
+| 7 | Read smoke on `webarchi-smoke`: every route on the demo model and on imported models, compared with the in-memory model as the oracle, the call counts of `Server-Timing`, and a dataset fingerprint before and after | done | `commit-summary-iteration05-read-smoke.md` |
+| 8 | Measurements: duration and HealthyData calls per route for Archisurance and the largest storable generated model (197,051 triples); budgets in the development agreements §9 | done | `commit-summary-iteration05-read-measurements.md`, report `measurements/iteration05-reads.md` |
+| 9 | Iteration close: plan update, acceptance, full smoke suite, pull request with GitHub review | done up to the merge: plan and acceptance, smoke suite 36/36; pull request #8 reviewed (10 findings) and fixed; the merge is the user's | `commit-summary-iteration05-close.md`, `commit-summary-iteration05-review-fixes.md` |
 
 ## Waiting for the user
 
-- **Merge of pull request #7:** after green CI, by the user or on the user's explicit request.
+- **Merge of pull request [#8](https://github.com/SynArch-NL/WebArchi/pull/8) (iteration 5):** after green CI, by the user or on the user's explicit request.
 
 ## Next step
 
-After the merge of pull request #7, start iteration 5 (read models and model library) from `docs/development-plan.md`, on a branch that the user asks for.
+Wait for the user's merge of pull request #8. After the merge, iteration 6 (diagram engine spike and notation foundation) starts on a branch that the user asks for.
 
 ## Decisions taken
 
@@ -80,4 +60,5 @@ Known follow-up work from earlier commit summaries, not yet scheduled in an iter
 - Check the licence terms of the Open Group XSDs before redistribution (iteration 17).
 - The `xsd:string` bug of rdf-validation 0.1.1 is reported upstream (2026-10-09, with the user's approval): issue [rdf-ext/rdf-validation#17](https://github.com/rdf-ext/rdf-validation/issues/17) and pull request [rdf-ext/rdf-validation#18](https://github.com/rdf-ext/rdf-validation/pull/18), from the fork `SynArch-NL/rdf-validation`. Follow them; return to `sh:datatype xsd:string` once a fixed release reaches shacl-engine and HealthyData (`commit-summary-iteration04-string-shapes.md`, analysis in `commit-summary-iteration04-rdf-validation-analysis.md`).
 - Before the editing iterations (iteration 9): under the install variant `demo`, every update restores the demo model to the file, so edits to it would not survive an update. Decide then whether the demo model is installed only when it is missing, or stays a fixture (`commit-summary-iteration04-followup-review-fixes.md`).
+- The search of the model tree answers every match, without a limit (3,646 on a model at the capacity budget). Decide a limit with a count, or paging, with the reading GUI of iteration 7 (review of pull request #8, finding 10).
 - HealthyData accepts inserts through `POST /triples` and `POST /triples/batch` without the mutation token; only `POST /triples/transaction` requires it. The stacks listen on `127.0.0.1` only; production hosting (iteration 22) has to close this, generically in HealthyData or in the network.

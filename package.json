@@ -20,9 +20,12 @@
     "test:performance": "vitest run --config vitest.performance.config.mjs",
     "check": "pnpm generate:check && pnpm typecheck && pnpm lint && pnpm format:check && pnpm depcruise && pnpm test && pnpm test:performance",
     "generate:metamodel": "node scripts/generate-metamodel.mjs",
-    "generate:check": "node scripts/generate-metamodel.mjs --check",
+    "generate:healthydata-client": "node scripts/generate-healthydata-client.mjs",
+    "generate:check": "node scripts/generate-metamodel.mjs --check && node scripts/generate-healthydata-client.mjs --check",
     "healthydata:sync": "node scripts/healthydata-sync.mjs",
     "healthydata:check": "node scripts/healthydata-check.mjs",
+    "healthydata:contract": "node scripts/healthydata-contract.mjs check",
+    "healthydata:contract:update": "node scripts/healthydata-contract.mjs update",
     "stack:preview:up": "node scripts/stack.mjs preview up",
     "stack:preview:update": "node scripts/stack.mjs preview update",
     "stack:preview:stop": "node scripts/stack.mjs preview stop",
@@ -32,7 +35,8 @@
     "stack:test:up": "node scripts/stack.mjs test up",
     "stack:test:down": "node scripts/stack.mjs test down",
     "smoke:integration": "node tests/integration/smoke-suite.mjs",
-    "measure:storage": "node tests/integration/measure-storage.mjs"
+    "measure:storage": "node tests/integration/measure-storage.mjs",
+    "measure:reads": "node tests/integration/measure-reads.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",
@@ -40,6 +44,7 @@
     "eslint": "^10.0.0",
     "eslint-plugin-react-hooks": "^7.0.0",
     "globals": "^17.0.0",
+    "openapi-typescript": "^7.13.0",
     "prettier": "^3.6.0",
     "saxes": "^6.0.0",
     "typescript": "~6.0.2",

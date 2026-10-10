@@ -15,6 +15,7 @@ import { buildApp } from '../src/app.ts';
 import { HealthyDataError, type HealthyDataClient } from '../src/healthydata/client.ts';
 import { MetamodelError, loadInstalledMetamodel } from '../src/metamodel/installed-metamodel.ts';
 import { createMetamodelService, type MetamodelService } from '../src/metamodel/service.ts';
+import { createModelReader } from '../src/models/reader.ts';
 import { fakeHealthyData, type QuadLike } from './fake-healthydata.ts';
 
 const AM = 'https://synarch.nl/ns/archimate#';
@@ -61,10 +62,10 @@ beforeAll(async () => {
     models: { importFile: () => Promise.reject(new Error('unused')) },
     catalog: {
       list: () => Promise.reject(new Error('unused')),
-      get: () => Promise.reject(new Error('unused')),
       exportFile: () => Promise.reject(new Error('unused')),
     },
     healthyData: fakeHealthyData(),
+    reader: createModelReader({ client: fakeHealthyData(), baseIri: 'https://synarch.nl/id/' }),
     metamodel: {
       get: () => service.get(),
       current: () => service.current(),

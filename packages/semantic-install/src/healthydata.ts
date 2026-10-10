@@ -1,8 +1,22 @@
-// The HealthyData routes that the installation uses (HealthyData README and docs/api/api-layer.md).
+// The HealthyData routes that the installation uses, over the typed HealthyData API of
+// `@webarchi/healthydata-client` (HealthyData README and docs/api/api-layer.md).
 
 import type { Quad, Term } from '@rdfjs/types';
+import {
+  HealthyDataError,
+  allPages,
+  createHealthyDataApi,
+  send,
+  type HealthyDataApi,
+  type SubjectGraphResponse,
+  type TransactionResult,
+  type TripleResponse,
+  type ValidationResult,
+} from '@webarchi/healthydata-client';
 
 import { datatypeToken } from './triples.ts';
+
+export { HealthyDataError } from '@webarchi/healthydata-client';
 
 const PAGE_SIZE = 100;
 const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
@@ -34,41 +48,8 @@ export interface Capabilities {
   readonly limits: { readonly maxDataTriples: number; readonly mutationTimeoutMs: number };
 }
 
-interface StoredValue {
-  readonly rawValue: string | number | boolean;
-  /** OneDB storage type, for example `uri`, `string`, or `integer`. */
-  readonly dataType: string;
-  readonly rdfTermType?: 'iri' | 'literal';
-  readonly rdfDatatype?: string;
-}
-
-interface StoredTripleResponse {
-  readonly tripleId: string;
-  readonly subject: StoredValue;
-  readonly predicate: StoredValue;
-  readonly object: StoredValue;
-}
-
-export class HealthyDataError extends Error {
-  /** The HTTP status, when HealthyData answered. */
-  readonly status: number | undefined;
-  readonly body: unknown;
-
-  constructor(message: string, status: number | undefined, body: unknown) {
-    super(message);
-    this.name = 'HealthyDataError';
-    this.status = status;
-    this.body = body;
-  }
-}
-
-function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return undefined;
-  }
-}
+/** A stored value of a triple, as HealthyData returns it. */
+type StoredValue = TripleResponse['subject'];
 
 function toTermInput(term: Term): TermInput {
   if (term.termType === 'NamedNode') {
@@ -96,8 +77,7 @@ function isIri(value: StoredValue): boolean {
   if (value.rdfTermType === undefined) {
     throw new HealthyDataError(
       'HealthyData returned a triple without its RDF term type; the installation cannot compare it',
-      undefined,
-      value,
+      { body: value },
     );
   }
   return value.rdfTermType === 'iri';
@@ -119,7 +99,7 @@ export type ObjectKind = (
   predicate: string,
 ) => { readonly termType: 'iri' } | { readonly termType: 'literal'; readonly datatype: string };
 
-function toStoredTriple(triple: StoredTripleResponse, objectKind?: ObjectKind): StoredTriple {
+function toStoredTriple(triple: TripleResponse, objectKind?: ObjectKind): StoredTriple {
   const subject = String(triple.subject.rawValue);
   const predicate = String(triple.predicate.rawValue);
   const object = String(triple.object.rawValue);
@@ -150,14 +130,15 @@ export interface HealthyDataClientOptions {
 }
 
 export class HealthyDataClient {
-  readonly #baseUrl: string;
-  readonly #fetch: typeof fetch;
+  readonly #api: HealthyDataApi;
   readonly #mutationToken: string | undefined;
   readonly #timeoutMs: number;
 
   constructor(baseUrl: string, options: HealthyDataClientOptions = {}) {
-    this.#baseUrl = baseUrl.replace(/\/+$/, '');
-    this.#fetch = options.fetch ?? fetch;
+    this.#api = createHealthyDataApi({
+      baseUrl,
+      ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+    });
     this.#mutationToken = options.mutationToken;
     this.#timeoutMs = options.timeoutMs ?? 120_000;
   }
@@ -166,50 +147,12 @@ export class HealthyDataClient {
     return this.#mutationToken !== undefined && this.#mutationToken !== '';
   }
 
-  async #request<T>(method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
-    const headers: Record<string, string> = { accept: 'application/json' };
-    if (body !== undefined) {
-      headers['content-type'] = 'application/json';
-    }
-    if (path === '/triples/transaction' && this.#mutationToken) {
-      headers['x-triple-mutation-token'] = this.#mutationToken;
-    }
-    const response = await this.#fetch(`${this.#baseUrl}${path}`, {
-      method,
-      headers,
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-      signal: AbortSignal.timeout(this.#timeoutMs),
-    });
-    const text = await response.text();
-    // Check the status before parsing: error pages of proxies are not JSON.
-    if (!response.ok) {
-      const parsed = parseJson(text);
-      const message =
-        typeof parsed === 'object' && parsed !== null && 'message' in parsed
-          ? JSON.stringify(parsed.message)
-          : text.slice(0, 500);
-      throw new HealthyDataError(
-        `${method} ${path.split('?')[0] ?? path} answered HTTP ${response.status}: ${message}`,
-        response.status,
-        parsed ?? text,
-      );
-    }
-    if (text === '') {
-      return undefined as T;
-    }
-    const parsed = parseJson(text);
-    if (parsed === undefined) {
-      throw new HealthyDataError(
-        `${method} ${path.split('?')[0] ?? path} answered HTTP ${response.status} without JSON`,
-        response.status,
-        text,
-      );
-    }
-    return parsed as T;
-  }
-
   capabilities(): Promise<Capabilities> {
-    return this.#request('GET', '/validation/capabilities');
+    return send(
+      'GET /validation/capabilities',
+      (signal) => this.#api.GET('/validation/capabilities', { signal }),
+      this.#timeoutMs,
+    );
   }
 
   /**
@@ -229,60 +172,67 @@ export class HealthyDataClient {
     objectIri: string,
     objectKind?: ObjectKind,
   ): Promise<StoredTriple[]> {
-    const result: StoredTriple[] = [];
-    let cursor: string | undefined;
-    do {
-      const page = await this.#request<{
-        items: { triples: StoredTripleResponse[] }[];
-        nextCursor?: string;
-      }>('POST', '/triples/subjects/search', {
-        patterns: [
-          {
-            predicate: { termType: 'iri', value: predicate },
-            objects: [{ termType: 'iri', value: objectIri }],
-          },
-        ],
-        limit: PAGE_SIZE,
-        includeMetadata: objectKind === undefined,
-        ...(cursor === undefined ? {} : { cursor }),
-      });
-      for (const item of page.items) {
-        result.push(...item.triples.map((triple) => toStoredTriple(triple, objectKind)));
-      }
-      cursor = page.nextCursor;
-    } while (cursor !== undefined);
-    return result;
+    const graphs = await allPages((cursor) =>
+      send<{ items: SubjectGraphResponse[]; nextCursor?: string }>(
+        'POST /triples/subjects/search',
+        (signal) =>
+          this.#api.POST('/triples/subjects/search', {
+            body: {
+              patterns: [
+                {
+                  predicate: { termType: 'iri', value: predicate },
+                  objects: [{ termType: 'iri', value: objectIri }],
+                },
+              ],
+              limit: PAGE_SIZE,
+              includeMetadata: objectKind === undefined,
+              ...(cursor === undefined ? {} : { cursor }),
+            },
+            signal,
+          }),
+        this.#timeoutMs,
+      ),
+    );
+    return graphs.flatMap((graph) =>
+      graph.triples.map((triple) => toStoredTriple(triple, objectKind)),
+    );
   }
 
   /** All triples of one subject. */
   async triplesOfSubject(subject: string): Promise<StoredTriple[]> {
-    const result: StoredTriple[] = [];
-    let cursor: string | undefined;
-    do {
-      const query = new URLSearchParams({
-        subjectType: 'uri',
-        subjectValue: subject,
-        limit: String(PAGE_SIZE),
-        includeMetadata: 'true',
-        ...(cursor === undefined ? {} : { cursor }),
-      });
-      const page = await this.#request<{ items: StoredTripleResponse[]; nextCursor?: string }>(
-        'GET',
-        `/triples?${query.toString()}`,
-      );
-      result.push(...page.items.map((triple) => toStoredTriple(triple)));
-      cursor = page.nextCursor;
-    } while (cursor !== undefined);
-    return result;
+    const triples = await allPages((cursor) =>
+      send<{ items: TripleResponse[]; nextCursor?: string }>(
+        'GET /triples',
+        (signal) =>
+          this.#api.GET('/triples', {
+            params: {
+              query: {
+                subjectType: 'uri',
+                subjectValue: subject,
+                limit: PAGE_SIZE,
+                includeMetadata: true,
+                ...(cursor === undefined ? {} : { cursor }),
+              },
+            },
+            signal,
+          }),
+        this.#timeoutMs,
+      ),
+    );
+    return triples.map((triple) => toStoredTriple(triple));
   }
 
   /** Inserts triples in one all-or-nothing batch, validated by HealthyData as a whole. */
   async insertBatch(items: readonly TripleInput[]): Promise<void> {
-    await this.#request('POST', '/triples/batch', {
-      mode: 'all-or-nothing',
-      includeItems: false,
-      items,
-    });
+    await send(
+      'POST /triples/batch',
+      (signal) =>
+        this.#api.POST('/triples/batch', {
+          body: { mode: 'all-or-nothing', includeItems: false, items: [...items] },
+          signal,
+        }),
+      this.#timeoutMs,
+    );
   }
 
   /**
@@ -290,25 +240,42 @@ export class HealthyDataClient {
    * commit with that hash.
    */
   async replace(deleteTripleIds: readonly string[], insert: readonly TripleInput[]): Promise<void> {
-    if (!this.canReplace) {
+    const token = this.#mutationToken;
+    if (token === undefined || token === '') {
       throw new Error('Replacing triples needs the HealthyData mutation token');
     }
-    const dryRun = await this.#request<{
-      expectedStateHash: string;
-      validation: { valid: boolean };
-    }>('POST', '/triples/transaction', { deleteTripleIds, insert, dryRun: true });
+    const transaction = (dryRun: boolean, expectedStateHash?: string) =>
+      send<TransactionResult>(
+        'POST /triples/transaction',
+        (signal) =>
+          this.#api.POST('/triples/transaction', {
+            params: { header: { 'x-triple-mutation-token': token } },
+            body: {
+              deleteTripleIds: [...deleteTripleIds],
+              insert: [...insert],
+              dryRun,
+              ...(expectedStateHash === undefined ? {} : { expectedStateHash }),
+            },
+            signal,
+          }),
+        this.#timeoutMs,
+      );
+    const dryRun = await transaction(true);
     if (!dryRun.validation.valid) {
-      throw new HealthyDataError('The replacement does not conform to the shapes', 400, dryRun);
+      throw new HealthyDataError('The replacement does not conform to the shapes', {
+        status: 400,
+        body: dryRun,
+      });
     }
-    await this.#request('POST', '/triples/transaction', {
-      deleteTripleIds,
-      insert,
-      expectedStateHash: dryRun.expectedStateHash,
-    });
+    await transaction(false, dryRun.expectedStateHash);
   }
 
   /** `POST /validation/dataset`: validates the whole dataset without changing it. */
-  validateDataset(): Promise<{ valid: boolean; errors: readonly unknown[] }> {
-    return this.#request('POST', '/validation/dataset');
+  validateDataset(): Promise<ValidationResult> {
+    return send(
+      'POST /validation/dataset',
+      (signal) => this.#api.POST('/validation/dataset', { signal }),
+      this.#timeoutMs,
+    );
   }
 }

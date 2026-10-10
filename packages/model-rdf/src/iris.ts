@@ -66,3 +66,34 @@ export function resourceIri(model: string, kind: Exclude<RdfIriKind, 'model'>, a
 export function imageIri(model: string, path: string): string {
   return `${model}/image/${encodeIriSegment(path)}`;
 }
+
+/** The kinds of resource with an Archi ID in their IRI, other than the model. */
+const ARCHI_ID_KINDS: ReadonlySet<string> = new Set([
+  'profile',
+  'folder',
+  'concept',
+  'component',
+  'view',
+]);
+
+/**
+ * The Archi ID in the IRI of a resource of the given model (`<model IRI>/<kind>/<archiId>`), or
+ * `undefined` for any other IRI, such as one of another model or of an object without an Archi ID.
+ */
+export function archiIdOf(model: string, iri: string): string | undefined {
+  if (!iri.startsWith(`${model}/`)) {
+    return undefined;
+  }
+  const [kind, segment, ...rest] = iri.slice(model.length + 1).split('/');
+  if (kind === undefined || segment === undefined || segment === '' || rest.length > 0) {
+    return undefined;
+  }
+  if (!ARCHI_ID_KINDS.has(kind)) {
+    return undefined;
+  }
+  try {
+    return decodeIriSegment(segment);
+  } catch {
+    return undefined;
+  }
+}
