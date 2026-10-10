@@ -26,7 +26,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | 6 | Prototype B, JointJS core: the same scene and the same two interactions, synchronised with the same local copy, in a pane of the spike page beside prototype A | done | `commit-summary-iteration06-jointjs-prototype.md` |
 | 7 | The spike page in the web app: both prototypes side by side on the three views, read through the app-api, on the preview for a visual comparison | done | `commit-summary-iteration06-spike-page.md` |
 | 8 | Measurements and ADR-0012 (decision C, proposed to the user): fidelity against the scene in a real browser, performance with 500 objects (render and drag), complexity, and licence | done | `commit-summary-iteration06-measurements-adr.md` |
-| 9 | Iteration close: plan update, acceptance, full smoke suite, pull request with GitHub review | open | |
+| 9 | Iteration close: plan update, acceptance, full smoke suite, pull request with GitHub review | done up to the merge | `commit-summary-iteration06-close.md`, review: `commit-summary-iteration06-review-fixes.md` |
 
 **The three views of the spike** (Archisurance):
 
@@ -44,6 +44,7 @@ Archisurance has no junctions, notes, or relationships to relationships. The kit
   3. place the files in `packages/notation/test/fixtures/archi-exports/` as `layered-view.svg`, `business-function-view.svg`, and `actor-cooperation-view.svg`.
 
   Without them, the spike checks against the model and `DiagramModelUtils` only.
+- **The merge** of the pull request of iteration 6, after the review and with green CI.
 - **Decision C:** the diagram engine. [ADR-0012](adr/0012-diagram-engine.md) proposes the own SVG engine on the notation package, from the measurements in [measurements/iteration06-engines.md](measurements/iteration06-engines.md):
   - equal fidelity (0 px);
   - five times faster with 500 objects;
@@ -53,7 +54,7 @@ Archisurance has no junctions, notes, or relationships to relationships. The kit
 
 ## Next step
 
-Workset 9: close iteration 6. Update the development plan with the result, write the acceptance, run the full smoke suite on a clean smoke stack with HealthyData at the current `main`, open the pull request, review it with the code-review skill and post the review on GitHub, and check in with the user on decision C, the demo profile, and the merge.
+The user decides on ADR-0012 (decision C) and merges the pull request of iteration 6 once CI is green. Then iteration 7 starts on a new branch that the user asks for, beginning with its refinement (and, if ADR-0012 is accepted, the removal of JointJS from the web app).
 
 ## Decisions taken
 
