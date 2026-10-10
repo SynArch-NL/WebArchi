@@ -1,0 +1,68 @@
+# The pixel comparison with Archi, iteration 8
+
+Every view of the two reference models, as the workbench exports it as PNG at 100%, against the image that Archi 5.5 drew of it. The acceptance of iteration 8 asks that the difference falls within an agreed tolerance for all views. This file keeps the measurement after each workset that changes the drawing.
+
+## Setup
+
+- **Archi's images:** `tests/gui/fixtures/archi-5.5/`, made with Archi 5.5.0's command line (`--html.createReport`), at scale 1 with a margin of 10; see its README.
+- **Ours:** the export of workset 2, made by the workbench of the smoke stack in Chromium (`pnpm compare:archi`, `tests/gui/compare/archi-images.spec.ts`). Each view opens by its link, `#/models/<model>/views/<view>`.
+- **The machine:** the development machine, Windows with Segoe UI, the font that Archi draws views with. On another system the text differs.
+- **The measure:** the share of the drawing that differs.
+  - Our image may be shifted by up to 4 pixels as a whole; the shift with the fewest differences counts.
+  - A pixel differs when a pixel of either image has no pixel of the other at or next to it whose colour channels are each within 24. The neighbour forgives the anti-aliasing of edges and text, which GDI and the browser do differently.
+  - The share is of the drawn pixels, those that are not white in either image, so that the white around a view does not dilute it.
+- **The report:** `test-results/archi-images/report.md`, with an image of the differences per view (`<view>.diff.png`, differences in red) and our export (`<view>.ours.png`).
+
+## The tolerance
+
+To be agreed with the user at the close of the iteration, on the last measurement. Until then the comparison reports and fails no view. Once agreed, `WEBARCHI_PIXEL_TOLERANCE` (a share, for example `0.05`) makes it fail every view above it.
+
+## Measurements
+
+### Baseline, workset 3 (2026-10-10)
+
+Before the figures of this iteration: the drawing of iteration 7. What differs most:
+
+- the figures of figure type 1 that are still placeholders (the element views of the kitchen sink);
+- the fill colours of view references (Archimate View);
+- the ghosting of what the viewpoint does not allow (the viewpoint view of the kitchen sink);
+- connection labels, curves, and line jumps (Relationships, Connection appearance);
+- the appearance features (Appearance);
+- the position and line height of text, in every view.
+
+The image sizes equal Archi's for all views but two: Appearance (ours 900 wide, Archi's 860) and Relationships (ours 940, Archi's 948).
+
+| Model | View | Shift | Differing share |
+| --- | --- | --- | ---: |
+| archisurance | Goal and Principle View (`16fe3cf9`) | 0, 0 | 4.44% |
+| archisurance | Archimate View (`3641`) | 0, 0 | 21.35% |
+| archisurance | Organisation Structure View (`3698`) | 0, 0 | 2.34% |
+| archisurance | Business Function View (`3722`) | 0, 0 | 3.84% |
+| archisurance | Business Process View (`3761`) | 0, 0 | 6.58% |
+| archisurance | Information Structure View (`3821`) | 0, 0 | 15.09% |
+| archisurance | Application Behaviour View (`3865`) | 0, 0 | 5.29% |
+| archisurance | Technical Infrastructure View (`3893`) | 0, 0 | 2.30% |
+| archisurance | Application Structure View (`3944`) | 0, 0 | 5.80% |
+| archisurance | Organisation Tree View (`3965`) | 0, 0 | 9.06% |
+| archisurance | Business Product View (`3999`) | 0, 0 | 4.92% |
+| archisurance | Service Realisation View (`4025`) | 0, 0 | 6.27% |
+| archisurance | Layered View (`4056`) | 0, 0 | 2.92% |
+| archisurance | Actor Cooperation view (`4165`) | 0, 0 | 5.15% |
+| archisurance | Business Cooperation View (`4224`) | 0, 0 | 4.97% |
+| archisurance | Application Cooperation View (`4279`) | 0, 0 | 3.07% |
+| archisurance | Implementation and Installation View (`4318`) | 0, 0 | 7.54% |
+| kitchen-sink | Appearance (`id-view-appearance`) | 0, 0 | 24.35% |
+| kitchen-sink | Elements: application (`id-view-application`) | 0, 0 | 6.76% |
+| kitchen-sink | Elements: business (`id-view-business`) | 0, 0 | 8.94% |
+| kitchen-sink | Connection appearance (`id-view-connections`) | 0, 0 | 15.86% |
+| kitchen-sink | Elements: connector (`id-view-connector`) | 0, 0 | 0.31% |
+| kitchen-sink | Elements: implementationMigration (`id-view-implementation-migration`) | 0, 0 | 9.79% |
+| kitchen-sink | Manhattan routing (`id-view-manhattan`) | 0, 0 | 9.47% |
+| kitchen-sink | Elements: motivation (`id-view-motivation`) | 0, 0 | 9.96% |
+| kitchen-sink | Elements: other (`id-view-other`) | 0, 0 | 3.48% |
+| kitchen-sink | Elements: physical (`id-view-physical`) | 0, 0 | 10.00% |
+| kitchen-sink | Relationships (`id-view-relationships`) | -4, 0 | 20.30% |
+| kitchen-sink | Sketch (`id-view-sketch`) | 0, 0 | 12.94% |
+| kitchen-sink | Elements: strategy (`id-view-strategy`) | 0, 0 | 6.54% |
+| kitchen-sink | Elements: technology (`id-view-technology`) | 0, 0 | 11.34% |
+| kitchen-sink | Viewpoint: Application Cooperation (`id-view-viewpoint`) | 0, 0 | 59.52% |

@@ -1,5 +1,5 @@
 // The workbench of a model: Archi's familiar layout of dockable panels around the editor area
-// (archi-analysis §6). Read-only in iteration 7.
+// (archi-analysis §6). Read-only in iteration 7. A link to a view opens that view in it.
 
 import { DockviewReact, themeDark, themeLight, type DockviewApi } from 'dockview-react';
 import 'dockview-react/dist/styles/dockview.css';
@@ -37,11 +37,12 @@ function usePrefersDark(): boolean {
   return dark;
 }
 
-export function Workbench({ modelId }: { modelId: string }) {
+export function Workbench({ modelId, viewId }: { modelId: string; viewId?: string }) {
   const { t } = useTranslation();
   const model = useModel(modelId);
   const dark = usePrefersDark();
   const dockview = useRef<DockviewApi | undefined>(undefined);
+  const [ready, setReady] = useState(false);
   /** The openings of views, so that each opening of an open view selects again. */
   const requests = useRef(0);
   const title = (id: PanelId) => t(`workbench.panels.${id}`);
@@ -84,6 +85,15 @@ export function Workbench({ modelId }: { modelId: string }) {
     },
     [modelId],
   );
+
+  // The view of a link opens once the layout is there, also when the link changes.
+  useEffect(() => {
+    if (ready && viewId !== undefined) {
+      openView({ id: viewId, label: t('views.loading') });
+    }
+    // The title is a placeholder until the view is read; a new language does not reopen it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, viewId, openView]);
 
   const resetLayout = () => {
     const api = dockview.current;
@@ -145,6 +155,7 @@ export function Workbench({ modelId }: { modelId: string }) {
               api.onDidLayoutChange(() => {
                 saveLayout(api);
               });
+              setReady(true);
             }}
           />
         )}

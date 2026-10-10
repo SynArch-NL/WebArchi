@@ -6,7 +6,8 @@
   "description": "GUI tests of the web app with Playwright, against the web of the smoke stack.",
   "scripts": {
     "typecheck": "tsc -b",
-    "test:gui": "playwright test"
+    "test:gui": "playwright test",
+    "compare:archi": "playwright test -c playwright.compare.config.ts"
   },
   "devDependencies": {
     "@playwright/test": "~1.63.0",

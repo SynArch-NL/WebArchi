@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { hrefOf, routeOf } from '../src/routing.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import { renderWithProviders, useFixtureServer } from './render.tsx';
@@ -43,7 +44,42 @@ afterEach(() => {
   cleanup();
 });
 
+describe('the routes of the web app', () => {
+  it('reads and writes the library, a model, and a view of a model', () => {
+    expect(routeOf('')).toEqual({ screen: 'library' });
+    expect(routeOf('#/')).toEqual({ screen: 'library' });
+    expect(routeOf('#/models/demo-archisurance')).toEqual({
+      screen: 'workbench',
+      modelId: 'demo-archisurance',
+    });
+    expect(routeOf('#/models/m%201/views/v%2F2/')).toEqual({
+      screen: 'workbench',
+      modelId: 'm 1',
+      viewId: 'v/2',
+    });
+    expect(routeOf('#/models/m/views/')).toEqual({ screen: 'library' });
+    for (const route of [
+      { screen: 'library' } as const,
+      { screen: 'workbench', modelId: 'm 1' } as const,
+      { screen: 'workbench', modelId: 'm', viewId: 'id-view/1' } as const,
+    ]) {
+      expect(routeOf(hrefOf(route))).toEqual(route);
+    }
+  });
+});
+
 describe('the workbench', () => {
+  it('opens the view of a link in the editor area', async () => {
+    renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} viewId="4056" />);
+    await waitFor(() => {
+      expect(tabTitles()).toContain('Layered View');
+    });
+    await waitFor(() => {
+      expect(document.querySelector('[data-view="4056"] svg')).not.toBeNull();
+    });
+    await treeRead();
+  });
+
   it('names the model and lays out the panels as Archi does', async () => {
     renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />);
     expect(await screen.findByRole('heading', { level: 1, name: 'Archisurance' })).toBeTruthy();

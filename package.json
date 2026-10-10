@@ -19,6 +19,7 @@
     "test": "vitest run",
     "test:performance": "vitest run --config vitest.performance.config.mjs",
     "test:gui": "pnpm --filter @webarchi/gui-tests test:gui",
+    "compare:archi": "pnpm --filter @webarchi/gui-tests compare:archi",
     "check": "pnpm generate:check && pnpm typecheck && pnpm lint && pnpm format:check && pnpm depcruise && pnpm test && pnpm test:performance",
     "generate:metamodel": "node scripts/generate-metamodel.mjs",
     "generate:healthydata-client": "node scripts/generate-healthydata-client.mjs",

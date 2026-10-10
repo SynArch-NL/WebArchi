@@ -302,6 +302,16 @@ pnpm stack:test:up && pnpm test:gui
 
 Playwright's Chromium is installed once with `pnpm --filter @webarchi/gui-tests exec playwright install chromium`. `WEBARCHI_CHROMIUM` names another Chromium instead, such as one already in Playwright's browser cache. The report lands in `test-results/gui-report/`, with traces and screenshots of failures in `test-results/gui/`.
 
+## Pixel comparison with Archi
+
+`pnpm compare:archi` (`tests/gui/compare/archi-images.spec.ts`) compares every view of Archisurance and the kitchen sink, as the workbench exports it as PNG, with the image that Archi 5.5 drew of it (`tests/gui/fixtures/archi-5.5/`, made with Archi's command line; see its README). It opens each view by its link (`#/models/<model>/views/<view>`), imports the kitchen sink into the smoke stack when it is missing, and writes `test-results/archi-images/report.md` with the share of the drawing that differs per view, and an image of the differences per view.
+
+```bash
+pnpm stack:test:up && pnpm compare:archi
+```
+
+The comparison is meaningful on Windows with Segoe UI, the font that Archi draws views with, so it runs on the development machine and not in CI. It fails no view until the tolerance is agreed; then `WEBARCHI_PIXEL_TOLERANCE` sets it. Run it after every change to figures, connections, text, or formatting, and keep the result in [measurements/iteration08-archi-images.md](measurements/iteration08-archi-images.md).
+
 ## CI
 
 `.github/workflows/ci.yml` runs on pull requests, on pushes to `main` and `iteration*`, daily at 05:00 UTC, and manually:

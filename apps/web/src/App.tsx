@@ -15,7 +15,11 @@ export function App() {
   const route = useRoute();
   return route.screen === 'workbench' ? (
     <Suspense fallback={<p role="status">{t('workbench.loading')}</p>}>
-      <Workbench key={route.modelId} modelId={route.modelId} />
+      <Workbench
+        key={route.modelId}
+        modelId={route.modelId}
+        {...(route.viewId === undefined ? {} : { viewId: route.viewId })}
+      />
     </Suspense>
   ) : (
     <ModelLibrary />
