@@ -242,6 +242,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@joint/core':
+        specifier: ^4.3.3
+        version: 4.3.3
       '@webarchi/core':
         specifier: workspace:*
         version: link:../../packages/core
@@ -278,7 +281,7 @@ importers:
         version: 8.3.2(@types/node@24.19.1)(yaml@2.9.1)
       vitest:
         specifier: ^5.0.0
-        version: 5.0.3(@types/node@24.19.1)(vite@8.3.2(@types/node@24.19.1)(yaml@2.9.1))
+        version: 5.0.3(@types/node@24.19.1)(happy-dom@20.14.6)(vite@8.3.2(@types/node@24.19.1)(yaml@2.9.1))
 
   packages/archimate-io:
     dependencies:
@@ -1410,6 +1413,9 @@ packages:
 
   '@jeswr/stream-to-string@2.0.0':
     resolution: {integrity: sha512-VmoW6xYRjVzdMr2njBObVSlUc5KCJT+gyuuH+tea9ZLE59XhgfLNc8ufN5Md38STxCyAJUDUVcCBfaOo11BfuA==}
+
+  '@joint/core@4.3.3':
+    resolution: {integrity: sha512-cAOpWbeUZ1le9dIkWCIWNLkzJtCHbhkszJYklytMM1BnuLTVQW9ADuHRRVxT9HZHqye/NRgYtlYDmwgeSiNNFw==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -5936,6 +5942,8 @@ snapshots:
   '@jeswr/stream-to-string@2.0.0':
     dependencies:
       event-emitter-promisify: 1.1.0
+
+  '@joint/core@4.3.3': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:

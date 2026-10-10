@@ -21,6 +21,9 @@ import {
   type ViewInput,
 } from '@webarchi/notation';
 
+// Prototype B in a chunk of its own, so that the size of each engine shows in the build.
+const jointjs = import('./jointjs.ts');
+
 /** The three views of the spike in Archisurance. */
 const SPIKE_VIEWS: readonly (readonly [string, string])[] = [
   ['4056', 'Layered View'],
@@ -155,8 +158,10 @@ function start(root: HTMLElement): void {
     heading.textContent = engine.title;
     engines.push(engine);
   };
-  const addPanes = () => {
+  const addPanes = async () => {
+    const { jointPane } = await jointjs;
     addPane((host, status) => ownEnginePane(host, status, share));
+    addPane((host, status) => jointPane(host, status, rules, share));
   };
 
   const setMode = (next: DiagramMode) => {
@@ -201,7 +206,7 @@ function start(root: HTMLElement): void {
         engine.destroy();
       }
       panes.replaceChildren();
-      addPanes();
+      await addPanes();
       setMode(mode);
       share(built);
       note.textContent += ` Read ${(read - started).toFixed(0)} ms, scene ${sceneMs.toFixed(1)} ms${built.placeholders > 0 ? `, ${String(built.placeholders)} placeholders` : ''}.`;
