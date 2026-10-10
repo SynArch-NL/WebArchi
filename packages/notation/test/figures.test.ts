@@ -228,8 +228,10 @@ describe('figure type 0: a box with an icon', () => {
     expect(workPackage).toContain('color="#000000"');
   });
 
-  it('marks the elements whose own figure the notation lacks yet as placeholders', () => {
-    expect(draw(element('Goal', 1)).fidelity).toBe('placeholder');
+  it('marks no element type as a placeholder in figure type 1', () => {
+    for (const type of ELEMENT_TYPES) {
+      expect(draw(element(type, 1)).fidelity, type).toBe('archi');
+    }
   });
 
   it('leaves out the outline when the line style is none', () => {
@@ -284,6 +286,65 @@ describe('figure type 1: the own shape of an element', () => {
         .join('');
       expect(markup, type).not.toContain('stroke-dasharray="8 4"');
     }
+  });
+
+  it('draws the strategy, motivation, and implementation and migration elements in their own shapes', () => {
+    const others = [
+      'Resource',
+      'Capability',
+      'ValueStream',
+      'CourseOfAction',
+      'Stakeholder',
+      'Driver',
+      'Assessment',
+      'Goal',
+      'Outcome',
+      'Principle',
+      'Requirement',
+      'Constraint',
+      'Meaning',
+      'Value',
+      'WorkPackage',
+      'Deliverable',
+      'ImplementationEvent',
+      'Plateau',
+      'Gap',
+      'Location',
+      'Grouping',
+    ];
+    for (const type of others) {
+      const figure = draw(element(type, 1, bounds(0, 0, 120, 55)));
+      expect(figure.fidelity, type).toBe('archi');
+      expect(figure.shapes.map(svgMarkup).join('').length, type).toBeGreaterThan(80);
+    }
+  });
+
+  it('draws a goal as a target of three rings and a constraint with its slash', () => {
+    const goal = draw(element('Goal', 1, bounds(0, 0, 120, 55)));
+    // Inside 1 pixel: 118 by 53; a square of 53 at x 33, its centre at 33 + 26, a radius of 26.
+    expect(goal.shapes[0]?.children?.[0]?.attributes).toMatchObject({ cx: 59, cy: 27, rx: 26 });
+    expect(goal.shapes[1]?.attributes).toMatchObject({
+      rx: 5,
+      fill: element('Goal', 1).style.lineColour,
+    });
+    expect(goal.label).toMatchObject({ marginHeight: 0 });
+    const constraint = draw(element('Constraint', 1, bounds(0, 0, 120, 55)));
+    expect(constraint.shapes[1]?.attributes.d).toBe('M 36.5 0.5 L 20.5 54.5');
+  });
+
+  it('draws a grouping as a tab as wide as its name and a box, dashed', () => {
+    const grouping = draw(element('Grouping', 1, bounds(0, 0, 400, 140)));
+    // 399 / 1.4 = 285 wide, more than the name needs.
+    expect(grouping.shapes[0]?.attributes).toMatchObject({
+      width: 285,
+      height: 18,
+      stroke: 'none',
+    });
+    expect(grouping.shapes[1]?.attributes).toMatchObject({ 'stroke-dasharray': '8 4' });
+    expect(defaultSize('DiagramModelArchimateObject', 'Grouping', 1)).toEqual({
+      width: 400,
+      height: 140,
+    });
   });
 
   it('draws an actor as a stick figure in the middle, its text without a top margin', () => {

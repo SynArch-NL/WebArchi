@@ -6,7 +6,13 @@
 //   CollaborationFigure, InterfaceFigure, EventFigure, FunctionFigure, InteractionFigure,
 //   ObjectFigure, ContractFigure, RepresentationFigure, DeliverableFigure, ProductFigure,
 //   ArtifactFigure, SystemSoftwareFigure, CommunicationNetworkFigure, DistributionNetworkFigure,
-//   PathFigure, EquipmentFigure, FacilityFigure, and MaterialFigure.
+//   PathFigure, EquipmentFigure, FacilityFigure, MaterialFigure, StakeholderFigure (a cylinder),
+//   DriverFigure, AssessmentFigure, GoalFigure, OutcomeFigure, PrincipleFigure, RequirementFigure and
+//   ConstraintFigure (ParallelogramFigureDelegate), MeaningFigure, ValueFigure, ResourceFigure,
+//   CapabilityFigure, ValueStreamFigure, CourseOfActionFigure, WorkPackageFigure, PlateauFigure,
+//   GapFigure, and LocationFigure. The grouping's own figure needs the text's width and is in
+//   figures.ts. Draw2d's precise points, which round down to whole pixels, are rebuilt
+//   (`floorPoint`).
 //
 // These figures draw their outline solid and always, whatever the line style: only the boxes of
 // figure type 0, the motivation octagon, groups, groupings, and notes follow it. Java's integer
@@ -344,7 +350,7 @@ function actorFigure(input: FigureInput): Figure {
   );
 }
 
-/** Business role: a cylinder on its side (`CylinderFigureDelegate`). */
+/** Business role and stakeholder: a cylinder on its side (`CylinderFigureDelegate`). */
 function roleFigure(input: FigureInput): Figure {
   const style = solid(input.style);
   const { x, y, width, height } = outlineRect(input.bounds, style.lineWidth);
@@ -1060,6 +1066,923 @@ function materialFigure(input: FigureInput): Figure {
   );
 }
 
+/**
+ * Where the line from (x1, y1) through (x2, y2) leaves the circle around a centre
+ * (`getCircleIntersection` of AssessmentFigure and CourseOfActionFigure), or nothing.
+ */
+function circleIntersection(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  xCenter: number,
+  yCenter: number,
+  radius: number,
+): { x: number; y: number } | undefined {
+  const baX = x2 - x1;
+  const baY = y2 - y1;
+  const caX = xCenter - x1;
+  const caY = yCenter - y1;
+  const a = baX * baX + baY * baY;
+  const bBy2 = baX * caX + baY * caY;
+  const c = caX * caX + caY * caY - radius * radius;
+  const pBy2 = bBy2 / a;
+  const q = c / a;
+  const disc = pBy2 * pBy2 - q;
+  if (disc < 0) {
+    return undefined;
+  }
+  const scaling = -pBy2 + Math.sqrt(disc);
+  return { x: x1 - baX * scaling, y: y1 - baY * scaling };
+}
+
+/** A point on whole pixels, as draw2d's precise points round down. */
+const floorPoint = (point: { x: number; y: number }) => ({
+  x: Math.floor(point.x + 1e-9),
+  y: Math.floor(point.y + 1e-9),
+});
+
+/** The paint of a part filled with the line colour, at the line's opacity. */
+const lineFill = (style: FigureStyle) =>
+  fillOnly({ ...style, fillColour: style.lineColour, alpha: style.lineAlpha });
+
+/** Resource: a battery (`ResourceFigure`). */
+function resourceFigure(input: FigureInput): Figure {
+  const style = solid(input.style);
+  const { x, y, width, height } = outlineRect(input.bounds, style.lineWidth);
+  const nub = { width: toInt(width / 12), height: toInt(height / 3) };
+  const a1 = 5;
+  const a2 = 3;
+  const right = x + width;
+  const body = right - nub.width;
+  const nubTop = y + toInt((height - nub.height) / 2);
+  const nubBottom = nubTop + nub.height;
+  const lineTop = y + toInt(height / 5);
+  const lineBottom = y + toInt((height * 4) / 5);
+  const gap = toInt(width / 6);
+  return figure(input, [
+    pathShape(
+      [
+        'M',
+        x + a1,
+        y,
+        'L',
+        body - a1,
+        y,
+        'C',
+        body - a1,
+        y,
+        body,
+        y,
+        body,
+        y + a1,
+        'L',
+        body,
+        nubTop,
+        'L',
+        right - a1,
+        nubTop,
+        'C',
+        right - a2,
+        nubTop,
+        right,
+        nubTop,
+        right,
+        nubTop + a2,
+        'L',
+        right,
+        nubBottom - a1,
+        'C',
+        right,
+        nubBottom - a2,
+        right,
+        nubBottom,
+        right - a2,
+        nubBottom,
+        'L',
+        body,
+        nubBottom,
+        'L',
+        body,
+        y + height - a1,
+        'C',
+        body,
+        y + height - a1,
+        body,
+        y + height,
+        body - a1,
+        y + height,
+        'L',
+        x + a1,
+        y + height,
+        'C',
+        x + a1,
+        y + height,
+        x,
+        y + height,
+        x,
+        y + height - a1,
+        'L',
+        x,
+        y + a1,
+        'C',
+        x,
+        y + a1,
+        x,
+        y,
+        x + a1,
+        y,
+      ],
+      paint(style, style.fillColour),
+    ),
+    pathShape(
+      [
+        'M',
+        body,
+        nubTop,
+        'L',
+        body,
+        nubBottom,
+        ...[1, 2, 3].flatMap((n) => ['M', x + gap * n, lineTop, 'L', x + gap * n, lineBottom]),
+      ],
+      strokeOnly(style),
+    ),
+  ]);
+}
+
+/** Capability: three steps of blocks (`CapabilityFigure`), no top margin. */
+function capabilityFigure(input: FigureInput): Figure {
+  const style = solid(input.style);
+  const rect = outlineRect(figurePosition(input.bounds, 1, style), style.lineWidth);
+  const block = Math.min(rect.height / 3, rect.width / 3);
+  const length = block * 3;
+  const x = rect.x + (rect.width - length) / 2;
+  const y = rect.y + (rect.height - length) / 2;
+  return figure(
+    input,
+    [
+      pathShape(
+        [
+          'M',
+          x,
+          y + 3 * block,
+          'L',
+          x,
+          y + 2 * block,
+          'L',
+          x + block,
+          y + 2 * block,
+          'L',
+          x + block,
+          y + block,
+          'L',
+          x + 2 * block,
+          y + block,
+          'L',
+          x + 2 * block,
+          y,
+          'L',
+          x + 3 * block,
+          y,
+          'L',
+          x + 3 * block,
+          y + 3 * block,
+          'Z',
+        ],
+        paint(style, style.fillColour),
+      ),
+      pathShape(
+        [
+          'M',
+          x + block,
+          y + 3 * block,
+          'L',
+          x + block,
+          y + 2 * block,
+          'M',
+          x + 2 * block,
+          y + 3 * block,
+          'L',
+          x + 2 * block,
+          y + block,
+          'M',
+          x + block,
+          y + 2 * block,
+          'L',
+          x + 3 * block,
+          y + 2 * block,
+          'M',
+          x + 2 * block,
+          y + block,
+          'L',
+          x + 3 * block,
+          y + block,
+        ],
+        strokeOnly(style),
+      ),
+    ],
+    labelBox(input.bounds, style, TEXT_MARGIN, 0),
+  );
+}
+
+/** Value stream: a chevron (`ValueStreamFigure`). */
+function valueStreamFigure(input: FigureInput): Figure {
+  const style = solid(input.style);
+  const { x, y, width, height } = outlineRect(input.bounds, style.lineWidth);
+  const indent = Math.min(toInt(height / 2), toInt(width / 2));
+  const centreY = y + toInt(height / 2);
+  const point = x + width - indent;
+  const lineOffset = style.lineWidth / 2;
+  return figure(input, [
+    pathShape(
+      [
+        'M',
+        x + lineOffset,
+        y,
+        'L',
+        x + indent,
+        centreY,
+        'L',
+        x + lineOffset,
+        y + height,
+        'L',
+        point,
+        y + height,
+        'L',
+        x + width,
+        centreY,
+        'L',
+        point,
+        y,
+        'Z',
+      ],
+      paint(style, style.fillColour),
+    ),
+  ]);
+}
+
+/** Course of action: a target hit by an arrow from the lower left (`CourseOfActionFigure`). */
+function courseOfActionFigure(input: FigureInput): Figure {
+  const style = solid(input.style);
+  const lw = style.lineWidth;
+  const rect = figurePosition(inside(input), 1.24, style);
+  const radiusOf = (box: Bounds) =>
+    Math.min(Math.round(box.height / 2.5), Math.round(box.width / 3.1));
+  const radius = radiusOf(rect);
+  const figureWidth = toInt(radius * 3.1);
+  const figureHeight = toInt(radius * 2.5);
+  const cx = rect.x + rect.width - radius - toInt((rect.width - figureWidth) / 2);
+  const cy = rect.y + radius + toInt((rect.height - figureHeight) / 2);
+  const radius2 = Math.round((radius * 2) / 3 - toInt(lw / 2));
+  const radius3 = Math.round(radius / 3 - toInt(lw / 2));
+  const x = Math.round(cx - radius * 2);
+  const y = Math.round(cy + radius * 2);
+  const shapes: SvgElement[] = [
+    ...onPixels(
+      [
+        ellipseShape(
+          { x: cx - radius, y: cy - radius, width: radius * 2, height: radius * 2 },
+          paint(style, style.fillColour),
+        ),
+        ellipseShape(
+          { x: cx - radius2, y: cy - radius2, width: radius2 * 2, height: radius2 * 2 },
+          strokeOnly(style),
+        ),
+      ],
+      lw,
+    ),
+    ellipseShape(
+      { x: cx - radius3, y: cy - radius3, width: radius3 * 2, height: radius3 * 2 },
+      lineFill(style),
+    ),
+  ];
+  const hit = circleIntersection(
+    x,
+    y,
+    cx - radius3,
+    cy - radius3,
+    cx - radius3,
+    cy - radius3,
+    radius,
+  );
+  if (hit !== undefined) {
+    const point = floorPoint(hit);
+    const arrowLength = toInt(radius3 * 1.5);
+    const arrowWidth = Math.max(3, toInt(arrowLength / 5));
+    shapes.push(
+      pathShape(
+        [
+          'M',
+          point.x,
+          point.y,
+          'L',
+          point.x - arrowLength,
+          point.y - toInt(arrowLength / 3),
+          'L',
+          point.x - toInt(arrowLength / 3),
+          point.y + arrowLength,
+          'Z',
+        ],
+        lineFill(style),
+      ),
+      ...onPixels(
+        [
+          pathShape(
+            [
+              'M',
+              x,
+              rect.y + rect.height - 1,
+              'L',
+              x + toInt((point.x - x) / 3),
+              point.y + toInt((y - point.y) / 3),
+              'L',
+              point.x - arrowWidth,
+              point.y + arrowWidth,
+            ],
+            strokeOnly(style, arrowWidth),
+          ),
+        ],
+        arrowWidth,
+      ),
+    );
+  }
+  return figure(input, shapes, labelBox(input.bounds, style, TEXT_MARGIN, 0));
+}
+
+/** The radius of the round motivation figures: even, and inside the box (`getRadius`). */
+function evenRadius(rect: Bounds): number {
+  const radius = Math.min(toInt(rect.height / 2), toInt(rect.width / 2));
+  return radius - (radius % 2);
+}
+
+/** Driver: a wheel with eight spokes (`DriverFigure`), no top margin. */
+function driverFigure(input: FigureInput): Figure {
+  const style = solid(input.style);
+  const { bounds } = input;
+  const rect = figurePosition(bounds, 1, style);
+  const lineWidth = toInt(Math.sqrt(bounds.width * bounds.height) / 20);
+  const radius = evenRadius(rect);
+  const rim = radius - Math.round(radius / 10) - toInt(lineWidth / 2);
+  const cx = rect.x + toInt(rect.width / 2);
+  const cy = rect.y + toInt(rect.height / 2);
+  const at = (degrees: number) => ({
+    x: Math.round(cx + radius * Math.cos((degrees * Math.PI) / 180)),
+    y: Math.round(cy + radius * Math.sin((degrees * Math.PI) / 180)),
+  });
+  const [topLeft, bottomRight, bottomLeft, topRight] = [225, 45, 135, 315].map(at);
+  const hub = Math.round(radius / 4);
+  return figure(
+    input,
+    [
+      ...onPixels(
+        [
+          ellipseShape(
+            { x: cx - rim, y: cy - rim, width: rim * 2, height: rim * 2 },
+            { ...paint(style, style.fillColour), 'stroke-width': lineWidth },
+          ),
+        ],
+        lineWidth,
+      ),
+      ...onPixels(
+        [
+          pathShape(
+            [
+              'M',
+              topLeft?.x ?? cx,
+              topLeft?.y ?? cy,
+              'L',
+              bottomRight?.x ?? cx,
+              bottomRight?.y ?? cy,
+              'M',
+              cx - radius,
+              cy,
+              'L',
+              cx + radius,
+              cy,
+              'M',
+              bottomLeft?.x ?? cx,
+              bottomLeft?.y ?? cy,
+              'L',
+              topRight?.x ?? cx,
+              topRight?.y ?? cy,
+              'M',
+              cx,
+              cy - radius,
+              'L',
+              cx,
+              cy + radius,
+            ],
+            strokeOnly(style, 1),
+          ),
+        ],
+        1,
+      ),
+      ellipseShape({ x: cx - hub, y: cy - hub, width: hub * 2, height: hub * 2 }, lineFill(style)),
+    ],
+    labelBox(bounds, style, TEXT_MARGIN, 0),
+  );
+}
+
+/** Assessment: a magnifying glass (`AssessmentFigure`), no top margin. */
+function assessmentFigure(input: FigureInput): Figure {
+  const style = solid(input.style);
+  const lw = style.lineWidth;
+  const rect = figurePosition(input.bounds, 1, style);
+  const radius = Math.min(Math.round(rect.height / 2.5), Math.round(rect.width / 2.5));
+  const size = toInt(radius * 2.5) - lw - 1;
+  const cx = rect.x + rect.width - radius - toInt((rect.width - size) / 2);
+  const cy = rect.y + radius + toInt((rect.height - size) / 2);
+  const x1 = toInt(cx - radius * 2.5);
+  const y1 = toInt(cy + radius * 2.5);
+  const hit = circleIntersection(x1, y1, cx, cy, cx, cy, radius);
+  const shapes: SvgElement[] = [
+    ellipseShape(
+      { x: cx - radius, y: cy - radius, width: radius * 2, height: radius * 2 },
+      paint(style, style.fillColour),
+    ),
+  ];
+  if (hit !== undefined) {
+    shapes.push(
+      pathShape(
+        ['M', Math.round(hit.x), Math.round(hit.y - 1), 'L', x1 + radius + 1, y1 - radius - 1],
+        strokeOnly(style),
+      ),
+    );
+  }
+  return figure(input, onPixels(shapes, lw), labelBox(input.bounds, style, TEXT_MARGIN, 0));
+}
+
+/** Goal: a target (`GoalFigure`), no top margin. */
+function goalFigure(input: FigureInput): Figure {
+  const style = solid(input.style);
+  const rect = figurePosition(inside(input), 1, style);
+  const radius = evenRadius(rect);
+  const cx = rect.x + toInt(rect.width / 2);
+  const cy = rect.y + toInt(rect.height / 2);
+  const lineOffset = style.lineWidth / 2;
+  const ring = Math.round((radius * 2) / 3 - lineOffset);
+  const bull = Math.round(ring / 3 - lineOffset);
+  return figure(
+    input,
+    [
+      ...onPixels(
+        [
+          ellipseShape(
+            { x: cx - radius, y: cy - radius, width: radius * 2, height: radius * 2 },
+            paint(style, style.fillColour),
+          ),
+          ellipseShape(
+            { x: cx - ring, y: cy - ring, width: ring * 2, height: ring * 2 },
+            strokeOnly(style),
+          ),
+        ],
+        style.lineWidth,
+      ),
+      ellipseShape(
+        { x: cx - bull, y: cy - bull, width: bull * 2, height: bull * 2 },
+        lineFill(style),
+      ),
+    ],
+    labelBox(input.bounds, style, TEXT_MARGIN, 0),
+  );
+}
+
+/** Outcome: a target with an arrow in it (`OutcomeFigure`), no top margin. */
+function outcomeFigure(input: FigureInput): Figure {
+  const style = solid(input.style);
+  const lw = style.lineWidth;
+  const rect = figurePosition(inside(input), 1, style);
+  const radiusOf = (box: Bounds) =>
+    Math.min(Math.round(box.height / 2.2), Math.round(box.width / 2.2));
+  const centreOf = (box: Bounds) => {
+    const r = radiusOf(box);
+    const size = toInt(r * 2.2);
+    return {
+      x: box.x + r + toInt((box.width - size) / 2),
+      y: box.y + box.height - r - toInt((box.height - size) / 2),
+    };
+  };
+  const radius = radiusOf(rect);
+  const { x: cx, y: cy } = centreOf(rect);
+  const radius2 = Math.round((radius * 2) / 3 - toInt(lw / 2));
+  const radius3 = Math.round(radius / 3 - toInt(lw / 2));
+  const arrowLength = toInt(radius3 * 0.8);
+  const arrowWidth = Math.max(2, toInt(arrowLength / 6));
+  const tip = centreOf({ ...rect, width: rect.width - 1 });
+  const ratio = 1.2;
+  const from = {
+    x: toInt(cx + ratio * (radius - arrowLength * 1.2)),
+    y: toInt(cy + ratio * (arrowLength * 1.2 - radius)),
+  };
+  const corner = { x: toInt(cx + radius * ratio), y: toInt(cy - radius * ratio) };
+  return figure(
+    input,
+    [
+      ...onPixels(
+        [
+          ellipseShape(
+            { x: cx - radius, y: cy - radius, width: radius * 2, height: radius * 2 },
+            paint(style, style.fillColour),
+          ),
+          ...[radius2, radius3].map((r) =>
+            ellipseShape({ x: cx - r, y: cy - r, width: r * 2, height: r * 2 }, strokeOnly(style)),
+          ),
+        ],
+        lw,
+      ),
+      pathShape(
+        [
+          'M',
+          tip.x - arrowWidth,
+          tip.y + arrowWidth,
+          'L',
+          tip.x + arrowLength,
+          tip.y,
+          'L',
+          tip.x,
+          tip.y - arrowLength,
+          'Z',
+        ],
+        lineFill(style),
+      ),
+      ...onPixels(
+        [
+          pathShape(
+            [
+              'M',
+              cx,
+              cy,
+              'L',
+              toInt(cx + radius * ratio - 0.5 * arrowLength),
+              toInt(cy - radius * ratio + 0.5 * arrowLength),
+              'M',
+              from.x,
+              from.y,
+              'L',
+              corner.x,
+              corner.y + arrowLength + arrowWidth,
+              'M',
+              from.x,
+              from.y,
+              'L',
+              corner.x - arrowLength - arrowWidth,
+              corner.y,
+            ],
+            strokeOnly(style, arrowWidth),
+          ),
+        ],
+        arrowWidth,
+      ),
+    ],
+    labelBox(input.bounds, style, TEXT_MARGIN, 0),
+  );
+}
+
+/** Principle: a rounded square with an exclamation mark (`PrincipleFigure`). */
+function principleFigure(input: FigureInput): Figure {
+  const style = solid(input.style);
+  const rect = figurePosition(inside(input), 1, style);
+  const { x, y, width, height } = rect;
+  const fractionX = toInt(width / 24);
+  const fractionY = toInt(height / 24);
+  const corner = Math.min(fractionX, fractionY);
+  const cx = x + toInt(width / 2);
+  let mark = Math.max(1, Math.round((height - 2 * style.lineWidth) / 20));
+  if (mark >= toInt(width / 2)) {
+    mark = Math.max(1, toInt(width / 4));
+  }
+  const narrow = Math.round(0.8 * mark);
+  return figure(input, [
+    ...onPixels(
+      [
+        pathShape(
+          [
+            'M',
+            x + corner,
+            y + corner,
+            'C',
+            x + fractionX * 8,
+            y,
+            x + fractionX * 16,
+            y,
+            x + width - corner,
+            y + corner,
+            'C',
+            x + width,
+            y + fractionY * 8,
+            x + width,
+            y + fractionY * 16,
+            x + width - corner,
+            y + height - corner,
+            'C',
+            x + fractionX * 16,
+            y + height,
+            x + fractionX * 8,
+            y + height,
+            x + corner,
+            y + height - corner,
+            'C',
+            x,
+            y + fractionY * 16,
+            x,
+            y + fractionY * 8,
+            x + corner,
+            y + corner,
+            'Z',
+          ],
+          paint(style, style.fillColour),
+        ),
+      ],
+      style.lineWidth,
+    ),
+    pathShape(
+      [
+        'M',
+        cx - mark,
+        y + 3 * mark,
+        'L',
+        cx + mark,
+        y + 3 * mark,
+        'L',
+        cx + narrow,
+        y + height - 7 * mark,
+        'L',
+        cx - narrow,
+        y + height - 7 * mark,
+        'Z',
+        'M',
+        cx + narrow,
+        y + height - 5 * mark,
+        'L',
+        cx - narrow,
+        y + height - 5 * mark,
+        'L',
+        cx - narrow,
+        y + height - 3 * mark,
+        'L',
+        cx + narrow,
+        y + height - 3 * mark,
+        'Z',
+      ],
+      lineFill(style),
+    ),
+  ]);
+}
+
+const FLANGE = 16;
+
+/** Requirement and constraint: a parallelogram, a constraint with a slash (`ParallelogramFigureDelegate`). */
+function parallelogramFigure(input: FigureInput, slash: boolean): Figure {
+  const style = solid(input.style);
+  const { x, y, width, height } = outlineRect(input.bounds, style.lineWidth);
+  const shapes = [
+    pathShape(
+      [
+        'M',
+        x + FLANGE,
+        y,
+        'L',
+        x + width,
+        y,
+        'L',
+        x + width - FLANGE,
+        y + height,
+        'L',
+        x,
+        y + height,
+        'Z',
+      ],
+      paint(style, style.fillColour),
+    ),
+  ];
+  if (slash) {
+    shapes.push(pathShape(['M', x + FLANGE + 20, y, 'L', x + 20, y + height], strokeOnly(style)));
+  }
+  return figure(input, shapes);
+}
+
+/** Meaning: a cloud (`MeaningFigure`). */
+function meaningFigure(input: FigureInput): Figure {
+  const style = solid(input.style);
+  const { x, y, width, height } = figurePosition(input.bounds, 5 / 3, style);
+  const gx = width / 12;
+  const gy = height / 7;
+  const p = (u: number, v: number) => [x + u * gx, y + v * gy];
+  return figure(
+    input,
+    onPixels(
+      [
+        pathShape(
+          [
+            'M',
+            ...p(1, 2),
+            'C',
+            ...p(0, 0),
+            ...p(2, 0),
+            ...p(3, 1),
+            'C',
+            ...p(4, 0),
+            ...p(6, 0),
+            ...p(7, 1),
+            'C',
+            ...p(8, 0),
+            ...p(10, 0),
+            ...p(10, 1),
+            'C',
+            ...p(12, 0),
+            ...p(12, 2),
+            ...p(11, 3),
+            'C',
+            ...p(12, 3),
+            ...p(12, 4),
+            ...p(11, 5),
+            'C',
+            ...p(11, 7),
+            ...p(8, 7),
+            ...p(7, 6),
+            'C',
+            ...p(6, 7),
+            ...p(2, 7),
+            ...p(2, 5),
+            'C',
+            ...p(0, 5),
+            ...p(0, 3),
+            ...p(1, 2),
+            'Z',
+            'M',
+            ...p(0.5, 5.5),
+            'C',
+            ...p(1, 5),
+            ...p(2, 5.5),
+            ...p(1.5, 6),
+            'C',
+            ...p(1, 6.5),
+            ...p(0, 6),
+            ...p(0.5, 5.5),
+            'Z',
+          ],
+          paint(style, style.fillColour),
+        ),
+      ],
+      style.lineWidth,
+    ),
+  );
+}
+
+/** Value: an ellipse (`ValueFigure`). */
+function valueFigure(input: FigureInput): Figure {
+  const style = solid(input.style);
+  return figure(input, [
+    ellipseShape(outlineRect(input.bounds, style.lineWidth), paint(style, style.fillColour)),
+  ]);
+}
+
+/** Work package: a loop of an arrow, in the line colour (`WorkPackageFigure`). */
+function workPackageFigure(input: FigureInput): Figure {
+  const style = solid(input.style);
+  const rect = figurePosition(input.bounds, 8 / 7, style);
+  const unit = rect.width / 8;
+  const lineWidth = toInt(unit);
+  const radius = toInt(2.5 * unit);
+  const left = rect.x + unit / 2;
+  const top = rect.y + unit / 2;
+  // The arc ends at the bottom of its circle, at 270 degrees.
+  const end = { x: left + radius, y: top + radius * 2 };
+  const tip = { x: end.x + 3 * unit, y: end.y };
+  return figure(
+    input,
+    onPixels(
+      [
+        pathShape([...arcParts(left, top, radius * 2, radius * 2, -25, 295), 'L', tip.x, tip.y], {
+          ...strokeOnly(style, lineWidth),
+          'stroke-linecap': 'round',
+        }),
+        pathShape(
+          [
+            'M',
+            tip.x,
+            tip.y,
+            'L',
+            tip.x,
+            tip.y - 1.5 * unit,
+            'L',
+            tip.x + 2 * unit,
+            tip.y,
+            'L',
+            tip.x,
+            tip.y + 1.5 * unit,
+            'Z',
+          ],
+          lineFill(style),
+        ),
+      ],
+      lineWidth,
+    ),
+  );
+}
+
+/** Plateau: three thick lines in steps (`PlateauFigure`), no top margin. */
+function plateauFigure(input: FigureInput): Figure {
+  const style = solid(input.style);
+  const rect = figurePosition(input.bounds, 5 / 3.5, style);
+  const lineWidth = toInt(Math.max(7, Math.sqrt(rect.width * rect.height) / 16));
+  const size = Math.min(rect.width, rect.height);
+  const x = rect.x + toInt((rect.width - size) / 2);
+  const y = rect.y + toInt((rect.height - size) / 2);
+  const sixth = (n: number) => toInt((n * size) / 6);
+  const quarter = (n: number) => toInt((n * size) / 4);
+  return figure(
+    input,
+    onPixels(
+      [
+        pathShape(
+          [
+            'M',
+            x,
+            y + quarter(3),
+            'L',
+            x + size - sixth(2),
+            y + quarter(3),
+            'M',
+            x + sixth(1),
+            y + quarter(2),
+            'L',
+            x + size - sixth(1),
+            y + quarter(2),
+            'M',
+            x + sixth(2),
+            y + quarter(1),
+            'L',
+            x + size,
+            y + quarter(1),
+          ],
+          strokeOnly(style, lineWidth),
+        ),
+      ],
+      lineWidth,
+    ),
+    labelBox(input.bounds, style, TEXT_MARGIN, 0),
+  );
+}
+
+/** Gap: a circle crossed by two lines (`GapFigure`), no top margin. */
+function gapFigure(input: FigureInput): Figure {
+  const style = solid(input.style);
+  const rect = figurePosition(inside(input), 5 / 3, style);
+  const widthFraction = 3 * (rect.width / 10);
+  const radius =
+    rect.height < rect.width ? Math.min(rect.height / 2, widthFraction) : widthFraction;
+  const cx = rect.x + rect.width / 2;
+  const cy = rect.y + rect.height / 2;
+  const x1 = toInt(cx - (radius + radius / 2));
+  const x2 = toInt(cx + (radius + radius / 2));
+  const y1 = toInt(cy - radius / 4);
+  const y2 = toInt(cy + radius / 4);
+  return figure(
+    input,
+    onPixels(
+      [
+        ellipseShape(
+          { x: cx - radius, y: cy - radius, width: radius * 2, height: radius * 2 },
+          paint(style, style.fillColour),
+        ),
+        pathShape(['M', x1, y1, 'L', x2, y1, 'M', x1, y2, 'L', x2, y2], strokeOnly(style)),
+      ],
+      style.lineWidth,
+    ),
+    labelBox(input.bounds, style, TEXT_MARGIN, 0),
+  );
+}
+
+/** Location: a map pin (`LocationFigure`), no top margin. */
+function locationFigure(input: FigureInput): Figure {
+  const style = solid(input.style);
+  const rect = figurePosition(input.bounds, 1, style);
+  const size = Math.min(rect.width, rect.height);
+  const yMargin = toInt((rect.height - size + style.lineWidth + 1) / 2);
+  const cx = rect.x + toInt(rect.width / 2);
+  const diameter = toInt(size / 4) * 3;
+  return figure(
+    input,
+    onPixels(
+      [
+        pathShape(
+          [
+            ...arcParts(cx - diameter / 2, rect.y + yMargin, diameter, diameter, -35, 250),
+            'L',
+            cx,
+            rect.y + rect.height - yMargin,
+            'Z',
+          ],
+          paint(style, style.fillColour),
+        ),
+      ],
+      style.lineWidth,
+    ),
+    labelBox(input.bounds, style, TEXT_MARGIN, 0),
+  );
+}
+
 const byLayer = (kind: string, draw: (input: FigureInput) => Figure) =>
   ['Business', 'Application', 'Technology'].map((layer) => [layer + kind, draw] as const);
 
@@ -1091,6 +2014,24 @@ const OWN_FIGURES: ReadonlyMap<string, (input: FigureInput) => Figure> = new Map
   ['Equipment', equipmentFigure],
   ['Facility', facilityFigure],
   ['Material', materialFigure],
+  ['Stakeholder', roleFigure],
+  ['Driver', driverFigure],
+  ['Assessment', assessmentFigure],
+  ['Goal', goalFigure],
+  ['Outcome', outcomeFigure],
+  ['Principle', principleFigure],
+  ['Requirement', (input: FigureInput) => parallelogramFigure(input, false)],
+  ['Constraint', (input: FigureInput) => parallelogramFigure(input, true)],
+  ['Meaning', meaningFigure],
+  ['Value', valueFigure],
+  ['Resource', resourceFigure],
+  ['Capability', capabilityFigure],
+  ['ValueStream', valueStreamFigure],
+  ['CourseOfAction', courseOfActionFigure],
+  ['WorkPackage', workPackageFigure],
+  ['Plateau', plateauFigure],
+  ['Gap', gapFigure],
+  ['Location', locationFigure],
 ]);
 
 /** Figure type 1 of an element class, or nothing when the notation lacks it yet. */

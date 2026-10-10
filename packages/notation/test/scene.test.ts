@@ -100,8 +100,13 @@ describe('the scene of a view', () => {
 
   it('counts the objects the notation draws as placeholders', () => {
     expect(
-      scene({ id: 'v', children: [element('x', 'goal', at(0, 0, 120, 55), { type: 1 })] })
-        .placeholders,
+      scene({
+        id: 'v',
+        children: [
+          element('x', 'goal', at(0, 0, 120, 55), { type: 1 }),
+          { eClass: 'DiagramModelReference', id: 'r', bounds: at(200, 0, 120, 55) },
+        ],
+      }).placeholders,
     ).toBe(1);
   });
 

@@ -194,6 +194,9 @@ export function defaultSize(
   if (elementClass === 'Junction') {
     return { width: 15, height: 15 };
   }
+  if (elementClass === 'Grouping') {
+    return { width: 400, height: 140 };
+  }
   const square =
     figureType === 1 &&
     (elementClass === 'Principle' || elementClass?.endsWith('Function') === true);
@@ -373,6 +376,57 @@ function groupFigure(input: FigureInput, measure: TextMeasure): Figure {
   };
 }
 
+/**
+ * Figure type 1 of a grouping: a tab as wide as its name, and a box, in one colour, with its line
+ * style (`GroupingFigure`).
+ */
+function groupingFigure(input: FigureInput, measure: TextMeasure): Figure {
+  const { bounds, style } = input;
+  const outline = style.lineStyle !== LINE_STYLE_NONE;
+  const rect = outlineRect(bounds, style.lineWidth, outline);
+  // The tab is the width divided by Archi's INSET of 1.4 (a float).
+  let tabWidth = toInt(rect.width / Math.fround(1.4));
+  let tabHeight = GROUP_TOPBAR_HEIGHT;
+  if (style.textPosition === TEXT_POSITION_TOP) {
+    const textWidth = Math.ceil(measure.width(input.text, style.font));
+    tabWidth = Math.min(Math.max(tabWidth, textWidth + 8), rect.width);
+    tabHeight = Math.max(GROUP_TOPBAR_HEIGHT, measure.lineHeight(style.font));
+  }
+  const { x, y, width, height } = rect;
+  return {
+    shapes: [
+      rectShape(
+        { x, y, width: tabWidth, height: tabHeight },
+        { ...paint(style, style.fillColour), stroke: 'none' },
+      ),
+      rectShape(
+        { x, y: y + tabHeight, width, height: height - tabHeight },
+        paint(style, style.fillColour),
+      ),
+      pathShape(
+        [
+          'M',
+          x,
+          y + tabHeight,
+          'L',
+          x,
+          y,
+          'L',
+          x + tabWidth - 1,
+          y,
+          'L',
+          x + tabWidth - 1,
+          y + tabHeight,
+        ],
+        paint(style, 'none'),
+      ),
+    ],
+    anchor: { kind: 'orthogonal', corner: NO_CORNER },
+    label: groupingTextBox(input, 0),
+    fidelity: 'archi',
+  };
+}
+
 /** A note: a dog-ear, a rectangle, or no border (`NoteFigure`). */
 function noteFigure(input: FigureInput): Figure {
   const { bounds, style } = input;
@@ -457,6 +511,9 @@ export function drawFigure(input: FigureInput, measure: TextMeasure): Figure {
   }
   if (figureType !== 1) {
     return boxFigure(input, elementClass);
+  }
+  if (elementClass === 'Grouping') {
+    return groupingFigure(input, measure);
   }
   return ownFigure(input, elementClass) ?? placeholderFigure(input);
 }
