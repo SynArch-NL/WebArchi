@@ -121,6 +121,11 @@ export interface ModelReaderOptions {
 const MAX_CONTENT_PROBES = 100;
 // Canvas views belong to a plug-in of Archi outside archimate.ecore, which WebArchi does not store.
 const VIEW_CLASSES = ['ArchimateDiagramModel', 'SketchModel'];
+/**
+ * The classes of the nodes of the model tree. A folder also contains its own properties and
+ * features, which are no nodes, so the contents of a folder are read by these classes.
+ */
+const TREE_CLASSES = ['Folder', ...ELEMENT_TYPES, ...RELATIONSHIP_TYPES, ...VIEW_CLASSES];
 
 function predicateOf(feature: string): string {
   const mapping = RDF_FEATURES[feature];
@@ -273,6 +278,10 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
   }
 
   const search = (patterns: readonly SubjectPattern[]) => client.subjectGraphsMatching(patterns);
+  const treeClassPattern: SubjectPattern = {
+    predicate: RDF_TERMS.type,
+    objects: TREE_CLASSES.map((name) => iriObject(classIri(name))),
+  };
   const contentsOf = (containers: readonly string[]) =>
     containers.length === 0
       ? Promise.resolve([])
@@ -297,7 +306,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
     const flags = await Promise.all(
       folders.map(async (folder) => {
         const first = await client.subjectGraphsMatching(
-          [{ predicate: RDF_TERMS.container, objects: [iriObject(folder)] }],
+          [{ predicate: RDF_TERMS.container, objects: [iriObject(folder)] }, treeClassPattern],
           { firstPage: 1 },
         );
         return [folder, first.length > 0] as const;
@@ -530,7 +539,10 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         const folder = resourceIri(model, 'folder', folderId);
         const [own, children] = await Promise.all([
           client.triplesOfSubject(folder),
-          contentsOf([folder]),
+          search([
+            { predicate: RDF_TERMS.container, objects: [iriObject(folder)] },
+            treeClassPattern,
+          ]),
         ]);
         if (own.length === 0) {
           await assertModel(model, modelId);

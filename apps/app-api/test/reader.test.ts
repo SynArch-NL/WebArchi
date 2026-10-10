@@ -521,6 +521,49 @@ describe('the search criteria of Archi', () => {
   });
 });
 
+describe('folders with properties of their own', () => {
+  // Found by the read smoke on the kitchen sink: a folder contains its own properties and
+  // features too, which are no nodes of the tree and give no folder contents.
+  let next = 0;
+  const model = createModel('Folders', { newId: () => `id-${String(++next)}` });
+  const property = createObject('Property', { key: 'k', value: 'v' });
+  const onlyProperties = createObject('Folder', {
+    id: 'only-properties',
+    name: 'Only properties',
+    type: 'user',
+    properties: [property],
+  });
+  const actor = createObject('BusinessActor', { id: 'actor', name: 'Actor' });
+  const business = model.folders.find((folder) => folder.type === 'business');
+  const folderModel = {
+    ...model,
+    folders: model.folders.map((folder) =>
+      folder === business
+        ? { ...folder, properties: [property], folders: [onlyProperties], elements: [actor] }
+        : folder,
+    ),
+  } as ArchimateModel;
+  const { reader } = readerOver([['f1', folderModel]]);
+
+  it('shows the contents of a folder, not its properties', async () => {
+    const { items } = await reader.folder('f1', business?.id ?? '');
+    expect(items.map((item) => [item.id, item.kind])).toEqual([
+      ['only-properties', 'folder'],
+      ['actor', 'element'],
+    ]);
+  });
+
+  it('finds no contents in a folder with only properties', async () => {
+    const { items } = await reader.folder('f1', business?.id ?? '');
+    expect(items[0]).toMatchObject({ id: 'only-properties', hasChildren: false });
+    expect((await reader.folder('f1', 'only-properties')).items).toEqual([]);
+    const tree = await reader.tree('f1');
+    expect(tree.items.find((item) => item.id === business?.id)).toMatchObject({
+      hasChildren: true,
+    });
+  });
+});
+
 describe('the reasons why a read fails', () => {
   const { reader } = readerOver([['m1', archisurance()]]);
 

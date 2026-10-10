@@ -203,6 +203,8 @@ PostgreSQL does not follow automatically: a PostgreSQL major upgrade requires an
 | round trip | the export of the kitchen sink imports again, and its export is byte for byte the first |
 | refusal | the Archi 5.5 edge cases are refused with `400` `ModelCheckFailed` and the checker report |
 | unknown model | an export of an unknown ID answers `404` `ModelNotFound` |
+| read smoke | `tests/integration/read-smoke.mjs`, on the demo model and on the imported kitchen sink, each against the in-memory model of its file (ADR-0011):<br>- the tree and every folder: its nodes, their order, labels, relationship texts, `usedInViews`, `hasChildren`, and specializations;<br>- every concept, with its relations and the views that use it;<br>- every view: its components, bounds, connections, and bendpoints, and the concepts it shows;<br>- a search on names, with the folder path of every match.<br>The HealthyData calls in `Server-Timing` stay within the bounds of ADR-0011, and every read within 10 seconds. |
+| reading writes nothing | a dataset fingerprint before and after the read smoke: the number of triples, the highest triple ID, and a SHA-256 of all triple IDs, paged through `GET /triples` |
 | web | the application shell is served |
 | proxy | `GET /api/health` through the web container reaches the app-api |
 | proxy body limit | an import body of 2 MiB through the web container reaches the app-api, which refuses it with `400` `InvalidFile` (nginx allows up to 32 MiB and 180 s for `/api/`, above the app-api's import limit and write timeout) |

@@ -1,0 +1,413 @@
+// The read smoke (ADR-0011, development agreements §9): every read route on stored models,
+// compared with the in-memory model of the same file as the oracle, with the HealthyData calls of
+// Server-Timing within the bounds of the route table. A dataset fingerprint before and after the
+// group proves that reading writes nothing.
+
+import { createHash } from 'node:crypto';
+
+import {
+  isSubtypeOf,
+  relationshipTreeText,
+  sortTreeNodes,
+  treeLabel,
+} from '../../packages/core/src/index.ts';
+
+/** HealthyData calls that a read reports through Server-Timing. */
+export function reportedCalls(response) {
+  const match = /healthydata;dur=[\d.]+;desc="(\d+) calls"/.exec(
+    response.headers.get('server-timing') ?? '',
+  );
+  return match === null ? Number.NaN : Number(match[1]);
+}
+
+/**
+ * A fingerprint of the whole dataset: the number of triples, the highest triple ID, and a SHA-256
+ * of all triple IDs, paged by offset through `GET /triples`. Stored triples are never changed in
+ * place and new ones get higher IDs, so any write changes it.
+ */
+export async function datasetFingerprint(healthyDataUrl) {
+  const PAGE = 100;
+  const PARALLEL = 16;
+  const ids = [];
+  for (let offset = 0; ; offset += PAGE * PARALLEL) {
+    const pages = await Promise.all(
+      Array.from({ length: PARALLEL }, async (_, index) => {
+        const url = `${healthyDataUrl}/triples?limit=${PAGE}&offset=${offset + index * PAGE}&includeMetadata=false`;
+        const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+        if (!response.ok) {
+          throw new Error(`GET /triples answered HTTP ${response.status}`);
+        }
+        return (await response.json()).items.map((item) => BigInt(item.tripleId));
+      }),
+    );
+    for (const page of pages) {
+      ids.push(...page);
+    }
+    if (pages.some((page) => page.length < PAGE)) {
+      break;
+    }
+  }
+  ids.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const highest = ids.at(-1) ?? 0n;
+  const hash = createHash('sha256').update(ids.join(',')).digest('hex');
+  return { count: ids.length, highest: String(highest), hash };
+}
+
+/** Runs `run` on every item, at most `limit` at a time, in order of the items. */
+async function mapLimit(items, limit, run) {
+  const results = new Array(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      for (let index = next++; index < items.length; index = next++) {
+        results[index] = await run(items[index], index);
+      }
+    }),
+  );
+  return results;
+}
+
+const str = (object, name) => (typeof object?.[name] === 'string' ? object[name] : '');
+const list = (object, name) => (Array.isArray(object?.[name]) ? object[name] : []);
+
+function kindOf(eClass) {
+  if (eClass === 'Folder') {
+    return 'folder';
+  }
+  if (isSubtypeOf(eClass, 'DiagramModel')) {
+    return 'view';
+  }
+  return isSubtypeOf(eClass, 'ArchimateRelationship') ? 'relationship' : 'element';
+}
+
+/** What the oracle knows of a model from its file. */
+function indexOf(model) {
+  const byId = new Map();
+  const parent = new Map();
+  const position = new Map();
+  const viewsOf = new Map();
+  const depthOf = new Map();
+  const visitDiagram = (object, viewId, level) => {
+    depthOf.set(viewId, Math.max(depthOf.get(viewId) ?? 0, level));
+    for (const child of list(object, 'children')) {
+      if (str(child, 'archimateElement') !== '') {
+        const id = str(child, 'archimateElement');
+        viewsOf.set(id, (viewsOf.get(id) ?? new Set()).add(viewId));
+      }
+      visitDiagram(child, viewId, level + 1);
+    }
+    for (const connection of list(object, 'sourceConnections')) {
+      if (str(connection, 'archimateRelationship') !== '') {
+        const id = str(connection, 'archimateRelationship');
+        viewsOf.set(id, (viewsOf.get(id) ?? new Set()).add(viewId));
+      }
+    }
+  };
+  const visitFolder = (folder) => {
+    for (const [name, items] of [
+      ['folders', list(folder, 'folders')],
+      ['elements', list(folder, 'elements')],
+    ]) {
+      items.forEach((child, index) => {
+        byId.set(child.id, child);
+        parent.set(child.id, folder.id);
+        position.set(child.id, index);
+        if (name === 'folders') {
+          visitFolder(child);
+        } else if (kindOf(child.eClass) === 'view') {
+          visitDiagram(child, child.id, 1);
+        }
+      });
+    }
+  };
+  model.folders.forEach((folder, index) => {
+    byId.set(folder.id, folder);
+    position.set(folder.id, index);
+    visitFolder(folder);
+  });
+  const profiles = new Map(list(model, 'profiles').map((profile) => [profile.id, profile]));
+  return { byId, parent, position, viewsOf, depthOf, profiles };
+}
+
+const labelOf = (object) => treeLabel(object?.eClass ?? '', str(object, 'name'));
+
+function expectedNode(object, index) {
+  const kind = kindOf(object.eClass);
+  const label = labelOf(object);
+  const [primary] = list(object, 'profiles');
+  return {
+    id: object.id,
+    kind,
+    type: object.eClass,
+    name: str(object, 'name'),
+    label,
+    text:
+      kind === 'relationship'
+        ? relationshipTreeText(
+            label,
+            labelOf(index.byId.get(str(object, 'source'))),
+            labelOf(index.byId.get(str(object, 'target'))),
+          )
+        : label,
+    ...(kind === 'folder' ? { folderType: str(object, 'type') } : {}),
+    ...(primary === undefined
+      ? {}
+      : { specialization: { id: primary, name: str(index.profiles.get(primary), 'name') } }),
+    ...(kind === 'element' || kind === 'relationship'
+      ? { usedInViews: index.viewsOf.has(object.id) }
+      : {}),
+    ...(kind === 'folder'
+      ? { hasChildren: list(object, 'folders').length + list(object, 'elements').length > 0 }
+      : {}),
+    ...(object.eClass === 'ArchimateDiagramModel' ? { viewpoint: str(object, 'viewpoint') } : {}),
+  };
+}
+
+function expectedContents(folder, index) {
+  return sortTreeNodes(
+    [...list(folder, 'folders'), ...list(folder, 'elements')].map((object) => ({
+      node: expectedNode(object, index),
+      isFolder: object.eClass === 'Folder',
+      isUserFolder: object.eClass === 'Folder' && str(object, 'type') === 'user',
+      label: labelOf(object),
+      position: index.position.get(object.id) ?? 0,
+    })),
+  ).map((item) => item.node);
+}
+
+/** The geometry and references of a view, which a renderer needs, in a comparable form. */
+function viewShape(view) {
+  const components = [];
+  const visit = (object) => {
+    for (const child of list(object, 'children')) {
+      components.push({
+        id: child.id,
+        eClass: child.eClass,
+        parent: object.id,
+        element: str(child, 'archimateElement'),
+        bounds: child.bounds
+          ? [child.bounds.x, child.bounds.y, child.bounds.width, child.bounds.height]
+          : [],
+      });
+      visit(child);
+    }
+    for (const connection of list(object, 'sourceConnections')) {
+      components.push({
+        id: connection.id,
+        eClass: connection.eClass,
+        source: object.id,
+        target: str(connection, 'target'),
+        relationship: str(connection, 'archimateRelationship'),
+        bendpoints: list(connection, 'bendpoints').map((point) => [
+          point.startX,
+          point.startY,
+          point.endX,
+          point.endY,
+        ]),
+      });
+    }
+  };
+  visit(view);
+  return components.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+}
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Registers the steps of the read smoke. `models` holds, per model, its ID in the app-api and the
+ * in-memory model of the file it came from.
+ */
+export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readBudgetMs, models }) {
+  async function read(path) {
+    const started = performance.now();
+    const response = await fetch(`${appApiUrl}${path}`, {
+      headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(readBudgetMs),
+    });
+    const durationMs = performance.now() - started;
+    const json = await response.json();
+    assert(response.ok, `GET ${path} answered HTTP ${response.status}: ${json.code ?? ''}`);
+    assert(durationMs <= readBudgetMs, `GET ${path} took ${Math.round(durationMs)} ms`);
+    return { json, calls: reportedCalls(response), durationMs };
+  }
+
+  let before;
+  await step('dataset fingerprint before reading', async () => {
+    before = await datasetFingerprint(healthyDataUrl);
+    return `${before.count} triples, highest ID ${before.highest}`;
+  });
+
+  for (const { label, id, model } of models) {
+    const index = indexOf(model);
+    const concepts = [...index.byId.values()].filter((object) =>
+      ['element', 'relationship'].includes(kindOf(object.eClass)),
+    );
+    const views = [...index.byId.values()].filter((object) => kindOf(object.eClass) === 'view');
+
+    await step(`the model tree of ${label} is the tree of its file`, async () => {
+      const tree = await read(`/api/models/${id}/tree`);
+      assert(
+        same(
+          tree.json.items,
+          model.folders.map((folder) => expectedNode(folder, index)),
+        ),
+        'the top-level folders differ',
+      );
+      assert(tree.calls <= 1 + model.folders.length, `the tree took ${tree.calls} calls`);
+      const folders = [...index.byId.values()].filter((object) => object.eClass === 'Folder');
+      let maxCalls = 0;
+      await mapLimit(folders, 8, async (folder) => {
+        const { json, calls } = await read(
+          `/api/models/${id}/tree/${encodeURIComponent(folder.id)}`,
+        );
+        const expected = expectedContents(folder, index);
+        assert(
+          same(json.items, expected),
+          `folder ${folder.name} differs: ${JSON.stringify(json.items.map((item) => item.text))}`,
+        );
+        const pages = Math.floor(expected.length / 100);
+        const bound = 5 + list(folder, 'folders').length + 3 * pages;
+        assert(calls <= bound, `folder ${folder.name} took ${calls} calls, more than ${bound}`);
+        maxCalls = Math.max(maxCalls, calls);
+      });
+      return `${folders.length} folders, at most ${maxCalls} calls`;
+    });
+
+    await step(`every concept of ${label} reads as in its file`, async () => {
+      let maxCalls = 0;
+      await mapLimit(concepts, 8, async (concept) => {
+        const { json, calls } = await read(
+          `/api/models/${id}/concepts/${encodeURIComponent(concept.id)}`,
+        );
+        const expected = {
+          id: concept.id,
+          type: concept.eClass,
+          name: str(concept, 'name'),
+          documentation: str(concept, 'documentation'),
+          folderId: index.parent.get(concept.id),
+          properties: list(concept, 'properties').map((item) => ({
+            key: str(item, 'key'),
+            value: str(item, 'value'),
+          })),
+          specializations: list(concept, 'profiles'),
+          source: str(concept, 'source'),
+          target: str(concept, 'target'),
+        };
+        const actual = {
+          id: json.id,
+          type: json.type,
+          name: json.name,
+          documentation: json.documentation,
+          folderId: json.folderId,
+          properties: json.properties,
+          specializations: json.specializations.map((item) => item.id),
+          source: json.source?.id ?? '',
+          target: json.target?.id ?? '',
+        };
+        assert(same(actual, expected), `concept ${concept.id} differs: ${JSON.stringify(actual)}`);
+        assert(calls <= 3, `concept ${concept.id} took ${calls} calls`);
+        maxCalls = Math.max(maxCalls, calls);
+      });
+      return `${concepts.length} concepts, at most ${maxCalls} calls`;
+    });
+
+    await step(`the relations and views of every concept of ${label} are Archi's`, async () => {
+      const deepest = Math.max(0, ...index.depthOf.values());
+      let maxRelations = 0;
+      let maxViews = 0;
+      await mapLimit(concepts, 8, async (concept) => {
+        const path = `/api/models/${id}/concepts/${encodeURIComponent(concept.id)}`;
+        const [relations, used] = await Promise.all([
+          read(`${path}/relations`),
+          read(`${path}/views`),
+        ]);
+        const expectedRelations = concepts
+          .filter(
+            (other) => str(other, 'source') === concept.id || str(other, 'target') === concept.id,
+          )
+          .map((other) => other.id)
+          .sort();
+        const actualRelations = relations.json.items.map((item) => item.relationship.id).sort();
+        assert(
+          same(actualRelations, expectedRelations),
+          `the relations of ${concept.id} differ: ${JSON.stringify(actualRelations)}`,
+        );
+        const expectedViews = [...(index.viewsOf.get(concept.id) ?? [])].sort();
+        const actualViews = used.json.items.map((item) => item.id).sort();
+        assert(
+          same(actualViews, expectedViews),
+          `the views of ${concept.id} differ: ${JSON.stringify(actualViews)}`,
+        );
+        assert(
+          relations.calls <= 3,
+          `the relations of ${concept.id} took ${relations.calls} calls`,
+        );
+        assert(used.calls <= 3 + deepest, `the views of ${concept.id} took ${used.calls} calls`);
+        maxRelations = Math.max(maxRelations, relations.calls);
+        maxViews = Math.max(maxViews, used.calls);
+      });
+      return `${concepts.length} concepts, at most ${maxRelations} and ${maxViews} calls`;
+    });
+
+    await step(`every view of ${label} reads as in its file`, async () => {
+      let slowest = 0;
+      let maxCalls = 0;
+      await mapLimit(views, 4, async (view) => {
+        const { json, calls, durationMs } = await read(
+          `/api/models/${id}/views/${encodeURIComponent(view.id)}`,
+        );
+        assert(
+          same(viewShape(json.view), viewShape(view)),
+          `view ${view.name} differs in its components`,
+        );
+        const referenced = new Set(
+          viewShape(view).flatMap((component) =>
+            [component.element, component.relationship].filter((item) => item),
+          ),
+        );
+        const concepts = new Set(json.concepts.map((item) => item.id));
+        assert(
+          [...referenced].every((item) => concepts.has(item)),
+          `view ${view.name} lacks concepts it shows`,
+        );
+        // Four, plus one per further level: two levels per nesting of diagram objects at most.
+        const bound = 4 + 2 * (index.depthOf.get(view.id) ?? 0);
+        assert(calls <= bound, `view ${view.name} took ${calls} calls, more than ${bound}`);
+        slowest = Math.max(slowest, durationMs);
+        maxCalls = Math.max(maxCalls, calls);
+      });
+      return `${views.length} views, at most ${maxCalls} calls, slowest ${Math.round(slowest)} ms`;
+    });
+
+    await step(`the search of ${label} finds names as Archi does`, async () => {
+      const { json, calls } = await read(`/api/models/${id}/search?text=a`);
+      const expected = [...index.byId.values()]
+        .filter((object) => str(object, 'name').toLowerCase().includes('a'))
+        .map((object) => object.id)
+        .sort();
+      const actual = json.matches.map((match) => match.id).sort();
+      assert(same(actual, expected), `the search found ${actual.length}, not ${expected.length}`);
+      for (const match of json.matches) {
+        const path = [];
+        for (
+          let folder = index.parent.get(match.id);
+          folder !== undefined;
+          folder = index.parent.get(folder)
+        ) {
+          path.unshift(folder);
+        }
+        assert(same(match.path, path), `the path of ${match.id} differs`);
+      }
+      return `${actual.length} matches in ${calls} calls`;
+    });
+  }
+
+  await step('reading wrote nothing: the fingerprint is unchanged', async () => {
+    const after = await datasetFingerprint(healthyDataUrl);
+    assert(
+      same(after, before),
+      `the dataset changed: ${JSON.stringify(before)} became ${JSON.stringify(after)}`,
+    );
+    return `${after.count} triples`;
+  });
+}

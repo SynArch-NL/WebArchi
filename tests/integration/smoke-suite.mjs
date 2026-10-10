@@ -24,6 +24,7 @@ import {
   readInstallationState,
 } from '../../packages/semantic-install/src/index.ts';
 import { waitForMetamodel } from '../../scripts/lib/app-api-readiness.mjs';
+import { readSmoke } from './read-smoke.mjs';
 import { REPO_ROOT, checkStack } from '../../scripts/lib/healthydata.mjs';
 import {
   OPENAPI_SNAPSHOT_PATH,
@@ -487,6 +488,32 @@ await step('app-api answers an unknown model with 404', async () => {
   assert(response.status === 404, `answered HTTP ${response.status}`);
   const json = await response.json();
   assert(json.code === 'ModelNotFound', `answered ${json.code}`);
+});
+
+// The read smoke: every read route on the demo model and on the imported kitchen sink, against
+// their files, with a dataset fingerprint around it (read-smoke.mjs).
+await readSmoke({
+  step,
+  assert,
+  appApiUrl: APP_API_URL,
+  healthyDataUrl: HEALTHYDATA_URL,
+  readBudgetMs: READ_BUDGET_MS,
+  models: [
+    {
+      label: 'the demo model',
+      id: DEMO_MODEL_ID,
+      model: loadArchimateFile(readFileSync(MODEL_FILES.archisurance.path)).model,
+    },
+    ...(imported.has('kitchenSink')
+      ? [
+          {
+            label: 'the imported kitchen sink',
+            id: imported.get('kitchenSink').id,
+            model: loadArchimateFile(readFileSync(MODEL_FILES.kitchenSink.path)).model,
+          },
+        ]
+      : []),
+  ],
 });
 
 await step('the dataset still conforms to the shapes after the imports', auditDataset);
