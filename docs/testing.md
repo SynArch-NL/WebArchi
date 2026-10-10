@@ -224,6 +224,23 @@ pnpm stack:test:down && pnpm stack:test:up && pnpm measure:storage fill
 
 The results are written to `test-results/measurements/storage-<scenario>.json`. The report of iteration 4 is [measurements/iteration04-storage.md](measurements/iteration04-storage.md).
 
+## Read measurements
+
+`tests/integration/measure-reads.mjs` (`pnpm measure:reads`) measures the read routes of ADR-0011 on the smoke stack. It covers the demo model (Archisurance) and the largest generated model within the capacity budget (about 197,000 triples), which it imports first. Like the storage measurements, it is not part of the smoke suite or CI, and needs a clean smoke stack before and after:
+
+```bash
+pnpm stack:test:down && pnpm stack:test:up && pnpm measure:reads
+```
+
+Per model, it reads, one route at a time, with the duration and the HealthyData calls of `Server-Timing`:
+
+- the model, the tree, and every folder;
+- a sample of 60 concepts with their relations and views (the ones with the most relations first);
+- every view;
+- three searches: names, documentation and properties, and one concept type.
+
+The results are written to `test-results/measurements/reads.json`. The report of iteration 5 is [measurements/iteration05-reads.md](measurements/iteration05-reads.md).
+
 ## Local development
 
 `pnpm dev` starts:

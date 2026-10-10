@@ -25,7 +25,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | 5 | App-api read layer: model properties, folder contents (with the "used in views" flag and the relationship ends), concept details, relations, used in views, view content, and search, each with counted HealthyData calls and `Server-Timing`; unit tests with a fake HealthyData that count the calls | done | `commit-summary-iteration05-read-layer.md` |
 | 6 | Routes and contracts under `/api/models/:modelId`: the model, the tree (top level and one folder), a concept with its relations and views, a view, and the search; TypeBox schemas, OpenAPI, reason codes, and contract tests | done | `commit-summary-iteration05-read-routes.md` |
 | 7 | Read smoke on `webarchi-smoke`: every route on the demo model and on imported models, compared with the in-memory model as the oracle, the call counts of `Server-Timing`, and a dataset fingerprint before and after | done | `commit-summary-iteration05-read-smoke.md` |
-| 8 | Measurements: duration and HealthyData calls per route for Archisurance and the largest storable generated model (197,051 triples); budgets in the development agreements §9 | open | |
+| 8 | Measurements: duration and HealthyData calls per route for Archisurance and the largest storable generated model (197,051 triples); budgets in the development agreements §9 | done | `commit-summary-iteration05-read-measurements.md`, report `measurements/iteration05-reads.md` |
 | 9 | Iteration close: plan update, acceptance, full smoke suite, pull request with GitHub review | open | |
 
 ## Waiting for the user
@@ -34,14 +34,12 @@ Nothing at the moment.
 
 ## Next step
 
-Workset 8: measure the read routes on the smoke stack, for Archisurance and the largest generated model within the budget (197,051 triples):
+Workset 9, the close of iteration 5:
 
-- duration and HealthyData calls per route;
-- the folder with the most contents;
-- the largest view;
-- the search.
-
-Then calibrate the budgets of the development agreements §9, among them the opening of a view (within 2 s), and record the results in a measurement report.
+- the result in the development plan, and the acceptance of iteration 5;
+- the full smoke suite on a clean smoke stack;
+- the pull request with its GitHub review and fixes;
+- a check-in with the user. The merge is the user's.
 
 ## Decisions taken
 

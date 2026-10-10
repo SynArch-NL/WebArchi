@@ -221,7 +221,12 @@ Further:
     - the app-api enforces it for a model on its own: it refuses a model above the budget with `ModelAboveCapacity` (`WEBARCHI_DATASET_TRIPLE_BUDGET`);
     - it cannot enforce it for the dataset as a whole, because HealthyData does not report how many triples it stores. The dataset is bounded by HealthyData's limit of 250,000 triples, which full validations fit with the heap of 2048 MB;
     - changing the budget again, or enforcing it for the whole dataset (a count in HealthyData, or `SHACL_MAX_DATA_TRIPLES` set to the budget), is the user's decision;
-  - a view of Archisurance size opens within 2 s (not yet measurable: there is no view read model yet);
+  - a view opens within 2 s (`GET /api/models/:modelId/views/:viewId`). Measured in iteration 5 ([measurements/iteration05-reads.md](measurements/iteration05-reads.md)): at most 0.1 s for a view of Archisurance, and 0.3 s for a view of 85 components in a model of 197,051 triples;
+  - **the read models of ADR-0011**, calibrated in iteration 5 on the same report:
+    - a concept, its relations, and the views that use it take at most 0.2 s each, at every model size within the capacity budget. Measured: at most 52 ms;
+    - a folder of the model tree takes at most 0.5 s for a model of Archisurance size, and 2 s in a model at the capacity budget. Measured: at most 0.12 s and 1.2 s;
+    - the search of the model tree takes at most 1 s for a model of Archisurance size, and 6 s in a model at the capacity budget, within the hard limit of 10 s. Measured: at most 0.34 s and 4.4 s;
+    - the read smoke checks the HealthyData calls of every read against the bounds of ADR-0011;
   - a single editor mutation takes less than 1 s. **Met** since HealthyData validates incrementally (`main` `a896b3c`, `SHACL_INCREMENTAL_VALIDATION` in the stacks): a small change takes at most 0.1 s for the dry run and as much for the commit, at every dataset size up to 250,000 triples. Before, it took 1.5 s next to the semantic assets and one model, and 16.3 s at 147,000 triples;
   - `archimate-io` imports the generated large model (10.4 MB, about 63,000 objects) within 5 s, writes it within 3 s, and checks it within 2 s (set in iteration 3, `docs/testing.md`);
   - `model-rdf` maps the large model to its 593,472 triples within 2 s and reads it back within 3 s (set in iteration 4, `docs/testing.md`).

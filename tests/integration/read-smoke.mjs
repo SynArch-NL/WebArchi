@@ -54,7 +54,7 @@ export async function datasetFingerprint(healthyDataUrl) {
 }
 
 /** Runs `run` on every item, at most `limit` at a time, in order of the items. */
-async function mapLimit(items, limit, run) {
+export async function mapLimit(items, limit, run) {
   const results = new Array(items.length);
   let next = 0;
   await Promise.all(

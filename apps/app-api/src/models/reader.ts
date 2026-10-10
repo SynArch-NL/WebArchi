@@ -119,6 +119,34 @@ export interface ModelReaderOptions {
 
 /** Above this many subfolders, a folder's contents do not say whether each subfolder has any. */
 const MAX_CONTENT_PROBES = 100;
+/**
+ * A large set of objects is searched in chunks of this many, in parallel: HealthyData pages each
+ * search one page at a time, so one search over thousands of objects is a long chain of calls.
+ */
+const CHUNK = 200;
+/** At most this many searches of one read run at the same time. */
+const PARALLEL = 12;
+
+/** Runs `run` on every item, at most {@link PARALLEL} at a time, and keeps the order. */
+async function inParallel<T, R>(items: readonly T[], run: (item: T) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    for (let index = next++; index < items.length; index = next++) {
+      results[index] = await run(items[index] as T);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(PARALLEL, items.length) }, worker));
+  return results;
+}
+
+function chunks<T>(items: readonly T[]): T[][] {
+  const result: T[][] = [];
+  for (let start = 0; start < items.length; start += CHUNK) {
+    result.push(items.slice(start, start + CHUNK));
+  }
+  return result;
+}
 // Canvas views belong to a plug-in of Archi outside archimate.ecore, which WebArchi does not store.
 const VIEW_CLASSES = ['ArchimateDiagramModel', 'SketchModel'];
 /**
@@ -282,20 +310,31 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
     predicate: RDF_TERMS.type,
     objects: TREE_CLASSES.map((name) => iriObject(classIri(name))),
   };
-  const contentsOf = (containers: readonly string[]) =>
-    containers.length === 0
-      ? Promise.resolve([])
-      : search([{ predicate: RDF_TERMS.container, objects: containers.map(iriObject) }]);
+  /**
+   * The graphs of the subjects that match `fixed` and have one of `objects` for `predicate`:
+   * one search per chunk of objects, in parallel. No objects make no call.
+   */
+  async function searchByObjects(
+    fixed: readonly SubjectPattern[],
+    predicate: string,
+    objects: readonly SearchObject[],
+  ): Promise<SubjectGraph[]> {
+    const found = await inParallel(chunks(objects), (chunk) =>
+      search([...fixed, { predicate, objects: chunk }]),
+    );
+    return found.flat();
+  }
 
-  /** The graphs of the resources of a model with the given Archi IDs, in one search. */
+  const contentsOf = (containers: readonly string[]) =>
+    searchByObjects([], RDF_TERMS.container, containers.map(iriObject));
+
+  /** The graphs of the resources of a model with the given Archi IDs. */
   function resourcesById(model: string, archiIds: Iterable<string>): Promise<SubjectGraph[]> {
-    const unique = [...new Set(archiIds)];
-    return unique.length === 0
-      ? Promise.resolve([])
-      : search([
-          { predicate: RDF_TERMS.model, objects: [iriObject(model)] },
-          { predicate: PREDICATES.archiId, objects: unique.map(idObject) },
-        ]);
+    return searchByObjects(
+      [{ predicate: RDF_TERMS.model, objects: [iriObject(model)] }],
+      PREDICATES.archiId,
+      [...new Set(archiIds)].map(idObject),
+    );
   }
 
   /** Whether each folder has contents: one search of one result per folder, in parallel. */
@@ -423,19 +462,16 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
     const elements = concepts.filter(([, object]) => kindOf(object.eClass) === 'element');
     const relationships = concepts.filter(([, object]) => kindOf(object.eClass) === 'relationship');
     const [elementUses, relationshipUses] = await Promise.all([
-      elements.length === 0
-        ? []
-        : search([
-            { predicate: PREDICATES.element, objects: elements.map(([iri]) => iriObject(iri)) },
-          ]),
-      relationships.length === 0
-        ? []
-        : search([
-            {
-              predicate: PREDICATES.relationship,
-              objects: relationships.map(([iri]) => iriObject(iri)),
-            },
-          ]),
+      searchByObjects(
+        [],
+        PREDICATES.element,
+        elements.map(([iri]) => iriObject(iri)),
+      ),
+      searchByObjects(
+        [],
+        PREDICATES.relationship,
+        relationships.map(([iri]) => iriObject(iri)),
+      ),
     ]);
     const used = new Set<string>();
     for (const graph of elementUses) {
@@ -876,7 +912,8 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           if (others.length > 0) {
             groups.push([...others]);
           }
-          groups.push([...RELATIONSHIP_TYPES]);
+          // Most concepts of a large model are relationships: one group per type.
+          groups.push(...RELATIONSHIP_TYPES.map((type) => [type]));
         }
         if (types.size === 0 || filter.views) {
           groups.push(VIEW_CLASSES);
@@ -891,7 +928,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             },
           ]);
         const [groupGraphs, profiles, propertyGraphs] = await Promise.all([
-          Promise.all(groups.map(byType)),
+          inParallel(groups, byType),
           profilesOf(model),
           filter.properties ? byType(['Property']) : Promise.resolve([] as SubjectGraph[]),
         ]);
