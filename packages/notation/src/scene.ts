@@ -6,6 +6,11 @@
 //   com.archimatetool.editor/…/model/DiagramModelUtils.java      shouldBeHiddenConnection, with
 //     Archi's default preferences (nested connections on, all eleven relationship types hidden)
 //   com.archimatetool.editor/…/diagram/figures/AbstractContainerFigure.java   getDefaultSize
+//   com.archimatetool.editor/…/diagram/figures/IconicDelegate.java   getImagePath: an element's
+//     object shows the image of its specialization unless its image source is its own
+//   com.archimatetool.editor/…/diagram/figures/diagram/DiagramImageFigure.java   getDefaultSize
+//   com.archimatetool.model/…/impl/DiagramModelReference.java   getName: a view reference has
+//     the name of the view it refers to
 //
 // Rebuilt from the behaviour of draw2d and GEF (EPL-2.0), without their code:
 //   - a width or height of -1 takes the preferred size of the figure (draw2d's XYLayout);
@@ -30,7 +35,7 @@ import {
   type Anchor,
 } from './anchors.ts';
 import { defaultLineColour } from './colours.ts';
-import { ghost } from './figure-parts.ts';
+import { IMAGE_POSITION_TOP_RIGHT, ghost, type FigureImage } from './figure-parts.ts';
 import { layoutConnectionLabel, type ConnectionLabel } from './connection-labels.ts';
 import { connectionStyle, lineConnectionStyle, type ConnectionStyle } from './connections.ts';
 import { connectionLine } from './curves.ts';
@@ -71,6 +76,12 @@ export interface ViewNode extends StyledObject {
   readonly borderType?: number;
   /** The text of a note. */
   readonly content?: string;
+  /** Where an image shows (`IIconic`): 0 to 8 from the top left to the bottom right, 9 to fill. */
+  readonly imagePosition?: number;
+  /** The border colour of an image object. */
+  readonly borderColor?: string;
+  /** The view that a view reference refers to. */
+  readonly referencedModel?: string;
 }
 
 /** A connection of a view, as the core model holds it. */
@@ -113,6 +124,39 @@ export interface SceneConcept {
   readonly accessType?: string;
   readonly directed?: boolean;
   readonly junctionType?: string;
+  /** The image of its primary specialization: a path in the model's images. */
+  readonly specializationImage?: string;
+}
+
+/** An image of the model, loaded: where the drawing finds it, and its natural size. */
+export interface SceneImage {
+  readonly href: string;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** A view that a view reference refers to. */
+export interface SceneView {
+  /** ArchimateDiagramModel, SketchModel, or CanvasModel. */
+  readonly type: string;
+  readonly name: string;
+}
+
+/** What a scene draws besides the view and its concepts. */
+export interface SceneResources {
+  /** The images of the model that loaded, by their path; one that is missing is not drawn. */
+  readonly images?: ReadonlyMap<string, SceneImage>;
+  /** The views that the view's references refer to, by ID. */
+  readonly views?: ReadonlyMap<string, SceneView>;
+}
+
+/** What the objects of a scene are built from. */
+interface ObjectContext {
+  readonly concepts: ReadonlyMap<string, SceneConcept>;
+  readonly images: ReadonlyMap<string, SceneImage>;
+  readonly views: ReadonlyMap<string, SceneView>;
+  readonly measure: TextMeasure;
+  readonly allowed: (type: string) => boolean;
 }
 
 export interface SceneObject {
@@ -173,19 +217,58 @@ const ACCESS_TYPES: Readonly<Record<string, number>> = {
   readWrite: 3,
 };
 
-/** The size of a container that grows to its children: 10 beyond the furthest child. */
-function sizeOf(
-  node: ViewNode,
+/**
+ * The path of the image that an object shows (`IconicDelegate.getImagePath`): for an element's
+ * object, the image of its specialization unless its image source (`imageSource`) is its own;
+ * otherwise its own image.
+ */
+export function imagePathOf(node: ViewNode, concept: SceneConcept | undefined): string | undefined {
+  if (node.eClass === 'DiagramModelArchimateObject') {
+    const source = node.features?.find((feature) => feature.name === 'imageSource')?.value;
+    if (source !== '1') {
+      return concept?.specializationImage;
+    }
+  }
+  return node.imagePath === undefined || node.imagePath === '' ? undefined : node.imagePath;
+}
+
+/** The paths of the images that the objects of a view show, each once, to load them. */
+export function viewImagePaths(
+  view: ViewInput,
   concepts: ReadonlyMap<string, SceneConcept>,
-): { width: number; height: number } {
+): string[] {
+  const paths = new Set<string>();
+  const visit = (nodes: readonly ViewNode[] | undefined) => {
+    for (const node of nodes ?? []) {
+      const path = imagePathOf(node, conceptOf(node.archimateElement, concepts));
+      if (path !== undefined) {
+        paths.add(path);
+      }
+      visit(node.children);
+    }
+  };
+  visit(view.children);
+  return [...paths];
+}
+
+/** The size of a container that grows to its children: 10 beyond the furthest child. */
+function sizeOf(node: ViewNode, context: ObjectContext): { width: number; height: number } {
   const bounds = node.bounds ?? { x: 0, y: 0, width: -1, height: -1 };
   if (bounds.width >= 0 && bounds.height >= 0) {
     return { width: bounds.width, height: bounds.height };
   }
-  const elementClass = conceptOf(node.archimateElement, concepts)?.type;
-  let preferred = defaultSize(node.eClass, elementClass, node.type ?? 0);
+  const elementClass = conceptOf(node.archimateElement, context.concepts)?.type;
+  // An image object is as large as its image (DiagramImageFigure.getDefaultSize).
+  const image =
+    node.eClass === 'DiagramModelImage' && node.imagePath !== undefined
+      ? context.images.get(node.imagePath)
+      : undefined;
+  let preferred =
+    image === undefined
+      ? defaultSize(node.eClass, elementClass, node.type ?? 0)
+      : { width: image.width, height: image.height };
   for (const child of node.children ?? []) {
-    const size = sizeOf(child, concepts);
+    const size = sizeOf(child, context);
     const x = child.bounds?.x ?? 0;
     const y = child.bounds?.y ?? 0;
     preferred = {
@@ -206,26 +289,36 @@ function conceptOf(id: string | undefined, concepts: ReadonlyMap<string, SceneCo
 function sceneObject(
   node: ViewNode,
   parent: SceneObject | undefined,
-  concepts: ReadonlyMap<string, SceneConcept>,
-  measure: TextMeasure,
-  allowed: (type: string) => boolean,
+  context: ObjectContext,
 ): SceneObject {
+  const { concepts, measure, allowed } = context;
   const concept = conceptOf(node.archimateElement, concepts);
-  const size = sizeOf(node, concepts);
+  const size = sizeOf(node, context);
   const bounds = {
     x: (node.bounds?.x ?? 0) + (parent?.bounds.x ?? 0),
     y: (node.bounds?.y ?? 0) + (parent?.bounds.y ?? 0),
     ...size,
   };
-  const own = resolveStyle(node, concept?.type);
+  const path = imagePathOf(node, concept);
+  const loaded = path === undefined ? undefined : context.images.get(path);
+  const image: FigureImage | undefined =
+    loaded === undefined
+      ? undefined
+      : { ...loaded, position: node.imagePosition ?? IMAGE_POSITION_TOP_RIGHT };
+  const own = resolveStyle(node, concept?.type, image !== undefined);
   const style = concept === undefined || allowed(concept.type) ? own : ghost(own);
-  // The name of an element's object is the name of its element.
+  const referenced =
+    node.referencedModel === undefined ? undefined : context.views.get(node.referencedModel);
+  // The name of an element's object is the name of its element; a view reference shows the name
+  // of its view.
   const text =
     node.eClass === 'DiagramModelNote'
       ? (node.content ?? '')
       : node.eClass === 'DiagramModelArchimateObject'
         ? (concept?.name ?? node.name ?? '')
-        : (node.name ?? '');
+        : node.eClass === 'DiagramModelReference'
+          ? (referenced?.name ?? '')
+          : (node.name ?? '');
   const figure = drawFigure(
     {
       objectClass: node.eClass,
@@ -236,6 +329,11 @@ function sceneObject(
       text,
       ...(node.borderType === undefined ? {} : { borderType: node.borderType }),
       ...(concept?.junctionType === undefined ? {} : { junctionType: concept.junctionType }),
+      ...(image === undefined ? {} : { image }),
+      ...(referenced === undefined ? {} : { referencedClass: referenced.type }),
+      ...(node.borderColor === undefined || node.borderColor === ''
+        ? {}
+        : { borderColour: node.borderColor }),
     },
     measure,
   );
@@ -563,6 +661,7 @@ export function buildScene(
   view: ViewInput,
   concepts: ReadonlyMap<string, SceneConcept>,
   measure: TextMeasure,
+  resources: SceneResources = {},
 ): Scene {
   const objects: SceneObject[] = [];
   const viewConnections: (readonly [ViewConnection, string])[] = [];
@@ -581,9 +680,16 @@ export function buildScene(
       : undefined;
   const allowed = (type: string) =>
     viewpoint === undefined || isAllowedConcept(viewpoint, type as ConceptType);
+  const context: ObjectContext = {
+    concepts,
+    images: resources.images ?? new Map(),
+    views: resources.views ?? new Map(),
+    measure,
+    allowed,
+  };
   const visit = (nodes: readonly ViewNode[] | undefined, parent: SceneObject | undefined) => {
     for (const node of nodes ?? []) {
-      const object = sceneObject(node, parent, concepts, measure, allowed);
+      const object = sceneObject(node, parent, context);
       objects.push(object);
       const hidesArrows = node.features?.some(
         (feature) => feature.name === 'hideJunctionArrows' && feature.value === 'true',

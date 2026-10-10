@@ -250,7 +250,17 @@ export const ViewObject = Type.Unsafe<Record<string, unknown>>({
 });
 
 export const ViewConcept = Type.Object(
-  { ...ConceptRef.properties, ...NotationFields },
+  {
+    ...ConceptRef.properties,
+    ...NotationFields,
+    specializationImage: Type.Optional(
+      Type.String({
+        description:
+          'The image of its primary specialization, as a path for the image route; a figure ' +
+          'shows it unless its object has an image of its own.',
+      }),
+    ),
+  },
   { description: 'A concept that a view shows, with what its figure depends on.' },
 );
 export type ViewConcept = Static<typeof ViewConcept>;
@@ -264,6 +274,21 @@ export const ViewContent = Type.Object(
   { description: 'The whole content of a view, ready to render.' },
 );
 export type ViewContent = Static<typeof ViewContent>;
+
+export const ImageQuery = Type.Object({
+  path: Type.String({
+    minLength: 1,
+    maxLength: 1000,
+    description: 'The path of the image in the archive, as the model refers to it (imagePath).',
+  }),
+});
+export type ImageQuery = Static<typeof ImageQuery>;
+
+export const ImageResponse = Type.Unsafe<Uint8Array>({
+  type: 'string',
+  format: 'binary',
+  description: 'The bytes of the image, as the imported file held them.',
+});
 
 const Flag = Type.Union([Type.Literal('true'), Type.Literal('false')]);
 const List = (description: string) => Type.String({ maxLength: 4000, description });

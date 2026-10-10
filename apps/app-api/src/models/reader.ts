@@ -32,10 +32,13 @@ import {
 import {
   ModelRdfError,
   archiIdOf,
+  fromHex,
+  imageIri,
   isModelId,
   modelIri,
   resourceIri,
   storedObject,
+  svgBytes,
   triplesToObjects,
   type RdfTriple,
 } from '@webarchi/model-rdf';
@@ -78,6 +81,8 @@ export type ModelReadErrorCode =
   | 'FolderNotFound'
   | 'ConceptNotFound'
   | 'ViewNotFound'
+  /** No image with the path in the model. */
+  | 'ImageNotFound'
   /** No folder, concept, or view with the ID. */
   | 'ObjectNotFound'
   /** A search without any criterion, or with an unknown concept type. */
@@ -95,6 +100,12 @@ export class ModelReadError extends Error {
     super(message);
     this.code = code;
   }
+}
+
+/** An image of a model: its path in the archive and its bytes, as the import stored them. */
+export interface StoredImage {
+  readonly path: string;
+  readonly bytes: Uint8Array;
 }
 
 /** The criteria of the search, as Archi's `SearchFilter` has them. */
@@ -126,6 +137,8 @@ export interface ModelReader {
   relations(modelId: string, conceptId: string): Promise<RelationsResponse>;
   conceptViews(modelId: string, conceptId: string): Promise<ConceptViewsResponse>;
   view(modelId: string, viewId: string): Promise<ViewContent>;
+  /** An image of the model, by its path in the archive (ADR-0007). */
+  image(modelId: string, path: string): Promise<StoredImage>;
   search(modelId: string, criteria: SearchCriteria): Promise<SearchResponse>;
   /** The keys of the user properties in the model, to filter the search on. */
   propertyKeys(modelId: string): Promise<PropertyKeysResponse>;
@@ -996,13 +1009,25 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         }
         const references = shallow(model, await resourcesById(model, referenced));
         const names = profileNames(profiles);
+        // The image of each specialization that has one, for the figures that show it.
+        const images = new Map(
+          [...profiles.values()]
+            .filter((profile) => text(profile, 'imagePath') !== '')
+            .map((profile) => [text(profile, 'id'), text(profile, 'imagePath')]),
+        );
         const concepts: ViewConcept[] = [];
         const views: ViewRef[] = [];
         for (const item of references.values()) {
           if (kindOf(item.eClass) === 'view') {
             views.push(viewRef(item));
           } else {
-            concepts.push({ ...conceptRef(item, names), ...notationFields(item) });
+            const [primary] = ids(item, 'profiles');
+            const image = primary === undefined ? undefined : images.get(primary);
+            concepts.push({
+              ...conceptRef(item, names),
+              ...notationFields(item),
+              ...(image === undefined ? {} : { specializationImage: image }),
+            });
           }
         }
         concepts.sort((a, b) => a.id.localeCompare(b.id));
@@ -1219,6 +1244,31 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           kind: kindOf(object.eClass),
           path: path.map((folder) => archiIdOf(model, folder) ?? ''),
         };
+      }),
+
+    image: (modelId, path) =>
+      guarded(async () => {
+        const model = modelIriOf(modelId);
+        const triples = await subjectTriples(imageIri(model, path));
+        const isImage = triples.some(
+          (triple) => triple.predicate === RDF_TERMS.type && triple.object === RDF_TERMS.imageClass,
+        );
+        if (!isImage) {
+          await assertModel(model, modelId);
+          throw new ModelReadError('ImageNotFound', `No image ${path} in model ${modelId}`);
+        }
+        // Stored as its bytes in hexadecimal, or as its SVG source (to-triples.ts of model-rdf).
+        const data = triples.find((triple) => triple.predicate === RDF_TERMS.imageData)?.object;
+        const source = triples.find((triple) => triple.predicate === RDF_TERMS.imageSvg)?.object;
+        const bytes =
+          data !== undefined ? fromHex(data) : source !== undefined ? svgBytes(source) : undefined;
+        if (bytes === undefined) {
+          throw new ModelReadError(
+            'StoredModelInvalid',
+            `The stored image ${path} of model ${modelId} has no readable bytes`,
+          );
+        }
+        return { path, bytes };
       }),
 
     propertyKeys: (modelId) =>

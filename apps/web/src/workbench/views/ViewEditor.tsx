@@ -11,7 +11,9 @@
 //   until another view becomes active or this one is out of sight;
 // - opened from "Used in Views", also when it is open already, it selects the concept
 //   (EditorManager.openDiagramEditor and `selectObjects` of UsedInViewsSection);
-// - the toolbar exports the view as an image (`ExportMenu`).
+// - the toolbar exports the view as an image (`ExportMenu`);
+// - the images that the view shows load before it is drawn, and a view reference shows the name
+//   of its view.
 
 import { useQuery } from '@tanstack/react-query';
 import type { ViewContent } from '@webarchi/app-api-client';
@@ -20,8 +22,11 @@ import {
   APPROXIMATE_MEASURE,
   buildScene,
   canvasMeasure,
+  viewImagePaths,
   type Scene,
   type SceneConcept,
+  type SceneImage,
+  type SceneView,
   type TextMeasure,
   type ViewInput,
 } from '@webarchi/notation';
@@ -29,7 +34,7 @@ import type { DockviewPanelApi, IDockviewPanelProps } from 'dockview-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { viewQuery } from '../../api/queries.ts';
+import { viewImagesQuery, viewQuery } from '../../api/queries.ts';
 import { useRevealInTree } from '../properties/sections.tsx';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import type { ActiveDiagram } from '../diagrams.ts';
@@ -50,6 +55,8 @@ function textMeasure(): TextMeasure {
 }
 
 type ViewConcept = ViewContent['concepts'][number];
+
+const NO_IMAGES: ReadonlyMap<string, SceneImage> = new Map();
 
 const textOf = (object: Record<string, unknown>, key: string): string => {
   const value = object[key];
@@ -110,16 +117,39 @@ function ViewEditor({
     () => new Map<string, ViewConcept>(content.data?.concepts.map((each) => [each.id, each])),
     [content.data],
   );
-  const scene = useMemo(
+  const views = useMemo(
+    () =>
+      new Map<string, SceneView>(
+        content.data?.views.map((each) => [each.id, { type: each.type, name: each.name }]),
+      ),
+    [content.data],
+  );
+  const imagePaths = useMemo(
     () =>
       content.data === undefined
+        ? []
+        : viewImagePaths(
+            content.data.view as unknown as ViewInput,
+            concepts as ReadonlyMap<string, SceneConcept>,
+          ),
+    [content.data, concepts],
+  );
+  const loadedImages = useQuery({
+    ...viewImagesQuery(modelId, imagePaths),
+    enabled: imagePaths.length > 0,
+  });
+  const images = imagePaths.length === 0 ? NO_IMAGES : loadedImages.data;
+  const scene = useMemo(
+    () =>
+      content.data === undefined || images === undefined
         ? undefined
         : buildScene(
             content.data.view as unknown as ViewInput,
             concepts as ReadonlyMap<string, SceneConcept>,
             textMeasure(),
+            { images, views },
           ),
-    [content.data, concepts],
+    [content.data, concepts, images, views],
   );
   const viewSelection = useMemo<Selected | undefined>(
     () =>

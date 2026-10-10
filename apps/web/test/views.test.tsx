@@ -3,6 +3,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { imageUrl, viewImagesQuery } from '../src/api/queries.ts';
 import { imageFileName } from '../src/workbench/views/exportView.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
@@ -278,7 +279,9 @@ describe('views in the editor area', () => {
           .map((button) => button.textContent),
       ).toEqual(['SVG image', 'PNG image (100%)', 'PNG image (200%)']);
       fireEvent.click(within(menu).getByRole('button', { name: 'SVG image' }));
-      expect(saved).toEqual(['Layered View.svg']);
+      await waitFor(() => {
+        expect(saved).toEqual(['Layered View.svg']);
+      });
       expect(screen.queryByRole('group', { name: 'Export View As Image' })).toBeNull();
       const text = (await blobs[0]?.text()) ?? '';
       expect(
@@ -291,6 +294,36 @@ describe('views in the editor area', () => {
     } finally {
       created.mockRestore();
       click.mockRestore();
+    }
+  });
+
+  it('loads the images of a view for their natural size, and leaves out those that do not load', async () => {
+    class LoadingImage {
+      src = '';
+      naturalWidth = 0;
+      naturalHeight = 0;
+      decode(): Promise<void> {
+        if (this.src.includes('broken')) {
+          return Promise.reject(new Error('not an image'));
+        }
+        this.naturalWidth = 16;
+        this.naturalHeight = 8;
+        return Promise.resolve();
+      }
+    }
+    vi.stubGlobal('Image', LoadingImage);
+    try {
+      const query = viewImagesQuery('m 1', ['images/a.png', 'images/broken.png']);
+      const load = query.queryFn as unknown as () => Promise<ReadonlyMap<string, unknown>>;
+      expect([...(await load())]).toEqual([
+        [
+          'images/a.png',
+          { href: '/api/models/m%201/image?path=images%2Fa.png', width: 16, height: 8 },
+        ],
+      ]);
+      expect(imageUrl('m 1', 'images/a.png')).toBe('/api/models/m%201/image?path=images%2Fa.png');
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 

@@ -52,11 +52,9 @@ export function ExportMenu({
       return;
     }
     onFailure(undefined);
-    if (format === 'svg') {
-      exportSvg(current, viewName);
-      return;
-    }
-    exportPng(current, viewName, scale).catch((error: unknown) => {
+    const exported =
+      format === 'svg' ? exportSvg(current, viewName) : exportPng(current, viewName, scale);
+    exported.catch((error: unknown) => {
       onFailure(error instanceof Error ? error.message : String(error));
     });
   };

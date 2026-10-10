@@ -2,9 +2,10 @@
 // (archi-master/com.archimatetool.editor/…/diagram/util/DiagramUtils.java and
 // com.archimatetool.export.svg): the drawing of the whole view with a margin of 10, as SVG, or as
 // PNG on white at a scale. The image is drawn from the scene, so it is the same drawing as the
-// editor's, without the selection.
+// editor's, without the selection. The images of the view go into the file as data URLs: a PNG is
+// drawn from the SVG, which can load nothing from elsewhere, and an SVG file stands on its own.
 
-import { sceneSvgDocument, type Scene } from '@webarchi/notation';
+import { sceneImageHrefs, sceneSvgDocument, type Scene } from '@webarchi/notation';
 
 /** The scales of the PNG export: Archi's export offers 25% to 500%; these are the useful ones. */
 export const PNG_SCALES = [1, 2] as const;
@@ -32,9 +33,42 @@ function download(blob: Blob, fileName: string): void {
   }, 10_000);
 }
 
+/** A file as a data URL. */
+function dataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('The image cannot be read'));
+      }
+    };
+    reader.onerror = () => {
+      reject(reader.error ?? new Error('The image cannot be read'));
+    };
+    reader.readAsDataURL(blob);
+  });
+}
+
+/** The images that the scene draws, each as a data URL by where the editor loads it. */
+async function inlineImages(scene: Scene): Promise<Map<string, string>> {
+  const hrefs = sceneImageHrefs(scene);
+  const inlined = await Promise.all(
+    hrefs.map(async (href) => {
+      const response = await fetch(href);
+      if (!response.ok) {
+        throw new Error(`The image ${href} cannot be loaded (HTTP ${String(response.status)})`);
+      }
+      return [href, await dataUrl(await response.blob())] as const;
+    }),
+  );
+  return new Map(inlined);
+}
+
 /** The view as an SVG file: Archi's SVG export has no background. */
-export function exportSvg(scene: Scene, viewName: string): void {
-  const { markup } = sceneSvgDocument(scene);
+export async function exportSvg(scene: Scene, viewName: string): Promise<void> {
+  const { markup } = sceneSvgDocument(scene, { hrefs: await inlineImages(scene) });
   download(
     new Blob([`<?xml version="1.0" encoding="UTF-8"?>\n${markup}`], { type: 'image/svg+xml' }),
     imageFileName(viewName, 'svg'),
@@ -43,7 +77,11 @@ export function exportSvg(scene: Scene, viewName: string): void {
 
 /** The view as a PNG file on white, as Archi makes its images, at `scale`. */
 export async function exportPng(scene: Scene, viewName: string, scale: number): Promise<void> {
-  const { markup, bounds } = sceneSvgDocument(scene, { scale, background: '#ffffff' });
+  const { markup, bounds } = sceneSvgDocument(scene, {
+    scale,
+    background: '#ffffff',
+    hrefs: await inlineImages(scene),
+  });
   const url = URL.createObjectURL(new Blob([markup], { type: 'image/svg+xml' }));
   try {
     const image = new Image();

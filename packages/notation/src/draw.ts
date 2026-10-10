@@ -194,13 +194,46 @@ export function imageBounds(scene: Scene): Bounds {
   };
 }
 
+/** Every image that the figures of a scene draw, by where they find it, each once. */
+export function sceneImageHrefs(scene: Scene): string[] {
+  const hrefs = new Set<string>();
+  const visit = (element: SvgElement) => {
+    if (element.tag === 'image' && typeof element.attributes.href === 'string') {
+      hrefs.add(element.attributes.href);
+    }
+    element.children?.forEach(visit);
+  };
+  for (const object of scene.objects) {
+    object.figure.shapes.forEach(visit);
+  }
+  return [...hrefs];
+}
+
+/** An element with the images it draws found elsewhere: `hrefs` maps each to its new place. */
+function withHrefs(element: SvgElement, hrefs: ReadonlyMap<string, string>): SvgElement {
+  const href = element.tag === 'image' ? element.attributes.href : undefined;
+  const replaced = typeof href === 'string' ? hrefs.get(href) : undefined;
+  return {
+    ...element,
+    ...(replaced === undefined ? {} : { attributes: { ...element.attributes, href: replaced } }),
+    ...(element.children === undefined
+      ? {}
+      : { children: element.children.map((child) => withHrefs(child, hrefs)) }),
+  };
+}
+
 /**
  * A view as a standalone SVG document, the image that Archi exports: its area (`imageBounds`) as
- * the view box, at `scale` (1 by default), on `background` if one is given.
+ * the view box, at `scale` (1 by default), on `background` if one is given. `hrefs` puts the
+ * images of the view elsewhere, such as in data URLs, so that the document holds them.
  */
 export function sceneSvgDocument(
   scene: Scene,
-  options: { readonly scale?: number; readonly background?: string } = {},
+  options: {
+    readonly scale?: number;
+    readonly background?: string;
+    readonly hrefs?: ReadonlyMap<string, string>;
+  } = {},
 ): { readonly markup: string; readonly bounds: Bounds } {
   const bounds = imageBounds(scene);
   const scale = options.scale ?? 1;
@@ -219,5 +252,8 @@ export function sceneSvgDocument(
       ...drawScene(scene),
     ],
   );
-  return { markup: svgMarkup(document), bounds };
+  return {
+    markup: svgMarkup(options.hrefs === undefined ? document : withHrefs(document, options.hrefs)),
+    bounds,
+  };
 }

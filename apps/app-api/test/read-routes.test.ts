@@ -53,10 +53,22 @@ function reportedCalls(header: unknown): number {
   return match === null ? Number.NaN : Number(match[1]);
 }
 
+const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 1, 2]);
+const SVG = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>');
+
 describe('the read routes', () => {
   const model = loadArchimateFile(new Uint8Array(readFileSync(ARCHISURANCE))).model;
   const healthyData = memoryHealthyData(
-    modelToTriples(model, { baseIri: BASE_IRI, modelId: 'm1' }),
+    modelToTriples(model, {
+      baseIri: BASE_IRI,
+      modelId: 'm1',
+      images: new Map([
+        ['images/a.png', PNG],
+        ['images/b.svg', SVG],
+        // A file whose extension says SVG but whose bytes are a PNG.
+        ['images/c.svg', PNG],
+      ]),
+    }),
   );
   let app: AppInstance;
 
@@ -198,6 +210,31 @@ describe('the read routes', () => {
     expect(reportedCalls(keys.response.headers['server-timing'])).toBe(2);
   });
 
+  it('answers an image with its type from its bytes, in one call, to cache and never to run', async () => {
+    const png = await get('/api/models/m1/image?path=images%2Fa.png');
+    expect(png.response.statusCode).toBe(200);
+    expect(png.response.headers['content-type']).toBe('image/png');
+    expect(new Uint8Array(png.response.rawPayload)).toEqual(PNG);
+    expect(png.calls).toBe(1);
+    expect(reportedCalls(png.response.headers['server-timing'])).toBe(1);
+    expect(png.response.headers['cache-control']).toBe('private, max-age=31536000, immutable');
+    expect(png.response.headers['x-content-type-options']).toBe('nosniff');
+    expect(png.response.headers['content-security-policy']).toContain('sandbox');
+    const svg = await get('/api/models/m1/image?path=images%2Fb.svg');
+    expect(svg.response.headers['content-type']).toBe('image/svg+xml');
+    expect(svg.response.body).toBe('<svg xmlns="http://www.w3.org/2000/svg"/>');
+    const misnamed = await get('/api/models/m1/image?path=images%2Fc.svg');
+    expect(misnamed.response.headers['content-type']).toBe('image/png');
+  });
+
+  it('refuses an image request without a path', async () => {
+    for (const url of ['/api/models/m1/image', '/api/models/m1/image?path=']) {
+      const { response, calls } = await get(url);
+      expect(response.statusCode, url).toBe(400);
+      expect(calls, url).toBe(0);
+    }
+  });
+
   it('answers 404 with the reason for a missing model, folder, concept, or view', async () => {
     for (const [url, code] of [
       ['/api/models/nope', 'ModelNotFound'],
@@ -209,6 +246,8 @@ describe('the read routes', () => {
       ['/api/models/m1/concepts/nope/relations', 'ConceptNotFound'],
       ['/api/models/m1/concepts/nope/views', 'ConceptNotFound'],
       ['/api/models/m1/views/nope', 'ViewNotFound'],
+      ['/api/models/m1/image?path=images%2Fnope.png', 'ImageNotFound'],
+      ['/api/models/nope/image?path=images%2Fa.png', 'ModelNotFound'],
     ] as const) {
       const { response } = await get(url);
       expect(response.statusCode, url).toBe(404);

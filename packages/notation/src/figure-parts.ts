@@ -4,6 +4,7 @@
 //   AbstractTextControlContainerFigure        calculateTextControlBounds, text margins, and
 //                                             getFigurePositionFromTextPosition
 //   elements/DeliverableFigure                getFigurePath (the wave of a deliverable)
+//   IconicDelegate                            drawIcon: where an image goes, and the cover fill
 // and the arcs of SWT's `Path.addArc`, rebuilt from their documented behaviour.
 //
 // Archi draws with SWT on pixels; SVG draws on the edges between pixels. A line of width w that
@@ -63,7 +64,50 @@ export interface FigureInput {
   readonly borderType?: number;
   /** The type of a junction: `and` or `or`. */
   readonly junctionType?: string;
+  /** The image that the object shows, if it has one that could be loaded. */
+  readonly image?: FigureImage;
+  /** The class of the view that a view reference refers to, for its icon. */
+  readonly referencedClass?: string;
+  /** The border colour of an image object; without it, no border. */
+  readonly borderColour?: string;
 }
+
+/** An image that a figure shows (`IIconic`): its source, natural size, and position. */
+export interface FigureImage {
+  readonly href: string;
+  readonly width: number;
+  readonly height: number;
+  /** Archi's image position: 0 to 8 from the top left to the bottom right, 9 to fill. */
+  readonly position: number;
+}
+
+/** How far an image moves at each side of its area (`IconicDelegate.setOffsets`). */
+export interface ImageOffsets {
+  readonly top: number;
+  readonly right: number;
+  readonly bottom: number;
+  readonly left: number;
+}
+
+/** Where a figure draws its image, as each figure of Archi calls `drawIconImage`. */
+export interface ImagePlacement {
+  /** The area that positions the image. */
+  readonly area: Bounds;
+  /** The bounds that clip the image, and that an image in the fill position covers. */
+  readonly clip: Bounds;
+  readonly offsets?: ImageOffsets;
+  /**
+   * How many of the figure's shapes come before the image (1 by default). Archi draws the image
+   * between the fill and the outline of the figure, so the last of them is split: its fill below
+   * the image, its outline above it.
+   */
+  readonly after?: number;
+  /** Whether the last shape before the image is split (true by default). */
+  readonly split?: boolean;
+}
+
+export const IMAGE_POSITION_TOP_RIGHT = 2;
+export const IMAGE_POSITION_FILL = 9;
 
 /** How connections meet a figure: Archi's orthogonal anchor with its corner, or an ellipse. */
 export type FigureAnchor =
@@ -77,6 +121,8 @@ export interface Figure {
   readonly label?: LabelBox;
   /** `archi` when drawn as Archi draws it; `placeholder` when the notation lacks the figure yet. */
   readonly fidelity: 'archi' | 'placeholder';
+  /** Where an image goes; without it, in the whole bounds after the first shape. */
+  readonly image?: ImagePlacement;
 }
 
 export const LINE_STYLE_SOLID = 0;
@@ -154,6 +200,146 @@ export function outlineRect(bounds: Bounds, lineWidth: number, outline = true): 
     width: bounds.width - lineWidth,
     height: bounds.height - lineWidth,
   };
+}
+
+/**
+ * The rectangle of `applyLineWidthOffset` as Archi draws an image in it, in SVG terms: for a line
+ * width of 1, the bounds less a pixel at the right and the bottom; for a wider line, the outline
+ * rectangle, which Archi translates by half the line width.
+ */
+export function imageRect(bounds: Bounds, lineWidth: number, outline = true): Bounds {
+  if (!outline || bounds.width < 5 || bounds.height < 5) {
+    return bounds;
+  }
+  return lineWidth === 1
+    ? { ...bounds, width: bounds.width - 1, height: bounds.height - 1 }
+    : outlineRect(bounds, lineWidth);
+}
+
+/**
+ * The image of a figure as `IconicDelegate.drawIcon` draws it: at its natural size in one of nine
+ * positions of its area, moved by the offsets of that side, or covering the clip bounds in the
+ * fill position; always clipped to those bounds, and always opaque.
+ */
+export function imageShapes(image: FigureImage, placement: ImagePlacement): SvgElement[] {
+  const { area, clip } = placement;
+  const offsets = placement.offsets ?? { top: 0, right: 0, bottom: 0, left: 0 };
+  let { width, height } = image;
+  const left = area.x + offsets.left;
+  const centre = area.x + toInt((area.width - width) / 2);
+  const right = area.x + area.width - width + offsets.right;
+  const top = area.y + offsets.top;
+  const middle = area.y + toInt((area.height - height) / 2);
+  const bottom = area.y + area.height - height + offsets.bottom;
+  const positions: readonly (readonly [number, number])[] = [
+    [left, top],
+    [centre, top],
+    [right, top],
+    [left, middle],
+    [centre, middle],
+    [right, middle],
+    [left, bottom],
+    [centre, bottom],
+    [right, bottom],
+  ];
+  let [x, y] = positions[image.position] ?? [area.x, area.y];
+  if (image.position === IMAGE_POSITION_FILL) {
+    // The cover fill, in Java's float arithmetic.
+    const imageRatio = Math.fround(image.width / image.height);
+    const figureRatio = Math.fround(clip.width / clip.height);
+    width = toInt(imageRatio < figureRatio ? clip.width : Math.fround(clip.height * imageRatio));
+    height = toInt(imageRatio < figureRatio ? Math.fround(clip.width / imageRatio) : clip.height);
+    x = clip.x - toInt(width / 2) + toInt(clip.width / 2);
+    y = clip.y - toInt(height / 2) + toInt(clip.height / 2);
+  }
+  return [
+    svgElement(
+      'svg',
+      { x: clip.x, y: clip.y, width: clip.width, height: clip.height, overflow: 'hidden' },
+      [
+        svgElement('image', {
+          x: x - clip.x,
+          y: y - clip.y,
+          width: Math.max(0, width),
+          height: Math.max(0, height),
+          href: image.href,
+          preserveAspectRatio: 'none',
+        }),
+      ],
+    ),
+  ];
+}
+
+const STROKE_ATTRIBUTES: ReadonlySet<string> = new Set([
+  'stroke-width',
+  'stroke-opacity',
+  'stroke-dasharray',
+  'stroke-linecap',
+  'stroke-linejoin',
+]);
+
+/** The attributes of an element without the given ones. */
+const without = (
+  attributes: SvgElement['attributes'],
+  drop: (name: string) => boolean,
+): Record<string, string | number> =>
+  Object.fromEntries(Object.entries(attributes).filter(([name]) => !drop(name)));
+
+/** The fill of a shape without its outline, or nothing if it has no fill. */
+function fillPart(shape: SvgElement): SvgElement | undefined {
+  if (shape.tag === 'g') {
+    const children = (shape.children ?? []).flatMap((child) => fillPart(child) ?? []);
+    return children.length === 0 ? undefined : { ...shape, children };
+  }
+  if (shape.attributes.fill === 'none') {
+    return undefined;
+  }
+  const attributes = {
+    ...without(shape.attributes, (name) => STROKE_ATTRIBUTES.has(name)),
+    stroke: 'none',
+  };
+  return { ...shape, attributes };
+}
+
+/** The outline of a shape without its fill, or nothing if it has no outline. */
+function outlinePart(shape: SvgElement): SvgElement | undefined {
+  if (shape.tag === 'g') {
+    const children = (shape.children ?? []).flatMap((child) => outlinePart(child) ?? []);
+    return children.length === 0 ? undefined : { ...shape, children };
+  }
+  const { stroke } = shape.attributes;
+  if (stroke === undefined || stroke === 'none') {
+    return undefined;
+  }
+  const attributes = {
+    ...without(shape.attributes, (name) => name === 'fill-opacity'),
+    fill: 'none',
+  };
+  return { ...shape, attributes };
+}
+
+/** The shapes of a figure with its image put where its placement says. */
+export function withImage(
+  shapes: readonly SvgElement[],
+  image: readonly SvgElement[],
+  placement: ImagePlacement,
+): SvgElement[] {
+  const after = Math.min(placement.after ?? 1, shapes.length);
+  const before = shapes.slice(0, after);
+  const rest = shapes.slice(after);
+  const last = before.at(-1);
+  if (placement.split === false || last === undefined) {
+    return [...before, ...image, ...rest];
+  }
+  const fill = fillPart(last);
+  const outline = outlinePart(last);
+  return [
+    ...before.slice(0, -1),
+    ...(fill === undefined ? [] : [fill]),
+    ...image,
+    ...(outline === undefined ? [] : [outline]),
+    ...rest,
+  ];
 }
 
 /** Draw2d's `Rectangle.shrink`: in by `amount` on every side. */

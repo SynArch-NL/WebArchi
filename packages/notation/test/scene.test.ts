@@ -104,7 +104,7 @@ describe('the scene of a view', () => {
         id: 'v',
         children: [
           element('x', 'goal', at(0, 0, 120, 55), { type: 1 }),
-          { eClass: 'DiagramModelReference', id: 'r', bounds: at(200, 0, 120, 55) },
+          { eClass: 'SketchModelSticky', id: 's', bounds: at(200, 0, 120, 55) },
         ],
       }).placeholders,
     ).toBe(1);

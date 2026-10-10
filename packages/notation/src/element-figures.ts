@@ -11,8 +11,9 @@
 //   ConstraintFigure (ParallelogramFigureDelegate), MeaningFigure, ValueFigure, ResourceFigure,
 //   CapabilityFigure, ValueStreamFigure, CourseOfActionFigure, WorkPackageFigure, PlateauFigure,
 //   GapFigure, and LocationFigure. The grouping's own figure needs the text's width and is in
-//   figures.ts. Draw2d's precise points, which round down to whole pixels, are rebuilt
-//   (`floorPoint`).
+//   figures.ts. Each figure puts an image where its `drawIconImage` call puts it: most in their
+//   whole bounds, some in an area or with offsets of their own. Draw2d's precise points, which
+//   round down to whole pixels, are rebuilt (`floorPoint`).
 //
 // These figures draw their outline solid and always, whatever the line style: only the boxes of
 // figure type 0, the motivation octagon, groups, groupings, and notes follow it. Java's integer
@@ -20,6 +21,7 @@
 
 import { darkerColour } from './colours.ts';
 import {
+  IMAGE_POSITION_TOP_RIGHT,
   LINE_STYLE_SOLID,
   NO_CORNER,
   TEXT_MARGIN,
@@ -27,6 +29,7 @@ import {
   ellipseShape,
   figurePosition,
   fillOnly,
+  imageRect,
   labelBox,
   onPixels,
   outlineRect,
@@ -40,6 +43,8 @@ import {
   type Figure,
   type FigureInput,
   type FigureStyle,
+  type ImageOffsets,
+  type ImagePlacement,
 } from './figure-parts.ts';
 import { toInt, type Bounds } from './geometry.ts';
 import type { SvgElement } from './svg.ts';
@@ -58,14 +63,32 @@ const solid = (style: FigureStyle): FigureStyle => ({ ...style, lineStyle: LINE_
 const ORTHOGONAL = { kind: 'orthogonal', corner: NO_CORNER } as const;
 
 /** A figure with the anchor that most own figures have, and the label in its whole bounds. */
-function figure(input: FigureInput, shapes: SvgElement[], label?: LabelBox): Figure {
+function figure(
+  input: FigureInput,
+  shapes: SvgElement[],
+  label?: LabelBox,
+  image?: ImagePlacement,
+): Figure {
   return {
     shapes,
     anchor: ORTHOGONAL,
     label: label ?? labelBox(input.bounds, input.style),
     fidelity: 'archi',
+    ...(image === undefined ? {} : { image }),
   };
 }
+
+/** The rectangle of `applyLineWidthOffset` that an own figure positions its image in. */
+const lineRect = (input: FigureInput) => imageRect(input.bounds, input.style.lineWidth);
+
+/** An image in the whole bounds, moved by offsets at its sides. */
+const offsetImage = (input: FigureInput, offsets: Partial<ImageOffsets>): ImagePlacement => ({
+  area: input.bounds,
+  clip: input.bounds,
+  offsets: { top: 0, right: 0, bottom: 0, left: 0, ...offsets },
+});
+
+const imagePosition = (input: FigureInput) => input.image?.position ?? IMAGE_POSITION_TOP_RIGHT;
 
 /** The bounds less half the line width on every side, rounded up (`shrink(ceil(lineWidth / 2))`). */
 const inside = (input: FigureInput) => shrink(input.bounds, Math.ceil(input.style.lineWidth / 2));
@@ -91,6 +114,13 @@ function processFigure(input: FigureInput): Figure {
     style.textPosition === TEXT_POSITION_TOP
       ? { ...bounds, y: bounds.y + toInt(bounds.height / 5) }
       : bounds;
+  const rect = lineRect(input);
+  const band = toInt(rect.height / 5) + 1;
+  const image = offsetImage(input, {
+    top: band,
+    right: -toInt(Math.fround(rect.width * Math.fround(0.2))),
+    bottom: -band,
+  });
   return figure(
     input,
     [
@@ -123,6 +153,7 @@ function processFigure(input: FigureInput): Figure {
       ),
     ],
     labelBox(text, style),
+    image,
   );
 }
 
@@ -134,11 +165,21 @@ function serviceFigure(input: FigureInput): Figure {
     width: Math.min(bounds.height, toInt((bounds.width * 8) / 10)),
     height: bounds.height,
   };
+  const rect = lineRect(input);
   return {
     shapes: [rectShape(outlineRect(bounds, style.lineWidth), paint(style, style.fillColour), arc)],
     anchor: { kind: 'orthogonal', corner: arc },
     label: labelBox(bounds, style),
     fidelity: 'archi',
+    image: {
+      area: {
+        x: rect.x + toInt(arc.width / 6),
+        y: rect.y + toInt(arc.height / 6),
+        width: rect.width - toInt(arc.width / 3),
+        height: rect.height - toInt(arc.height / 3),
+      },
+      clip: bounds,
+    },
   };
 }
 
@@ -215,7 +256,23 @@ function nodeFigure(input: FigureInput): Figure {
       ),
     ],
     labelBox(text, style),
+    nodeImage(input),
   );
+}
+
+/** The image of a node: on the front of the box, after both fills (`BoxFigureDelegate`). */
+function nodeImage(input: FigureInput): ImagePlacement {
+  const rect = lineRect(input);
+  return {
+    area: {
+      x: rect.x,
+      y: rect.y + BOX_EDGE,
+      width: rect.width - BOX_EDGE,
+      height: rect.height - BOX_EDGE,
+    },
+    clip: input.bounds,
+    after: 2,
+  };
 }
 
 /** Device: a screen on a stand (`DeviceFigure`). */
@@ -241,10 +298,24 @@ function deviceFigure(input: FigureInput): Figure {
     y + height,
     'Z',
   ];
-  return figure(input, [
-    rectShape(top, paint(style, style.fillColour), { width: 30, height: 30 }),
-    pathShape(stand, paint(style, darkerColour(style.fillColour))),
-  ]);
+  const rect = lineRect(input);
+  return figure(
+    input,
+    [
+      rectShape(top, paint(style, style.fillColour), { width: 30, height: 30 }),
+      pathShape(stand, paint(style, darkerColour(style.fillColour))),
+    ],
+    undefined,
+    {
+      area: {
+        x: rect.x + 3,
+        y: rect.y + 3,
+        width: rect.width - 6,
+        height: rect.height - toInt(rect.height / 5) - 6,
+      },
+      clip: bounds,
+    },
+  );
 }
 
 /** Application component: a box with two tabs (`ApplicationComponentFigure`). */
@@ -291,6 +362,7 @@ function componentFigure(input: FigureInput): Figure {
       rectShape({ x, y: y + 30, width: indent * 2, height: 13 }, paint(style, darker)),
     ],
     labelBox({ ...bounds, x: bounds.x + 18, width: bounds.width - 18 }, style),
+    offsetImage(input, { left: indent * 2 }),
   );
 }
 
@@ -447,32 +519,50 @@ function functionFigure(input: FigureInput): Figure {
   const y1 = y + toInt(height / 5);
   const y2 = y + height - toInt(height / 5);
   const middle = x + toInt(width / 2);
-  return figure(input, [
-    pathShape(
-      [
-        'M',
-        x,
-        y + height,
-        'L',
-        x,
-        y1,
-        'L',
-        middle,
-        y,
-        'L',
-        x + width,
-        y1,
-        'L',
-        x + width,
-        y + height,
-        'L',
-        middle,
-        y2,
-        'Z',
-      ],
-      paint(style, style.fillColour),
-    ),
-  ]);
+  const rect = lineRect(input);
+  const band = toInt(rect.height / 5);
+  const position = imagePosition(input);
+  const image = offsetImage(
+    input,
+    position === 0 || position === 2
+      ? { top: band }
+      : position === 7
+        ? { bottom: -band }
+        : position === 6 || position === 8
+          ? { bottom: -toInt(band / 3) }
+          : {},
+  );
+  return figure(
+    input,
+    [
+      pathShape(
+        [
+          'M',
+          x,
+          y + height,
+          'L',
+          x,
+          y1,
+          'L',
+          middle,
+          y,
+          'L',
+          x + width,
+          y1,
+          'L',
+          x + width,
+          y + height,
+          'L',
+          middle,
+          y2,
+          'Z',
+        ],
+        paint(style, style.fillColour),
+      ),
+    ],
+    undefined,
+    image,
+  );
 }
 
 /** Interaction: two halves of a circle apart (`InteractionFigure`), no top margin. */
@@ -530,6 +620,7 @@ function objectFigure(input: FigureInput): Figure {
       ),
     ],
     belowBand(input, OBJECT_BAND - TEXT_MARGIN),
+    { area: lineRect(input), clip: lineRect(input) },
   );
 }
 
@@ -592,6 +683,7 @@ function productFigure(input: FigureInput): Figure {
       ),
     ],
     belowBand(input, OBJECT_BAND - TEXT_MARGIN - 1),
+    { area: lineRect(input), clip: lineRect(input) },
   );
 }
 
@@ -1293,32 +1385,52 @@ function valueStreamFigure(input: FigureInput): Figure {
   const centreY = y + toInt(height / 2);
   const point = x + width - indent;
   const lineOffset = style.lineWidth / 2;
-  return figure(input, [
-    pathShape(
-      [
-        'M',
-        x + lineOffset,
-        y,
-        'L',
-        x + indent,
-        centreY,
-        'L',
-        x + lineOffset,
-        y + height,
-        'L',
-        point,
-        y + height,
-        'L',
-        x + width,
-        centreY,
-        'L',
-        point,
-        y,
-        'Z',
-      ],
-      paint(style, style.fillColour),
-    ),
-  ]);
+  const rect = lineRect(input);
+  const inset = Math.min(toInt(rect.height / 2), toInt(rect.width / 2));
+  const position = imagePosition(input);
+  const image = offsetImage(
+    input,
+    position === 0 || position === 6
+      ? { left: 10 }
+      : position === 2 || position === 8
+        ? { right: -inset }
+        : position === 3
+          ? { left: inset }
+          : position === 5
+            ? { right: -10 }
+            : {},
+  );
+  return figure(
+    input,
+    [
+      pathShape(
+        [
+          'M',
+          x + lineOffset,
+          y,
+          'L',
+          x + indent,
+          centreY,
+          'L',
+          x + lineOffset,
+          y + height,
+          'L',
+          point,
+          y + height,
+          'L',
+          x + width,
+          centreY,
+          'L',
+          point,
+          y,
+          'Z',
+        ],
+        paint(style, style.fillColour),
+      ),
+    ],
+    undefined,
+    image,
+  );
 }
 
 /** Course of action: a target hit by an arrow from the lower left (`CourseOfActionFigure`). */
@@ -1832,9 +1944,28 @@ function meaningFigure(input: FigureInput): Figure {
 /** Value: an ellipse (`ValueFigure`). */
 function valueFigure(input: FigureInput): Figure {
   const style = solid(input.style);
-  return figure(input, [
-    ellipseShape(outlineRect(input.bounds, style.lineWidth), paint(style, style.fillColour)),
-  ]);
+  const rect = lineRect(input);
+  const top = toInt(rect.height / 6);
+  const left = toInt(rect.width / 6);
+  const position = imagePosition(input);
+  const image = offsetImage(
+    input,
+    position === 0
+      ? { top, left }
+      : position === 2
+        ? { top, right: -left }
+        : position === 6
+          ? { bottom: -top, left }
+          : position === 8
+            ? { bottom: -top, right: -left }
+            : {},
+  );
+  return figure(
+    input,
+    [ellipseShape(outlineRect(input.bounds, style.lineWidth), paint(style, style.fillColour))],
+    undefined,
+    image,
+  );
 }
 
 /** Work package: a loop of an arrow, in the line colour (`WorkPackageFigure`). */

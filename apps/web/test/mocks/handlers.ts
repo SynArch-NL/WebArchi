@@ -83,6 +83,13 @@ export const handlers = [
         : HttpResponse.json(view);
     }),
   ),
+  // Archisurance holds no images.
+  http.get<ModelParams>(
+    '*/api/models/:modelId/image',
+    ofModel((_params, url) =>
+      notFound('ImageNotFound', `No image ${url.searchParams.get('path') ?? ''}`),
+    ),
+  ),
   http.get<ModelParams & { objectId: string }>(
     '*/api/models/:modelId/tree-path/:objectId',
     ofModel(({ objectId }) => {

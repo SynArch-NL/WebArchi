@@ -74,19 +74,23 @@ describe('the style of a diagram object', () => {
     expect(fallback.lineColour).toBe('#5c5c5c');
   });
 
-  it('hides the icon behind an image, unless it should always show', () => {
+  it('hides the icon behind an image it shows, unless it should always show', () => {
+    expect(resolveStyle({ eClass: 'DiagramModelArchimateObject' }, 'Node', true).iconVisible).toBe(
+      false,
+    );
+    // An image path alone hides nothing: the image may come from elsewhere, or not load.
     expect(
       resolveStyle({ eClass: 'DiagramModelArchimateObject', imagePath: 'images/a.png' }, 'Node')
         .iconVisible,
-    ).toBe(false);
+    ).toBe(true);
     expect(
       resolveStyle(
         {
           eClass: 'DiagramModelArchimateObject',
-          imagePath: 'images/a.png',
           features: [{ name: 'iconVisible', value: '1' }],
         },
         'Node',
+        true,
       ).iconVisible,
     ).toBe(true);
     expect(
@@ -568,11 +572,11 @@ describe('groups, notes, and junctions', () => {
 
   it('draws other diagram objects as placeholders', () => {
     const figure = draw({
-      objectClass: 'DiagramModelReference',
+      objectClass: 'SketchModelSticky',
       figureType: 0,
       bounds: bounds(0, 0, 120, 55),
-      style: resolveStyle({ eClass: 'DiagramModelReference' }),
-      text: 'Another view',
+      style: resolveStyle({ eClass: 'SketchModelSticky' }),
+      text: 'A sticky',
     });
     expect(figure.fidelity).toBe('placeholder');
   });

@@ -57,7 +57,10 @@ const list = (object: unknown, name: string): unknown[] => {
 };
 
 function readerOver(
-  models: readonly [string, ArchimateModel][],
+  models: readonly (
+    | readonly [string, ArchimateModel]
+    | readonly [string, ArchimateModel, ReadonlyMap<string, Uint8Array>]
+  )[],
   options: {
     readonly latencyMs?: number;
     /** Which stored triples HealthyData keeps, to store a broken model. */
@@ -65,7 +68,13 @@ function readerOver(
   } = {},
 ) {
   const triples: RdfTriple[] = models
-    .flatMap(([modelId, model]) => modelToTriples(model, { baseIri: BASE_IRI, modelId }))
+    .flatMap(([modelId, model, images]) =>
+      modelToTriples(model, {
+        baseIri: BASE_IRI,
+        modelId,
+        ...(images === undefined ? {} : { images }),
+      }),
+    )
     .filter(options.keep ?? (() => true));
   const healthyData = memoryHealthyData(
     triples,
@@ -814,8 +823,9 @@ describe('folders with properties of their own', () => {
 });
 
 describe('the concepts of a view, with what their figures depend on', () => {
-  const kitchenSink = loadArchimateFile(new Uint8Array(readFileSync(KITCHEN_SINK))).model;
-  const { reader, triples } = readerOver([['k1', kitchenSink]]);
+  const file = loadArchimateFile(new Uint8Array(readFileSync(KITCHEN_SINK)));
+  const kitchenSink = file.model;
+  const { reader, triples } = readerOver([['k1', kitchenSink, file.images]]);
   const index = indexOf(triplesToModel(triples, modelIri(BASE_IRI, 'k1')).model);
   const views = [...index.byId.values()].filter((object) => kindOf(object.eClass) === 'view');
 
@@ -834,6 +844,9 @@ describe('the concepts of a view, with what their figures depend on', () => {
           ...(concept.specialization === undefined
             ? {}
             : { specialization: concept.specialization }),
+          ...(concept.specializationImage === undefined
+            ? {}
+            : { specializationImage: concept.specializationImage }),
           ...(details.accessType === undefined ? {} : { accessType: details.accessType }),
           ...(details.directed === undefined ? {} : { directed: details.directed }),
           ...(details.junctionType === undefined ? {} : { junctionType: details.junctionType }),
@@ -859,6 +872,77 @@ describe('the concepts of a view, with what their figures depend on', () => {
       ]),
     );
   });
+
+  it('gives the image of the primary specialization, when it has one', async () => {
+    const images = new Map(
+      list(kitchenSink, 'profiles').map((profile) => [
+        str(profile, 'id'),
+        str(profile, 'imagePath'),
+      ]),
+    );
+    const seen = new Set<string>();
+    for (const view of views) {
+      const { concepts } = await reader.view('k1', str(view, 'id'));
+      for (const concept of concepts) {
+        const [primary] = list(index.byId.get(concept.id), 'profiles');
+        const image = typeof primary === 'string' ? images.get(primary) : undefined;
+        expect(concept.specializationImage, concept.id).toBe(image === '' ? undefined : image);
+        if (concept.specializationImage !== undefined) {
+          seen.add(concept.specializationImage);
+        }
+      }
+    }
+    // The Customer and Microservice specializations have images; Server has none.
+    expect([...seen].sort()).toEqual([
+      'images/_Y3Z1d3Nya3lrfn1_e3pzgQ.png',
+      'images/_bWpldXN4a3l-cm1weXZxgQ.png',
+    ]);
+  });
+
+  it('reads every image of the model, byte for byte as the file holds it', async () => {
+    expect(file.images.size).toBe(4);
+    for (const [path, bytes] of file.images) {
+      const image = await reader.image('k1', path);
+      expect(image.path).toBe(path);
+      expect(Buffer.from(image.bytes).equals(Buffer.from(bytes)), path).toBe(true);
+    }
+  });
+});
+
+describe('the images of a model', () => {
+  const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>');
+  const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 1, 2]);
+  const { reader } = readerOver([
+    [
+      'm1',
+      archisurance(),
+      new Map([
+        ['images/a.svg', svg],
+        ['images/b.png', png],
+      ]),
+    ],
+    ['m2', archisurance()],
+  ]);
+
+  it('reads an image stored as SVG source and one stored as bytes', async () => {
+    expect((await reader.image('m1', 'images/a.svg')).bytes).toEqual(svg);
+    expect((await reader.image('m1', 'images/b.png')).bytes).toEqual(png);
+  });
+
+  it('keeps each image to its own model', async () => {
+    await expect(reader.image('m2', 'images/b.png')).rejects.toMatchObject({
+      code: 'ImageNotFound',
+    });
+  });
+
+  it('answers ImageNotFound for an unknown path, and ModelNotFound for an unknown model', async () => {
+    await expect(reader.image('m1', 'images/none.png')).rejects.toMatchObject({
+      code: 'ImageNotFound',
+    });
+    await expect(reader.image('nope', 'images/b.png')).rejects.toMatchObject({
+      code: 'ModelNotFound',
+    });
+  });
 });
 
 describe('the reasons why a read fails', () => {
@@ -873,6 +957,7 @@ describe('the reasons why a read fails', () => {
       () => reader.relations('nope', 'x'),
       () => reader.conceptViews('nope', 'x'),
       () => reader.view('nope', 'x'),
+      () => reader.image('nope', 'images/x.png'),
       () => reader.search('nope', { text: 'x' }),
       () => reader.tree('not a model id'),
     ]) {

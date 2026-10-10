@@ -2,7 +2,7 @@
 
 The single source for the current state of work. Updated at the start and end of every workset (see `AGENTS.md`). To resume after an interruption: read this file, check `git status`, and continue with the next step.
 
-Last updated: 2026-10-10
+Last updated: 2026-10-11
 
 ## Current
 
@@ -28,7 +28,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The figures,
 | 7 | Formatting: gradients, fonts, transparency of fill and line, line width, text position and alignment, icon colour and visibility, derived line colours, and the dimming of what the viewpoint does not allow | done | `commit-summary-iteration08-formatting.md` |
 | 8 | Connections: Archi's curves and line jumps (`RoundedPolylineConnection`), connection labels, the line style and arrows of plain connections, junction arrows, and the checks of association directions and access types | done | `commit-summary-iteration08-connections.md` |
 | 9 | Manhattan routing, rebuilt from draw2d's behaviour, for views with `connectionRouterType` Manhattan | done | `commit-summary-iteration08-manhattan.md` |
-| 10 | Images, view references, and legends: an app-api route for the images of a model, image objects, images in elements and from specializations, the figure of a view reference, and Archi's legend | open | |
+| 10 | Images, view references, and legends: an app-api route for the images of a model, image objects, images in elements and from specializations, the figure of a view reference, and Archi's legend (deferred, see "Waiting for the user") | done | `commit-summary-iteration08-images.md` |
 | 11 | Label expressions: Archi's text renderers ported to `core` with their tests; the app-api renders them in the view read model and in the model tree (the expressions of folders) | open | |
 | 12 | The properties of diagram components selected in a view: groups, notes, view references, and images, read-only | open | |
 | 13 | A view with 500 objects opens within its budget: the measurement in the workbench, and the budget in the development agreements | open | |
@@ -41,10 +41,11 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The figures,
 - **Decision G:** the UI language. [ADR-0013](adr/0013-ui-language.md) proposes English with the i18n structure, as built in iteration 7. Accept it, or choose Dutch or both.
 - **The reference exports are no longer needed.** Workset 3 makes Archi's images of every view with Archi's command line, as the development plan foresees (iteration 8, "Reference images"). SVG exports made by hand are still welcome as an extra check of the geometry, in `packages/notation/test/fixtures/archi-exports/`.
 - **The pixel tolerance** of the acceptance is proposed in workset 3 and agreed at the close of the iteration.
+- **Legends** (workset 10) are deferred: Archi 5.10 draws a note with a `legend` feature as a legend, but Archi 5.5, which made the reference images, draws it as a note, as WebArchi does now. A legend needs filled variants of all icons and drawings of the relationships, without a reference image to check them. Proposed at the close: schedule it in a later iteration, with an image from Archi 5.10.
 
 ## Next step
 
-Workset 10: images, view references, and legends. First the contract: an app-api route for the images of a model (OneDB stores them per ADR-0007), with its HealthyData calls in ADR-0011, its fixtures, and a smoke step. Then the figures: `DiagramImageFigure`, the images of elements and specializations (`IconicDelegate`, `imagePosition`, `imageSource`), `DiagramModelReferenceFigure`, and `LegendFigure` with `LegendGraphics`.
+Workset 11: label expressions. Port Archi's text renderers (`com.archimatetool.editor/…/ui/textrender/`) to `core` with their tests (`TextRendererTests` and the renderer tests). The app-api renders the label of every object and connection in the view read model, and the label expressions of folders in the model tree; that changes the contract, so the web fixtures are recorded again. The figures then draw the rendered labels.
 
 ## Decisions taken
 

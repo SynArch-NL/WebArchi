@@ -235,9 +235,17 @@ function viewShape(view) {
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+/** The image of the primary specialization of a concept, as its file has it. */
+function specializationImageOf(concept, model) {
+  const [primary] = list(concept, 'profiles');
+  const profile = list(model, 'profiles').find((candidate) => candidate.id === primary);
+  const image = str(profile, 'imagePath');
+  return image === '' ? undefined : image;
+}
+
 /**
- * Registers the steps of the read smoke. `models` holds, per model, its ID in the app-api and the
- * in-memory model of the file it came from.
+ * Registers the steps of the read smoke. `models` holds, per model, its ID in the app-api, the
+ * in-memory model of the file it came from, and the images of that file.
  */
 export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readBudgetMs, models }) {
   async function read(path) {
@@ -259,7 +267,7 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
     return `${before.count} triples, highest ID ${before.highest}`;
   });
 
-  for (const { label, id, model } of models) {
+  for (const { label, id, model, images } of models) {
     const index = indexOf(model);
     const concepts = [...index.byId.values()].filter((object) =>
       ['element', 'relationship'].includes(kindOf(object.eClass)),
@@ -433,6 +441,10 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
           `view ${view.name} lacks concepts it shows`,
         );
         for (const item of json.concepts) {
+          assert(
+            item.specializationImage === specializationImageOf(index.byId.get(item.id), model),
+            `view ${view.name} gives ${item.id} another specialization image than its file`,
+          );
           const { accessType, directed, junctionType } = item;
           const actual = Object.fromEntries(
             Object.entries({ accessType, directed, junctionType }).filter(
@@ -451,6 +463,31 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
         maxCalls = Math.max(maxCalls, calls);
       });
       return `${views.length} views, at most ${maxCalls} calls, slowest ${Math.round(slowest)} ms`;
+    });
+
+    await step(`the images of ${label} read as in its file`, async () => {
+      let maxCalls = 0;
+      for (const [path, bytes] of images) {
+        const url = `${appApiUrl}/api/models/${id}/image?path=${encodeURIComponent(path)}`;
+        const response = await fetch(url, { signal: AbortSignal.timeout(readBudgetMs) });
+        assert(response.ok, `image ${path} answered HTTP ${response.status}`);
+        const type = response.headers.get('content-type') ?? '';
+        assert(type.startsWith('image/'), `image ${path} is served as ${type}`);
+        const body = new Uint8Array(await response.arrayBuffer());
+        assert(Buffer.compare(body, bytes) === 0, `image ${path} differs from its file`);
+        const calls = reportedCalls(response);
+        assert(calls <= 1, `image ${path} took ${calls} calls`);
+        maxCalls = Math.max(maxCalls, calls);
+      }
+      const missing = await fetch(`${appApiUrl}/api/models/${id}/image?path=images%2Fnone.png`, {
+        signal: AbortSignal.timeout(readBudgetMs),
+      });
+      assert(missing.status === 404, `a missing image answered HTTP ${missing.status}`);
+      assert(
+        (await missing.json()).code === 'ImageNotFound',
+        'a missing image is not ImageNotFound',
+      );
+      return `${images.size} images, at most ${maxCalls} call each`;
     });
 
     await step(`the search of ${label} finds names as Archi does`, async () => {

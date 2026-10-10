@@ -7,12 +7,18 @@
 //   elements/AbstractMotivationFigure         figure type 0 of motivation elements (an octagon)
 //   elements/GroupingFigure                   figure type 0 of a grouping, and its text box
 //   diagram/GroupFigure, diagram/NoteFigure
+//   diagram/DiagramModelReferenceFigure       a view reference, with the icon of the view's class
+//                                             (diagram/ArchimateDiagramModelIconDelegate, the
+//                                             SketchModelIconDelegate of …/diagram/sketch/figures/,
+//                                             and the CanvasModelIconDelegate of
+//                                             com.archimatetool.canvas)
+//   diagram/DiagramImageFigure                an image object
+//   AbstractDiagramModelObjectFigure          isIconVisible: the icon hides behind an image
 // and the default sizes of com.archimatetool.editor/…/ui/factory/**/*UIProvider (getDefaultSize).
+// Each figure puts an image where its `drawIconImage` call puts it (`ImagePlacement`).
 // The own figures of elements (figure type 1) are in `element-figures.ts`, and the parts that all
 // figures share in `figure-parts.ts`.
-// Not yet here (iteration 8): the own figures of the element types that lack one (they are drawn
-// as a rectangle and marked `placeholder`), gradients, images, and the figures of sketch and
-// canvas views.
+// Not yet here (iteration 8): the figures of sketch and canvas views, and legends.
 
 import {
   darkerColour,
@@ -26,7 +32,10 @@ import {
   LINE_STYLE_NONE,
   LINE_STYLE_SOLID,
   NO_CORNER,
+  dash,
   gradientOf,
+  imageRect,
+  imageShapes,
   ROUNDED_ARC,
   labelBox,
   opacity,
@@ -35,9 +44,11 @@ import {
   pathShape,
   rectShape,
   textBoxWithIcon,
+  withImage,
   type Figure,
   type FigureInput,
   type FigureStyle,
+  type ImagePlacement,
 } from './figure-parts.ts';
 import { toInt, type Bounds } from './geometry.ts';
 import { iconOf } from './icons.ts';
@@ -52,7 +63,15 @@ import {
   type TextMeasure,
 } from './text.ts';
 
-export type { Figure, FigureAnchor, FigureInput, FigureStyle } from './figure-parts.ts';
+export type {
+  Figure,
+  FigureAnchor,
+  FigureImage,
+  FigureInput,
+  FigureStyle,
+  ImageOffsets,
+  ImagePlacement,
+} from './figure-parts.ts';
 
 /** The parts of a diagram object that its style comes from (a subset of the core model). */
 export interface StyledObject {
@@ -87,9 +106,14 @@ const isSet = (value: string | undefined): value is string =>
 /**
  * The style of a diagram object, with Archi's defaults: the fill colour of its element class
  * (`elementClass`) or of its own class, and a line colour derived from the fill colour unless the
- * object says otherwise (`deriveElementLineColor`).
+ * object says otherwise (`deriveElementLineColor`). By default its icon shows unless it has an
+ * image (`hasImage`): one that it shows, from itself or its specialization.
  */
-export function resolveStyle(object: StyledObject, elementClass?: string): FigureStyle {
+export function resolveStyle(
+  object: StyledObject,
+  elementClass?: string,
+  hasImage = false,
+): FigureStyle {
   const colourClass = elementClass ?? object.eClass;
   const fillColour = isSet(object.fillColor) ? object.fillColor : defaultFillColour(colourClass);
   const deriveLineColour = feature(object, 'deriveElementLineColor') !== 'false';
@@ -117,7 +141,7 @@ export function resolveStyle(object: StyledObject, elementClass?: string): Figur
     iconColour: isSet(iconColour) ? iconColour : '#000000',
     iconVisible:
       iconVisibility === ICON_VISIBLE_ALWAYS ||
-      (iconVisibility !== ICON_VISIBLE_NEVER && !isSet(object.imagePath)),
+      (iconVisibility !== ICON_VISIBLE_NEVER && !hasImage),
     font: isSet(object.font) ? parseFont(object.font) : DEFAULT_FONT,
     fontColour: isSet(object.fontColor) ? object.fontColor : '#000000',
     textAlignment: object.textAlignment ?? TEXT_ALIGNMENT_CENTER,
@@ -297,7 +321,24 @@ function boxFigure(input: FigureInput, elementClass: string): Figure {
   const outline = style.lineStyle !== LINE_STYLE_NONE;
   const icon = iconOf(elementClass);
   const rect = outlineRect(bounds, style.lineWidth, outline);
+  const lineRect = imageRect(bounds, style.lineWidth, outline);
+  // RectangleFigureDelegate in the rectangle of its outline; RoundedRectangleFigureDelegate and the
+  // grouping in their bounds; the motivation octagon in its rectangle, 5 inside.
+  const image: ImagePlacement = motivation
+    ? {
+        area: {
+          x: lineRect.x + MOTIVATION_INSET / 2,
+          y: lineRect.y + MOTIVATION_INSET / 2,
+          width: lineRect.width - MOTIVATION_INSET,
+          height: lineRect.height - MOTIVATION_INSET,
+        },
+        clip: bounds,
+      }
+    : rounded || elementClass === 'Grouping'
+      ? { area: bounds, clip: bounds }
+      : { area: lineRect, clip: lineRect };
   return {
+    image,
     shapes: [
       motivation
         ? octagonShape(rect, paint(style, style.fillColour))
@@ -332,6 +373,7 @@ function groupFigure(input: FigureInput, measure: TextMeasure): Figure {
       anchor: { kind: 'orthogonal', corner: NO_CORNER },
       label,
       fidelity: 'archi',
+      image: { area: bounds, clip: bounds },
     };
   }
   let tabWidth = toInt(rect.width / 2);
@@ -376,6 +418,17 @@ function groupFigure(input: FigureInput, measure: TextMeasure): Figure {
     anchor: { kind: 'orthogonal', corner: NO_CORNER },
     label,
     fidelity: 'archi',
+    image: tabImage(bounds, tabHeight),
+  };
+}
+
+/** The image of a figure with a tab: in its bounds, below the tab, after both fills. */
+function tabImage(bounds: Bounds, tabHeight: number): ImagePlacement {
+  return {
+    area: bounds,
+    clip: bounds,
+    offsets: { top: tabHeight, right: 0, bottom: 0, left: 0 },
+    after: 2,
   };
 }
 
@@ -427,6 +480,7 @@ function groupingFigure(input: FigureInput, measure: TextMeasure): Figure {
     anchor: { kind: 'orthogonal', corner: NO_CORNER },
     label: groupingTextBox(input, 0),
     fidelity: 'archi',
+    image: tabImage(bounds, tabHeight),
   };
 }
 
@@ -461,12 +515,132 @@ function noteFigure(input: FigureInput): Figure {
           paint(style, style.fillColour, outline),
         )
       : rectShape(rect, paint(style, style.fillColour, outline));
+  const area = border === 0 ? bounds : imageRect(bounds, style.lineWidth, outline);
   return {
     shapes: [shape],
     anchor: { kind: 'orthogonal', corner: NO_CORNER },
     label: labelBox(bounds, style, 5, 5),
     fidelity: 'archi',
+    image: { area, clip: area },
   };
+}
+
+const DARK_GREY = '#404040';
+
+/** A filled rectangle of SWT's `fillRectangle`: on whole pixels. */
+const filledRect = (x: number, y: number, width: number, height: number, fill: string) =>
+  svgElement('rect', { x, y, width, height, fill, stroke: 'none' });
+
+/**
+ * The icon of a view of the given class, at `origin`, in its own colours: the ArchiMate view's,
+ * the sketch's, or the canvas's (the `IIconDelegate` of each).
+ */
+function viewIcon(viewClass: string | undefined, origin: { x: number; y: number }): SvgElement[] {
+  const { x, y } = origin;
+  // Lines of SWT on pixels: half a pixel into them.
+  const lines = (stroke: string, children: SvgElement[]) =>
+    svgElement(
+      'g',
+      { transform: `translate(${x + 0.5} ${y + 0.5})`, fill: 'none', stroke, 'stroke-width': 1 },
+      children,
+    );
+  const rect = (rx: number, ry: number, width: number, height: number) =>
+    svgElement('rect', { x: rx, y: ry, width, height });
+  const line = (parts: (string | number)[]) => pathShape(parts, {});
+  if (viewClass === 'SketchModel') {
+    return [
+      filledRect(x, y, 8, 5, '#fff7ad'),
+      filledRect(x + 4, y + 8, 8, 5, '#ffd67b'),
+      lines(DARK_GREY, [
+        rect(0, 0, 8, 5),
+        rect(4, 8, 8, 5),
+        line(['M', 2, 5, 'L', 2, 11, 'L', 4, 11]),
+      ]),
+    ];
+  }
+  if (viewClass === 'CanvasModel') {
+    return [
+      filledRect(x, y, 14, 12, '#ffffff'),
+      filledRect(x, y, 4, 8, '#c8e6f7'),
+      filledRect(x, y + 8, 14, 4, '#c8e6f7'),
+      lines(DARK_GREY, [
+        rect(0, 0, 14, 12),
+        line(['M', 0, 8, 'L', 14, 8, 'M', 4, 0, 'L', 4, 8, 'M', 10, 0, 'L', 10, 8]),
+      ]),
+    ];
+  }
+  return [
+    filledRect(x, y, 5, 5, '#dcf0fa'),
+    filledRect(x, y + 9, 5, 5, '#dcf0fa'),
+    lines('#1469ab', [
+      rect(0, 0, 5, 5),
+      rect(0, 9, 5, 5),
+      rect(8, 6, 2, 2),
+      line(['M', 7, 3, 'L', 13, 3, 'M', 7, 12, 'L', 13, 12, 'M', 11, 7, 'L', 13, 7]),
+    ]),
+    lines('#c1e8ff', [line(['M', 7, 2, 'L', 13, 2, 'M', 7, 11, 'L', 13, 11])]),
+  ];
+}
+
+/**
+ * A view reference: a rectangle (RectangleFigureDelegate) with the icon of the view it refers to
+ * at the top right, and the name of that view (`DiagramModelReferenceFigure`).
+ */
+function referenceFigure(input: FigureInput): Figure {
+  const { bounds, style } = input;
+  const outline = style.lineStyle !== LINE_STYLE_NONE;
+  const rect = outlineRect(bounds, style.lineWidth, outline);
+  const lineRect = imageRect(bounds, style.lineWidth, outline);
+  return {
+    shapes: [
+      rectShape(rect, paint(style, style.fillColour)),
+      ...(style.iconVisible
+        ? viewIcon(input.referencedClass, {
+            x: bounds.x + bounds.width - 18 - style.lineWidth,
+            y: bounds.y + 6,
+          })
+        : []),
+    ],
+    anchor: { kind: 'orthogonal', corner: NO_CORNER },
+    label: textBoxWithIcon(input, 22),
+    fidelity: 'archi',
+    image: { area: lineRect, clip: lineRect },
+  };
+}
+
+/**
+ * An image object (`DiagramImageFigure`): its image scaled to its bounds at its alpha, white
+ * without one, and a border when it has a border colour.
+ */
+function imageObjectFigure(input: FigureInput): Figure {
+  const { bounds, style, image } = input;
+  const border = input.borderColour !== undefined && style.lineStyle !== LINE_STYLE_NONE;
+  const rect = imageRect(bounds, style.lineWidth, border);
+  const shapes: SvgElement[] = [
+    image === undefined
+      ? filledRect(rect.x, rect.y, Math.max(0, rect.width), Math.max(0, rect.height), '#ffffff')
+      : svgElement('image', {
+          x: rect.x,
+          y: rect.y,
+          width: Math.max(0, rect.width),
+          height: Math.max(0, rect.height),
+          href: image.href,
+          preserveAspectRatio: 'none',
+          opacity: opacity(style.alpha),
+        }),
+  ];
+  if (border) {
+    shapes.push(
+      rectShape(outlineRect(bounds, style.lineWidth), {
+        fill: 'none',
+        stroke: input.borderColour,
+        'stroke-width': style.lineWidth,
+        'stroke-opacity': opacity(style.lineAlpha),
+        'stroke-dasharray': dash(style),
+      }),
+    );
+  }
+  return { shapes, anchor: { kind: 'orthogonal', corner: NO_CORNER }, fidelity: 'archi' };
 }
 
 /** A junction: a filled circle (and), or an open one (or) (`JunctionFigure`). */
@@ -502,11 +676,25 @@ function placeholderFigure(input: FigureInput): Figure {
  * a gradient carries its definition first.
  */
 export function drawFigure(input: FigureInput, measure: TextMeasure): Figure {
-  const figure = figureOf(input, measure);
+  const figure = withIconImage(input, figureOf(input, measure));
   const gradient = gradientOf(input.style);
   return gradient === undefined || !figure.shapes.some((shape) => usesGradient(shape, gradient.id))
     ? figure
     : { ...figure, shapes: [gradient.definition, ...figure.shapes] };
+}
+
+/** The figure with the image of its object, where the figure puts it; a junction shows none. */
+function withIconImage(input: FigureInput, figure: Figure): Figure {
+  const { image } = input;
+  if (
+    image === undefined ||
+    input.objectClass === 'DiagramModelImage' ||
+    input.elementClass === 'Junction'
+  ) {
+    return figure;
+  }
+  const placement = figure.image ?? { area: input.bounds, clip: input.bounds };
+  return { ...figure, shapes: withImage(figure.shapes, imageShapes(image, placement), placement) };
 }
 
 function usesGradient(shape: SvgElement, id: string): boolean {
@@ -523,6 +711,12 @@ function figureOf(input: FigureInput, measure: TextMeasure): Figure {
   }
   if (objectClass === 'DiagramModelNote') {
     return noteFigure(input);
+  }
+  if (objectClass === 'DiagramModelReference') {
+    return referenceFigure(input);
+  }
+  if (objectClass === 'DiagramModelImage') {
+    return imageObjectFigure(input);
   }
   if (objectClass !== 'DiagramModelArchimateObject' || elementClass === undefined) {
     return placeholderFigure(input);

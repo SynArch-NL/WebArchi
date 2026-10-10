@@ -17,7 +17,8 @@ export interface SvgElement {
     | 'defs'
     | 'linearGradient'
     | 'stop'
-    | 'clipPath';
+    | 'clipPath'
+    | 'image';
   readonly attributes: Readonly<Record<string, string | number>>;
   readonly children?: readonly SvgElement[];
   readonly text?: string;
