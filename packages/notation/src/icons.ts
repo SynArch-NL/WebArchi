@@ -9,6 +9,7 @@
 // at its coordinate; SVG draws it on the edge between two pixels, so icons are moved half a pixel
 // (see `figures.ts`). Arcs are drawn without the line that SWT may add from the current point.
 
+import { arcParts, waveParts } from './figure-parts.ts';
 import type { Bounds, Point } from './geometry.ts';
 import { pathData, svgElement, type SvgElement } from './svg.ts';
 
@@ -182,41 +183,6 @@ const APPLICATION_COMPONENT: Icon = {
   ],
 };
 
-/**
- * The path of an arc of the ellipse in the box (x, y, width, height), as SWT's `Path.addArc`:
- * from `start` degrees (0 at three o'clock), counter-clockwise for a positive `extent`.
- */
-function arcParts(
-  x: number,
-  y: number,
-  width: number,
-  height: number,
-  start: number,
-  extent: number,
-): (string | number)[] {
-  const rx = width / 2;
-  const ry = height / 2;
-  const at = (degrees: number) => ({
-    x: x + rx + rx * Math.cos((degrees * Math.PI) / 180),
-    y: y + ry - ry * Math.sin((degrees * Math.PI) / 180),
-  });
-  const from = at(start);
-  const to = at(start + extent);
-  return [
-    'M',
-    from.x,
-    from.y,
-    'A',
-    rx,
-    ry,
-    0,
-    Math.abs(extent) > 180 ? 1 : 0,
-    extent > 0 ? 0 : 1,
-    to.x,
-    to.y,
-  ];
-}
-
 const arc = (x: number, y: number, width: number, height: number, start: number, extent: number) =>
   line(arcParts(x, y, width, height, start, extent));
 const polygon = (...coordinates: number[]) => {
@@ -366,39 +332,10 @@ const COURSE_OF_ACTION: Icon = {
   ],
 };
 
-/** The shape of a deliverable in a box, with a wave at its bottom (`getFigurePath`). */
-function wave(x: number, y: number, width: number, height: number, curve: number, inset: number) {
-  const bottom = y + height;
-  const right = x + width;
-  const curveY = bottom - curve;
-  return [
-    'M',
-    x + inset,
-    y + inset,
-    'L',
-    x + inset,
-    curveY - 1,
-    'Q',
-    x + Math.trunc(width / 4),
-    bottom + curve - inset,
-    x + Math.trunc(width / 2) + 1,
-    curveY,
-    'Q',
-    right - Math.trunc(width / 4),
-    curveY - curve - 1,
-    right - inset,
-    curveY,
-    'L',
-    x + width - inset,
-    y + inset,
-    'Z',
-  ];
-}
-
 const DELIVERABLE: Icon = {
   offset: 21,
   origin: (bounds) => right(bounds, 18, 6),
-  draw: () => [line(wave(0, 0, 14, 10, 1.5, 0.5))],
+  draw: () => [line(waveParts({ x: 0, y: 0, width: 14, height: 10 }, 1.5, 0.5))],
 };
 
 const REPRESENTATION: Icon = {

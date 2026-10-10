@@ -23,7 +23,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The figures,
 | 2 | Export of a view as SVG and PNG from its toolbar, as Archi's image export makes them (margin, scale), drawn from the scene | done | `commit-summary-iteration08-export.md` |
 | 3 | Archi's reference images: every view of Archisurance and the kitchen sink as PNG from Archi 5.5's command line (`--html.createReport`), a frozen fixture; the pixel comparison with the export, its report, and a proposed tolerance | done | `commit-summary-iteration08-reference-images.md` |
 | 4 | Figure type 0 of every element type: the icons of all 52 element figures and the box of each type | done | `commit-summary-iteration08-figure-type-0.md` |
-| 5 | Figure type 1, part 1: the own shapes of the business, application, technology, and physical elements | open | |
+| 5 | Figure type 1, part 1: the own shapes of the business, application, technology, and physical elements | done | `commit-summary-iteration08-figure-type-1-core.md` |
 | 6 | Figure type 1, part 2: the own shapes of the strategy, motivation, and implementation and migration elements, location, and grouping | open | |
 | 7 | Formatting: gradients, fonts, transparency of fill and line, line width, text position and alignment, icon colour and visibility, derived line colours, and the dimming of what the viewpoint does not allow | open | |
 | 8 | Connections: Archi's curves and line jumps (`RoundedPolylineConnection`), connection labels, the line style and arrows of plain connections, junction arrows, and the checks of association directions and access types | open | |
@@ -44,7 +44,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The figures,
 
 ## Next step
 
-Workset 5: figure type 1 of the business, application, technology, and physical elements. Port the `drawFigure` of their figures and delegates (`BusinessActorFigure`, `CylinderFigureDelegate`, `CollaborationFigure`, `InterfaceFigure`, `EventFigure`, `FunctionFigure`, `InteractionFigure`, `ObjectFigureDelegate`, `ContractFigure`, `RepresentationFigure`, `ProductFigure`, `ArtifactFigure`, `SystemSoftwareFigure`, `CommunicationNetworkFigure`, `PathFigure`, `EquipmentFigure`, `FacilityFigure`, `DistributionNetworkFigure`, `MaterialFigure`), with their default sizes and text boxes. Then run `pnpm compare:archi` and add the measurement.
+Workset 6: figure type 1 of the strategy, motivation, and implementation and migration elements, location, and grouping (`ResourceFigure`, `CapabilityFigure`, `ValueStreamFigure`, `CourseOfActionFigure`, `StakeholderFigure`, `DriverFigure`, `AssessmentFigure`, `GoalFigure`, `OutcomeFigure`, `PrincipleFigure`, `RequirementFigure`, `ConstraintFigure`, `MeaningFigure`, `ValueFigure`, `WorkPackageFigure`, `PlateauFigure`, `GapFigure`, `LocationFigure`, `GroupingFigure`, with `ParallelogramFigureDelegate` and `EllipseFigureDelegate`) in `element-figures.ts`. Then run `pnpm compare:archi` and add the measurement.
 
 ## Decisions taken
 
