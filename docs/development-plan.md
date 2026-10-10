@@ -393,6 +393,25 @@ At the start of an iteration, the contents are refined into worksets and recorde
   - The chosen engine renders the three views geometrically equal to the bounds and bendpoints in the model, with a tolerance of 1 px.
 - **Depends on:** 3 (in-memory model); can run in parallel with 4–5.
 - **Size:** M.
+- **Refinement (2026-10-10):** nine worksets in `docs/todo.md`. What shapes them:
+  - **Archi's geometry is MIT and is ported:**
+    - `DiagramModelUtils` (absolute bounds, the bendpoint formula with Java's integer arithmetic, archi-analysis §4.3), with its tests in `DiagramModelUtilsTests`;
+    - `OrthogonalAnchor` and `LineConnectionAnchor`;
+    - the figure delegates of `diagram/figures/**`.
+  - **draw2d is EPL-2.0 and is rebuilt from its behaviour,** with no code copied: the chopbox anchor, `RelativeBendpoint`, and the routers (archi-analysis §4.13 and §9). Whether draw2d draws bendpoints exactly as `DiagramModelUtils` computes them can be checked against SVG exports from Archi. The user is asked for three of them; without them, the spike checks against the model.
+  - **The three views of the spike:**
+    - Layered View (37 objects nested 3 deep, with groups, processes, and services);
+    - Business Function View (18 bendpoints);
+    - Actor Cooperation view (nesting and 13 bendpoints).
+
+    Archisurance has no junctions, notes, or relationships to relationships. The kitchen sink covers those in the tests, and the second interaction draws a relationship to a relationship.
+  - **The source of a view:** iteration 5 delivers every view in one response (`GET /api/models/:modelId/views/:viewId`). An engine-neutral scene (absolute bounds, figures, connection routes) sits between that view and both prototypes, so that both render the same geometry and the 1 px check applies to both.
+  - **Where the prototypes live:**
+    - the own engine in a package of its own, which stays if it is chosen;
+    - JointJS core in the web app's spike page, which goes if it is not.
+
+    The interactions change a local copy of the view only. Storing them is the editing iterations' work, with app-api contracts (development agreements §11, GUI slices).
+  - **Decision C is the user's:** ADR-0012 is proposed with the measurements, and the user decides.
 
 #### Iteration 7: Workbench, model tree, and properties (read-only)
 

@@ -6,35 +6,49 @@ Last updated: 2026-10-10
 
 ## Current
 
-- **Iteration:** 5, read models and model library ([development-plan.md](development-plan.md))
-- **Branch:** `iteration05`, from `main` at `fca3dea` (2026-10-10, asked for by the user)
+- **Iteration:** 6, diagram engine spike and notation foundation (decision C) ([development-plan.md](development-plan.md))
+- **Branch:** `iteration06`, from `main` at `28338b2` (2026-10-10, asked for by the user)
 - **HealthyData:** `main` `a896b3c`, with incremental validation and a worker heap of 2048 MB in both stacks
 
-Iteration 4 and its follow-up are merged through pull requests [#5](https://github.com/SynArch-NL/WebArchi/pull/5), [#6](https://github.com/SynArch-NL/WebArchi/pull/6), and [#7](https://github.com/SynArch-NL/WebArchi/pull/7). Their worksets are described in the development plan and in `commit-summaries/commit-summary-iteration04-*.md`.
+Iteration 5 is merged through pull request [#8](https://github.com/SynArch-NL/WebArchi/pull/8) (`28338b2`). Its worksets are described in the development plan and in `commit-summaries/commit-summary-iteration05-*.md`.
 
-## Worksets of iteration 5
+## Worksets of iteration 6
 
 All commit summaries are in [commit-summaries/](commit-summaries/).
 
 | # | Workset | Status | Commit summary |
 | --- | --- | --- | --- |
-| 1 | Refine iteration 5 into worksets: what the RDF mapping lets read models query, what HealthyData offers, Archi's tree, search, and analysis behaviour, and the route scheme | done | `commit-summary-iteration05-refinement.md` |
-| 2 | ADR-0011, read models over HealthyData: routes under the model; one targeted query plan per route with a fixed bound on HealthyData calls and no cache; the labels and order of the model tree as Archi has them; the search semantics; `Server-Timing`; how the read smoke proves that reading writes nothing | done | `commit-summary-iteration05-read-models-adr.md` |
-| 3 | Generated HealthyData client `packages/healthydata-client`: types from a checked-in snapshot of HealthyData's OpenAPI (`openapi-typescript`, without its Dutch descriptions) and `openapi-fetch`; `pnpm generate:check` covers it; a contract check in CI compares the snapshot with HealthyData `main`; the app-api and the semantic installation move to it | done | `commit-summary-iteration05-healthydata-client.md` |
-| 4 | Read decoding: in `packages/model-rdf`, typed read structures from resource graphs (folders, concepts, views, diagram components with bounds, bendpoints, properties, and features) without a whole model; in `packages/core`, the tree labels and order; tests against the in-memory model of `archimate-io` as the oracle | done | `commit-summary-iteration05-read-decoding.md` |
-| 5 | App-api read layer: model properties, folder contents (with the "used in views" flag and the relationship ends), concept details, relations, used in views, view content, and search, each with counted HealthyData calls and `Server-Timing`; unit tests with a fake HealthyData that count the calls | done | `commit-summary-iteration05-read-layer.md` |
-| 6 | Routes and contracts under `/api/models/:modelId`: the model, the tree (top level and one folder), a concept with its relations and views, a view, and the search; TypeBox schemas, OpenAPI, reason codes, and contract tests | done | `commit-summary-iteration05-read-routes.md` |
-| 7 | Read smoke on `webarchi-smoke`: every route on the demo model and on imported models, compared with the in-memory model as the oracle, the call counts of `Server-Timing`, and a dataset fingerprint before and after | done | `commit-summary-iteration05-read-smoke.md` |
-| 8 | Measurements: duration and HealthyData calls per route for Archisurance and the largest storable generated model (197,051 triples); budgets in the development agreements §9 | done | `commit-summary-iteration05-read-measurements.md`, report `measurements/iteration05-reads.md` |
-| 9 | Iteration close: plan update, acceptance, full smoke suite, pull request with GitHub review | done up to the merge: plan and acceptance, smoke suite 36/36; pull request #8 reviewed (10 findings) and fixed; the merge is the user's | `commit-summary-iteration05-close.md`, `commit-summary-iteration05-review-fixes.md` |
+| 1 | Refine iteration 6 into worksets: the Archi sources of geometry, anchors, and figures, the licence boundary with draw2d, the three views of the spike, and where the prototypes live | in progress | `commit-summary-iteration06-refinement.md` |
+| 2 | `packages/notation`, geometry: absolute bounds and bendpoints with Archi's integer arithmetic (port of `DiagramModelUtils`, its tests translated), and the anchors: `OrthogonalAnchor` and `LineConnectionAnchor` ported, the chopbox anchor rebuilt from its behaviour, and the anchor on a connection | open | |
+| 3 | `packages/notation`, figures: rectangle, rounded rectangle, process, service, junction, group, and note as pure functions (bounds and style to drawing primitives) with their SVG form, Archi's default sizes and colours, and the place of the label | open | |
+| 4 | The view scene: from the view of `GET /api/models/:modelId/views/:viewId` to an engine-neutral scene (absolute bounds, z-order, figures, connection routes), checked against the model within 1 px for the three views of the spike | open | |
+| 5 | Prototype A, an own SVG engine: renders the scene, with pan and zoom, and the two interactions on a local copy of the view (moving a nested element with its connections, and drawing a relationship to a relationship within the relationship rules) | open | |
+| 6 | Prototype B, JointJS core: the same scene and the same two interactions, synchronised with the same local copy | open | |
+| 7 | The spike page in the web app: both prototypes side by side on the three views, read through the app-api, on the preview for a visual comparison | open | |
+| 8 | Measurements and ADR-0012 (decision C, proposed to the user): fidelity against the scene in a real browser, performance with 500 objects (render and drag), complexity, and licence | open | |
+| 9 | Iteration close: plan update, acceptance, full smoke suite, pull request with GitHub review | open | |
+
+**The three views of the spike** (Archisurance):
+
+- **Layered View** (`4056`): 37 objects nested 3 deep, 28 connections, groups, processes, and services;
+- **Business Function View** (`3722`): 19 connections with 18 bendpoints;
+- **Actor Cooperation view** (`4165`): nesting 3 deep, 26 connections with 13 bendpoints.
+
+Archisurance has no junctions, notes, or relationships to relationships. The kitchen sink covers those in the tests; the second interaction draws a relationship to a relationship.
 
 ## Waiting for the user
 
-- **Merge of pull request [#8](https://github.com/SynArch-NL/WebArchi/pull/8) (iteration 5):** after green CI, by the user or on the user's explicit request.
+- **Reference exports from Archi** (optional, does not block the worksets). For the check of archi-analysis §4.3: whether draw2d places bendpoints and anchors on screen exactly as `DiagramModelUtils` computes them. In Archi 5.x:
+  1. open `archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate`;
+  2. open each of the three views above, and export it with *File > Export > View As Image…* (or right-click on the canvas), format *SVG Image*, at 100%;
+  3. place the files in `packages/notation/test/fixtures/archi-exports/` as `layered-view.svg`, `business-function-view.svg`, and `actor-cooperation-view.svg`.
+
+  Without them, the spike checks against the model and `DiagramModelUtils` only.
+- **Decision C** at the end of the iteration: the diagram engine, on ADR-0012.
 
 ## Next step
 
-Wait for the user's merge of pull request #8. After the merge, iteration 6 (diagram engine spike and notation foundation) starts on a branch that the user asks for.
+Workset 2: `packages/notation` with the geometry. Port `DiagramModelUtils.getAbsoluteBounds`, `getAbsoluteBendpointPositions`, and `createBendPointFromAbsolutePosition` with Java's integer arithmetic, and translate `DiagramModelUtilsTests`. Then port `OrthogonalAnchor` and `LineConnectionAnchor`, and rebuild the chopbox anchor from its behaviour, without draw2d code.
 
 ## Decisions taken
 
