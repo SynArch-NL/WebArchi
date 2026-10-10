@@ -11,8 +11,13 @@ import {
   RDF_TERMS,
   createModel,
   createObject,
+  indexModel,
   isSubtypeOf,
+  labelContext,
+  labelExpressionOf,
   relationshipTreeText,
+  renderLabel,
+  supportsLabelExpression,
   sortTreeNodes,
   treeLabel,
   type ArchimateModel,
@@ -30,6 +35,7 @@ import { describe, expect, it } from 'vitest';
 
 import { currentCallLog, withCallLog } from '../src/healthydata/call-log.ts';
 import { createHealthyDataClient } from '../src/healthydata/client.ts';
+import { markdownText } from '../src/models/markdown-text.ts';
 import type { TreeNode } from '../src/models/read-contract.ts';
 import { ModelReadError, createModelReader, type ModelReader } from '../src/models/reader.ts';
 import { memoryHealthyData } from './memory-healthydata.ts';
@@ -942,6 +948,181 @@ describe('the images of a model', () => {
     await expect(reader.image('nope', 'images/b.png')).rejects.toMatchObject({
       code: 'ModelNotFound',
     });
+  });
+});
+
+/**
+ * The labels of the components of every view of a model as the oracle renders them: with the
+ * renderers of core on the whole model in memory.
+ */
+function expectedLabels(model: ArchimateModel): Map<string, Record<string, string>> {
+  const index = indexModel(model);
+  const context = labelContext(index);
+  const byView = new Map<string, Record<string, string>>();
+  for (const object of index.byId.values()) {
+    const expression = labelExpressionOf(object);
+    if (
+      expression === undefined ||
+      expression === '' ||
+      !supportsLabelExpression(object, context)
+    ) {
+      continue;
+    }
+    // The view that holds the component.
+    let view: string | undefined = index.parentId.get(str(object, 'id'));
+    while (view !== undefined && kindOf(index.byId.get(view)?.eClass ?? '') !== 'view') {
+      view = index.parentId.get(view);
+    }
+    if (view === undefined) {
+      continue;
+    }
+    const labels = byView.get(view) ?? {};
+    labels[str(object, 'id')] = renderLabel(object, context, '', {
+      documentationText: markdownText,
+    });
+    byView.set(view, labels);
+  }
+  return byView;
+}
+
+describe('the labels of components with a label expression', () => {
+  it('renders those of the kitchen sink as the oracle does', async () => {
+    const file = loadArchimateFile(new Uint8Array(readFileSync(KITCHEN_SINK)));
+    const { reader } = readerOver([['k1', file.model]]);
+    const expected = expectedLabels(file.model);
+    const views = [...indexModel(file.model).byId.values()].filter(
+      (object) => kindOf(object.eClass) === 'view',
+    );
+    for (const view of views) {
+      const { labels } = await reader.view('k1', str(view, 'id'));
+      expect(labels, str(view, 'name')).toEqual(expected.get(str(view, 'id')) ?? {});
+    }
+    // The label expressions of the Appearance view, as Archi's image shows them.
+    const { labels } = await reader.view('k1', 'id-view-appearance');
+    expect(labels['id-av-specialization']).toBe('Customer: Customer');
+    expect(labels['id-av-label']?.split('\n')[1]).toBe('(Business Object)');
+  });
+
+  it('reaches the model, folders, parents, connections, and relationships as the oracle does', async () => {
+    let next = 0;
+    const base = createModel('Labels', { newId: () => `id-${String(++next)}` });
+    const feature = (value: string) => [
+      createObject('Feature', { name: 'labelExpression', value }),
+    ];
+    const property = (key: string, value: string) => createObject('Property', { key, value });
+    const actor = createObject('BusinessActor', {
+      id: 'a-actor',
+      name: 'Actor',
+      documentation: '1. one\n1. two\n\n**bold**',
+      properties: [property('en', 'English'), property('p', '$model{name}')],
+      profiles: ['profile'],
+    });
+    const role = createObject('BusinessRole', { id: 'b-role', name: 'Role' });
+    const service = createObject('BusinessService', { id: 'c-service', name: 'Service' });
+    const assignment = createObject('AssignmentRelationship', {
+      id: 'r1-assignment',
+      source: 'a-actor',
+      target: 'b-role',
+    });
+    const serving = createObject('ServingRelationship', {
+      id: 'r2-serving',
+      source: 'c-service',
+      target: 'a-actor',
+    });
+    const connection = createObject('DiagramModelConnection', {
+      id: 'v-connection',
+      source: 'v-note',
+      target: 'v-role',
+      features: feature('$source{content}|$target{name}|${type}'),
+    });
+    const note = createObject('DiagramModelNote', {
+      id: 'v-note',
+      content: 'Note text',
+      sourceConnections: [connection],
+      features: feature('${content}!'),
+    });
+    const roleObject = createObject('DiagramModelArchimateObject', {
+      id: 'v-role',
+      archimateElement: 'b-role',
+      targetConnections: ['v-connection'],
+      features: feature('$parent{name}|$connection:source{content}|${propertiesvalues}'),
+    });
+    const group = createObject('DiagramModelGroup', {
+      id: 'v-group',
+      name: 'Group',
+      children: [roleObject],
+      features: feature(''),
+    });
+    const actorObject = createObject('DiagramModelArchimateObject', {
+      id: 'v-actor',
+      archimateElement: 'a-actor',
+      features: feature(
+        [
+          '${name}',
+          '$model{name}',
+          '$model{documentation}',
+          '${property:$model{property:lang}}',
+          '${property:p}',
+          '$mfolder{name}',
+          '$mfolder{property:fk}',
+          '$vfolder{property:vk}',
+          '${doc}',
+          '$assignment:target{name}',
+          '$serving:source{type}',
+          '${specialization}',
+          '${viewpoint}',
+          '$view{name}',
+          '${if:${property:none}:yes:no}',
+        ].join('|'),
+      ),
+    });
+    const view = createObject('ArchimateDiagramModel', {
+      id: 'view',
+      name: 'Labelled view',
+      viewpoint: 'organization',
+      children: [actorObject, group, note],
+    });
+    const model: ArchimateModel = {
+      ...base,
+      purpose: '**Purpose**',
+      properties: [property('lang', 'en')],
+      profiles: [createObject('Profile', { id: 'profile', name: 'Special' })],
+      folders: base.folders.map((folder) =>
+        folder.type === 'business'
+          ? { ...folder, properties: [property('fk', 'folder')], elements: [actor, role, service] }
+          : folder.type === 'relations'
+            ? { ...folder, elements: [assignment, serving] }
+            : folder.type === 'diagrams'
+              ? { ...folder, properties: [property('vk', 'views')], elements: [view] }
+              : folder,
+      ),
+    };
+    const { reader } = readerOver([['m1', model]]);
+    const { labels } = await reader.view('m1', 'view');
+    expect(labels).toEqual(expectedLabels(model).get('view'));
+    expect(labels['v-actor']?.split('|')).toEqual([
+      'Actor',
+      'Labels',
+      'Purpose',
+      'English',
+      'Labels',
+      'Business',
+      'folder',
+      'views',
+      '1. one\n2. two\n\nbold',
+      'Role',
+      'Business Service',
+      'Special',
+      'Organization',
+      'Labelled view',
+      'no',
+    ]);
+    expect(labels['v-role']).toBe('Group|Note text|');
+    expect(labels['v-note']).toBe('Note text!');
+    // Archi knows $connection:source{content}, not $source{content}, which stays as it is.
+    expect(labels['v-connection']).toBe('$source{content}|Role|Connection');
+    // An empty expression renders nothing of its own.
+    expect(labels).not.toHaveProperty('v-group');
   });
 });
 

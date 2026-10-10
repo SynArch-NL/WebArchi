@@ -29,7 +29,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The figures,
 | 8 | Connections: Archi's curves and line jumps (`RoundedPolylineConnection`), connection labels, the line style and arrows of plain connections, junction arrows, and the checks of association directions and access types | done | `commit-summary-iteration08-connections.md` |
 | 9 | Manhattan routing, rebuilt from draw2d's behaviour, for views with `connectionRouterType` Manhattan | done | `commit-summary-iteration08-manhattan.md` |
 | 10 | Images, view references, and legends: an app-api route for the images of a model, image objects, images in elements and from specializations, the figure of a view reference, and Archi's legend (deferred, see "Waiting for the user") | done | `commit-summary-iteration08-images.md` |
-| 11 | Label expressions: Archi's text renderers ported to `core` with their tests; the app-api renders them in the view read model and in the model tree (the expressions of folders) | open | |
+| 11 | Label expressions: Archi's text renderers ported to `core` with their tests; the app-api renders them in the view read model and in the model tree (the expressions of folders) | in progress: part 1, views, done | `commit-summary-iteration08-label-expressions.md` |
 | 12 | The properties of diagram components selected in a view: groups, notes, view references, and images, read-only | open | |
 | 13 | A view with 500 objects opens within its budget: the measurement in the workbench, and the budget in the development agreements | open | |
 | 14 | Iteration close: GUI tests, plan update, acceptance, full smoke suite, pull request with GitHub review | open | |
@@ -45,7 +45,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The figures,
 
 ## Next step
 
-Workset 11: label expressions. Port Archi's text renderers (`com.archimatetool.editor/…/ui/textrender/`) to `core` with their tests (`TextRendererTests` and the renderer tests). The app-api renders the label of every object and connection in the view read model, and the label expressions of folders in the model tree; that changes the contract, so the web fixtures are recorded again. The figures then draw the rendered labels.
+Workset 11, part 2: the label expressions of folders in the model tree (`TreeModelViewer.getAncestorFolderRenderText`). A concept or view below a folder with an expression shows its rendered text, at most 256 characters, with line breaks as spaces, and the tree sorts by it. The app-api reads the expressions of the folder and its ancestors for the folder route, the search, and "Used in Views" (`UsedInViewsSection`), renders with `core`, and the read smoke checks it against the oracle.
 
 ## Decisions taken
 

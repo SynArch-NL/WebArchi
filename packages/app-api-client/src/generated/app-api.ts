@@ -1734,6 +1734,10 @@ export interface paths {
                 specializationImage?: string;
                 type: string;
               }[];
+              /** @description The text of every diagram component with a label expression, as Archi's text renderers render it, by component ID. A component without one shows its name or content. */
+              labels: {
+                [key: string]: string;
+              };
               /** @description The view with its diagram components, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, children, sourceConnections, bounds, and bendpoints. References are Archi IDs. */
               view: {
                 eClass: string;

@@ -1,0 +1,862 @@
+// Archi's tests of its label expressions, ported from
+// archi-master/tests/com.archimatetool.editor.tests/src/com/archimatetool/editor/ui/textrender/
+// (TextRendererTests, AbstractTextRendererTests, and the tests of every renderer), on the same two
+// models as TextRendererTests.createDiagramModelObject and createDiagramModelConnection.
+
+import { describe, expect, it } from 'vitest';
+
+import {
+  LABEL_ERROR,
+  LABEL_RECURSION_ERROR,
+  ancestorFolderExpression,
+  containedObjects,
+  createModel,
+  createObject,
+  indexModel,
+  labelContext,
+  labelExpressionOf,
+  renderLabel,
+  renderLabelExpression,
+  supportsLabelExpression,
+  wordWrap,
+  type ArchimateModel,
+  type Folder,
+  type LabelContext,
+  type ModelObject,
+} from '../src/index.ts';
+
+const property = (key: string, value: string) => createObject('Property', { key, value });
+const properties = (prefix: string) => [
+  property('k1', `${prefix}_v1`),
+  property('k2', `${prefix}_v2`),
+  property('k3', `${prefix}_v3`),
+  property('k3', `${prefix}_v4`),
+];
+const expression = (value: string) => [createObject('Feature', { name: 'labelExpression', value })];
+
+/** The model with its top folders filled. */
+function modelWith(
+  model: ArchimateModel,
+  folders: Partial<Record<Folder['type'], Partial<Folder>>>,
+): ArchimateModel {
+  return {
+    ...model,
+    folders: model.folders.map((folder) => ({ ...folder, ...folders[folder.type] })),
+  };
+}
+
+interface ObjectOptions {
+  readonly conceptName?: string;
+  readonly profiles?: readonly string[];
+  readonly conceptProperties?: readonly ReturnType<typeof property>[];
+  readonly modelProperties?: readonly ReturnType<typeof property>[];
+  readonly documentation?: string;
+  /** A group between the object and the view. */
+  readonly group?: { readonly name: string; readonly documentation: string };
+  readonly viewpoint?: string;
+}
+
+/** TextRendererTests.createDiagramModelObject: an actor's object in a view, with a model around. */
+function objectFixture(options: ObjectOptions = {}) {
+  const concept = createObject('BusinessActor', {
+    id: 'concept',
+    name: options.conceptName ?? 'Concept Name',
+    documentation: options.documentation ?? 'Concept Documentation',
+    properties: options.conceptProperties ?? properties('concept'),
+    profiles: options.profiles ?? ['profile-1'],
+  });
+  const dmo = createObject('DiagramModelArchimateObject', {
+    id: 'dmo',
+    archimateElement: 'concept',
+  });
+  const children =
+    options.group === undefined
+      ? [dmo]
+      : [createObject('DiagramModelGroup', { id: 'group', ...options.group, children: [dmo] })];
+  const view = createObject('ArchimateDiagramModel', {
+    id: 'view',
+    name: 'View Name',
+    documentation: 'View Documentation',
+    properties: properties('view'),
+    children,
+    ...(options.viewpoint === undefined ? {} : { viewpoint: options.viewpoint }),
+  });
+  const model = modelWith(
+    {
+      ...createModel('Model Name'),
+      id: 'model',
+      purpose: 'Model Purpose',
+      properties: options.modelProperties ?? properties('model'),
+      profiles: [
+        createObject('Profile', {
+          id: 'profile-1',
+          name: 'Profile 1',
+          conceptType: 'BusinessActor',
+        }),
+        createObject('Profile', {
+          id: 'profile-2',
+          name: 'Profile 2',
+          conceptType: 'BusinessActor',
+        }),
+      ],
+    },
+    {
+      business: {
+        documentation: 'Concept Folder Documentation',
+        properties: properties('concept_folder'),
+        elements: [concept],
+      },
+      diagrams: {
+        documentation: 'View Folder Documentation',
+        properties: properties('view_folder'),
+        elements: [view],
+      },
+    },
+  );
+  const context = labelContext(indexModel(model));
+  return { context, dmo: object(context, 'dmo') };
+}
+
+/**
+ * TextRendererTests.createDiagramModelConnection: an assignment from an actor to a role, and its
+ * connection in a view; `disconnected` leaves the connection out of the view.
+ */
+function connectionFixture(disconnected = false) {
+  const relation = createObject('AssignmentRelationship', {
+    id: 'relation',
+    name: 'Relation Name',
+    documentation: 'Relation Documentation',
+    source: 'source',
+    target: 'target',
+  });
+  const source = createObject('BusinessActor', {
+    id: 'source',
+    name: 'Source Concept',
+    documentation: 'Source Documentation',
+    profiles: ['profile-3'],
+    properties: properties('sconcept'),
+  });
+  const target = createObject('BusinessRole', {
+    id: 'target',
+    name: 'Target Concept',
+    documentation: 'Target Documentation',
+    profiles: ['profile-4'],
+    properties: properties('tconcept'),
+  });
+  const dmc = createObject('DiagramModelArchimateConnection', {
+    id: 'dmc',
+    archimateRelationship: 'relation',
+    source: 'dmo1',
+    target: 'dmo2',
+  });
+  const dmo1 = createObject('DiagramModelArchimateObject', {
+    id: 'dmo1',
+    archimateElement: 'source',
+    sourceConnections: disconnected ? [] : [dmc],
+  });
+  const dmo2 = createObject('DiagramModelArchimateObject', {
+    id: 'dmo2',
+    archimateElement: 'target',
+    targetConnections: disconnected ? [] : ['dmc'],
+  });
+  const view = createObject('ArchimateDiagramModel', {
+    id: 'view',
+    name: 'View Name',
+    documentation: 'View Documentation',
+    children: [dmo1, dmo2],
+  });
+  const model = modelWith(
+    {
+      ...createModel('Model Name'),
+      id: 'model',
+      purpose: 'Model Purpose',
+      profiles: [
+        createObject('Profile', {
+          id: 'profile-3',
+          name: 'Profile 3',
+          conceptType: 'BusinessActor',
+        }),
+        createObject('Profile', {
+          id: 'profile-4',
+          name: 'Profile 4',
+          conceptType: 'BusinessRole',
+        }),
+      ],
+    },
+    {
+      business: { elements: [source, target] },
+      relations: { elements: [relation] },
+      diagrams: { elements: [view] },
+    },
+  );
+  const context = labelContext(indexModel(model));
+  return {
+    context,
+    dmc: disconnected ? undefined : object(context, 'dmc'),
+    dmo1: object(context, 'dmo1'),
+    dmo2: object(context, 'dmo2'),
+  };
+}
+
+function object(context: LabelContext, id: string): ModelObject {
+  const found = context.byId(id);
+  if (found === undefined) {
+    throw new Error(`no ${id}`);
+  }
+  return found;
+}
+
+/** The context of objects outside a model: by ID and by their containment. */
+function detached(...roots: ModelObject[]): LabelContext {
+  const byId = new Map<string, ModelObject>();
+  const parents = new Map<string, ModelObject>();
+  const walk = (current: ModelObject, parent: ModelObject | undefined) => {
+    const id = (current as { id?: unknown }).id;
+    if (typeof id === 'string') {
+      byId.set(id, current);
+      if (parent !== undefined) {
+        parents.set(id, parent);
+      }
+    }
+    for (const child of containedObjects(current)) {
+      walk(child, typeof id === 'string' ? current : parent);
+    }
+  };
+  roots.forEach((root) => {
+    walk(root, undefined);
+  });
+  return {
+    byId: (id) => byId.get(id),
+    parentOf: (current) => parents.get((current as { id?: string }).id ?? ''),
+    relationships: () => [],
+  };
+}
+
+const render = (context: LabelContext, target: ModelObject, value: string) =>
+  renderLabelExpression(target, value, context);
+
+describe('TextRenderer', () => {
+  const note = createObject('DiagramModelNote', { id: 'note' });
+
+  it('reads the expression of an object, and none by default', () => {
+    expect(labelExpressionOf(note)).toBeUndefined();
+    expect(labelExpressionOf({ ...note, features: expression('expression') })).toBe('expression');
+  });
+
+  it('finds the expression of the nearest folder above a concept that has one', () => {
+    const concept = createObject('BusinessActor', { id: 'concept' });
+    const build = (business?: string, folder1?: string, folder2?: string) => {
+      const withExpression = (value: string | undefined) =>
+        value === undefined ? {} : { features: expression(value) };
+      const inner = createObject('Folder', {
+        id: 'folder2',
+        elements: [concept],
+        ...withExpression(folder2),
+      });
+      const outer = createObject('Folder', {
+        id: 'folder1',
+        folders: [inner],
+        ...withExpression(folder1),
+      });
+      const model = modelWith(createModel('Model'), {
+        business: { folders: [outer], ...withExpression(business) },
+      });
+      return labelContext(indexModel(model));
+    };
+    const context = build();
+    expect(ancestorFolderExpression(object(context, 'concept'), context)).toBeUndefined();
+    const withBusiness = build('${name}');
+    expect(ancestorFolderExpression(object(withBusiness, 'concept'), withBusiness)).toBe('${name}');
+    const withFolder1 = build('${name}', '${doc}');
+    expect(ancestorFolderExpression(object(withFolder1, 'concept'), withFolder1)).toBe('${doc}');
+    const withFolder2 = build('${name}', '${doc}', '${type}');
+    expect(ancestorFolderExpression(object(withFolder2, 'concept'), withFolder2)).toBe('${type}');
+  });
+
+  it('supports groups, notes, references, connections, folders, and objects but junctions', () => {
+    const actor = createObject('BusinessActor', { id: 'actor' });
+    const junction = createObject('Junction', { id: 'junction' });
+    const association = createObject('AssociationRelationship', { id: 'association' });
+    const context = detached(actor, junction, association);
+    const supported = (target: ModelObject) => supportsLabelExpression(target, context);
+    expect(supported(createObject('DiagramModelGroup'))).toBe(true);
+    expect(supported(createObject('DiagramModelNote'))).toBe(true);
+    expect(supported(createObject('DiagramModelReference'))).toBe(true);
+    expect(supported(createObject('DiagramModelConnection'))).toBe(true);
+    expect(supported(createObject('Folder'))).toBe(true);
+    expect(
+      supported(createObject('DiagramModelArchimateObject', { archimateElement: 'actor' })),
+    ).toBe(true);
+    expect(
+      supported(createObject('DiagramModelArchimateObject', { archimateElement: 'junction' })),
+    ).toBe(false);
+    expect(
+      supported(
+        createObject('DiagramModelArchimateConnection', { archimateRelationship: 'association' }),
+      ),
+    ).toBe(true);
+    expect(supported(actor)).toBe(false);
+    expect(supported(association)).toBe(false);
+    expect(supported(createObject('DiagramModelImage'))).toBe(false);
+    expect(supported(createObject('SketchModelActor'))).toBe(false);
+    expect(supported(createObject('SketchModelSticky'))).toBe(false);
+  });
+
+  it('renders text without expressions as it is, and nothing without an expression', () => {
+    const group = createObject('DiagramModelGroup', { id: 'group' });
+    const context = detached(group);
+    expect(renderLabelExpression(group, undefined, context)).toBe('');
+    expect(render(context, group, 'Just Some Text')).toBe('Just Some Text');
+  });
+
+  it('stops a name that renders to more expressions, but not one that renders to itself', () => {
+    const looping = createObject('DiagramModelGroup', { id: 'group', name: '${name} Name' });
+    expect(render(detached(looping), looping, '${name}')).toBe(LABEL_RECURSION_ERROR);
+    const steady = createObject('DiagramModelGroup', { id: 'group', name: '${name}' });
+    expect(render(detached(steady), steady, '${name}')).toBe('${name}');
+  });
+
+  it("renders an object's own expression, or the default text without one", () => {
+    const group = createObject('DiagramModelGroup', { id: 'group', name: 'Group Name' });
+    const context = detached(group);
+    expect(renderLabel(group, context)).toBe('');
+    expect(renderLabel(group, context, 'default')).toBe('default');
+    const withExpression = { ...group, features: expression('${name}') };
+    expect(renderLabel(withExpression, context)).toBe('Group Name');
+    expect(renderLabel(withExpression, context, 'default')).toBe('Group Name');
+  });
+
+  it('renders several expressions in one text', () => {
+    const { context, dmo } = objectFixture({ conceptProperties: [property('p1', 'v1')] });
+    expect(render(context, dmo, '${name} ${documentation} ${property:p1}')).toBe(
+      'Concept Name Concept Documentation v1',
+    );
+  });
+
+  it('renders a property key from another expression', () => {
+    for (const [lang, result] of [
+      ['en', 'English'],
+      ['fr', 'French'],
+    ] as const) {
+      const { context, dmo } = objectFixture({
+        conceptProperties: [property('en', 'English'), property('fr', 'French')],
+        modelProperties: [property('lang', lang)],
+      });
+      expect(render(context, dmo, '${property:$model{property:lang}}')).toBe(result);
+    }
+    const { context, dmo } = objectFixture({
+      conceptProperties: [property('en', 'English'), property('fr', 'French')],
+      modelProperties: [property('lang', 'fr')],
+    });
+    expect(
+      render(context, dmo, '${property:$model{property:lang}} ${property:$model{property:lang}}'),
+    ).toBe('French French');
+  });
+
+  it('renders property values that hold expressions, and stops a circle of them', () => {
+    const chain = objectFixture({
+      conceptProperties: [
+        property('p1', '${property:p2}'),
+        property('p2', '${property:p3}'),
+        property('p3', 'Result!'),
+      ],
+    });
+    expect(render(chain.context, chain.dmo, '${property:p1}')).toBe('Result!');
+    expect(render(chain.context, chain.dmo, '${property:p1} ${property:p1}')).toBe(
+      'Result! Result!',
+    );
+    const modelChain = objectFixture({
+      modelProperties: [
+        property('p1', '$model{property:p2}'),
+        property('p2', '$model{property:p3}'),
+        property('p3', 'Result!'),
+      ],
+    });
+    expect(render(modelChain.context, modelChain.dmo, '$model{property:p1}')).toBe('Result!');
+    expect(
+      render(modelChain.context, modelChain.dmo, '$model{property:p1} $model{property:p1}'),
+    ).toBe('Result! Result!');
+    const circle = objectFixture({
+      conceptProperties: [
+        property('p1', '${property:p2}'),
+        property('p2', '${property:p3}'),
+        property('p3', '${property:p1}'),
+      ],
+    });
+    expect(render(circle.context, circle.dmo, '${property:p1}')).toBe('${property:p1}');
+  });
+
+  it('wraps rendered names, documentation, and properties', () => {
+    const { context, dmo } = objectFixture({
+      conceptProperties: [property('p1', 'This is a Property')],
+    });
+    expect(render(context, dmo, '${wordwrap:6:${name}}')).toBe('Concept \nName');
+    expect(render(context, dmo, '${wordwrap:6:${documentation}}')).toBe('Concept \nDocumentation');
+    expect(render(context, dmo, '${wordwrap:6:$model{name}}')).toBe('Model \nName');
+    expect(render(context, dmo, '${wordwrap:6:$view{name}}')).toBe('View \nName');
+    expect(render(context, dmo, '${wordwrap:6:${property:p1}}')).toBe('This \nis a \nProperty');
+    const modelProperty = objectFixture({
+      modelProperties: [property('p1', 'This is a Property')],
+    });
+    expect(
+      render(modelProperty.context, modelProperty.dmo, '${wordwrap:6:$model{property:p1}}'),
+    ).toBe('This \nis a \nProperty');
+  });
+
+  it('reads escaped line breaks, colons, and backslashes', () => {
+    const { context, dmo } = objectFixture();
+    expect(render(context, dmo, '${name}\\n${type}')).toBe('Concept Name\nBusiness Actor');
+    expect(render(context, dmo, 'a\\:b \\\\ c')).toBe('a:b \\ c');
+  });
+
+  it('gives the error text for an expression that reaches a missing concept', () => {
+    const dmo = createObject('DiagramModelArchimateObject', {
+      id: 'dmo',
+      archimateElement: 'gone',
+    });
+    expect(render(detached(dmo), dmo, '$mfolder{name}')).toBe(LABEL_ERROR);
+  });
+});
+
+describe('the objects that prefixes refer to (AbstractTextRenderer)', () => {
+  it('renders the concept of an object or connection, and other objects themselves', () => {
+    const actor = createObject('BusinessActor', { id: 'actor', name: 'Actor' });
+    const association = createObject('AssociationRelationship', {
+      id: 'association',
+      name: 'Association',
+    });
+    const group = createObject('DiagramModelGroup', { id: 'group', name: 'Group' });
+    const folder = createObject('Folder', { id: 'folder', name: 'Folder' });
+    const context = detached(actor, association, group, folder);
+    expect(render(context, group, '${name}')).toBe('Group');
+    expect(render(context, folder, '${name}')).toBe('Folder');
+    expect(
+      render(
+        context,
+        createObject('DiagramModelArchimateObject', { archimateElement: 'actor' }),
+        '${name}',
+      ),
+    ).toBe('Actor');
+    expect(
+      render(
+        context,
+        createObject('DiagramModelArchimateConnection', { archimateRelationship: 'association' }),
+        '${name}',
+      ),
+    ).toBe('Association');
+  });
+
+  it('refers to the view, also from a connection', () => {
+    const connection = createObject('DiagramModelConnection', {
+      id: 'connection',
+      source: 'group',
+      target: 'group',
+    });
+    const group = createObject('DiagramModelGroup', {
+      id: 'group',
+      sourceConnections: [connection],
+      targetConnections: ['connection'],
+    });
+    const view = createObject('ArchimateDiagramModel', {
+      id: 'view',
+      name: 'The View',
+      children: [group],
+    });
+    const context = detached(view);
+    expect(render(context, object(context, 'group'), '$view{name}')).toBe('The View');
+    expect(render(context, object(context, 'connection'), '$view{name}')).toBe('The View');
+  });
+
+  it('refers to the folder of a view, from the view, an object, and a connection', () => {
+    const connection = createObject('DiagramModelConnection', {
+      id: 'connection',
+      source: 'group',
+      target: 'group',
+    });
+    const group = createObject('DiagramModelGroup', {
+      id: 'group',
+      sourceConnections: [connection],
+      targetConnections: ['connection'],
+    });
+    const view = createObject('ArchimateDiagramModel', { id: 'view', children: [group] });
+    const model = modelWith(createModel('Model'), { diagrams: { elements: [view] } });
+    const context = labelContext(indexModel(model));
+    for (const id of ['view', 'group', 'connection']) {
+      expect(render(context, object(context, id), '$vfolder{name}'), id).toBe('Views');
+    }
+  });
+
+  it('refers to the source and target of a connection, and to linked objects', () => {
+    const { context, dmc, dmo1, dmo2 } = connectionFixture();
+    if (dmc === undefined) {
+      throw new Error('no connection');
+    }
+    expect(render(context, dmc, '$source{name}')).toBe('Source Concept');
+    expect(render(context, dmc, '$target{name}')).toBe('Target Concept');
+    expect(render(context, dmo2, '$assignment:source{name}')).toBe('Source Concept');
+    expect(render(context, dmo1, '$assignment:target{name}')).toBe('Target Concept');
+  });
+});
+
+describe('NameRenderer', () => {
+  const { context, dmo } = objectFixture();
+  const connection = connectionFixture();
+
+  it('renders the name of the object and of what its prefixes refer to', () => {
+    expect(render(context, dmo, '${name}')).toBe('Concept Name');
+    expect(render(context, dmo, '$model{name}')).toBe('Model Name');
+    expect(render(context, dmo, '$view{name}')).toBe('View Name');
+    expect(render(context, dmo, '$mfolder{name}')).toBe('Business');
+    expect(render(context, dmo, '$vfolder{name}')).toBe('Views');
+    expect(render(context, dmo, '$parent{name}')).toBe('View Name');
+    const { dmc, dmo1, dmo2 } = connection;
+    if (dmc === undefined) {
+      throw new Error('no connection');
+    }
+    expect(render(connection.context, dmc, '$source{name}')).toBe('Source Concept');
+    expect(render(connection.context, dmc, '$target{name}')).toBe('Target Concept');
+    expect(render(connection.context, dmo2, '$assignment:source{name}')).toBe('Source Concept');
+    expect(render(connection.context, dmo1, '$assignment:target{name}')).toBe('Target Concept');
+  });
+
+  it('renders the name of the parent: a group, or the folder of a concept', () => {
+    const grouped = objectFixture({ group: { name: 'Nemo', documentation: 'docco' } });
+    expect(render(grouped.context, grouped.dmo, '$parent{name}')).toBe('Nemo');
+    const child = createObject('BusinessActor', { id: 'child' });
+    const folder = createObject('Folder', { id: 'folder', name: 'Folder Name', elements: [child] });
+    const inFolder = detached(folder);
+    expect(render(inFolder, object(inFolder, 'child'), '$parent{name}')).toBe('Folder Name');
+  });
+
+  it('finds linked objects through the model when the view has no connection', () => {
+    const { context: model, dmo1, dmo2 } = connectionFixture(true);
+    expect(render(model, dmo2, '$assignment:source{name}')).toBe('Source Concept');
+    expect(render(model, dmo1, '$assignment:target{name}')).toBe('Target Concept');
+  });
+});
+
+describe('DocumentationRenderer', () => {
+  const { context, dmo } = objectFixture();
+
+  it('renders the documentation of the object and of what its prefixes refer to', () => {
+    expect(render(context, dmo, '${documentation}')).toBe('Concept Documentation');
+    expect(render(context, dmo, '${doc}')).toBe('Concept Documentation');
+    // The purpose of the model.
+    expect(render(context, dmo, '$model{documentation}')).toBe('Model Purpose');
+    expect(render(context, dmo, '$view{documentation}')).toBe('View Documentation');
+    expect(render(context, dmo, '$mfolder{documentation}')).toBe('Concept Folder Documentation');
+    expect(render(context, dmo, '$vfolder{documentation}')).toBe('View Folder Documentation');
+    expect(render(context, dmo, '$parent{documentation}')).toBe('View Documentation');
+    const grouped = objectFixture({ group: { name: 'Nemo', documentation: 'docco' } });
+    expect(render(grouped.context, grouped.dmo, '$parent{documentation}')).toBe('docco');
+  });
+
+  it('renders the documentation of connected and linked objects', () => {
+    const { context: connected, dmc, dmo1, dmo2 } = connectionFixture();
+    if (dmc === undefined) {
+      throw new Error('no connection');
+    }
+    expect(render(connected, dmc, '$source{documentation}')).toBe('Source Documentation');
+    expect(render(connected, dmc, '$target{documentation}')).toBe('Target Documentation');
+    expect(render(connected, dmo2, '$assignment:source{documentation}')).toBe(
+      'Source Documentation',
+    );
+    expect(render(connected, dmo1, '$assignment:target{documentation}')).toBe(
+      'Target Documentation',
+    );
+    const linked = connectionFixture(true);
+    expect(render(linked.context, linked.dmo2, '$assignment:source{documentation}')).toBe(
+      'Source Documentation',
+    );
+    expect(render(linked.context, linked.dmo1, '$assignment:target{documentation}')).toBe(
+      'Target Documentation',
+    );
+  });
+
+  it('converts Markdown documentation to text with the given conversion', () => {
+    const markdown = objectFixture({ documentation: '**bold**' });
+    expect(
+      renderLabelExpression(markdown.dmo, '${documentation}', markdown.context, '', {
+        documentationText: (value) => value.replaceAll('**', ''),
+      }),
+    ).toBe('bold');
+    expect(render(markdown.context, markdown.dmo, '${documentation}')).toBe('**bold**');
+  });
+});
+
+describe('TypeRenderer', () => {
+  const { context, dmo } = objectFixture();
+  const connection = connectionFixture();
+
+  it('renders the default name of the class', () => {
+    expect(render(context, dmo, '${type}')).toBe('Business Actor');
+    expect(render(context, dmo, '$parent{type}')).toBe('View');
+    expect(render(context, dmo, '$mfolder{type}')).toBe('Folder');
+    expect(render(context, dmo, '$vfolder{type}')).toBe('Folder');
+    const { dmc, dmo1, dmo2 } = connection;
+    if (dmc === undefined) {
+      throw new Error('no connection');
+    }
+    expect(render(connection.context, dmc, '${type}')).toBe('Assignment relation');
+    expect(render(connection.context, dmc, '$source{type}')).toBe('Business Actor');
+    expect(render(connection.context, dmc, '$target{type}')).toBe('Business Role');
+    expect(render(connection.context, dmo2, '$assignment:source{type}')).toBe('Business Actor');
+    expect(render(connection.context, dmo1, '$assignment:target{type}')).toBe('Business Role');
+    const linked = connectionFixture(true);
+    expect(render(linked.context, linked.dmo2, '$assignment:source{type}')).toBe('Business Actor');
+    expect(render(linked.context, linked.dmo1, '$assignment:target{type}')).toBe('Business Role');
+  });
+
+  it('renders the default names of notes, groups, connections, and the view of a reference', () => {
+    const view = createObject('ArchimateDiagramModel', { id: 'view' });
+    const context = detached(view);
+    const type = (target: ModelObject) => render(context, target, '${type}');
+    expect(type(createObject('DiagramModelNote'))).toBe('Note');
+    expect(type(createObject('DiagramModelGroup'))).toBe('Group');
+    expect(type(createObject('DiagramModelConnection'))).toBe('Connection');
+    expect(type(createObject('DiagramModelReference', { referencedModel: 'view' }))).toBe('View');
+  });
+});
+
+describe('SpecializationRenderer', () => {
+  it('renders the name of the primary specialization', () => {
+    const { context, dmo } = objectFixture();
+    expect(render(context, dmo, '${specialization}')).toBe('Profile 1');
+    const { context: connected, dmc, dmo1, dmo2 } = connectionFixture();
+    if (dmc === undefined) {
+      throw new Error('no connection');
+    }
+    expect(render(connected, dmc, '$source{specialization}')).toBe('Profile 3');
+    expect(render(connected, dmc, '$target{specialization}')).toBe('Profile 4');
+    expect(render(connected, dmo2, '$assignment:source{specialization}')).toBe('Profile 3');
+    expect(render(connected, dmo1, '$assignment:target{specialization}')).toBe('Profile 4');
+  });
+
+  it("renders the specialization of a parent object's concept", () => {
+    const concept = createObject('BusinessActor', { id: 'concept' });
+    const parentConcept = createObject('BusinessActor', { id: 'parent', profiles: ['profile-1'] });
+    const dmo = createObject('DiagramModelArchimateObject', {
+      id: 'dmo',
+      archimateElement: 'concept',
+    });
+    const parent = createObject('DiagramModelArchimateObject', {
+      id: 'outer',
+      archimateElement: 'parent',
+      children: [dmo],
+    });
+    const profile = createObject('Profile', { id: 'profile-1', name: 'Profile 1' });
+    const context = detached(concept, parentConcept, parent, profile);
+    expect(render(context, object(context, 'dmo'), '$parent{specialization}')).toBe('Profile 1');
+  });
+});
+
+describe('PropertiesRenderer', () => {
+  const { context, dmo } = objectFixture();
+  const connection = connectionFixture();
+
+  it('renders the value of the first property with a key', () => {
+    for (const [prefix, values] of [
+      ['$', 'concept'],
+      ['$model', 'model'],
+      ['$view', 'view'],
+      ['$mfolder', 'concept_folder'],
+      ['$vfolder', 'view_folder'],
+      ['$parent', 'view'],
+    ] as const) {
+      expect(render(context, dmo, `${prefix}{property:k1}`), prefix).toBe(`${values}_v1`);
+      expect(render(context, dmo, `${prefix}{property:k2}`), prefix).toBe(`${values}_v2`);
+      expect(render(context, dmo, `${prefix}{property:k3}`), prefix).toBe(`${values}_v3`);
+      expect(render(context, dmo, `${prefix}{property:k1} ${prefix}{property:k2}`), prefix).toBe(
+        `${values}_v1 ${values}_v2`,
+      );
+      expect(render(context, dmo, `${prefix}{property:k1}\n${prefix}{property:k2}`), prefix).toBe(
+        `${values}_v1\n${values}_v2`,
+      );
+    }
+    const { dmc, dmo1, dmo2 } = connection;
+    if (dmc === undefined) {
+      throw new Error('no connection');
+    }
+    for (const [target, prefix, values] of [
+      [dmc, '$source', 'sconcept'],
+      [dmc, '$target', 'tconcept'],
+      [dmo2, '$assignment:source', 'sconcept'],
+      [dmo1, '$assignment:target', 'tconcept'],
+    ] as const) {
+      expect(render(connection.context, target, `${prefix}{property:k1}`), prefix).toBe(
+        `${values}_v1`,
+      );
+      expect(render(connection.context, target, `${prefix}{property:k3}`), prefix).toBe(
+        `${values}_v3`,
+      );
+      expect(
+        render(connection.context, target, `${prefix}{property:k1}\n${prefix}{property:k2}`),
+        prefix,
+      ).toBe(`${values}_v1\n${values}_v2`);
+    }
+  });
+
+  it('renders all properties, all values, and the values of one key with a separator', () => {
+    for (const [prefix, values] of [
+      ['$', 'concept'],
+      ['$model', 'model'],
+      ['$view', 'view'],
+      ['$parent', 'view'],
+    ] as const) {
+      expect(render(context, dmo, `${prefix}{properties}`), prefix).toBe(
+        `k1: ${values}_v1\nk2: ${values}_v2\nk3: ${values}_v3\nk3: ${values}_v4`,
+      );
+      expect(render(context, dmo, `${prefix}{propertiesvalues}`), prefix).toBe(
+        `${values}_v1\n${values}_v2\n${values}_v3\n${values}_v4`,
+      );
+      expect(render(context, dmo, `${prefix}{properties:\n:k3}`), prefix).toBe(
+        `${values}_v3\n${values}_v4`,
+      );
+    }
+  });
+});
+
+describe('TextContentRenderer', () => {
+  it('renders the content of a note, and of the note at the other end of a connection', () => {
+    const connection = createObject('DiagramModelConnection', {
+      id: 'connection',
+      source: 'note1',
+      target: 'note2',
+    });
+    const note1 = createObject('DiagramModelNote', {
+      id: 'note1',
+      content: 'Source Note',
+      sourceConnections: [connection],
+    });
+    const note2 = createObject('DiagramModelNote', {
+      id: 'note2',
+      content: 'Target Note',
+      targetConnections: ['connection'],
+    });
+    const context = detached(note1, note2);
+    expect(render(context, note1, '${content}')).toBe('Source Note');
+    expect(render(context, note2, '$connection:source{content}')).toBe('Source Note');
+    expect(render(context, note1, '$connection:target{content}')).toBe('Target Note');
+  });
+});
+
+describe('RelationshipRenderer', () => {
+  it('renders the strength of an influence and the access type of an access', () => {
+    const influence = createObject('InfluenceRelationship', { id: 'influence', strength: '+++' });
+    const access = createObject('AccessRelationship', { id: 'access', accessType: 3 });
+    const context = detached(influence, access);
+    expect(
+      render(
+        context,
+        createObject('DiagramModelArchimateConnection', { archimateRelationship: 'influence' }),
+        '${strength}',
+      ),
+    ).toBe('+++');
+    expect(
+      render(
+        context,
+        createObject('DiagramModelArchimateConnection', { archimateRelationship: 'access' }),
+        '${accessType}',
+      ),
+    ).toBe('Read/Write');
+  });
+});
+
+describe('ViewpointRenderer', () => {
+  it('renders the name of the viewpoint of the view', () => {
+    const { context, dmo } = objectFixture();
+    expect(render(context, dmo, '${viewpoint}')).toBe('None');
+    const { context: connected, dmc } = connectionFixture();
+    if (dmc === undefined) {
+      throw new Error('no connection');
+    }
+    expect(render(connected, dmc, '${viewpoint}')).toBe('None');
+    const organization = objectFixture({ viewpoint: 'organization' });
+    expect(render(organization.context, organization.dmo, '${viewpoint}')).toBe('Organization');
+  });
+});
+
+describe('IfRenderer', () => {
+  const { context, dmo } = objectFixture();
+  const noName = objectFixture({ conceptName: '' });
+  const noSpecialization = objectFixture({ profiles: [] });
+
+  it('renders the text of a condition that is not blank', () => {
+    expect(render(context, dmo, '${if:${name}:${name}}')).toBe('Concept Name');
+    expect(render(noName.context, noName.dmo, '${if:${name}:${name}}')).toBe('');
+    expect(render(context, dmo, '${if:${specialization}:<<${specialization}}>>')).toBe(
+      '<<Profile 1>>',
+    );
+    expect(
+      render(
+        noSpecialization.context,
+        noSpecialization.dmo,
+        '${if:${specialization}:<<${specialization}>>}',
+      ),
+    ).toBe('');
+    expect(render(context, dmo, '${if:${property:k1}:${name}}')).toBe('Concept Name');
+  });
+
+  it('renders the other text of a condition that is blank', () => {
+    expect(render(context, dmo, '${if:${name}:${name}:(${type})}')).toBe('Concept Name');
+    expect(render(noName.context, noName.dmo, '${if:${name}:${name}:${type}}')).toBe(
+      'Business Actor',
+    );
+    expect(render(context, dmo, '${if:${specialization}:<<${specialization}>>:(${type})}')).toBe(
+      '<<Profile 1>>',
+    );
+    expect(
+      render(
+        noSpecialization.context,
+        noSpecialization.dmo,
+        '${if:${specialization}:<<${specialization}>>:(${type})}',
+      ),
+    ).toBe('(Business Actor)');
+    expect(render(context, dmo, '${if:${property:k1}:${name}:${type}}')).toBe('Concept Name');
+    expect(render(context, dmo, '${if:${property:k8}:${name}:${type}}')).toBe('Business Actor');
+  });
+
+  it('renders the first text that is not blank with nvl', () => {
+    expect(render(context, dmo, '${nvl:${name}:Hello}')).toBe('Concept Name');
+    expect(render(noName.context, noName.dmo, '${nvl:${name}:Hello}')).toBe('Hello');
+    expect(render(context, dmo, '(${nvl:${specialization}:${type}})')).toBe('(Profile 1)');
+    expect(
+      render(noSpecialization.context, noSpecialization.dmo, '(${nvl:${specialization}:${type}})'),
+    ).toBe('(Business Actor)');
+  });
+
+  it('reads escaped colons in conditions and texts', () => {
+    expect(render(context, dmo, '${if:not\\:Empty:Is\\:OK:Not\\:Shown}')).toBe('Is:OK');
+    expect(render(context, dmo, '${if::Not\\:Shown:Is\\:KO}')).toBe('Is:KO');
+  });
+
+  it("takes Java's blanks as blank, but not a non-breaking space", () => {
+    expect(render(context, dmo, '${if: \t:yes:no}')).toBe('no');
+    expect(render(context, dmo, '${if:' + String.fromCharCode(0xa0) + ':yes:no}')).toBe('yes');
+  });
+});
+
+describe('WordWrapRenderer', () => {
+  const { context, dmo } = objectFixture();
+
+  it('keeps a word longer than a line whole', () => {
+    expect(render(context, dmo, '${wordwrap:6:HelloWorldNotBrokenLines}')).toBe(
+      'HelloWorldNotBrokenLines',
+    );
+  });
+
+  it('wraps at spaces, keeping them at the ends of lines', () => {
+    const text = 'Hello World these are broken lines';
+    expect(render(context, dmo, `\${wordwrap:6:${text}}`)).toBe(
+      'Hello \nWorld \nthese \nare \nbroken \nlines',
+    );
+    expect(render(context, dmo, `\${wordwrap:13:${text}}`)).toBe(
+      'Hello World \nthese are \nbroken lines',
+    );
+    expect(render(context, dmo, `\${wordwrap:17:${text}}`)).toBe(
+      'Hello World these\nare broken lines',
+    );
+    // A word that only fits without its space loses the space (Archi's edge case).
+    expect(wordWrap('one two\nthree four', 5)).toBe('one \ntwo\nthree\nfour');
+  });
+});

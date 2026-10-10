@@ -223,6 +223,12 @@ importers:
       fastify:
         specifier: ^5.0.0
         version: 5.12.5
+      markdown-it:
+        specifier: ^15.0.2
+        version: 15.0.2
+      markdown-it-ins:
+        specifier: ^4.0.0
+        version: 4.0.0
       re2js:
         specifier: ^2.8.6
         version: 2.8.6

@@ -98,6 +98,55 @@ describe('the scene of a view', () => {
     expect(result.objects.find((object) => object.id === 'n')?.text).toBe('A note');
   });
 
+  it('shows the rendered label of a component instead of its name or content', () => {
+    const view: ViewInput = {
+      id: 'v',
+      children: [
+        element('a', 'actor', at(0, 0, 120, 55), {
+          sourceConnections: [
+            {
+              eClass: 'DiagramModelArchimateConnection',
+              id: 'c',
+              source: 'a',
+              target: 'r',
+              archimateRelationship: 'serves',
+            },
+            {
+              eClass: 'DiagramModelArchimateConnection',
+              id: 'hidden',
+              source: 'a',
+              target: 'r',
+              archimateRelationship: 'serves',
+              features: [{ name: 'nameVisible', value: 'false' }],
+            },
+          ],
+        }),
+        element('r', 'role', at(200, 0, 120, 55)),
+        { eClass: 'DiagramModelNote', id: 'n', content: 'Content', bounds: at(0, 100, 185, 80) },
+      ],
+    };
+    const labels = new Map([
+      ['a', 'Customer: Customer'],
+      ['n', 'Rendered note'],
+      ['c', 'serves (Serving relation)'],
+      ['hidden', 'not shown'],
+    ]);
+    const result = buildScene(view, CONCEPTS, APPROXIMATE_MEASURE, { labels });
+    const texts = new Map(result.objects.map((object) => [object.id, object.text]));
+    expect(texts).toEqual(
+      new Map([
+        ['a', 'Customer: Customer'],
+        ['r', 'Insurant'],
+        ['n', 'Rendered note'],
+      ]),
+    );
+    // A connection whose name is hidden shows no label, rendered or not.
+    expect(result.connections.map((connection) => [connection.id, connection.text])).toEqual([
+      ['c', 'serves (Serving relation)'],
+      ['hidden', ''],
+    ]);
+  });
+
   it('counts the objects the notation draws as placeholders', () => {
     expect(
       scene({

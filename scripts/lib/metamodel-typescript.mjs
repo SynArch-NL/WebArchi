@@ -216,8 +216,9 @@ ${defaultNames},
 };
 
 /**
- * Archi's default name of a folder and of each kind of view (\`<Class>UIProvider_0\` in the
- * messages.properties of their UI providers), shown for one without a name.
+ * Archi's default name of a folder, of each kind of view, and of the diagram components without
+ * a concept (\`<Provider>UIProvider_0\` in the messages.properties of their UI providers), shown
+ * for one without a name and by the label expression \`\${type}\`.
  */
 export const TOOL_DEFAULT_NAMES = {
 ${toolDefaultNames},

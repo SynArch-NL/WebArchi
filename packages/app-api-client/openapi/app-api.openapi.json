@@ -2794,6 +2794,11 @@
                       },
                       "type": "array"
                     },
+                    "labels": {
+                      "additionalProperties": { "type": "string" },
+                      "description": "The text of every diagram component with a label expression, as Archi's text renderers render it, by component ID. A component without one shows its name or content.",
+                      "type": "object"
+                    },
                     "view": {
                       "additionalProperties": true,
                       "description": "The view with its diagram components, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, children, sourceConnections, bounds, and bendpoints. References are Archi IDs.",
@@ -2821,7 +2826,7 @@
                       "type": "array"
                     }
                   },
-                  "required": ["view", "concepts", "views"],
+                  "required": ["view", "concepts", "views", "labels"],
                   "type": "object"
                 }
               }

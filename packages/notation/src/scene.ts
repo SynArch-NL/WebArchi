@@ -148,6 +148,11 @@ export interface SceneResources {
   readonly images?: ReadonlyMap<string, SceneImage>;
   /** The views that the view's references refer to, by ID. */
   readonly views?: ReadonlyMap<string, SceneView>;
+  /**
+   * The text of every component with a label expression, rendered, by component ID: it replaces
+   * the name or content that the component shows otherwise.
+   */
+  readonly labels?: ReadonlyMap<string, string>;
 }
 
 /** What the objects of a scene are built from. */
@@ -155,6 +160,7 @@ interface ObjectContext {
   readonly concepts: ReadonlyMap<string, SceneConcept>;
   readonly images: ReadonlyMap<string, SceneImage>;
   readonly views: ReadonlyMap<string, SceneView>;
+  readonly labels: ReadonlyMap<string, string>;
   readonly measure: TextMeasure;
   readonly allowed: (type: string) => boolean;
 }
@@ -310,15 +316,16 @@ function sceneObject(
   const referenced =
     node.referencedModel === undefined ? undefined : context.views.get(node.referencedModel);
   // The name of an element's object is the name of its element; a view reference shows the name
-  // of its view.
+  // of its view; a label expression replaces either.
   const text =
-    node.eClass === 'DiagramModelNote'
+    context.labels.get(node.id) ??
+    (node.eClass === 'DiagramModelNote'
       ? (node.content ?? '')
       : node.eClass === 'DiagramModelArchimateObject'
         ? (concept?.name ?? node.name ?? '')
         : node.eClass === 'DiagramModelReference'
           ? (referenced?.name ?? '')
-          : (node.name ?? '');
+          : (node.name ?? ''));
   const figure = drawFigure(
     {
       objectClass: node.eClass,
@@ -358,6 +365,7 @@ function sceneConnection(
   concepts: ReadonlyMap<string, SceneConcept>,
   hideJunctionArrows: ReadonlySet<string>,
   measure: TextMeasure,
+  labels: ReadonlyMap<string, string>,
 ): SceneConnection {
   const relationship = conceptOf(connection.archimateRelationship, concepts);
   const sourceId = connection.source ?? owner;
@@ -385,7 +393,10 @@ function sceneConnection(
   const feature = (name: string) =>
     connection.features?.find((candidate) => candidate.name === name)?.value;
   const nameVisible = feature('nameVisible') !== 'false';
-  const text = nameVisible ? (relationship?.name ?? connection.name ?? '').trim() : '';
+  // A label expression replaces the name, when the name shows (AbstractDiagramConnectionFigure).
+  const text = nameVisible
+    ? (labels.get(connection.id) ?? (relationship?.name ?? connection.name ?? '').trim())
+    : '';
   const relative = Number(feature('textRelativePosition'));
   const label = layoutConnectionLabel(
     text,
@@ -684,6 +695,7 @@ export function buildScene(
     concepts,
     images: resources.images ?? new Map(),
     views: resources.views ?? new Map(),
+    labels: resources.labels ?? new Map(),
     measure,
     allowed,
   };
@@ -703,7 +715,7 @@ export function buildScene(
   };
   visit(view.children, undefined);
   const unrouted = viewConnections.map(([connection, owner]) =>
-    sceneConnection(connection, owner, concepts, hideJunctionArrows, measure),
+    sceneConnection(connection, owner, concepts, hideJunctionArrows, measure, context.labels),
   );
   const hidden = hiddenConnections(objects, unrouted);
   const ghosted = ghostedConnections(objects, unrouted, allowed);

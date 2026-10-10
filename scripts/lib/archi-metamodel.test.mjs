@@ -200,6 +200,13 @@ function sources() {
         'ArchimateDiagramModelUIProvider_0=View',
         'SketchModelUIProvider_0=Sketch',
         'CanvasModelUIProvider_0=Canvas',
+        'NoteUIProvider_0=Note',
+        'GroupUIProvider_0=Group',
+        'LineConnectionUIProvider_0=Connection',
+        'DiagramImageUIProvider_0=Image',
+        'DiagramModelReferenceUIProvider_0=View Reference',
+        'SketchActorUIProvider_0=Actor',
+        'SketchStickyUIProvider_0=Sticky',
       ].join('\n'),
     ),
     defaultFolders: parseDefaultFolders(ARCHIMATE_MODEL),
@@ -467,12 +474,19 @@ describe('buildMetamodel', () => {
     expect(() => buildMetamodel(input)).toThrow('no default name for Junction');
   });
 
-  it('keeps the default names of folders and views, and rejects one that is missing', () => {
+  it('keeps the default names of folders, views, and diagram components, and rejects one that is missing', () => {
     expect(buildMetamodel(sources()).toolDefaultNames).toEqual([
       { type: 'Folder', name: 'Folder' },
       { type: 'ArchimateDiagramModel', name: 'View' },
       { type: 'SketchModel', name: 'Sketch' },
       { type: 'CanvasModel', name: 'Canvas' },
+      { type: 'DiagramModelNote', name: 'Note' },
+      { type: 'DiagramModelGroup', name: 'Group' },
+      { type: 'DiagramModelConnection', name: 'Connection' },
+      { type: 'DiagramModelImage', name: 'Image' },
+      { type: 'DiagramModelReference', name: 'View Reference' },
+      { type: 'SketchModelActor', name: 'Actor' },
+      { type: 'SketchModelSticky', name: 'Sticky' },
     ]);
     const input = sources();
     input.toolNames.delete('SketchModelUIProvider_0');

@@ -38,7 +38,7 @@ Every read route of a model's content is under `/api/models/:modelId`. The IDs o
 | `GET /api/models/:modelId/concepts/:conceptId` | a concept: name, documentation, properties, specializations, and for a relationship its ends and attributes | 3 |
 | `GET /api/models/:modelId/concepts/:conceptId/relations` | "Model Relations": the relationships with the concept as source or target, and whether a view shows each (since iteration 7) | 4 |
 | `GET /api/models/:modelId/concepts/:conceptId/views` | "Used in Views": the views with a component that references the concept | 3, plus one per nesting level of those components |
-| `GET /api/models/:modelId/views/:viewId` | the whole content of a view in one response, ready to render, with the concepts it references and the images of their specializations (since iteration 8) | 4, plus one per further level of contained resources |
+| `GET /api/models/:modelId/views/:viewId` | the whole content of a view in one response, ready to render, with the concepts it references, the images of their specializations, and the rendered label of every component with a label expression (both since iteration 8) | 4, plus one per further level of contained resources; with label expressions, up to 8 more, plus chunks |
 | `GET /api/models/:modelId/image?path=` | the bytes of one image of the model (ADR-0007), for the figures that show it, with its media type from its bytes; cached by the browser, as the bytes at a path never change (added in iteration 8) | 1; 2 when the image is missing |
 | `GET /api/models/:modelId/search` | the search of the model tree | one per class group, plus pages, plus the profiles, the properties (with property criteria), the ends of relationships outside the result, and the use of the matches in views, in chunks |
 | `GET /api/models/:modelId/tree-path/:objectId` | the folders above a folder, concept, or view, to show it in the model tree (added in iteration 7) | 1, plus one per folder level |
@@ -60,6 +60,13 @@ Each route reads what it shows with targeted queries, and runs independent queri
 - **A set of resources by ID:** one search on `mdl:model` together with `mdl:archiId` and the set of IDs. A literal in a search carries the datatype `xsd:string`, because HealthyData reads `"2"` as an integer.
 - **Used in views:** the referencing components first. Their `mdl:container` shows in its IRI whether it is a view; for every container that is a component, one query per level walks up.
 - **A view:** its triples, its first level of contained resources, and the profiles of the model, in parallel. Then the further levels with `mdl:container` and the set of containers of the previous level, until a level holds no resource with an Archi ID: bendpoints, properties, and features contain nothing. That covers diagram objects, connections, bendpoints, properties, and features; bounds are predicates of their object. The referenced concepts and views follow in one search by ID.
+- **The labels of a view** (since iteration 8): a view without label expressions needs nothing more. Otherwise the app-api reads what its expressions name, and what the property values that they show name in turn, and renders the labels with the port of Archi's text renderers in core:
+  - the properties of its concepts, with `property` or `properties`;
+  - the model and its properties, with `$model`;
+  - the folders of its concepts and of the view, with `$mfolder` or `$vfolder`;
+  - the relationships of its concepts and their other ends, with a connection prefix such as `$serving:target`.
+
+  Where several relationships of a concept match such a prefix, Archi takes the first in model order; the app-api, which does not know that order, takes the first by ID.
 - **An image:** the triples of its subject, whose IRI holds the model and the path (ADR-0007). They carry its bytes in hexadecimal, or its SVG source.
 - **The search:**
   - The concepts, folders, and views of the model, in one search per class group (`mdl:model` together with `rdf:type` and the classes of the group). The groups are the layers of the elements, each type of relationship, the views, and the folders, so their pages run in parallel.

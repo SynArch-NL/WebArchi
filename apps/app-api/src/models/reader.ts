@@ -9,6 +9,8 @@
  *   com.archimatetool.editor/…/views/tree/search/SearchWidget.java the property keys to filter on
  *   ArchimateModelUtils.getAllRelationshipsForConcept               "Model Relations"
  *   DiagramModelUtils.findReferencedDiagramsForArchimateConcept     "Used in Views"
+ * The labels of a view's components with a label expression are rendered with the port of Archi's
+ * text renderers in core (`label-expressions.ts`), on what their expressions reach.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -24,9 +26,13 @@ import {
   compareLabels,
   compareTreeNodes,
   isSubtypeOf,
+  labelExpressionOf,
   relationshipTreeText,
+  renderLabel,
+  supportsLabelExpression,
   sortTreeNodes,
   treeLabel,
+  type LabelContext,
   type ModelObject,
 } from '@webarchi/core';
 import {
@@ -53,6 +59,7 @@ import {
   type SubjectPattern,
 } from '../healthydata/client.ts';
 import { summaryOf } from './catalog.ts';
+import { markdownText } from './markdown-text.ts';
 import type {
   ConceptDetails,
   ConceptRef,
@@ -613,6 +620,199 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
     return shallow(model, graphs);
   }
 
+  /** The properties of the given resources, in one search per chunk. */
+  const propertiesOf = (containers: readonly string[]) =>
+    searchByObjects(
+      [{ predicate: RDF_TERMS.type, objects: [iriObject(classIri('Property'))] }],
+      RDF_TERMS.container,
+      containers.map(iriObject),
+    );
+
+  /** Resources decoded with their properties, by IRI. */
+  function withProperties(
+    model: string,
+    graphs: readonly SubjectGraph[],
+    properties: readonly SubjectGraph[],
+  ): Map<string, ModelObject> {
+    return triplesToObjects(
+      toRdf([...triplesOf(graphs), ...triplesOf(properties)]),
+      model,
+      graphs.map((graph) => graph.subject),
+    );
+  }
+
+  /**
+   * The text of every component of a view with a label expression (Archi's `TextRenderer`), by
+   * component ID. A view without label expressions costs no further call. Otherwise what the
+   * expressions reach is read: the properties of its concepts, the model, the folders of its
+   * concepts and of the view, and the relationships of its concepts with their other ends, each
+   * only when an expression, or a property value that it shows, names it.
+   */
+  async function viewLabels(
+    model: string,
+    viewTriples: readonly StoredTriple[],
+    view: ModelObject,
+    referenceGraphs: readonly SubjectGraph[],
+    profiles: ReadonlyMap<string, ModelObject>,
+  ): Promise<Record<string, string>> {
+    // The components of the view, and the object that contains each (`eContainer`).
+    const components = new Map<string, ModelObject>();
+    const parents = new Map<string, ModelObject>();
+    const visit = (container: ModelObject) => {
+      for (const name of ['children', 'sourceConnections']) {
+        const list = fields(container)[name];
+        for (const child of Array.isArray(list) ? (list as ModelObject[]) : []) {
+          components.set(text(child, 'id'), child);
+          parents.set(text(child, 'id'), container);
+          visit(child);
+        }
+      }
+    };
+    visit(view);
+    const expressions = [...components.values()].flatMap((component) => {
+      const expression = labelExpressionOf(component);
+      return expression === undefined || expression === '' ? [] : [expression];
+    });
+    if (expressions.length === 0) {
+      return {};
+    }
+
+    const byId = new Map<string, ModelObject>([[text(view, 'id'), view], ...components]);
+    for (const profile of profiles.values()) {
+      byId.set(text(profile, 'id'), profile);
+    }
+    const referencedObjects = shallow(model, referenceGraphs);
+    const isView = (graph: SubjectGraph) =>
+      kindOf(referencedObjects.get(graph.subject)?.eClass ?? '') === 'view';
+    const conceptGraphs = referenceGraphs.filter((graph) => !isView(graph));
+    const viewGraphs = referenceGraphs.filter(isView);
+    const containerOf = (graph: SubjectGraph) => valueOf(graph, RDF_TERMS.container);
+
+    // What the expressions reach, and what property values that they show reach in turn.
+    const reaches = (texts: readonly string[]) => {
+      const all = texts.join('\n');
+      return {
+        properties: /\{(?:property:|properties)/.test(all),
+        model: all.includes('$model{'),
+        folders: all.includes('$mfolder{') || all.includes('$vfolder{'),
+        relations: /:(?:source|target)\{/.test(all),
+      };
+    };
+    const first = reaches(expressions);
+    const conceptProperties = first.properties
+      ? await propertiesOf(conceptGraphs.map((graph) => graph.subject))
+      : [];
+    const concepts = withProperties(model, conceptGraphs, conceptProperties);
+    const propertyValues = [...concepts.values(), ...components.values(), view].flatMap((object) =>
+      keyValues(fields(object).properties).map((property) => property.value),
+    );
+    const needs = reaches([...expressions, ...propertyValues]);
+
+    // The model, the folders, and the relationships with their other ends, in parallel.
+    const viewFolder = viewTriples.find(
+      (triple) => triple.predicate === RDF_TERMS.container,
+    )?.object;
+    const folderIris = needs.folders
+      ? [
+          ...new Set(
+            [...conceptGraphs.map(containerOf), viewFolder].filter(
+              (iri): iri is string => iri !== undefined,
+            ),
+          ),
+        ]
+      : [];
+    const conceptIris = conceptGraphs.map((graph) => graph.subject);
+    const [modelTriples, modelProperties, folderGraphs, relationGraphs] = await Promise.all([
+      needs.model ? subjectTriples(model) : Promise.resolve([]),
+      needs.model && needs.properties ? propertiesOf([model]) : Promise.resolve([]),
+      folderIris.length > 0
+        ? resourcesById(
+            model,
+            folderIris.flatMap((iri) => archiIdOf(model, iri) ?? []),
+          )
+        : Promise.resolve([]),
+      needs.relations
+        ? Promise.all([
+            searchByObjects([], PREDICATES.source, conceptIris.map(iriObject)),
+            searchByObjects([], PREDICATES.target, conceptIris.map(iriObject)),
+          ]).then((found) => found.flat())
+        : Promise.resolve([]),
+    ]);
+    const relationships = shallow(model, relationGraphs);
+    // The other ends of those relationships that the view does not show.
+    const missing = [...relationships.values()].flatMap((relationship) =>
+      [text(relationship, 'source'), text(relationship, 'target')].filter(
+        (id) => !concepts.has(resourceIri(model, 'concept', id)),
+      ),
+    );
+    const endGraphs = missing.length > 0 ? await resourcesById(model, missing) : [];
+    const [folderProperties, endProperties] = await Promise.all([
+      needs.properties && folderGraphs.length > 0
+        ? propertiesOf(folderGraphs.map((graph) => graph.subject))
+        : Promise.resolve([]),
+      needs.properties && endGraphs.length > 0
+        ? propertiesOf(endGraphs.map((graph) => graph.subject))
+        : Promise.resolve([]),
+    ]);
+    const folders = withProperties(model, folderGraphs, folderProperties);
+    const ends = withProperties(model, endGraphs, endProperties);
+    const modelObject =
+      modelTriples.length > 0
+        ? triplesToObjects(
+            toRdf([...modelTriples, ...triplesOf(modelProperties)]),
+            model,
+            [model],
+            { withContents: true },
+          ).get(model)
+        : undefined;
+
+    // Objects by Archi ID, and the folder of each concept and of the view.
+    const folderOf = new Map<string, ModelObject>();
+    for (const [iri, object] of [
+      ...concepts,
+      ...ends,
+      ...shallow(model, viewGraphs),
+      ...relationships,
+      ...folders,
+    ]) {
+      byId.set(text(object, 'id'), object);
+      const graph = [...referenceGraphs, ...endGraphs].find((each) => each.subject === iri);
+      const folder = graph === undefined ? undefined : folders.get(containerOf(graph) ?? '');
+      if (folder !== undefined) {
+        folderOf.set(text(object, 'id'), folder);
+      }
+    }
+    const viewFolderObject = viewFolder === undefined ? undefined : folders.get(viewFolder);
+    if (viewFolderObject !== undefined) {
+      folderOf.set(text(view, 'id'), viewFolderObject);
+    }
+    const ordered = [...relationships.values()].sort((a, b) =>
+      text(a, 'id').localeCompare(text(b, 'id')),
+    );
+    const context: LabelContext = {
+      ...(modelObject === undefined ? {} : { model: modelObject }),
+      byId: (id) => byId.get(id),
+      parentOf: (object) => {
+        const id = text(object, 'id');
+        return parents.get(id) ?? folderOf.get(id);
+      },
+      relationships: (concept, end) =>
+        ordered.filter((relationship) => text(relationship, end) === text(concept, 'id')),
+    };
+    const labels: Record<string, string> = {};
+    for (const [id, component] of components) {
+      const expression = labelExpressionOf(component);
+      if (
+        expression !== undefined &&
+        expression !== '' &&
+        supportsLabelExpression(component, context)
+      ) {
+        labels[id] = renderLabel(component, context, '', { documentationText: markdownText });
+      }
+    }
+    return labels;
+  }
+
   const profileNames = (profiles: ReadonlyMap<string, ModelObject>) =>
     new Map([...profiles.values()].map((profile) => [text(profile, 'id'), text(profile, 'name')]));
 
@@ -1007,7 +1207,9 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             referenced.add(id);
           }
         }
-        const references = shallow(model, await resourcesById(model, referenced));
+        const referenceGraphs = await resourcesById(model, referenced);
+        const references = shallow(model, referenceGraphs);
+        const labels = await viewLabels(model, own, object, referenceGraphs, profiles);
         const names = profileNames(profiles);
         // The image of each specialization that has one, for the figures that show it.
         const images = new Map(
@@ -1032,7 +1234,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         }
         concepts.sort((a, b) => a.id.localeCompare(b.id));
         views.sort((a, b) => a.id.localeCompare(b.id));
-        return { view: fields(object), concepts, views };
+        return { view: fields(object), concepts, views, labels };
       }),
 
     search: (modelId, criteria) =>

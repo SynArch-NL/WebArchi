@@ -72,6 +72,8 @@ WebArchi contains code and data derived from the third-party works below. Each e
 | `packages/archimate-io/test/images.test.ts`, `read.test.ts` | `archi-master/tests/com.archimatetool.editor.tests/src/com/archimatetool/editor/model/impl/ArchiveManagerTests.java`; its test images and zipped model are read from the submodule, not copied | test cases translated |
 | `packages/archimate-io/test/version.test.ts` | `archi-master/tests/com.archimatetool.editor.tests/src/com/archimatetool/editor/utils/StringUtilsTests.java` | test cases translated |
 | `packages/archimate-io/test/archi-models.test.ts` | `archi-master/tests/com.archimatetool.editor.tests/src/com/archimatetool/editor/model/compatibility/ModelCompatibilityTests.java`; the test models of `archi-master/tests` are read from the submodule, not copied | test cases translated |
+| `packages/core/src/label-expressions.ts` | `archi-master/com.archimatetool.editor/src/com/archimatetool/editor/ui/textrender/`: `TextRenderer`, `AbstractTextRenderer`, `ITextRenderer`, `NameRenderer`, `DocumentationRenderer`, `TypeRenderer`, `SpecializationRenderer`, `PropertiesRenderer`, `TextContentRenderer`, `RelationshipRenderer` (with the access type names of its `messages.properties`), `ViewpointRenderer`, `IfRenderer`, and `WordWrapRenderer`; their tests in `archi-master/tests/com.archimatetool.editor.tests/src/com/archimatetool/editor/ui/textrender/` are ported to `packages/core/test/label-expressions.test.ts` | ported to TypeScript, with Java's regular expressions, `String.replace`, `isBlank`, and `trim` |
+| `apps/app-api/src/models/markdown-text.ts` | `toText` and the text renderer of `archi-master/com.archimatetool.markdown/src/com/archimatetool/markdown/MarkdownConverter.java` (a link shows its destination, HTML nothing) | ported to TypeScript on markdown-it; see also commonmark-java below |
 
 ### Licence notice
 
@@ -102,3 +104,43 @@ SOFTWARE.
 ### Trademarks
 
 "Archi®" is a registered trademark of Phillip Beauvoir. "ArchiMate®" and "TOGAF®" are registered trademarks of The Open Group. Their use in WebArchi's code and documentation describes compatibility; it does not suggest endorsement.
+
+## commonmark-java
+
+- **Project:** commonmark-java, <https://github.com/commonmark/commonmark-java>
+- **Source version:** 0.30.0, as Archi bundles it in `archi-master/com.archimatetool.markdown/lib/` (with its sources in `libsrc/`)
+- **Licence:** BSD-2-Clause
+
+### Derived parts in WebArchi
+
+| WebArchi | commonmark-java source | How |
+| --- | --- | --- |
+| `apps/app-api/src/models/markdown-text.ts` | `org/commonmark/renderer/text/TextContentWriter.java` and `CoreTextContentNodeRenderer.java`, with `LineBreakRendering.SEPARATE_BLOCKS`, and the text renderers of the strikethrough, inserted text, and table extensions (`StrikethroughTextContentNodeRenderer`, `InsTextContentNodeRenderer`, `TableTextContentNodeRenderer`) | ported to TypeScript, on the tokens of markdown-it instead of commonmark-java's nodes |
+
+### Licence notice
+
+```text
+Copyright (c) 2015, Atlassian Pty Ltd
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+* Redistributions of source code must retain the above copyright notice, this
+  list of conditions and the following disclaimer.
+
+* Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```

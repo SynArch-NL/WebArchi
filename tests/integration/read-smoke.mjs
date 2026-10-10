@@ -6,11 +6,17 @@
 import { createHash } from 'node:crypto';
 
 import {
+  indexModel,
   isSubtypeOf,
+  labelContext,
+  labelExpressionOf,
   relationshipTreeText,
+  renderLabel,
   sortTreeNodes,
+  supportsLabelExpression,
   treeLabel,
 } from '../../packages/core/src/index.ts';
+import { markdownText } from '../../apps/app-api/src/models/markdown-text.ts';
 
 /** HealthyData calls that a read reports through Server-Timing. */
 export function reportedCalls(response) {
@@ -235,6 +241,32 @@ function viewShape(view) {
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
+/**
+ * The labels of the components of every view with a label expression, as the renderers of core
+ * render them on the whole model, by view ID.
+ */
+function expectedLabels(model) {
+  const index = indexModel(model);
+  const context = labelContext(index);
+  const byView = new Map();
+  for (const object of index.byId.values()) {
+    const expression = labelExpressionOf(object);
+    if (!expression || !supportsLabelExpression(object, context)) {
+      continue;
+    }
+    let view = index.parentId.get(object.id);
+    while (view !== undefined && kindOf(index.byId.get(view)?.eClass) !== 'view') {
+      view = index.parentId.get(view);
+    }
+    if (view !== undefined) {
+      const labels = byView.get(view) ?? {};
+      labels[object.id] = renderLabel(object, context, '', { documentationText: markdownText });
+      byView.set(view, labels);
+    }
+  }
+  return byView;
+}
+
 /** The image of the primary specialization of a concept, as its file has it. */
 function specializationImageOf(concept, model) {
   const [primary] = list(concept, 'profiles');
@@ -422,6 +454,7 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
     await step(`every view of ${label} reads as in its file`, async () => {
       let slowest = 0;
       let maxCalls = 0;
+      const labels = expectedLabels(model);
       await mapLimit(views, 4, async (view) => {
         const { json, calls, durationMs } = await read(
           `/api/models/${id}/views/${encodeURIComponent(view.id)}`,
@@ -456,8 +489,15 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
             `view ${view.name} gives ${item.id} other figure attributes than its file`,
           );
         }
-        // Four, plus one per further level: two levels per nesting of diagram objects at most.
-        const bound = 4 + 2 * (index.depthOf.get(view.id) ?? 0);
+        const expected = labels.get(view.id) ?? {};
+        assert(
+          same(json.labels, expected),
+          `view ${view.name} renders other labels than its file: ${JSON.stringify(json.labels)}`,
+        );
+        // Four, plus one per further level: two levels per nesting of diagram objects at most;
+        // label expressions may reach eight more.
+        const bound =
+          4 + 2 * (index.depthOf.get(view.id) ?? 0) + (Object.keys(expected).length > 0 ? 8 : 0);
         assert(calls <= bound, `view ${view.name} took ${calls} calls, more than ${bound}`);
         slowest = Math.max(slowest, durationMs);
         maxCalls = Math.max(maxCalls, calls);

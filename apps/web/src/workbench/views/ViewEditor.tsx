@@ -13,7 +13,8 @@
 //   (EditorManager.openDiagramEditor and `selectObjects` of UsedInViewsSection);
 // - the toolbar exports the view as an image (`ExportMenu`);
 // - the images that the view shows load before it is drawn, and a view reference shows the name
-//   of its view.
+//   of its view;
+// - a component with a label expression shows the text that the app-api rendered for it.
 
 import { useQuery } from '@tanstack/react-query';
 import type { ViewContent } from '@webarchi/app-api-client';
@@ -147,7 +148,7 @@ function ViewEditor({
             content.data.view as unknown as ViewInput,
             concepts as ReadonlyMap<string, SceneConcept>,
             textMeasure(),
-            { images, views },
+            { images, views, labels: new Map(Object.entries(content.data.labels)) },
           ),
     [content.data, concepts, images, views],
   );

@@ -270,6 +270,11 @@ export const ViewContent = Type.Object(
     view: ViewObject,
     concepts: Type.Array(ViewConcept, { description: 'The concepts that the view shows.' }),
     views: Type.Array(ViewRef, { description: 'The views that the view refers to.' }),
+    labels: Type.Record(Type.String(), Type.String(), {
+      description:
+        "The text of every diagram component with a label expression, as Archi's text renderers " +
+        'render it, by component ID. A component without one shows its name or content.',
+    }),
   },
   { description: 'The whole content of a view, ready to render.' },
 );
