@@ -15,6 +15,10 @@
 //   com.archimatetool.editor/src/com/archimatetool/editor/ui/factory/elements/messages.properties
 //   com.archimatetool.editor/src/com/archimatetool/editor/ui/factory/relationships/messages.properties
 //   com.archimatetool.model/src/com/archimatetool/model/messages.properties
+//   com.archimatetool.editor/src/com/archimatetool/editor/ui/factory/model/messages.properties
+//   com.archimatetool.editor/src/com/archimatetool/editor/ui/factory/diagram/messages.properties
+//   com.archimatetool.editor/src/com/archimatetool/editor/ui/factory/sketch/messages.properties
+//   com.archimatetool.canvas/src/com/archimatetool/canvas/factory/messages.properties
 //   com.archimatetool.model/src/com/archimatetool/model/impl/ArchimateModel.java
 //   com.archimatetool.model/src/com/archimatetool/model/util/ConverterExtendedMetadata.java
 //   com.archimatetool.model/src/com/archimatetool/model/ModelVersion.java
@@ -305,6 +309,17 @@ export const DEFAULT_NAMES: Readonly<Record<ConceptType, string>> = {
   SpecializationRelationship: 'Specialization relation',
   AssociationRelationship: 'Association relation',
 };
+
+/**
+ * Archi's default name of a folder and of each kind of view (`<Class>UIProvider_0` in the
+ * messages.properties of their UI providers), shown for one without a name.
+ */
+export const TOOL_DEFAULT_NAMES = {
+  Folder: 'Folder',
+  ArchimateDiagramModel: 'View',
+  SketchModel: 'Sketch',
+  CanvasModel: 'Canvas',
+} as const;
 
 /**
  * The values of `AccessRelationship.accessType` (`IAccessRelationship`); the first one is the
