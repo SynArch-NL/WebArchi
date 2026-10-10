@@ -6,6 +6,7 @@
  * Archi behaviour rebuilt here (archi-analysis.md §10, strategy rebuild):
  *   com.archimatetool.editor/…/views/tree/TreeModelViewer.java     the nodes of the model tree
  *   com.archimatetool.editor/…/views/tree/search/SearchFilter.java the search criteria
+ *   com.archimatetool.editor/…/views/tree/search/SearchWidget.java the property keys to filter on
  *   ArchimateModelUtils.getAllRelationshipsForConcept               "Model Relations"
  *   DiagramModelUtils.findReferencedDiagramsForArchimateConcept     "Used in Views"
  */
@@ -21,6 +22,7 @@ import {
   RDF_TERMS,
   RELATIONSHIP_TYPES,
   compareLabels,
+  compareTreeNodes,
   isSubtypeOf,
   relationshipTreeText,
   sortTreeNodes,
@@ -37,6 +39,7 @@ import {
   triplesToObjects,
   type RdfTriple,
 } from '@webarchi/model-rdf';
+import { RE2JS } from 're2js';
 
 import {
   HealthyDataError,
@@ -57,7 +60,9 @@ import type {
   NodeKind,
   Profile,
   Relation,
+  PropertyKeysResponse,
   RelationsResponse,
+  TreePathResponse,
   SearchResponse,
   Specialization,
   TreeNode,
@@ -66,12 +71,15 @@ import type {
   ViewContent,
   ViewRef,
 } from './read-contract.ts';
+import { DEFAULT_SEARCH_LIMIT } from './read-contract.ts';
 
 export type ModelReadErrorCode =
   | 'ModelNotFound'
   | 'FolderNotFound'
   | 'ConceptNotFound'
   | 'ViewNotFound'
+  /** No folder, concept, or view with the ID. */
+  | 'ObjectNotFound'
   /** A search without any criterion, or with an unknown concept type. */
   | 'InvalidSearch'
   /** Stored triples that the mapping cannot read. */
@@ -89,7 +97,7 @@ export class ModelReadError extends Error {
   }
 }
 
-/** The criteria of the search, as Archi's `SearchFilter` has them, without regular expressions. */
+/** The criteria of the search, as Archi's `SearchFilter` has them. */
 export interface SearchCriteria {
   readonly text?: string;
   /** Where to find the text; without it, the name. */
@@ -99,6 +107,12 @@ export interface SearchCriteria {
   readonly specializations?: readonly string[];
   readonly views?: boolean;
   readonly matchCase?: boolean;
+  /** The text is a regular expression, in RE2 syntax. */
+  readonly regex?: boolean;
+  /** Every folder, also those without matches ("Show All Folders"). */
+  readonly allFolders?: boolean;
+  /** At most this many matches (default `DEFAULT_SEARCH_LIMIT`). */
+  readonly limit?: number;
 }
 
 export interface ModelReader {
@@ -113,6 +127,10 @@ export interface ModelReader {
   conceptViews(modelId: string, conceptId: string): Promise<ConceptViewsResponse>;
   view(modelId: string, viewId: string): Promise<ViewContent>;
   search(modelId: string, criteria: SearchCriteria): Promise<SearchResponse>;
+  /** The keys of the user properties in the model, to filter the search on. */
+  propertyKeys(modelId: string): Promise<PropertyKeysResponse>;
+  /** Where a folder, concept, or view is in the model tree. */
+  treePath(modelId: string, objectId: string): Promise<TreePathResponse>;
 }
 
 export interface ModelReaderOptions {
@@ -458,22 +476,34 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
     return { id: primary, name: profiles.get(primary) ?? '' };
   }
 
+  /** A resource that a relationship ends at: its label in the tree, and its class. */
+  interface End {
+    readonly label: string;
+    readonly type: string;
+  }
+
+  /** The end of a relationship as a tree node shows it. */
+  const endOf = (object: ModelObject): End => ({
+    label: treeLabel(object.eClass, text(object, 'name')),
+    type: object.eClass,
+  });
+
   interface NodeContext {
-    /** Labels of the resources that relationships end at, by Archi ID. */
-    readonly labels: ReadonlyMap<string, string>;
+    /** The resources that relationships end at, by Archi ID. */
+    readonly labels: ReadonlyMap<string, End>;
     readonly profiles?: ReadonlyMap<string, string>;
     /** The IRIs of concepts that a view shows; without it, no flag. */
     readonly used?: ReadonlySet<string>;
     readonly contents?: ReadonlyMap<string, boolean>;
   }
 
-  /** The label of a relationship end; an end that the read did not find is broken data. */
-  function endLabel(context: NodeContext, id: string): string {
-    const label = context.labels.get(id);
-    if (label === undefined) {
+  /** A relationship end; an end that the read did not find is broken data. */
+  function endAt(context: NodeContext, id: string): End {
+    const end = context.labels.get(id);
+    if (end === undefined) {
       throw missingEnd(id);
     }
-    return label;
+    return end;
   }
 
   /** A node of the model tree, with what its order needs. */
@@ -484,6 +514,13 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
     const id = text(object, 'id');
     const folderType = kind === 'folder' ? text(object, 'type') : undefined;
     const specialization = specializationOf(object, context.profiles);
+    const ends =
+      kind === 'relationship'
+        ? {
+            source: endAt(context, text(object, 'source')),
+            target: endAt(context, text(object, 'target')),
+          }
+        : undefined;
     const node: TreeNode = {
       id,
       kind,
@@ -491,13 +528,9 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
       name,
       label,
       text:
-        kind === 'relationship'
-          ? relationshipTreeText(
-              label,
-              endLabel(context, text(object, 'source')),
-              endLabel(context, text(object, 'target')),
-            )
-          : label,
+        ends === undefined
+          ? label
+          : relationshipTreeText(label, ends.source.label, ends.target.label),
       ...(folderType === undefined ? {} : { folderType }),
       ...(specialization === undefined ? {} : { specialization }),
       ...((kind === 'element' || kind === 'relationship') && context.used !== undefined
@@ -509,6 +542,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
       ...(object.eClass === 'ArchimateDiagramModel'
         ? { viewpoint: text(object, 'viewpoint') }
         : {}),
+      ...(ends === undefined ? {} : { sourceType: ends.source.type, targetType: ends.target.type }),
     };
     return {
       node,
@@ -641,13 +675,28 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
       guarded(async () => {
         const model = modelIriOf(modelId);
         const folder = resourceIri(model, 'folder', folderId);
-        const [own, children] = await Promise.all([
+        // The contents and the folder's own properties, in one search.
+        const [own, contained] = await Promise.all([
           subjectTriples(folder),
           search([
             { predicate: RDF_TERMS.container, objects: [iriObject(folder)] },
-            treeClassPattern,
+            {
+              predicate: RDF_TERMS.type,
+              objects: [...treeClassPattern.objects, iriObject(classIri('Property'))],
+            },
           ]),
         ]);
+        const isProperty = (graph: SubjectGraph) => hasType(graph, 'Property');
+        const children = contained.filter((graph) => !isProperty(graph));
+        const properties = contained
+          .filter(isProperty)
+          .map((graph) => ({
+            key: valueOf(graph, PREDICATES.key) ?? '',
+            value: valueOf(graph, PREDICATES.value) ?? '',
+            position: positionOf(graph),
+          }))
+          .sort((a, b) => a.position - b.position)
+          .map(({ key, value }) => ({ key, value }));
         if (own.length === 0) {
           await assertModel(model, modelId);
           throw new ModelReadError('FolderNotFound', `No folder ${folderId} in model ${modelId}`);
@@ -655,10 +704,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         const folderObject = shallow(model, [{ subject: folder, triples: own }]).get(folder);
         const objects = shallow(model, children);
         const childLabels = new Map(
-          [...objects.values()].map((object) => [
-            text(object, 'id'),
-            treeLabel(object.eClass, text(object, 'name')),
-          ]),
+          [...objects.values()].map((object) => [text(object, 'id'), endOf(object)]),
         );
         const concepts = [...objects].filter(([, object]) => {
           const kind = kindOf(object.eClass);
@@ -688,7 +734,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           if (object.eClass === 'Profile') {
             profiles.set(text(object, 'id'), text(object, 'name'));
           } else {
-            labels.set(text(object, 'id'), treeLabel(object.eClass, text(object, 'name')));
+            labels.set(text(object, 'id'), endOf(object));
           }
         }
         const context: NodeContext = { labels, profiles, used, contents };
@@ -700,6 +746,8 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             labels: new Map(),
             contents: new Map([[folder, children.length > 0]]),
           }).node,
+          documentation: text(folderObject, 'documentation'),
+          properties,
           items: sorted(
             children.flatMap((graph) => {
               const object = objects.get(graph.subject);
@@ -808,7 +856,11 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           [...relationships.values()].map((object) => [text(object, 'id'), object]),
         );
         const missing = [...ends].filter((id) => id !== '' && !known.has(id));
-        for (const object of shallow(model, await resourcesById(model, missing)).values()) {
+        const [endGraphs, used] = await Promise.all([
+          resourcesById(model, missing),
+          usedInViews([...relationships]),
+        ]);
+        for (const object of shallow(model, endGraphs).values()) {
           known.set(text(object, 'id'), object);
         }
         const ref = (id: string): ConceptRef => {
@@ -818,7 +870,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           }
           return conceptRef(object);
         };
-        const items: Relation[] = [...relationships.values()].map((object) => {
+        const items: Relation[] = [...relationships].map(([iri, object]) => {
           const source = ref(text(object, 'source'));
           const target = ref(text(object, 'target'));
           const relationship = conceptRef(object);
@@ -826,6 +878,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             relationship: {
               ...relationship,
               text: relationshipTreeText(relationship.label, source.label, target.label),
+              usedInViews: used.has(iri),
             },
             source,
             target,
@@ -998,7 +1051,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         const graphs = groupGraphs.flat();
         if (graphs.length === 0) {
           await assertModel(model, modelId);
-          return { matches: [], folders: [] };
+          return { matches: [], total: 0, folders: [] };
         }
         const objects = shallow(model, graphs);
         const graphBySubject = new Map(graphs.map((graph) => [graph.subject, graph]));
@@ -1043,10 +1096,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         };
 
         const labels = new Map(
-          [...objects.values()].map((object) => [
-            text(object, 'id'),
-            treeLabel(object.eClass, text(object, 'name')),
-          ]),
+          [...objects.values()].map((object) => [text(object, 'id'), endOf(object)]),
         );
         const missingEnds = new Set<string>();
         for (const [, object] of matched) {
@@ -1065,26 +1115,132 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           usedInViews(concepts),
         ]);
         for (const object of shallow(model, ends).values()) {
-          labels.set(text(object, 'id'), treeLabel(object.eClass, text(object, 'name')));
+          labels.set(text(object, 'id'), endOf(object));
         }
         const context: NodeContext = { labels, profiles: profileNames(profiles), used };
-        const matches = matched.map(([iri, object]) => ({
-          ...treeNode(
-            iri,
-            object,
-            positionOf(graphBySubject.get(iri) ?? { subject: iri, triples: [] }),
-            context,
-          ).node,
+
+        // The filtered tree: every folder and every match under its folder, each folder's
+        // contents in the order of the model tree. The matches and folders are answered in the
+        // order of that tree, depth first, as the tree shows them from the top down.
+        const matchedIris = new Set(matched.map(([iri]) => iri));
+        const nodes = new Map<string, ReturnType<typeof treeNode>>();
+        for (const [iri, object] of objects) {
+          if (object.eClass === 'Folder' || matchedIris.has(iri)) {
+            const graph = graphBySubject.get(iri) ?? { subject: iri, triples: [] };
+            nodes.set(iri, treeNode(iri, object, positionOf(graph), context));
+          }
+        }
+        const nodeOf = (iri: string) => {
+          const node = nodes.get(iri);
+          if (node === undefined) {
+            throw new Error(`No tree node for ${iri}`);
+          }
+          return node;
+        };
+        const contents = new Map<string | undefined, string[]>();
+        for (const iri of nodes.keys()) {
+          const parent = folderOf(iri);
+          const list = contents.get(parent);
+          if (list === undefined) {
+            contents.set(parent, [iri]);
+          } else {
+            list.push(iri);
+          }
+        }
+        const order: string[] = [];
+        const visited = new Set<string>();
+        const visit = (parent: string | undefined) => {
+          const children = (contents.get(parent) ?? [])
+            .filter((iri) => !visited.has(iri))
+            .sort((a, b) => {
+              const [nodeA, nodeB] = [nodeOf(a), nodeOf(b)];
+              return (
+                compareTreeNodes(nodeA.key, nodeB.key) ||
+                (nodeA.node.id < nodeB.node.id ? -1 : nodeA.node.id > nodeB.node.id ? 1 : 0)
+              );
+            });
+          for (const iri of children) {
+            visited.add(iri);
+            order.push(iri);
+            visit(iri);
+          }
+        };
+        visit(undefined);
+
+        const ordered = order.filter((iri) => matchedIris.has(iri));
+        // At most the limit, the first in this order. The folders of the tree that shows them:
+        // those above the matches answered and those among them, or every folder.
+        const answered = ordered.slice(0, criteria.limit ?? DEFAULT_SEARCH_LIMIT);
+        const shown = new Set([...answered, ...answered.flatMap((iri) => pathOf(iri))]);
+        const withPath = (iri: string) => ({
+          ...nodeOf(iri).node,
           path: pathOf(iri).map((folder) => archiIdOf(model, folder) ?? ''),
-        }));
-        matches.sort((a, b) => compareLabels(a.text, b.text) || a.id.localeCompare(b.id));
-        const folderIris = new Set(matched.flatMap(([iri]) => pathOf(iri)));
-        const folders = [...folderIris].flatMap((iri) => {
-          const object = objects.get(iri);
-          return object === undefined ? [] : [treeNode(iri, object, 0, { labels }).node];
         });
-        folders.sort((a, b) => a.id.localeCompare(b.id));
-        return { matches, folders };
+        return {
+          matches: answered.map(withPath),
+          total: ordered.length,
+          folders: order
+            .filter(
+              (iri) =>
+                objects.get(iri)?.eClass === 'Folder' && (filter.allFolders || shown.has(iri)),
+            )
+            .map(withPath),
+        };
+      }),
+
+    treePath: (modelId, objectId) =>
+      guarded(async () => {
+        const model = modelIriOf(modelId);
+        const graphs = await resourcesById(model, [objectId]);
+        const objects = shallow(model, graphs);
+        const graph = graphs.find((each) => {
+          const object = objects.get(each.subject);
+          return object !== undefined && TREE_CLASSES.includes(object.eClass);
+        });
+        const object = graph === undefined ? undefined : objects.get(graph.subject);
+        if (graph === undefined || object === undefined) {
+          await assertModel(model, modelId);
+          throw new ModelReadError(
+            'ObjectNotFound',
+            `No folder, concept, or view ${objectId} in model ${modelId}`,
+          );
+        }
+        // Up through the folders above it, one read per level, to the model.
+        const path: string[] = [];
+        let container = valueOf(graph, RDF_TERMS.container);
+        while (container !== undefined && container !== model && !path.includes(container)) {
+          path.unshift(container);
+          container = (await subjectTriples(container)).find(
+            (triple) => triple.predicate === RDF_TERMS.container,
+          )?.object;
+        }
+        return {
+          id: objectId,
+          kind: kindOf(object.eClass),
+          path: path.map((folder) => archiIdOf(model, folder) ?? ''),
+        };
+      }),
+
+    propertyKeys: (modelId) =>
+      guarded(async () => {
+        const model = modelIriOf(modelId);
+        const graphs = await search([
+          { predicate: RDF_TERMS.model, objects: [iriObject(model)] },
+          { predicate: RDF_TERMS.type, objects: [iriObject(classIri('Property'))] },
+        ]);
+        if (graphs.length === 0) {
+          await assertModel(model, modelId);
+        }
+        // As Archi's SearchWidget lists them: each key once, when it is more than white space,
+        // sorted ignoring case.
+        const keys = new Set<string>();
+        for (const graph of graphs) {
+          const key = valueOf(graph, PREDICATES.key);
+          if (key !== undefined && javaTrim(key) !== '') {
+            keys.add(key);
+          }
+        }
+        return { keys: [...keys].sort(compareIgnoringCase) };
       }),
   };
 }
@@ -1108,6 +1264,9 @@ function filterOf(criteria: SearchCriteria) {
       throw new ModelReadError('InvalidSearch', `Unknown concept type ${type}`);
     }
   }
+  const matchCase = criteria.matchCase === true;
+  const regex =
+    criteria.regex === true && hasText ? compileRegex(searchText, matchCase) : undefined;
   const filterConcepts = types.size > 0 || specializations.size > 0 || views;
   const filterText =
     filterName || filterDocumentation || propertyKeys.size > 0 || filterPropertyValues;
@@ -1117,14 +1276,17 @@ function filterOf(criteria: SearchCriteria) {
       'A search needs a text, property keys, concept types, specializations, or views',
     );
   }
-  const matchCase = criteria.matchCase === true;
   const needle = matchCase ? searchText : searchText.toLowerCase();
   const matchesString = (value: string) =>
-    value.length > 0 && (matchCase ? value : value.toLowerCase()).includes(needle);
+    value.length > 0 &&
+    (regex === undefined
+      ? (matchCase ? value : value.toLowerCase()).includes(needle)
+      : regex.matcher(value).find());
 
   return {
     types,
     views,
+    allFolders: criteria.allFolders === true,
     /** Whether properties have to be read. */
     properties: propertyKeys.size > 0 || filterPropertyValues,
     matches(object: ModelObject, properties: readonly { key: string; value: string }[]): boolean {
@@ -1159,4 +1321,55 @@ function filterOf(criteria: SearchCriteria) {
     }
     return false;
   }
+}
+
+/**
+ * The text of a search as a regular expression, matched anywhere in a value as Archi's `find`
+ * does. RE2 matches in linear time, so no expression can hold the app-api up; it has no
+ * backreferences and lookaround, which Java's regular expressions have.
+ */
+function compileRegex(text: string, matchCase: boolean): RE2JS {
+  try {
+    // Checked without flags first, so that a refusal quotes the expression as it was typed.
+    RE2JS.compile(text);
+    return RE2JS.compile(text, matchCase ? 0 : RE2JS.CASE_INSENSITIVE);
+  } catch (error: unknown) {
+    throw new ModelReadError(
+      'InvalidSearch',
+      `Invalid regular expression: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
+/** Java's `String.trim`: removes the characters up to U+0020 at both ends. */
+function javaTrim(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value.charCodeAt(start) <= 0x20) {
+    start++;
+  }
+  while (end > start && value.charCodeAt(end - 1) <= 0x20) {
+    end--;
+  }
+  return value.slice(start, end);
+}
+
+/** Java's `String.compareToIgnoreCase`: per UTF-16 unit, upper case and then lower case. */
+function compareIgnoringCase(a: string, b: string): number {
+  const fold = (unit: string) => {
+    const upper = unit.toUpperCase();
+    const single = upper.length === 1 ? upper : unit;
+    const lower = single.toLowerCase();
+    return (lower.length === 1 ? lower : single).charCodeAt(0);
+  };
+  for (let index = 0; index < Math.min(a.length, b.length); index++) {
+    const [unitA, unitB] = [a.charAt(index), b.charAt(index)];
+    if (unitA !== unitB) {
+      const difference = fold(unitA) - fold(unitB);
+      if (difference !== 0) {
+        return difference;
+      }
+    }
+  }
+  return a.length - b.length;
 }

@@ -1,0 +1,161 @@
+// The model library, the start screen: the stored models, with opening, exporting, and importing.
+// Archi's counterpart is opening and saving model files; the library replaces the file system.
+
+import { useRef, type ChangeEvent } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { ImportError, exportUrl, useImportModel, useModels } from '../api/queries.ts';
+import { hrefOf, navigate } from '../routing.ts';
+import { StatusPanel } from '../StatusPanel.tsx';
+import styles from './ModelLibrary.module.css';
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export function ModelLibrary() {
+  const { t, i18n } = useTranslation();
+  const models = useModels();
+  const importModel = useImportModel();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const dateFormat = new Intl.DateTimeFormat(i18n.language, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+
+  const onFile = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (file !== undefined) {
+      importModel.mutate(file, {
+        onSuccess: (result) => {
+          navigate({ screen: 'workbench', modelId: result.id });
+        },
+      });
+    }
+  };
+
+  const importFileName = importModel.variables?.name ?? '';
+  const importIssues =
+    importModel.error instanceof ImportError ? (importModel.error.issues ?? []) : [];
+
+  return (
+    <div className={styles.library}>
+      <header className={styles.header}>
+        <div className={styles.layers} aria-hidden="true">
+          <span className={styles.business} />
+          <span className={styles.application} />
+          <span className={styles.technology} />
+        </div>
+        <h1>{t('app.title')}</h1>
+        <p className={styles.tagline}>{t('app.tagline')}</p>
+      </header>
+
+      <main className={styles.main}>
+        <section aria-labelledby="library-heading" className={styles.panel}>
+          <div className={styles.titleRow}>
+            <h2 id="library-heading">{t('library.heading')}</h2>
+            <button
+              type="button"
+              className={styles.primary}
+              disabled={importModel.isPending}
+              onClick={() => fileInput.current?.click()}
+            >
+              {t('library.import')}
+            </button>
+            <input
+              ref={fileInput}
+              type="file"
+              accept=".archimate"
+              className={styles.fileInput}
+              aria-label={t('library.import')}
+              onChange={onFile}
+            />
+          </div>
+          <p className={styles.intro}>{t('library.intro')}</p>
+
+          <div role="status" aria-live="polite" className={styles.importStatus}>
+            {importModel.isPending ? t('library.importing', { fileName: importFileName }) : null}
+            {importModel.isError ? (
+              <div className={styles.error}>
+                <p>
+                  {t('library.importFailed', {
+                    fileName: importFileName,
+                    message: errorMessage(importModel.error),
+                  })}
+                </p>
+                {importIssues.length > 0 ? (
+                  <details>
+                    <summary>{t('library.importIssues')}</summary>
+                    <ul>
+                      {importIssues.slice(0, 20).map((issue, index) => (
+                        <li key={index}>
+                          <code>{issue.code}</code> {issue.message}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+
+          {models.isPending ? <p className={styles.state}>{t('library.loading')}</p> : null}
+          {models.isError ? (
+            <p className={styles.error} role="alert">
+              {t('library.failed', { message: errorMessage(models.error) })}
+            </p>
+          ) : null}
+          {models.isSuccess && models.data.items.length === 0 ? (
+            <p className={styles.state}>{t('library.empty')}</p>
+          ) : null}
+          {models.isSuccess && models.data.items.length > 0 ? (
+            <table className={styles.table}>
+              <thead>
+                <tr>
+                  <th scope="col">{t('library.columns.name')}</th>
+                  <th scope="col">{t('library.columns.source')}</th>
+                  <th scope="col">{t('library.columns.importedAt')}</th>
+                  <th scope="col">
+                    <span className={styles.hidden}>{t('library.columns.actions')}</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {models.data.items.map((model) => (
+                  <tr key={model.id}>
+                    <th scope="row">
+                      <a href={hrefOf({ screen: 'workbench', modelId: model.id })}>{model.name}</a>
+                    </th>
+                    <td>{model.source ?? t('library.noSource')}</td>
+                    <td>
+                      {model.importedAt === undefined
+                        ? ''
+                        : dateFormat.format(new Date(model.importedAt))}
+                    </td>
+                    <td className={styles.actions}>
+                      <a
+                        href={hrefOf({ screen: 'workbench', modelId: model.id })}
+                        aria-label={t('library.openModel', { name: model.name })}
+                      >
+                        {t('library.open')}
+                      </a>
+                      <a
+                        href={exportUrl(model.id)}
+                        download
+                        aria-label={t('library.exportModel', { name: model.name })}
+                      >
+                        {t('library.export')}
+                      </a>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : null}
+        </section>
+        <StatusPanel />
+      </main>
+    </div>
+  );
+}

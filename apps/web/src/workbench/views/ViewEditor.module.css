@@ -1,0 +1,63 @@
+.editor {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 6px;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 0.8125rem;
+}
+
+.tool,
+.zoom,
+.fit {
+  height: 22px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  padding: 0 6px;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.tool {
+  width: 24px;
+  padding: 0;
+}
+
+.zoom {
+  min-width: 48px;
+}
+
+.tool:hover,
+.zoom:hover,
+.fit:hover {
+  border-color: var(--color-border);
+  background: var(--color-hover);
+}
+
+.message {
+  margin: 0;
+  padding: 8px 12px;
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+}
+
+.message[role='alert'] {
+  color: var(--color-error);
+}
+
+/* Archi draws views on white, also in a dark theme. */
+.canvas {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: #ffffff;
+}

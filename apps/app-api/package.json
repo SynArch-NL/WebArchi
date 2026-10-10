@@ -17,6 +17,7 @@
     "@webarchi/healthydata-client": "workspace:*",
     "@webarchi/model-rdf": "workspace:*",
     "fastify": "^5.0.0",
+    "re2js": "^2.8.6",
     "typebox": "^1.0.13"
   },
   "devDependencies": {

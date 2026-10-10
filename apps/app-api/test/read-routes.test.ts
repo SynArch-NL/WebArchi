@@ -141,9 +141,68 @@ describe('the read routes', () => {
     expect(invalidFlag.response.json()).toMatchObject({ statusCode: 400, code: 'InvalidRequest' });
   });
 
+  it('limits the search to the matches asked for and counts them all', async () => {
+    const limited = await get('/api/models/m1/search?text=a&limit=2');
+    expect(limited.response.statusCode).toBe(200);
+    const body = limited.response.json<SearchResponse>();
+    expect(body.matches).toHaveLength(2);
+    expect(body.total).toBeGreaterThan(2);
+    for (const limit of ['0', '5001', 'two']) {
+      const refused = await get(`/api/models/m1/search?text=a&limit=${limit}`);
+      expect(refused.response.json(), limit).toMatchObject({
+        statusCode: 400,
+        code: 'InvalidRequest',
+      });
+    }
+  });
+
+  it('searches with a regular expression and every folder, and refuses an invalid one', async () => {
+    const regex = await get('/api/models/m1/search?text=%5Ecust.*er%24&regex=true&allFolders=true');
+    expect(regex.response.statusCode).toBe(200);
+    const body = regex.response.json<SearchResponse>();
+    expect(body.matches.map((match) => match.name).sort()).toEqual(
+      body.matches
+        .map((match) => match.name)
+        .filter((name) => /^cust.*er$/i.test(name))
+        .sort(),
+    );
+    expect(body.matches.length).toBeGreaterThan(0);
+    const folders = (await get('/api/models/m1/tree')).response.json<TreeResponse>().items;
+    for (const folder of folders) {
+      expect(body.folders.some((each) => each.id === folder.id)).toBe(true);
+    }
+    const invalid = await get('/api/models/m1/search?text=(x&regex=true');
+    expect(invalid.response.json()).toMatchObject({ statusCode: 400, code: 'InvalidSearch' });
+  });
+
+  it('answers where an object is in the tree, with its calls', async () => {
+    const actor = model.folders
+      .flatMap((folder) => folder.folders)
+      .flatMap((folder) => folder.elements)
+      .find((element) => element.eClass === 'BusinessActor');
+    expect(actor).toBeDefined();
+    const located = await get(`/api/models/m1/tree-path/${actor?.id ?? ''}`);
+    expect(located.response.statusCode).toBe(200);
+    const body = located.response.json<{ id: string; kind: string; path: string[] }>();
+    expect(body).toMatchObject({ id: actor?.id, kind: 'element' });
+    expect(body.path).toHaveLength(2);
+    expect(reportedCalls(located.response.headers['server-timing'])).toBe(3);
+  });
+
+  it('answers the property keys of a model', async () => {
+    const keys = await get('/api/models/m1/property-keys');
+    expect(keys.response.statusCode).toBe(200);
+    // Archisurance has no user properties: one search, and one check that the model exists.
+    expect(keys.response.json()).toEqual({ keys: [] });
+    expect(keys.calls).toBe(2);
+    expect(reportedCalls(keys.response.headers['server-timing'])).toBe(2);
+  });
+
   it('answers 404 with the reason for a missing model, folder, concept, or view', async () => {
     for (const [url, code] of [
       ['/api/models/nope', 'ModelNotFound'],
+      ['/api/models/nope/property-keys', 'ModelNotFound'],
+      ['/api/models/m1/tree-path/nope', 'ObjectNotFound'],
       ['/api/models/nope/tree', 'ModelNotFound'],
       ['/api/models/m1/tree/nope', 'FolderNotFound'],
       ['/api/models/m1/concepts/nope', 'ConceptNotFound'],

@@ -30,6 +30,9 @@ export type ConceptParams = Static<typeof ConceptParams>;
 export const ViewParams = Type.Object({ ...ModelParams.properties, viewId: ArchiId });
 export type ViewParams = Static<typeof ViewParams>;
 
+export const ObjectParams = Type.Object({ ...ModelParams.properties, objectId: ArchiId });
+export type ObjectParams = Static<typeof ObjectParams>;
+
 export const NodeKind = Type.Union(
   [
     Type.Literal('folder'),
@@ -82,6 +85,16 @@ export const TreeNode = Type.Object(
       }),
     ),
     viewpoint: Type.Optional(Type.String({ description: 'For an ArchiMate view: its viewpoint.' })),
+    sourceType: Type.Optional(
+      Type.String({
+        description: "For a relationship: the class of its source, for Archi's viewpoint filter.",
+      }),
+    ),
+    targetType: Type.Optional(
+      Type.String({
+        description: "For a relationship: the class of its target, for Archi's viewpoint filter.",
+      }),
+    ),
   },
   { description: 'A node of the model tree.' },
 );
@@ -139,6 +152,10 @@ export type TreeResponse = Static<typeof TreeResponse>;
 
 export const FolderResponse = Type.Object({
   folder: TreeNode,
+  documentation: Type.String({
+    description: "The folder's documentation; empty when it has none.",
+  }),
+  properties: Type.Array(KeyValue, { description: "The folder's user properties, in order." }),
   items: Type.Array(TreeNode, {
     description: "The contents of the folder, in the order of Archi's model tree.",
   }),
@@ -179,7 +196,13 @@ export const ConceptDetails = Type.Object(
 export type ConceptDetails = Static<typeof ConceptDetails>;
 
 export const Relation = Type.Object({
-  relationship: Type.Object({ ...ConceptRef.properties, text: Type.String() }),
+  relationship: Type.Object({
+    ...ConceptRef.properties,
+    text: Type.String(),
+    usedInViews: Type.Boolean({
+      description: 'Whether a view shows the relationship. Archi shows it in italics if not.',
+    }),
+  }),
   source: ConceptRef,
   target: ConceptRef,
   direction: Type.Union([Type.Literal('outgoing'), Type.Literal('incoming')], {
@@ -201,6 +224,18 @@ export const ConceptViewsResponse = Type.Object({
   }),
 });
 export type ConceptViewsResponse = Static<typeof ConceptViewsResponse>;
+
+export const TreePathResponse = Type.Object(
+  {
+    id: Type.String(),
+    kind: NodeKind,
+    path: Type.Array(Type.String(), {
+      description: 'The IDs of the folders above the object, from the top-level folder down.',
+    }),
+  },
+  { description: 'Where an object is in the model tree.' },
+);
+export type TreePathResponse = Static<typeof TreePathResponse>;
 
 /** A view as the in-memory model of @webarchi/core holds it; its full schema follows the metamodel. */
 export const ViewObject = Type.Unsafe<Record<string, unknown>>({
@@ -233,6 +268,10 @@ export type ViewContent = Static<typeof ViewContent>;
 const Flag = Type.Union([Type.Literal('true'), Type.Literal('false')]);
 const List = (description: string) => Type.String({ maxLength: 4000, description });
 
+/** How many matches a search answers when it asks for no limit, and at most. */
+export const DEFAULT_SEARCH_LIMIT = 1000;
+export const MAX_SEARCH_LIMIT = 5000;
+
 export const SearchQuery = Type.Object({
   text: Type.Optional(Type.String({ maxLength: 500, description: 'The text to find.' })),
   in: Type.Optional(
@@ -247,21 +286,59 @@ export const SearchQuery = Type.Object({
   specializations: Type.Optional(List('Only concepts with these specializations (IDs).')),
   views: Type.Optional(Flag),
   matchCase: Type.Optional(Flag),
+  regex: Type.Optional(
+    Type.Union([Type.Literal('true'), Type.Literal('false')], {
+      description:
+        'Match the text as a regular expression in RE2 syntax, anywhere in a value; an invalid ' +
+        'expression is refused.',
+    }),
+  ),
+  allFolders: Type.Optional(
+    Type.Union([Type.Literal('true'), Type.Literal('false')], {
+      description: "Answer every folder, also those without matches (Archi's Show All Folders).",
+    }),
+  ),
+  limit: Type.Optional(
+    Type.Integer({
+      minimum: 1,
+      maximum: MAX_SEARCH_LIMIT,
+      description: `At most this many matches, the first in the order of the answer (default ${String(DEFAULT_SEARCH_LIMIT)}).`,
+    }),
+  ),
 });
 export type SearchQuery = Static<typeof SearchQuery>;
 
+/** A node of the filtered tree, with the folders above it. */
+const SearchNode = Type.Object({
+  ...TreeNode.properties,
+  path: Type.Array(Type.String(), {
+    description: 'The IDs of the folders above the node, from the top-level folder down.',
+  }),
+});
+
 export const SearchResponse = Type.Object({
-  matches: Type.Array(
-    Type.Object({
-      ...TreeNode.properties,
-      path: Type.Array(Type.String(), {
-        description: 'The IDs of the folders above the node, from the top-level folder down.',
-      }),
-    }),
-    { description: 'The nodes that match, by text.' },
-  ),
-  folders: Type.Array(TreeNode, {
-    description: 'Every folder on the paths of the matches, to show the filtered tree.',
+  matches: Type.Array(SearchNode, {
+    description:
+      'The nodes that match, at most the limit, in the order of the filtered model tree: each ' +
+      "folder's contents in Archi's order, depth first.",
+  }),
+  total: Type.Integer({
+    minimum: 0,
+    description: 'How many nodes match in all; more than the matches when the limit cut them off.',
+  }),
+  folders: Type.Array(SearchNode, {
+    description:
+      'The folders of the filtered tree: those above the matches answered and those among ' +
+      'them, or every folder with allFolders; in the same order.',
   }),
 });
 export type SearchResponse = Static<typeof SearchResponse>;
+
+export const PropertyKeysResponse = Type.Object({
+  keys: Type.Array(Type.String(), {
+    description:
+      'The keys of the user properties in the model, each once, without keys of only white ' +
+      'space, sorted ignoring case, as Archi lists them for its search filter.',
+  }),
+});
+export type PropertyKeysResponse = Static<typeof PropertyKeysResponse>;

@@ -1,0 +1,46 @@
+/* After the style.css of Archi's hint pages: a sans-serif of 13 px, headings of 14 px. */
+.hint {
+  height: 100%;
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 0 12px 12px;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 13px;
+}
+
+.title {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 -12px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+  font-size: 14px;
+}
+
+.body :where(h1) {
+  font-size: 16px;
+}
+
+.body :where(h2, h3) {
+  margin: 1em 0 0.3em;
+  font-size: 14px;
+}
+
+.body :where(h3) {
+  font-size: 13px;
+}
+
+.body :where(p, ul, ol) {
+  margin: 0.5em 0;
+}
+
+.empty {
+  margin: 0;
+  padding: 12px 16px;
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}

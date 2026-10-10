@@ -36,7 +36,7 @@ export default defineConfig(
   },
   {
     // openapi-typescript writes open headers as index signatures; the file is generated.
-    files: ['packages/healthydata-client/src/generated/**/*.ts'],
+    files: ['packages/{healthydata,app-api}-client/src/generated/**/*.ts'],
     rules: { '@typescript-eslint/consistent-indexed-object-style': 'off' },
   },
   {

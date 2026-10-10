@@ -523,18 +523,32 @@ await step('web serves the application shell', async () => {
   assert(body.includes('<div id="root">'), 'index.html lacks the #root element');
 });
 
-// The spike page of the diagram engines (iteration 6): its page and its script, which bundles the
-// engines and the notation.
-await step('web serves the spike page of the diagram engines', async () => {
-  const { body } = await get(`${WEB_URL}/spike.html`, { accept: 'text/html' });
-  assert(body.includes('<div id="spike">'), 'spike.html lacks the #spike element');
-  const script = /<script type="module" crossorigin src="(\/assets\/spike-[^"]+\.js)"/.exec(
-    body,
-  )?.[1];
-  assert(script !== undefined, 'spike.html loads no spike script');
-  const response = await fetch(`${WEB_URL}${script}`, { signal: AbortSignal.timeout(10_000) });
-  assert(response.ok, `the spike script answered ${response.status}`);
-  return `${script}, ${(await response.arrayBuffer()).byteLength} bytes`;
+// The workbench loads as a chunk of its own when a model opens: the main script names it.
+await step('web serves the script of the workbench', async () => {
+  const { body } = await get(`${WEB_URL}/`, { accept: 'text/html' });
+  const main = /<script type="module" crossorigin src="(\/assets\/[^"]+\.js)"/.exec(body)?.[1];
+  assert(main !== undefined, 'index.html loads no script');
+  const script = await fetch(`${WEB_URL}${main}`, { signal: AbortSignal.timeout(10_000) });
+  assert(script.ok, `the main script answered ${script.status}`);
+  const workbench = /assets\/Workbench-[\w-]+\.js/.exec(await script.text())?.[0];
+  assert(workbench !== undefined, 'the main script names no workbench chunk');
+  const chunk = await fetch(`${WEB_URL}/${workbench}`, { signal: AbortSignal.timeout(10_000) });
+  assert(chunk.ok, `the workbench chunk answered ${chunk.status}`);
+  return `/${workbench}, ${(await chunk.arrayBuffer()).byteLength} bytes`;
+});
+
+// The icons that the model tree shows, copied from Archi (scripts/generate-icons.mjs), with the
+// @2x image for dense screens.
+await step("web serves Archi's icons of the model tree", async () => {
+  const sizes = [];
+  for (const path of ['/icons/archimate/business-actor.png', '/icons/folder-default@2x.png']) {
+    const response = await fetch(`${WEB_URL}${path}`, { signal: AbortSignal.timeout(10_000) });
+    assert(response.ok, `${path} answered ${response.status}`);
+    const type = response.headers.get('content-type');
+    assert(type === 'image/png', `${path} is served as ${type}`);
+    sizes.push(`${path} ${(await response.arrayBuffer()).byteLength} bytes`);
+  }
+  return sizes.join(', ');
 });
 
 await step('web proxies /api to the app-api', async () => {

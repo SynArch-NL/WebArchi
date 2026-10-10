@@ -1,0 +1,16 @@
+{
+  "name": "@webarchi/gui-tests",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "GUI tests of the web app with Playwright, against the web of the smoke stack.",
+  "scripts": {
+    "typecheck": "tsc -b",
+    "test:gui": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "~1.63.0",
+    "@types/node": "^24.0.0",
+    "typescript": "~6.0.2"
+  }
+}

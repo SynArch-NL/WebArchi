@@ -1,0 +1,108 @@
+// MSW handlers that answer the read routes of the app-api from the recorded fixtures, in the same
+// shape as the app-api, with its error shape for what the fixtures do not hold.
+
+import { http, HttpResponse } from 'msw';
+
+import * as fixtures from '../fixtures/archisurance.ts';
+
+const notFound = (code: string, message: string) =>
+  HttpResponse.json({ statusCode: 404, error: 'Not Found', message, code }, { status: 404 });
+
+/** A resolver for a route of the model of the fixtures; any other model is not found. */
+const ofModel =
+  <Params extends { modelId: string }>(answer: (params: Params, url: URL) => Response) =>
+  ({ params, request }: { params: Params; request: Request }) =>
+    params.modelId === fixtures.MODEL_ID
+      ? answer(params, new URL(request.url))
+      : notFound('ModelNotFound', `No model ${params.modelId}`);
+
+interface ModelParams {
+  modelId: string;
+}
+
+export const handlers = [
+  http.get('*/api/health', () =>
+    HttpResponse.json({
+      status: 'ok',
+      service: 'webarchi-app-api',
+      revision: 'test',
+      dependencies: { healthyData: { status: 'up', durationMs: 3 } },
+    }),
+  ),
+  http.get('*/api/models', () => HttpResponse.json(fixtures.models)),
+  http.get<ModelParams>(
+    '*/api/models/:modelId',
+    ofModel(() => HttpResponse.json(fixtures.model)),
+  ),
+  http.get<ModelParams>(
+    '*/api/models/:modelId/tree',
+    ofModel(() => HttpResponse.json(fixtures.tree)),
+  ),
+  http.get<ModelParams & { folderId: string }>(
+    '*/api/models/:modelId/tree/:folderId',
+    ofModel(({ folderId }) => {
+      const folder = fixtures.folders[folderId];
+      return folder === undefined
+        ? notFound('FolderNotFound', `No folder ${folderId}`)
+        : HttpResponse.json(folder);
+    }),
+  ),
+  http.get<ModelParams & { conceptId: string }>(
+    '*/api/models/:modelId/concepts/:conceptId',
+    ofModel(({ conceptId }) => {
+      const concept = fixtures.concepts[conceptId];
+      return concept === undefined
+        ? notFound('ConceptNotFound', `No concept ${conceptId}`)
+        : HttpResponse.json(concept);
+    }),
+  ),
+  http.get<ModelParams & { conceptId: string }>(
+    '*/api/models/:modelId/concepts/:conceptId/relations',
+    ofModel(({ conceptId }) => {
+      const relations = fixtures.relations[conceptId];
+      return relations === undefined
+        ? notFound('ConceptNotFound', `No concept ${conceptId}`)
+        : HttpResponse.json(relations);
+    }),
+  ),
+  http.get<ModelParams & { conceptId: string }>(
+    '*/api/models/:modelId/concepts/:conceptId/views',
+    ofModel(({ conceptId }) => {
+      const views = fixtures.conceptViews[conceptId];
+      return views === undefined
+        ? notFound('ConceptNotFound', `No concept ${conceptId}`)
+        : HttpResponse.json(views);
+    }),
+  ),
+  http.get<ModelParams & { viewId: string }>(
+    '*/api/models/:modelId/views/:viewId',
+    ofModel(({ viewId }) => {
+      const view = fixtures.views[viewId];
+      return view === undefined
+        ? notFound('ViewNotFound', `No view ${viewId}`)
+        : HttpResponse.json(view);
+    }),
+  ),
+  http.get<ModelParams & { objectId: string }>(
+    '*/api/models/:modelId/tree-path/:objectId',
+    ofModel(({ objectId }) => {
+      const path = fixtures.treePaths[objectId];
+      return path === undefined
+        ? notFound('ObjectNotFound', `No folder, concept, or view ${objectId}`)
+        : HttpResponse.json(path);
+    }),
+  ),
+  http.get<ModelParams>(
+    '*/api/models/:modelId/property-keys',
+    ofModel(() => HttpResponse.json(fixtures.propertyKeys)),
+  ),
+  http.get<ModelParams>(
+    '*/api/models/:modelId/search',
+    ofModel((_params, url) => {
+      const result = fixtures.searches[url.searchParams.toString()];
+      return result === undefined
+        ? HttpResponse.json({ matches: [], total: 0, folders: [] })
+        : HttpResponse.json(result);
+    }),
+  ),
+];

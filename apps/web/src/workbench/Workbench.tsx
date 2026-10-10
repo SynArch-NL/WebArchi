@@ -1,0 +1,154 @@
+// The workbench of a model: Archi's familiar layout of dockable panels around the editor area
+// (archi-analysis §6). Read-only in iteration 7.
+
+import { DockviewReact, themeDark, themeLight, type DockviewApi } from 'dockview-react';
+import 'dockview-react/dist/styles/dockview.css';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { useModel } from '../api/queries.ts';
+import { hrefOf } from '../routing.ts';
+import {
+  defaultLayout,
+  forgetLayout,
+  isPanelId,
+  saveLayout,
+  savedLayout,
+  viewPanelId,
+  type PanelId,
+} from './layout.ts';
+import { PANELS } from './panels.tsx';
+import styles from './Workbench.module.css';
+import { WorkbenchProvider, type OpenView } from './WorkbenchContext.tsx';
+
+function usePrefersDark(): boolean {
+  const query = '(prefers-color-scheme: dark)';
+  const [dark, setDark] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const media = window.matchMedia(query);
+    const onChange = () => {
+      setDark(media.matches);
+    };
+    media.addEventListener('change', onChange);
+    return () => {
+      media.removeEventListener('change', onChange);
+    };
+  }, []);
+  return dark;
+}
+
+export function Workbench({ modelId }: { modelId: string }) {
+  const { t } = useTranslation();
+  const model = useModel(modelId);
+  const dark = usePrefersDark();
+  const dockview = useRef<DockviewApi | undefined>(undefined);
+  /** The openings of views, so that each opening of an open view selects again. */
+  const requests = useRef(0);
+  const title = (id: PanelId) => t(`workbench.panels.${id}`);
+
+  // A view opens as a tab in the editor area, next to the other views; an open view comes to the
+  // front, and selects the concept it was opened for.
+  const openView = useCallback(
+    (view: OpenView) => {
+      const api = dockview.current;
+      if (api === undefined) {
+        return;
+      }
+      const id = viewPanelId(view.id);
+      requests.current += 1;
+      const params = {
+        viewId: view.id,
+        modelId,
+        request: requests.current,
+        ...(view.select === undefined ? {} : { select: view.select }),
+      };
+      const open = api.getPanel(id);
+      if (open !== undefined) {
+        open.api.updateParameters(params);
+        open.api.setActive();
+        return;
+      }
+      const editor =
+        api.panels.find(
+          (panel) => panel.id === api.activePanel?.id && panel.id.startsWith('view:'),
+        ) ??
+        api.panels.find((panel) => panel.id.startsWith('view:')) ??
+        api.getPanel('welcome');
+      api.addPanel({
+        id,
+        component: 'view',
+        title: view.label,
+        params,
+        ...(editor === undefined ? {} : { position: { referencePanel: editor.id } }),
+      });
+    },
+    [modelId],
+  );
+
+  const resetLayout = () => {
+    const api = dockview.current;
+    if (api !== undefined) {
+      forgetLayout();
+      api.clear();
+      defaultLayout(api, title);
+    }
+  };
+
+  return (
+    <WorkbenchProvider modelId={modelId} openView={openView}>
+      <div className={styles.workbench}>
+        <header className={styles.header}>
+          <a href={hrefOf({ screen: 'library' })} className={styles.back}>
+            {t('workbench.allModels')}
+          </a>
+          <h1 className={styles.title}>
+            {model.isSuccess
+              ? model.data.name
+              : model.isError
+                ? t('app.title')
+                : t('workbench.loading')}
+          </h1>
+          <button type="button" className={styles.button} onClick={resetLayout}>
+            {t('workbench.resetLayout')}
+          </button>
+        </header>
+        {model.isError ? (
+          <p role="alert" className={styles.error}>
+            {t('workbench.failed', { message: model.error.message })}
+          </p>
+        ) : (
+          <DockviewReact
+            className={styles.dock ?? ''}
+            theme={dark ? themeDark : themeLight}
+            components={PANELS}
+            onReady={({ api }) => {
+              dockview.current = api;
+              const saved = savedLayout();
+              try {
+                if (saved === undefined) {
+                  throw new Error('No saved layout');
+                }
+                api.fromJSON(saved);
+                for (const panel of api.panels) {
+                  // The titles come from the catalogue, not from the saved layout; the views of
+                  // another model stay closed.
+                  if (isPanelId(panel.id)) {
+                    panel.api.setTitle(title(panel.id));
+                  } else if (panel.params?.modelId !== modelId) {
+                    panel.api.close();
+                  }
+                }
+              } catch {
+                api.clear();
+                defaultLayout(api, title);
+              }
+              api.onDidLayoutChange(() => {
+                saveLayout(api);
+              });
+            }}
+          />
+        )}
+      </div>
+    </WorkbenchProvider>
+  );
+}

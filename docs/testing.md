@@ -17,13 +17,14 @@ All tests, fixtures, and scripts live in the repository. Local prerequisites (Do
 
 | Layer | Where | Command | Requires |
 | --- | --- | --- | --- |
-| Generated code | `packages/core/src/generated/`, `packages/semantic-install/assets/generated/`, `packages/healthydata-client/src/generated/` | `pnpm generate:check` | the Archi submodule |
+| Generated code | `packages/core/src/generated/`, `packages/semantic-install/assets/generated/`, `packages/healthydata-client/src/generated/`, `packages/app-api-client/src/generated/`, `apps/web/src/generated/`, `apps/web/public/icons/` | `pnpm generate:check` | the Archi submodule |
 | Unit | `apps/*/test`, `packages/*/test`, `scripts/**/*.test.mjs` | `pnpm test` | the Archi submodule |
 | Typecheck | all TypeScript workspaces | `pnpm typecheck` | nothing beyond Node |
 | Lint and formatting | whole repository | `pnpm lint`, `pnpm format:check` | nothing beyond Node |
 | Architecture rules | `.dependency-cruiser.cjs` | `pnpm depcruise` | nothing beyond Node |
 | Performance budgets | `packages/*/test/**/*.performance.ts` | `pnpm test:performance` | nothing beyond Node |
 | Smoke / integration | `tests/integration` | `pnpm smoke:integration` | a running `webarchi-smoke` stack |
+| GUI | `tests/gui` (Playwright, desktop Chromium) | `pnpm test:gui` | a running `webarchi-smoke` stack with the demo model, and a Chromium (see below) |
 
 `pnpm check` runs all layers except the smoke tests, in sequence. The performance budgets run after the unit tests, alone and one file at a time (`vitest.performance.config.mjs`): measured next to the parallel unit tests, the import of the large model took up to 5.3 s instead of about 1 s. The unit tests themselves run on half the processors (`maxWorkers: '50%'` in `vitest.config.mjs`). With one worker per processor, on a machine with 22 of them, the run took 69 s instead of 22 s, and tests that read all of Archisurance hit their timeouts.
 
@@ -37,6 +38,8 @@ The architecture rules guard, among others, these boundaries:
 - production code imports no devDependencies.
 
 The generated metamodel in `packages/core/src/generated/` and the generated Turtle in `packages/semantic-install/assets/generated/` are committed. After changing the generator or moving the Archi submodule to another commit, run `pnpm generate:metamodel` and review the diff of the generated module like any other change. Four checks catch generated output that is not current: `pnpm generate:check`, the generator test in `scripts/lib/archi-metamodel.test.mjs`, the `packages/core` tests that compare the tables with the Archi XML files, and the `packages/semantic-install` tests that compare the Turtle with the tables.
+
+The icons of the web app in `apps/web/public/icons/` are copies of the images that Archi shows for each class, chosen from its UI providers by `pnpm generate:icons` (`scripts/generate-icons.mjs`), with the module `apps/web/src/generated/icons.ts` that names them. They are committed, because the web image is built without the Archi submodule. `pnpm generate:check` compares them byte for byte with the submodule. The hints of the web app (`apps/web/src/generated/hints.ts`) are generated in the same way by `pnpm generate:hints` (`scripts/generate-hints.mjs`) from the hint pages of Archi's help plugin: their titles, and their bodies, which may hold only text and simple tags without attributes; the generator refuses a page with anything else.
 
 The types of the HealthyData client in `packages/healthydata-client/src/generated/` are generated from `packages/healthydata-client/openapi/healthydata.openapi.json`, a committed snapshot of HealthyData's OpenAPI document without its prose (descriptions, summaries, and examples, which are in Dutch). When HealthyData `main` changes its contract, the smoke step "HealthyData contract" fails, also in the daily CI run. Then:
 
@@ -203,9 +206,11 @@ PostgreSQL does not follow automatically: a PostgreSQL major upgrade requires an
 | round trip | the export of the kitchen sink imports again, and its export is byte for byte the first |
 | refusal | the Archi 5.5 edge cases are refused with `400` `ModelCheckFailed` and the checker report |
 | unknown model | an export of an unknown ID answers `404` `ModelNotFound` |
-| read smoke | `tests/integration/read-smoke.mjs`, on the demo model and on the imported kitchen sink, each against the in-memory model of its file (ADR-0011):<br>- the tree and every folder: its nodes, their order, labels, relationship texts, `usedInViews`, `hasChildren`, and specializations;<br>- every concept, with its relations and the views that use it;<br>- every view: its components, bounds, connections, and bendpoints, and the concepts it shows;<br>- a search on names, with the folder path of every match.<br>The HealthyData calls in `Server-Timing` stay within the bounds of ADR-0011, and every read within 10 seconds. |
+| read smoke | `tests/integration/read-smoke.mjs`, on the demo model and on the imported kitchen sink, each against the in-memory model of its file (ADR-0011):<br>- the tree and every folder: its nodes, their order, labels, relationship texts, `usedInViews`, `hasChildren`, and specializations;<br>- every concept, with its relations, whether a view shows each relation, and the views that use it;<br>- the tree path of every folder, concept, and view;<br>- every view: its components, bounds, connections, and bendpoints, and the concepts it shows;<br>- a search on names, with the folder path of every match, and the matches and folders in the order of the model tree;<br>- a regular expression, with every folder;<br>- the property keys, against every property in the file.<br>The HealthyData calls in `Server-Timing` stay within the bounds of ADR-0011, and every read within 10 seconds. |
 | reading writes nothing | a dataset fingerprint before and after the read smoke: the number of triples, the highest triple ID, and a SHA-256 of all triple IDs, paged through `GET /triples` |
 | web | the application shell is served |
+| web workbench | the main script names the chunk of the workbench, and it is served |
+| web icons | Archi's icons of the model tree are served as PNG, with their @2x images |
 | proxy | `GET /api/health` through the web container reaches the app-api |
 | proxy body limit | an import body of 2 MiB through the web container reaches the app-api, which refuses it with `400` `InvalidFile` (nginx allows up to 32 MiB and 180 s for `/api/`, above the app-api's import limit and write timeout) |
 
@@ -243,21 +248,11 @@ The results are written to `test-results/measurements/reads.json`. The report of
 
 ## Diagram engine measurements
 
-`tests/integration/measure-engines.mjs` (`pnpm measure:engines`) measures the two prototypes of the diagram engine spike (iteration 6, ADR-0012). The spike page measures them itself (`/spike.html?measure=1`). The script opens that page on the smoke stack in headless Chromium, where animation frames run, and collects the results. It reads only, so a running smoke stack with the demo model suffices:
+The diagram engines of iteration 6 (ADR-0012) were measured on the spike page of the web app, with `pnpm measure:engines`. The page and the script left in iteration 7, when the workbench began to show views; their report stays in [measurements/iteration06-engines.md](measurements/iteration06-engines.md). Iteration 8 measures opening views in the workbench, for its budget of a view with 500 objects.
 
-```bash
-pnpm stack:test:up && pnpm measure:engines
-```
+## Component tests of the web app
 
-- **Per view of the spike:**
-  - the time to read the view and to build its scene;
-  - per engine, the time until its DOM is complete;
-  - the fidelity: the largest deviation of the drawn positions and routes from the scene, and what is missing.
-- **A synthetic view of 500 objects:**
-  - the first render;
-  - dragging a group with 24 nested elements, and a nested element, in 60 steps each. Per step it records the time until the next frame, and the JavaScript work: the event handling plus the frame callbacks before the measurement's own.
-
-Chromium is no dependency of the repository. The script takes it from `WEBARCHI_CHROMIUM`, or else from Playwright's browser cache. The results are written to `test-results/measurements/engines.json`. The report of iteration 6 is [measurements/iteration06-engines.md](measurements/iteration06-engines.md).
+The component tests of the web app (`apps/web/test/*.test.tsx`) render screens with React Testing Library in happy-dom (`// @vitest-environment happy-dom`). `test/render.tsx` gives each screen i18n and a fresh TanStack Query client. MSW (`msw/node`) answers the app-api with the handlers of `test/mocks/handlers.ts`, and any request without a handler fails the test (`onUnhandledFrame: 'error'`). The handlers answer from `test/fixtures/archisurance.ts`: real answers of the app-api for the demo model, recorded by `node scripts/record-web-fixtures.mjs` from the smoke stack (3201) and typed by `@webarchi/app-api-client`, so that a contract change the fixtures no longer fit fails the typecheck. The fixtures are frozen: record them again only deliberately, after a contract change, and review the diff. A test that needs another answer (an empty list, an error, an import) overrides one handler with `server.use`. After each test, the reads still under way are cancelled, so that none reaches the network once the server has closed. A test that renders the model tree stubs `offsetHeight`, because happy-dom lays nothing out and the tree is virtualised. The sanitising of Markdown is tested in jsdom (`// @vitest-environment jsdom`), because DOMPurify sanitises wrongly in happy-dom.
 
 ## Local development
 
@@ -286,7 +281,26 @@ Every change that affects visible UI is checked in the browser and recorded in t
 - a mobile viewport without horizontal overflow;
 - the loading, error, and degraded states that the change affects.
 
-Automated GUI tests with Playwright follow from the first screen slice.
+`tests/gui/specs/visual.spec.ts` takes the screenshots of the library and the workbench (with a view open and Client selected) in light and dark theme, and of the library on a phone (390 px), where it also checks that nothing scrolls sideways. The screenshots are attached to the report as evidence to look at; they are no golden images, and nothing compares them with earlier ones.
+
+## GUI tests
+
+The GUI tests in `tests/gui` (the workspace package `@webarchi/gui-tests`) drive the web of the smoke stack (5274, or `WEBARCHI_SMOKE_WEB_URL`) with Playwright on desktop Chromium, one test at a time:
+
+- the library: open, export (the download is an `.archimate` file), and import of the kitchen sink;
+- the tree: Archi's folders and order, the icons, the keyboard, and the hints;
+- the search: text, a type filter, regular expressions and their refusal, and closing it;
+- the properties: the model's purpose, the tab kept across selections, the analysis, and a relation shown in the tree;
+- views: opening, selecting, panning that keeps the selection and a click on the background, "Link to Editor", "Used in Views", the outline, and the viewpoint grey in the tree;
+- the visual check above.
+
+Before the tests, a global setup checks that the web answers and that the demo model is stored. The tests import models, as the smoke suite does, so they run against the smoke stack only.
+
+```bash
+pnpm stack:test:up && pnpm test:gui
+```
+
+Playwright's Chromium is installed once with `pnpm --filter @webarchi/gui-tests exec playwright install chromium`. `WEBARCHI_CHROMIUM` names another Chromium instead, such as one already in Playwright's browser cache. The report lands in `test-results/gui-report/`, with traces and screenshots of failures in `test-results/gui/`.
 
 ## CI
 
@@ -296,7 +310,8 @@ Automated GUI tests with Playwright follow from the first screen slice.
 - **`integration-smoke`:**
   1. checks WebArchi out with the Archi submodule (the suite imports Archisurance from it), installs the dependencies (the suite compares models with `archimate-io` and `core`), and checks HealthyData `main` out into `.cache/healthydata`;
   2. starts the smoke stack and runs the smoke suite;
-  3. keeps `test-results/` (with container logs on failure) as an artifact.
+  3. installs Playwright's Chromium and runs the GUI tests against the same stack, without retries;
+  4. keeps `test-results/` (with the GUI report, and container logs on failure) as an artifact.
 
 This job requires the repository secret `HEALTHYDATA_REPO_TOKEN` with read access to `SynArch-NL/HealthyData`. Without that secret, the job fails with a clear message.
 
@@ -309,4 +324,4 @@ Thanks to the daily run, a breaking HealthyData change is noticed even without a
 | Documentation only | `git diff --check` |
 | Code without stack impact | `pnpm check` |
 | App-api, web, Docker, or HealthyData integration | `pnpm check`, `pnpm stack:test:up`, `pnpm smoke:integration`, and `pnpm stack:preview:update` for the preview |
-| Visible UI | additionally the visual check above |
+| Visible UI | additionally `pnpm test:gui`, with the visual check above |

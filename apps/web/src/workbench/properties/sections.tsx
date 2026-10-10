@@ -1,0 +1,264 @@
+// The sections of the properties panel, rebuilt after Archi's property sections
+// (archi-master/com.archimatetool.editor/src/com/archimatetool/editor/propertysections/), read-only:
+// a labelled field (`createNameControl` and friends), the documentation with its Markdown preview
+// (MarkdownControl), the user properties (UserPropertiesSection), "Model Relations"
+// (UsedInRelationshipsSection), and "Used in Views" (UsedInViewsSection).
+
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { ConceptViewsResponse, RelationsResponse } from '@webarchi/app-api-client';
+import { useId, useState, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { treePathQuery } from '../../api/queries.ts';
+import { ClassIcon } from '../../icons.tsx';
+import { useWorkbench } from '../WorkbenchContext.tsx';
+import styles from './PropertiesPanel.module.css';
+
+/** A label with its value, as Archi's sections lay them out. */
+export function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className={styles.field}>
+      <span className={styles.label}>{label}</span>
+      <div className={styles.value}>{children}</div>
+    </div>
+  );
+}
+
+/** A read-only text field: selectable and focusable, as Archi's locked text controls. */
+export function TextValue({ label, value }: { label: string; value: string }) {
+  return (
+    <Field label={label}>
+      <input className={styles.input} readOnly value={value} aria-label={label} />
+    </Field>
+  );
+}
+
+const MARKDOWN_KEY = 'webarchi.properties.markdown';
+
+function savedPreview(): boolean {
+  try {
+    return window.localStorage.getItem(MARKDOWN_KEY) === 'preview';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Documentation or purpose: the text, or its Markdown preview. Archi starts with the text
+ * (`MARKDOWN_MODE` 0) and keeps the choice for every documentation control; so does this, per
+ * browser.
+ */
+export function Documentation({ label, text }: { label: string; text: string }) {
+  const { t } = useTranslation();
+  const [preview, setPreview] = useState(savedPreview);
+  // markdown-it and DOMPurify load only when a preview is asked for.
+  const html = useQuery({
+    queryKey: ['markdown', text],
+    queryFn: async () => (await import('../../markdown.ts')).renderMarkdown(text),
+    enabled: preview,
+    staleTime: Infinity,
+  });
+  const id = useId();
+  const toggle = () => {
+    const next = !preview;
+    setPreview(next);
+    try {
+      window.localStorage.setItem(MARKDOWN_KEY, next ? 'preview' : 'text');
+    } catch {
+      // Without storage the choice holds for this panel only.
+    }
+  };
+  return (
+    <Field label={label}>
+      <div className={styles.documentation}>
+        {preview ? (
+          <div
+            id={id}
+            className={styles.markdown}
+            aria-label={label}
+            // Rendered by markdown-it and sanitised by DOMPurify (markdown.ts).
+            dangerouslySetInnerHTML={{ __html: html.data ?? '' }}
+          />
+        ) : (
+          <textarea id={id} className={styles.text} readOnly value={text} aria-label={label} />
+        )}
+        <button
+          type="button"
+          className={styles.mode}
+          aria-controls={id}
+          aria-pressed={preview}
+          title={preview ? t('properties.showText') : t('properties.showPreview')}
+          onClick={toggle}
+        >
+          {preview ? t('properties.text') : t('properties.preview')}
+        </button>
+      </div>
+    </Field>
+  );
+}
+
+/** The user properties: a table of names and values. */
+export function PropertiesTable({
+  properties,
+}: {
+  properties: readonly { key: string; value: string }[];
+}) {
+  const { t } = useTranslation();
+  return (
+    <table className={styles.table}>
+      <thead>
+        <tr>
+          <th scope="col">{t('properties.name')}</th>
+          <th scope="col">{t('properties.value')}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {properties.length === 0 ? (
+          <tr>
+            <td colSpan={2} className={styles.muted}>
+              {t('properties.noProperties')}
+            </td>
+          </tr>
+        ) : (
+          properties.map((property, index) => (
+            // Keys may repeat, as in Archi; the position tells them apart.
+            <tr key={index}>
+              <td>{property.key}</td>
+              <td>{property.value}</td>
+            </tr>
+          ))
+        )}
+      </tbody>
+    </table>
+  );
+}
+
+/** Shows an object in the model tree: its folders open, it is selected, and scrolled to. */
+export function useRevealInTree(): (id: string) => Promise<void> {
+  const { modelId, reveal } = useWorkbench();
+  const client = useQueryClient();
+  return async (id) => {
+    const { path } = await client.query(treePathQuery(modelId, id));
+    reveal(id, path);
+  };
+}
+
+interface AnalysisItem {
+  readonly id: string;
+  readonly type: string;
+  readonly text: string;
+  readonly unused?: boolean;
+}
+
+/**
+ * A list of the analysis tab. As Archi's tables: a double click (or Enter) acts on an item; here
+ * it shows the item in the model tree.
+ */
+function AnalysisList({
+  label,
+  items,
+  icon,
+  hint,
+  onOpen,
+}: {
+  label: string;
+  items: readonly AnalysisItem[];
+  icon?: string;
+  /** The tooltip of an item: what a double click does. */
+  hint?: string;
+  /** What a double click does; without it, the item shows in the model tree. */
+  onOpen?: (item: AnalysisItem) => void;
+}) {
+  const { t } = useTranslation();
+  const revealInTree = useRevealInTree();
+  const [chosen, setChosen] = useState<string | undefined>(undefined);
+  const [failed, setFailed] = useState<string | undefined>(undefined);
+  const open = (item: AnalysisItem) => {
+    setFailed(undefined);
+    if (onOpen !== undefined) {
+      onOpen(item);
+      return;
+    }
+    revealInTree(item.id).catch((error: unknown) => {
+      setFailed(error instanceof Error ? error.message : String(error));
+    });
+  };
+  return (
+    <Field label={label}>
+      <ul className={styles.list} aria-label={label}>
+        {items.map((item) => (
+          <li key={item.id}>
+            <button
+              type="button"
+              className={styles.item}
+              aria-current={chosen === item.id || undefined}
+              title={hint ?? t('properties.showInTree')}
+              onClick={() => {
+                setChosen(item.id);
+              }}
+              onDoubleClick={() => {
+                open(item);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  open(item);
+                }
+              }}
+            >
+              <ClassIcon type={icon ?? item.type} />
+              <span className={item.unused === true ? styles.unused : undefined}>{item.text}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {failed === undefined ? null : (
+        <p role="alert" className={styles.error}>
+          {failed}
+        </p>
+      )}
+    </Field>
+  );
+}
+
+/** "Model Relations": the relationships of the concept, unused ones in italics. */
+export function ModelRelations({ relations }: { relations: RelationsResponse }) {
+  const { t } = useTranslation();
+  return (
+    <AnalysisList
+      label={t('properties.modelRelations')}
+      items={relations.items.map(({ relationship }) => ({
+        id: relationship.id,
+        type: relationship.type,
+        text: relationship.text,
+        unused: !relationship.usedInViews,
+      }))}
+    />
+  );
+}
+
+/**
+ * "Used in Views": the views that show the concept, all with Archi's view icon. A double click
+ * opens the view with the concept selected in it.
+ */
+export function UsedInViews({
+  views,
+  conceptId,
+}: {
+  views: ConceptViewsResponse;
+  conceptId: string;
+}) {
+  const { t } = useTranslation();
+  const { openView } = useWorkbench();
+  return (
+    <AnalysisList
+      label={t('properties.usedInViews')}
+      icon="ArchimateDiagramModel"
+      hint={t('properties.openView')}
+      items={views.items.map((view) => ({ id: view.id, type: view.type, text: view.label }))}
+      onOpen={(item) => {
+        openView({ id: item.id, label: item.text, select: conceptId });
+      }}
+    />
+  );
+}

@@ -160,6 +160,12 @@ function expectedNode(object, index) {
       ? { hasChildren: list(object, 'folders').length + list(object, 'elements').length > 0 }
       : {}),
     ...(object.eClass === 'ArchimateDiagramModel' ? { viewpoint: str(object, 'viewpoint') } : {}),
+    ...(kind === 'relationship'
+      ? {
+          sourceType: index.byId.get(str(object, 'source'))?.eClass ?? '',
+          targetType: index.byId.get(str(object, 'target'))?.eClass ?? '',
+        }
+      : {}),
   };
 }
 
@@ -281,6 +287,17 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
           same(json.items, expected),
           `folder ${folder.name} differs: ${JSON.stringify(json.items.map((item) => item.text))}`,
         );
+        assert(
+          json.documentation === str(folder, 'documentation') &&
+            same(
+              json.properties,
+              list(folder, 'properties').map((property) => ({
+                key: str(property, 'key'),
+                value: str(property, 'value'),
+              })),
+            ),
+          `folder ${folder.name} differs in its documentation or properties`,
+        );
         const pages = Math.floor(expected.length / 100);
         const bound = 5 + list(folder, 'folders').length + 3 * pages;
         assert(calls <= bound, `folder ${folder.name} took ${calls} calls, more than ${bound}`);
@@ -354,8 +371,14 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
           same(actualViews, expectedViews),
           `the views of ${concept.id} differ: ${JSON.stringify(actualViews)}`,
         );
+        for (const item of relations.json.items) {
+          assert(
+            item.relationship.usedInViews === index.viewsOf.has(item.relationship.id),
+            `the use in views of relationship ${item.relationship.id} differs`,
+          );
+        }
         assert(
-          relations.calls <= 3,
+          relations.calls <= 4,
           `the relations of ${concept.id} took ${relations.calls} calls`,
         );
         assert(used.calls <= 3 + deepest, `the views of ${concept.id} took ${used.calls} calls`);
@@ -363,6 +386,29 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
         maxViews = Math.max(maxViews, used.calls);
       });
       return `${concepts.length} concepts, at most ${maxRelations} and ${maxViews} calls`;
+    });
+
+    await step(`the tree path of every object of ${label} is its folders in the file`, async () => {
+      const objects = [...index.byId.values()].filter((object) =>
+        ['folder', 'element', 'relationship', 'view'].includes(kindOf(object.eClass)),
+      );
+      let maxCalls = 0;
+      await mapLimit(objects, 8, async (object) => {
+        const path = [];
+        for (let up = index.parent.get(object.id); up !== undefined; up = index.parent.get(up)) {
+          path.unshift(up);
+        }
+        const { json, calls } = await read(
+          `/api/models/${id}/tree-path/${encodeURIComponent(object.id)}`,
+        );
+        assert(
+          same(json, { id: object.id, kind: kindOf(object.eClass), path }),
+          `the tree path of ${object.id} differs: ${JSON.stringify(json)}`,
+        );
+        assert(calls === 1 + path.length, `the tree path of ${object.id} took ${calls} calls`);
+        maxCalls = Math.max(maxCalls, calls);
+      });
+      return `${objects.length} objects, at most ${maxCalls} calls`;
     });
 
     await step(`every view of ${label} reads as in its file`, async () => {
@@ -426,7 +472,70 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
         }
         assert(same(match.path, path), `the path of ${match.id} differs`);
       }
-      return `${actual.length} matches in ${calls} calls`;
+
+      // The order of the filtered tree: the order of the whole tree of the file, depth first.
+      const treeOrder = [];
+      const walk = (nodes) => {
+        for (const node of nodes) {
+          treeOrder.push(node);
+          if (node.kind === 'folder') {
+            walk(expectedContents(index.byId.get(node.id), index));
+          }
+        }
+      };
+      walk(model.folders.map((folder) => expectedNode(folder, index)));
+      const ids = (nodes) => nodes.map((node) => node.id);
+      const matched = new Set(ids(json.matches));
+      assert(
+        same(ids(json.matches), ids(treeOrder.filter((node) => matched.has(node.id)))),
+        'the matches are not in the order of the model tree',
+      );
+      const shown = new Set([...matched, ...json.matches.flatMap((match) => match.path)]);
+      const folderOrder = treeOrder.filter((node) => node.kind === 'folder');
+      assert(
+        same(ids(json.folders), ids(folderOrder.filter((node) => shown.has(node.id)))),
+        'the folders of the filtered tree differ',
+      );
+
+      // A regular expression, and every folder.
+      const regex = await read(
+        `/api/models/${id}/search?text=%5E%5Ba-c%5D&regex=true&allFolders=true`,
+      );
+      assert(
+        same(
+          ids(regex.json.matches).sort(),
+          [...index.byId.values()]
+            .filter((object) => /^[a-c]/i.test(str(object, 'name')))
+            .map((object) => object.id)
+            .sort(),
+        ),
+        'the regular expression found other nodes',
+      );
+      assert(same(ids(regex.json.folders), ids(folderOrder)), 'not every folder was answered');
+      return `${actual.length} matches in ${calls} calls, ${regex.json.matches.length} by regular expression`;
+    });
+
+    await step(`the property keys of ${label} are those of its file`, async () => {
+      // Every user property in the model, wherever it is: Archi lists the keys of all of them.
+      const keys = new Set();
+      const collect = (value) => {
+        if (Array.isArray(value)) {
+          value.forEach(collect);
+        } else if (value !== null && typeof value === 'object') {
+          if (value.eClass === 'Property' && str(value, 'key').trim() !== '') {
+            keys.add(str(value, 'key'));
+          }
+          Object.values(value).forEach(collect);
+        }
+      };
+      collect(model);
+      const { json, calls } = await read(`/api/models/${id}/property-keys`);
+      assert(
+        same([...json.keys].sort(), [...keys].sort()),
+        `the property keys differ: ${JSON.stringify(json.keys)}`,
+      );
+      assert(calls <= 2, `the property keys took ${calls} calls`);
+      return `${json.keys.length} keys in ${calls} calls`;
     });
   }
 

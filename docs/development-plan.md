@@ -464,6 +464,89 @@ At the start of an iteration, the contents are refined into worksets and recorde
   - Visual check and Playwright tests on desktop.
 - **Depends on:** 5.
 - **Size:** L.
+- **Refinement (2026-10-10):** eleven worksets in `docs/todo.md`. What shapes them:
+  - **The contracts mostly exist.**
+    - The read models of iteration 5 already give: the model library, the model with its properties and specializations, the tree and its folders, a concept with its relations and views, a view whole, and the search.
+    - The import and export of iteration 4 complete the model library.
+    - Still missing:
+      - the documentation and properties of a folder, for the properties panel;
+      - the types of a relationship's ends in the tree, for the viewpoint filter;
+      - a limit with a count on the search, from the backlog of iteration 5;
+      - a web client typed by the app-api's OpenAPI, which the mock/fixture step of the GUI slices also needs.
+  - **The Archi sources:**
+    - the model tree: `views/tree/TreeModelViewer`, its search filter `views/tree/search/SearchFilter` and `SearchWidget`, and the viewpoint filter `TreeViewpointFilterProvider`. The filter is on by default (`VIEWPOINTS_FILTER_MODEL_TREE`). It greys a concept that the viewpoint of the active view does not allow, and a relationship whose ends it does not allow;
+    - labels and icons: `ui/ArchiLabelProvider`, `ui/IArchiImages`, and the `ui/factory/**/*UIProvider` classes. The icons are Archi's PNG images of 16 px with @2x variants (MIT), which a generator in `scripts/` copies for the web app;
+    - the properties: `propertysections/` (`AbstractNameDocumentationSection`, `UserPropertiesSection`, `SpecializationSection`, `ViewpointSection`, `UsedInViewsSection`, `UsedInRelationshipsSection`) and the property tabs of the editor's `plugin.xml`;
+    - the hints: `com.archimatetool.help`, 109 hint registrations in its `plugin.xml` (class name, page, and title) and 110 pages in `hints/` (MIT), which a generator turns into an asset.
+  - **The libraries of technology choices §4,** all under a permissive licence:
+    - `dockview` for the dockable panels;
+    - a virtualised tree, `headless-tree` or `react-arborist`, chosen in the tree workset;
+    - React Aria Components for focus and keyboard;
+    - TanStack Query for the read models;
+    - `markdown-it` with DOMPurify for documentation;
+    - MSW for the fixtures, and Playwright for the GUI tests.
+  - **The editor area shows views read-only with the own engine of ADR-0012.** The engine and the notation exist, so the workbench opens views in tabs now; iteration 8 completes the rendering. JointJS leaves the web app first (ADR-0012).
+  - **Decision G (UI language):**
+    - the GUI is built in English with an i18n structure, the recommendation of the development agreements §12;
+    - ADR-0013 proposes it at the close, and the user decides;
+    - a Dutch catalogue would be an addition, not a rebuild.
+  - **The acceptance runs on Archisurance:**
+    - tree and properties show it completely;
+    - the search results equal Archi's;
+    - Playwright on desktop and a visual check against Archi's workbench.
+
+- **Result (done 2026-10-10, eleven worksets, commit summaries `commit-summary-iteration07-*.md`):**
+  - **Delivered:**
+    - **The workbench in the web app:**
+      - the model library as the start screen, with import and export of `.archimate` files;
+      - per model, Archi's layout of dockable panels (dockview), kept per browser;
+      - TanStack Query over a client generated from the app-api's OpenAPI (`packages/app-api-client`, checked by `generate:check`);
+      - every text in an English i18next catalogue.
+    - **The model tree:**
+      - Archi's folders and order;
+      - icons generated from Archi's UI providers;
+      - italics for concepts that no view shows;
+      - folders read when they open, virtualised (headless-tree with TanStack Virtual);
+      - Archi's mouse and keyboard;
+      - "Link to Editor".
+    - **The search bar** with all of Archi's filter options, including regular expressions in RE2 syntax (`re2js`, linear time) and "Show All Folders"; the filtered tree in the order of the model tree.
+    - **The viewpoint filter**, which greys what the viewpoint of the active view does not allow.
+    - **The properties panel** with Archi's title and the tabs Main, Properties, and Analysis:
+      - documentation as text or Markdown;
+      - the analysis items open in the tree, or open their view.
+    - **Views** in tabs of the editor area:
+      - drawn read-only by the own engine of ADR-0012;
+      - zoom, pan, fit, and selection;
+      - the outline of the active view.
+    - **The hints panel** with Archi's 109 hints, generated from its help plugin.
+    - **The app-api:** the folder's documentation and properties, the end classes of relationships, a limit with a count on the search, the order of the filtered tree, the property keys, the use of relations in views, and the tree path of an object.
+    - **GUI tests:** Playwright on desktop Chromium against the smoke stack, also in CI, with the visual check as screenshots.
+  - **Acceptance:**
+    - **The GUI slices followed the protocol.** Every screen part went from its screen intent and contract matrix through the app-api and recorded fixtures to the GUI, with component tests against the fixtures and GUI tests against the stack.
+    - **Tree and properties show Archisurance completely.** The read smoke checks against the file, on the demo model and the imported kitchen sink:
+      - every folder with its order, labels, icons' classes, and use in views;
+      - every concept with its relations (and their use in views) and views;
+      - every tree path;
+      - every view.
+
+      The properties panel shows these read models; the GUI tests open them for the model, folders, concepts, relationships, and views.
+    - **The search results equal Archi's.** The app-api applies Archi's `SearchFilter` (name, documentation, property keys and values, specializations, types, views, match case, regular expressions). The read smoke checks the matches against the file, in the order of the tree, with the folders above them. Regular expressions use RE2 syntax, without Java's backreferences and lookaround (`commit-summary-iteration07-tree-filters.md`).
+    - **Visual check and Playwright on desktop:** 20 GUI tests, the screenshots in light and dark theme, and the library on a phone.
+    - **Decision G** is proposed in [ADR-0013](adr/0013-ui-language.md): English, with the i18n structure. The user decides.
+  - **Findings that the refinement did not foresee:**
+    - pnpm's minimum release age refused packages a day old and offered to except them; the previous releases are used instead (TanStack Virtual, Playwright).
+    - DOMPurify sanitises wrongly in happy-dom (it keeps `<script>`), so the sanitising of Markdown is tested in jsdom.
+    - Archi's "Link to Editor" is off by default: the properties follow a selection in a view, the tree only when linked.
+    - The typed fixtures caught every change of a read contract at the typecheck, as intended; they were recorded again three times.
+  - **Deviations from the plan:**
+    - The spike page and `pnpm measure:engines` left in workset 8. Opening views in the workbench is measured in iteration 8.
+    - React Aria Components was not needed: the tree's ARIA and keyboard come from headless-tree, and the menus are native elements.
+    - The search bar's submenus are groups that open in place, the dialog of "Properties..." too.
+  - **Iteration 8 inherits:**
+    - the complete rendering of views, label expressions (also those of folders in the tree), and the dimming by viewpoint in a view;
+    - the measurement of opening a view with 500 objects;
+    - the comparison with Archi's own exports once they exist;
+    - the properties of diagram components, with the selection in a view.
 
 #### Iteration 8: Complete view rendering (milestone M1)
 
