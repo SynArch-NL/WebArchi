@@ -62,6 +62,7 @@ import type {
   Specialization,
   TreeNode,
   TreeResponse,
+  ViewConcept,
   ViewContent,
   ViewRef,
 } from './read-contract.ts';
@@ -418,6 +419,23 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
     };
   }
 
+  /** The attributes that the figure of a concept depends on besides its type. */
+  function notationFields(object: ModelObject) {
+    const values = fields(object);
+    const accessType = ACCESS_TYPES.find((type) => type.value === values.accessType)?.name;
+    return {
+      ...(object.eClass === 'AccessRelationship' && accessType !== undefined
+        ? { accessType: accessType === 'unspecified' ? 'access' : accessType }
+        : {}),
+      ...(object.eClass === 'AssociationRelationship'
+        ? { directed: values.directed === true }
+        : {}),
+      ...(object.eClass === 'Junction'
+        ? { junctionType: text(object, 'type') === 'or' ? 'or' : 'and' }
+        : {}),
+    };
+  }
+
   function viewRef(object: ModelObject): ViewRef {
     const viewpoint = text(object, 'viewpoint');
     return {
@@ -727,7 +745,6 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         const byId = new Map([...referenced.values()].map((item) => [text(item, 'id'), item]));
         const container = own.find((triple) => triple.predicate === RDF_TERMS.container)?.object;
         const values = fields(object);
-        const accessType = ACCESS_TYPES.find((type) => type.value === values.accessType)?.name;
         const kind = kindOf(object.eClass);
         const ref = (id: string) => {
           const end = byId.get(id);
@@ -753,17 +770,9 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           }),
           ...(sourceRef === undefined ? {} : { source: sourceRef }),
           ...(targetRef === undefined ? {} : { target: targetRef }),
-          ...(object.eClass === 'AccessRelationship' && accessType !== undefined
-            ? { accessType: accessType === 'unspecified' ? 'access' : accessType }
-            : {}),
+          ...notationFields(object),
           ...(object.eClass === 'InfluenceRelationship'
             ? { strength: text(object, 'strength') }
-            : {}),
-          ...(object.eClass === 'AssociationRelationship'
-            ? { directed: values.directed === true }
-            : {}),
-          ...(object.eClass === 'Junction'
-            ? { junctionType: text(object, 'type') === 'or' ? 'or' : 'and' }
             : {}),
         };
       }),
@@ -934,13 +943,13 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         }
         const references = shallow(model, await resourcesById(model, referenced));
         const names = profileNames(profiles);
-        const concepts: ConceptRef[] = [];
+        const concepts: ViewConcept[] = [];
         const views: ViewRef[] = [];
         for (const item of references.values()) {
           if (kindOf(item.eClass) === 'view') {
             views.push(viewRef(item));
           } else {
-            concepts.push(conceptRef(item, names));
+            concepts.push({ ...conceptRef(item, names), ...notationFields(item) });
           }
         }
         concepts.sort((a, b) => a.id.localeCompare(b.id));

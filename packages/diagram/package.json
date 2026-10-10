@@ -1,0 +1,27 @@
+{
+  "name": "@webarchi/diagram",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The own SVG diagram engine (prototype A of the spike of iteration 6): draws the scene of the notation in the browser, with pan, zoom, and editing gestures on a local copy.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -b"
+  },
+  "dependencies": {
+    "@webarchi/core": "workspace:*",
+    "@webarchi/notation": "workspace:*",
+    "d3-selection": "^3.0.0",
+    "d3-zoom": "^3.0.0"
+  },
+  "devDependencies": {
+    "@types/d3-selection": "^3.0.12",
+    "@types/d3-zoom": "^3.0.9",
+    "@types/node": "^24.0.0",
+    "happy-dom": "^20.14.6",
+    "typescript": "~6.0.2",
+    "vitest": "^5.0.0"
+  }
+}

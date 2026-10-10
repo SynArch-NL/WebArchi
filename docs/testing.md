@@ -25,7 +25,7 @@ All tests, fixtures, and scripts live in the repository. Local prerequisites (Do
 | Performance budgets | `packages/*/test/**/*.performance.ts` | `pnpm test:performance` | nothing beyond Node |
 | Smoke / integration | `tests/integration` | `pnpm smoke:integration` | a running `webarchi-smoke` stack |
 
-`pnpm check` runs all layers except the smoke tests, in sequence. The performance budgets run after the unit tests, alone and one file at a time (`vitest.performance.config.mjs`): measured next to the parallel unit tests, the import of the large model took up to 5.3 s instead of about 1 s.
+`pnpm check` runs all layers except the smoke tests, in sequence. The performance budgets run after the unit tests, alone and one file at a time (`vitest.performance.config.mjs`): measured next to the parallel unit tests, the import of the large model took up to 5.3 s instead of about 1 s. The unit tests themselves run on half the processors (`maxWorkers: '50%'` in `vitest.config.mjs`). With one worker per processor, on a machine with 22 of them, the run took 69 s instead of 22 s, and tests that read all of Archisurance hit their timeouts.
 
 The architecture rules guard, among others, these boundaries:
 
@@ -240,6 +240,24 @@ Per model, it reads, one route at a time, with the duration and the HealthyData 
 - three searches: names, documentation and properties, and one concept type.
 
 The results are written to `test-results/measurements/reads.json`. The report of iteration 5 is [measurements/iteration05-reads.md](measurements/iteration05-reads.md).
+
+## Diagram engine measurements
+
+`tests/integration/measure-engines.mjs` (`pnpm measure:engines`) measures the two prototypes of the diagram engine spike (iteration 6, ADR-0012). The spike page measures them itself (`/spike.html?measure=1`). The script opens that page on the smoke stack in headless Chromium, where animation frames run, and collects the results. It reads only, so a running smoke stack with the demo model suffices:
+
+```bash
+pnpm stack:test:up && pnpm measure:engines
+```
+
+- **Per view of the spike:**
+  - the time to read the view and to build its scene;
+  - per engine, the time until its DOM is complete;
+  - the fidelity: the largest deviation of the drawn positions and routes from the scene, and what is missing.
+- **A synthetic view of 500 objects:**
+  - the first render;
+  - dragging a group with 24 nested elements, and a nested element, in 60 steps each. Per step it records the time until the next frame, and the JavaScript work: the event handling plus the frame callbacks before the measurement's own.
+
+Chromium is no dependency of the repository. The script takes it from `WEBARCHI_CHROMIUM`, or else from Playwright's browser cache. The results are written to `test-results/measurements/engines.json`. The report of iteration 6 is [measurements/iteration06-engines.md](measurements/iteration06-engines.md).
 
 ## Local development
 

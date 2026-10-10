@@ -36,7 +36,8 @@
     "stack:test:down": "node scripts/stack.mjs test down",
     "smoke:integration": "node tests/integration/smoke-suite.mjs",
     "measure:storage": "node tests/integration/measure-storage.mjs",
-    "measure:reads": "node tests/integration/measure-reads.mjs"
+    "measure:reads": "node tests/integration/measure-reads.mjs",
+    "measure:engines": "node tests/integration/measure-engines.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",

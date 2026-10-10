@@ -52,9 +52,9 @@ module.exports = {
     },
     {
       name: 'web-no-node-builtins',
-      comment: 'Browser code does not use Node built-ins.',
+      comment: 'Browser code (the web app and the diagram engine) does not use Node built-ins.',
       severity: 'error',
-      from: { path: '^apps/web/src/' },
+      from: { path: '^(apps/web|packages/diagram)/src/' },
       to: { dependencyTypes: ['core'] },
     },
     {

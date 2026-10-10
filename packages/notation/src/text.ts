@@ -1,0 +1,238 @@
+// The labels of figures: Archi's fonts, and the place of the text in a figure.
+//
+// Based on Archi (MIT, THIRD_PARTY_NOTICES.md):
+//   com.archimatetool.editor/…/ui/FontFactory.java              getDefaultViewOSFontData (Windows)
+//   com.archimatetool.editor/…/diagram/figures/TextPositionDelegate.java   position and alignment
+//
+// The word wrapping of draw2d's TextFlow (EPL-2.0) is rebuilt from its behaviour: words are kept
+// whole where they fit, and a word wider than the line is broken. The engine measures the text,
+// so the same layout serves every engine; the measurements differ per browser and font, so a
+// label may break differently from Archi.
+
+import type { Bounds, Point } from './geometry.ts';
+import { svgElement, type SvgElement } from './svg.ts';
+
+export interface Font {
+  readonly family: string;
+  /** The size in points, as Archi stores it. */
+  readonly size: number;
+  readonly bold: boolean;
+  readonly italic: boolean;
+}
+
+/** Archi's default view font on Windows: Segoe UI, 9 points. */
+export const DEFAULT_FONT: Font = { family: 'Segoe UI', size: 9, bold: false, italic: false };
+
+/**
+ * A font from Archi's SWT font data string, `1|Arial|8.0|0|WINDOWS|…`: version, name, height in
+ * points, and style (1 bold, 2 italic). Anything else gives the default font.
+ */
+export function parseFont(value: string | undefined): Font {
+  const [version, family, height, style] = (value ?? '').split('|');
+  const size = Number(height);
+  const styleBits = Number(style);
+  if (
+    version !== '1' ||
+    !family ||
+    !Number.isFinite(size) ||
+    size <= 0 ||
+    !Number.isInteger(styleBits)
+  ) {
+    return DEFAULT_FONT;
+  }
+  return { family, size, bold: (styleBits & 1) !== 0, italic: (styleBits & 2) !== 0 };
+}
+
+/** Points to CSS pixels at 96 dots per inch, the scale of Archi's views at 100%. */
+export function fontPixels(font: Font): number {
+  return (font.size * 96) / 72;
+}
+
+/** Measures text; the engine provides it, a browser with a canvas for example. */
+export interface TextMeasure {
+  width(text: string, font: Font): number;
+  /** The height of a line of text, from the font's ascent, descent, and leading. */
+  lineHeight(font: Font): number;
+  /** The distance from the top of a line to its baseline; about 0.8 of the line if not given. */
+  ascent?(font: Font): number;
+}
+
+/** A rough measure without a browser: an average character width, for tests and servers. */
+export const APPROXIMATE_MEASURE: TextMeasure = {
+  width: (text, font) => text.length * fontPixels(font) * 0.55,
+  lineHeight: (font) => Math.ceil(fontPixels(font) * 1.33),
+};
+
+/**
+ * Breaks text into lines of at most `maxWidth`, at spaces where possible and at line breaks. A
+ * word wider than the line is broken by characters wherever it stands (Archi's default soft word
+ * wrap); its last piece starts the next line.
+ */
+export function wrapText(
+  text: string,
+  maxWidth: number,
+  font: Font,
+  measure: TextMeasure,
+): string[] {
+  const lines: string[] = [];
+  const fits = (value: string) => measure.width(value, font) <= maxWidth;
+  const breakWord = (word: string): string => {
+    let rest = word;
+    while (rest.length > 1 && !fits(rest)) {
+      let end = rest.length - 1;
+      while (end > 1 && !fits(rest.slice(0, end))) {
+        end -= 1;
+      }
+      lines.push(rest.slice(0, end));
+      rest = rest.slice(end);
+    }
+    return rest;
+  };
+  for (const paragraph of text.split(/\r\n|\r|\n/)) {
+    let line = '';
+    for (const word of paragraph.split(' ')) {
+      const candidate = line === '' ? word : `${line} ${word}`;
+      if (fits(candidate)) {
+        line = candidate;
+        continue;
+      }
+      if (line !== '') {
+        lines.push(line);
+      }
+      line = breakWord(word);
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+
+export const TEXT_ALIGNMENT_LEFT = 1;
+export const TEXT_ALIGNMENT_CENTER = 2;
+export const TEXT_ALIGNMENT_RIGHT = 4;
+export const TEXT_POSITION_TOP = 0;
+export const TEXT_POSITION_CENTRE = 1;
+export const TEXT_POSITION_BOTTOM = 2;
+
+/** Where the label of a figure goes: the box of its text and the margins inside that box. */
+export interface LabelBox {
+  /**
+   * The box of the text. It also clips the text, as draw2d clips a figure to its bounds: a word
+   * that does not fit is broken (Archi's default soft word wrap), and lines below the box are cut.
+   */
+  readonly bounds: Bounds;
+  readonly marginWidth: number;
+  readonly marginHeight: number;
+  readonly alignment: number;
+  readonly position: number;
+}
+
+/** A line of a label: its text and the point of its baseline, by its alignment. */
+export interface LabelLine {
+  readonly text: string;
+  readonly anchor: 'start' | 'middle' | 'end';
+  readonly at: Point;
+}
+
+/**
+ * The lines of a label in its box: wrapped to the width inside the margins, aligned left, centred,
+ * or right, and placed at the top, the middle, or the bottom (`TextPositionDelegate`).
+ */
+export function layoutLabel(
+  text: string,
+  box: LabelBox,
+  font: Font,
+  measure: TextMeasure,
+): LabelLine[] {
+  if (text === '') {
+    return [];
+  }
+  const inner = {
+    x: box.bounds.x + box.marginWidth,
+    y: box.bounds.y + box.marginHeight,
+    width: Math.max(0, box.bounds.width - 2 * box.marginWidth),
+    height: Math.max(0, box.bounds.height - 2 * box.marginHeight),
+  };
+  const lines = wrapText(text, inner.width, font, measure);
+  const lineHeight = measure.lineHeight(font);
+  const height = lines.length * lineHeight;
+  const top =
+    box.position === TEXT_POSITION_BOTTOM
+      ? inner.y + inner.height - height
+      : box.position === TEXT_POSITION_CENTRE
+        ? inner.y + (inner.height - height) / 2
+        : inner.y;
+  const [anchor, x] =
+    box.alignment === TEXT_ALIGNMENT_LEFT
+      ? (['start', inner.x] as const)
+      : box.alignment === TEXT_ALIGNMENT_RIGHT
+        ? (['end', inner.x + inner.width] as const)
+        : (['middle', inner.x + inner.width / 2] as const);
+  const ascent = measure.ascent?.(font) ?? Math.round(lineHeight * 0.8);
+  return lines.map((line, index) => ({
+    text: line,
+    anchor,
+    at: { x, y: top + index * lineHeight + ascent },
+  }));
+}
+
+/** The drawing of the lines of a label, in the font and colour of the figure. */
+export function drawLabel(lines: readonly LabelLine[], font: Font, colour: string): SvgElement {
+  return svgElement(
+    'g',
+    {
+      'font-family': cssFontFamily(font),
+      'font-size': fontPixels(font),
+      'font-weight': font.bold ? 'bold' : undefined,
+      'font-style': font.italic ? 'italic' : undefined,
+      fill: colour,
+    },
+    lines.map((line) => ({
+      tag: 'text',
+      attributes: { x: line.at.x, y: line.at.y, 'text-anchor': line.anchor },
+      text: line.text,
+    })),
+  );
+}
+
+/** The part of a canvas 2D context that measures text; no DOM types needed. */
+export interface TextContext {
+  font: string;
+  measureText(text: string): {
+    readonly width: number;
+    readonly fontBoundingBoxAscent?: number;
+    readonly fontBoundingBoxDescent?: number;
+  };
+}
+
+/** The CSS font of an Archi font, at 96 dots per inch. */
+export function cssFont(font: Font): string {
+  return `${font.italic ? 'italic ' : ''}${font.bold ? 'bold ' : ''}${fontPixels(font)}px ${cssFontFamily(font)}`;
+}
+
+/**
+ * The CSS font family of an Archi font, with a fallback: the same list for measuring and for
+ * drawing, so that text is drawn in the font it was wrapped for.
+ */
+export function cssFontFamily(font: Font): string {
+  const family = /^[\w-]+$/.test(font.family) ? font.family : `"${font.family.replace(/"/g, '')}"`;
+  return `${family}, sans-serif`;
+}
+
+/** A measure with a canvas: the browser's own font metrics. */
+export function canvasMeasure(context: TextContext): TextMeasure {
+  const metrics = (font: Font) => {
+    context.font = cssFont(font);
+    const sample = context.measureText('Mg');
+    const ascent = sample.fontBoundingBoxAscent ?? fontPixels(font) * 0.9;
+    const descent = sample.fontBoundingBoxDescent ?? fontPixels(font) * 0.25;
+    return { ascent: Math.round(ascent), height: Math.ceil(ascent + descent) };
+  };
+  return {
+    width(text, font) {
+      context.font = cssFont(font);
+      return context.measureText(text).width;
+    },
+    lineHeight: (font) => metrics(font).height,
+    ascent: (font) => metrics(font).ascent,
+  };
+}

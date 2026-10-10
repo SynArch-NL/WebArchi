@@ -1,0 +1,22 @@
+{
+  "name": "@webarchi/notation",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The notation of views: Archi's geometry, anchors, and figures as pure functions; isomorphic and independent of a diagram engine.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -b"
+  },
+  "dependencies": {
+    "@webarchi/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@webarchi/archimate-io": "workspace:*",
+    "typescript": "~6.0.2",
+    "vitest": "^5.0.0"
+  }
+}

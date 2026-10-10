@@ -145,6 +145,15 @@ export const FolderResponse = Type.Object({
 });
 export type FolderResponse = Static<typeof FolderResponse>;
 
+/** What the figure of a concept depends on besides its type. */
+const NotationFields = {
+  accessType: Type.Optional(
+    Type.String({ description: 'Of an access relationship: write, read, access, or readWrite.' }),
+  ),
+  directed: Type.Optional(Type.Boolean({ description: 'Of an association relationship.' })),
+  junctionType: Type.Optional(Type.String({ description: 'Of a junction: and or or.' })),
+};
+
 export const ConceptDetails = Type.Object(
   {
     id: Type.String(),
@@ -160,12 +169,10 @@ export const ConceptDetails = Type.Object(
     }),
     source: Type.Optional(ConceptRef),
     target: Type.Optional(ConceptRef),
-    accessType: Type.Optional(
-      Type.String({ description: 'Of an access relationship: write, read, access, or readwrite.' }),
-    ),
+    accessType: NotationFields.accessType,
     strength: Type.Optional(Type.String({ description: 'Of an influence relationship.' })),
-    directed: Type.Optional(Type.Boolean({ description: 'Of an association relationship.' })),
-    junctionType: Type.Optional(Type.String({ description: 'Of a junction: and or or.' })),
+    directed: NotationFields.directed,
+    junctionType: NotationFields.junctionType,
   },
   { description: 'A concept with its properties.' },
 );
@@ -207,10 +214,16 @@ export const ViewObject = Type.Unsafe<Record<string, unknown>>({
     'References are Archi IDs.',
 });
 
+export const ViewConcept = Type.Object(
+  { ...ConceptRef.properties, ...NotationFields },
+  { description: 'A concept that a view shows, with what its figure depends on.' },
+);
+export type ViewConcept = Static<typeof ViewConcept>;
+
 export const ViewContent = Type.Object(
   {
     view: ViewObject,
-    concepts: Type.Array(ConceptRef, { description: 'The concepts that the view shows.' }),
+    concepts: Type.Array(ViewConcept, { description: 'The concepts that the view shows.' }),
     views: Type.Array(ViewRef, { description: 'The views that the view refers to.' }),
   },
   { description: 'The whole content of a view, ready to render.' },

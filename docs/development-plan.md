@@ -393,6 +393,52 @@ At the start of an iteration, the contents are refined into worksets and recorde
   - The chosen engine renders the three views geometrically equal to the bounds and bendpoints in the model, with a tolerance of 1 px.
 - **Depends on:** 3 (in-memory model); can run in parallel with 4–5.
 - **Size:** M.
+- **Refinement (2026-10-10):** nine worksets in `docs/todo.md`. What shapes them:
+  - **Archi's geometry is MIT and is ported:**
+    - `DiagramModelUtils` (absolute bounds, the bendpoint formula with Java's integer arithmetic, archi-analysis §4.3), with its tests in `DiagramModelUtilsTests`;
+    - `OrthogonalAnchor` and `LineConnectionAnchor`;
+    - the figure delegates of `diagram/figures/**`.
+  - **draw2d is EPL-2.0 and is rebuilt from its behaviour,** with no code copied: the chopbox anchor, `RelativeBendpoint`, and the routers (archi-analysis §4.13 and §9). Whether draw2d draws bendpoints exactly as `DiagramModelUtils` computes them can be checked against SVG exports from Archi. The user is asked for three of them; without them, the spike checks against the model.
+  - **The three views of the spike:**
+    - Layered View (37 objects nested 3 deep, with groups, processes, and services);
+    - Business Function View (18 bendpoints);
+    - Actor Cooperation view (nesting and 13 bendpoints).
+
+    Archisurance has no junctions, notes, or relationships to relationships. The kitchen sink covers those in the tests, and the second interaction draws a relationship to a relationship.
+  - **The source of a view:** iteration 5 delivers every view in one response (`GET /api/models/:modelId/views/:viewId`). An engine-neutral scene (absolute bounds, figures, connection routes) sits between that view and both prototypes, so that both render the same geometry and the 1 px check applies to both.
+  - **Where the prototypes live:**
+    - the own engine in a package of its own, which stays if it is chosen;
+    - JointJS core in the web app's spike page, which goes if it is not.
+
+    The interactions change a local copy of the view only. Storing them is the editing iterations' work, with app-api contracts (development agreements §11, GUI slices).
+  - **Decision C is the user's:** ADR-0012 is proposed with the measurements, and the user decides.
+- **Result (done 2026-10-10, nine worksets, commit summaries `commit-summary-iteration06-*.md`):**
+  - **Delivered:**
+    - `packages/notation` (isomorphic), the engine-neutral base of every view:
+      - Archi's geometry and anchors, with Java's integer and single-precision arithmetic;
+      - the figures of the three views and of groups, notes, and junctions, other element types as marked placeholders;
+      - connection decorations per relationship type;
+      - the scene of a view: absolute bounds, routes, and hidden nested connections;
+    - the view read model gives every concept the access type, direction, or junction type its figure needs;
+    - prototype A, the own SVG engine `packages/diagram`, and prototype B, JointJS core, on the spike page of the web app, both with the two interactions on a shared local copy of the view;
+    - `pnpm measure:engines` with its report [measurements/iteration06-engines.md](measurements/iteration06-engines.md), and [ADR-0012](adr/0012-diagram-engine.md) proposing the own engine.
+  - **Acceptance:**
+    - The three views of the spike match the model within 1 px in the scene: every object at its absolute bounds, every bendpoint where `DiagramModelUtils` puts it, every connection end on the border of its figure.
+    - Both engines draw that scene with a largest deviation of 0 px, in a real browser, also for 500 objects after dragging.
+    - **Decision C is taken:** the user accepted ADR-0012, the own SVG engine on the notation package (2026-10-10).
+  - **Findings that the refinement did not foresee:**
+    - Java multiplies an `int` by a `float` in single precision, which changes Archi's darker and derived colours by one step; `Math.fround` reproduces it.
+    - Archi hides every relationship between an object and the object nested in it by default, which matters for nested views such as the Layered View.
+    - With one test worker per processor, the unit tests took three times as long and heavy tests timed out; they now run on half the processors.
+    - Asynchronous rendering (JointJS) does nothing in a browser tab that is not painted, so the engines are measured in headless Chromium.
+  - **Deviations from the plan:**
+    - the spike page started in workset 5 instead of 7, as the own engine needed a page to run in;
+    - the figures cover the element types of the three views, not every type, which iteration 8 completes;
+    - the reference exports of Archi were not available, so the 1 px check is against the model and `DiagramModelUtils`, not against Archi's pixels.
+  - **Iteration 7 inherits:**
+    - the removal of JointJS from the web app (ADR-0012), and the own engine and the notation for showing views in the workbench;
+    - the comparison with Archi's pixels once the reference exports exist;
+    - the relationships of the concepts involved, for the junction rules when drawing relationships.
 
 #### Iteration 7: Workbench, model tree, and properties (read-only)
 

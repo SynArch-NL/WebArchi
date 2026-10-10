@@ -1,0 +1,543 @@
+import { readFileSync } from 'node:fs';
+
+import { describe, expect, it } from 'vitest';
+
+import { loadArchimateFile } from '@webarchi/archimate-io';
+import { ACCESS_TYPES, indexModel, isSubtypeOf, type ModelIndex } from '@webarchi/core';
+
+import {
+  APPROXIMATE_MEASURE,
+  absoluteBounds,
+  addConnection,
+  bendpointPositions,
+  buildScene,
+  moveObject,
+  sceneExtent,
+  type Bounds,
+  type Point,
+  type Scene,
+  type SceneConcept,
+  type ViewInput,
+  type ViewNode,
+} from '../src/index.ts';
+
+const at = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
+
+const CONCEPTS: ReadonlyMap<string, SceneConcept> = new Map([
+  ['actor', { type: 'BusinessActor', name: 'Customer' }],
+  ['role', { type: 'BusinessRole', name: 'Insurant' }],
+  ['process', { type: 'BusinessProcess', name: 'Handle claim' }],
+  ['goal', { type: 'Goal', name: 'Happy customers' }],
+  ['assigned', { type: 'AssignmentRelationship', name: '' }],
+  ['serves', { type: 'ServingRelationship', name: 'serves' }],
+  ['about', { type: 'AssociationRelationship', name: '', directed: false }],
+  ['reads', { type: 'AccessRelationship', name: '', accessType: 'read' }],
+]);
+
+function element(
+  id: string,
+  archimateElement: string,
+  bounds: Bounds,
+  extra: Partial<ViewNode> = {},
+): ViewNode {
+  return { eClass: 'DiagramModelArchimateObject', id, archimateElement, bounds, ...extra };
+}
+
+const scene = (view: ViewInput) => buildScene(view, CONCEPTS, APPROXIMATE_MEASURE);
+
+describe('the scene of a view', () => {
+  it('places nested objects at their absolute bounds, parents before children', () => {
+    const result = scene({
+      id: 'v',
+      children: [
+        {
+          eClass: 'DiagramModelGroup',
+          id: 'g',
+          name: 'Group',
+          bounds: at(10, 20, 400, 200),
+          children: [
+            element('a', 'actor', at(30, 40, 120, 55), {
+              children: [element('r', 'role', at(5, 6, 50, 30))],
+            }),
+          ],
+        },
+        element('p', 'process', at(500, 20, 120, 55)),
+      ],
+    });
+    expect(result.objects.map((object) => [object.id, object.parentId, object.bounds])).toEqual([
+      ['g', undefined, at(10, 20, 400, 200)],
+      ['a', 'g', at(40, 60, 120, 55)],
+      ['r', 'a', at(45, 66, 50, 30)],
+      ['p', undefined, at(500, 20, 120, 55)],
+    ]);
+    // The figure is drawn at (0, 0); the label of an element is the name of its element.
+    expect(result.objects[1]?.figure.shapes[0]?.attributes).toMatchObject({ x: 0.5, y: 0.5 });
+    expect(result.objects[1]?.text).toBe('Customer');
+    expect(result.objects[0]?.text).toBe('Group');
+    expect(result.placeholders).toBe(0);
+  });
+
+  it('gives a size of -1 the default size, and a container room for its children', () => {
+    const result = scene({
+      id: 'v',
+      children: [
+        element('a', 'actor', at(0, 0, -1, -1)),
+        {
+          eClass: 'DiagramModelGroup',
+          id: 'g',
+          bounds: at(0, 100, -1, -1),
+          children: [element('p', 'process', at(380, 20, 120, 55))],
+        },
+        { eClass: 'DiagramModelNote', id: 'n', content: 'A note', bounds: at(0, 300, 200, -1) },
+      ],
+    });
+    const bounds = new Map(result.objects.map((object) => [object.id, object.bounds]));
+    expect(bounds.get('a')).toEqual(at(0, 0, 120, 55));
+    expect(bounds.get('g')).toEqual(at(0, 100, 510, 140));
+    expect(bounds.get('n')).toEqual(at(0, 300, 200, 80));
+    expect(result.objects.find((object) => object.id === 'n')?.text).toBe('A note');
+  });
+
+  it('counts the objects the notation draws as placeholders', () => {
+    expect(
+      scene({ id: 'v', children: [element('x', 'goal', at(0, 0, 120, 55))] }).placeholders,
+    ).toBe(1);
+  });
+
+  it('routes connections between objects, straight where they overlap', () => {
+    const result = scene({
+      id: 'v',
+      children: [
+        element('a', 'actor', at(0, 0, 120, 55), {
+          sourceConnections: [
+            {
+              eClass: 'DiagramModelArchimateConnection',
+              id: 'c1',
+              source: 'a',
+              target: 'r',
+              archimateRelationship: 'assigned',
+            },
+          ],
+        }),
+        element('r', 'role', at(300, 20, 120, 55)),
+      ],
+    });
+    const [connection] = result.connections;
+    // Overlap on y: 20 to 55, middle 37.
+    expect(connection?.points).toEqual([
+      { x: 120, y: 37 },
+      { x: 300, y: 37 },
+    ]);
+    expect(connection).toMatchObject({
+      relationshipClass: 'AssignmentRelationship',
+      hidden: false,
+      lineColour: '#000000',
+    });
+    expect(connection?.style.source?.ball).toBe(true);
+  });
+
+  it('routes a connection along its bendpoints, as DiagramModelUtils places them', () => {
+    const result = scene({
+      id: 'v',
+      children: [
+        element('a', 'actor', at(0, 0, 120, 55), {
+          sourceConnections: [
+            {
+              eClass: 'DiagramModelArchimateConnection',
+              id: 'c1',
+              source: 'a',
+              target: 'r',
+              archimateRelationship: 'serves',
+              bendpoints: [{ startX: 0, startY: 200, endX: -300, endY: 0 }],
+            },
+          ],
+        }),
+        element('r', 'role', at(300, 200, 120, 55)),
+      ],
+    });
+    // Source centre (60, 27), target centre (360, 227): the bendpoint lies at (60, 227).
+    expect(result.connections[0]?.points).toEqual([
+      { x: 60, y: 55 },
+      { x: 60, y: 227 },
+      { x: 300, y: 227 },
+    ]);
+    expect(result.connections[0]?.text).toBe('serves');
+  });
+
+  it('routes a connection on a connection after it, to its middle', () => {
+    const result = scene({
+      id: 'v',
+      children: [
+        element('n', 'goal', at(150, 200, 120, 55), {
+          sourceConnections: [
+            {
+              eClass: 'DiagramModelArchimateConnection',
+              id: 'c2',
+              source: 'n',
+              target: 'c1',
+              archimateRelationship: 'about',
+            },
+          ],
+        }),
+        element('a', 'actor', at(0, 0, 120, 55), {
+          sourceConnections: [
+            {
+              eClass: 'DiagramModelArchimateConnection',
+              id: 'c1',
+              source: 'a',
+              target: 'r',
+              archimateRelationship: 'assigned',
+            },
+          ],
+        }),
+        element('r', 'role', at(300, 0, 120, 55)),
+      ],
+    });
+    const byId = new Map(result.connections.map((connection) => [connection.id, connection]));
+    expect(byId.get('c1')?.points).toEqual([
+      { x: 120, y: 27 },
+      { x: 300, y: 27 },
+    ]);
+    // The middle of c1 is (210, 27); the goal below aims at it straight up.
+    expect(byId.get('c2')?.points).toEqual([
+      { x: 210, y: 200 },
+      { x: 210, y: 27 },
+    ]);
+  });
+
+  it('hides a connection between an object and the object nested in it, and those on it', () => {
+    const result = scene({
+      id: 'v',
+      children: [
+        element('a', 'actor', at(0, 0, 300, 200), {
+          sourceConnections: [
+            {
+              eClass: 'DiagramModelArchimateConnection',
+              id: 'c1',
+              source: 'a',
+              target: 'r',
+              archimateRelationship: 'assigned',
+            },
+          ],
+          children: [element('r', 'role', at(20, 40, 120, 55))],
+        }),
+        element('x', 'process', at(400, 0, 120, 55), {
+          sourceConnections: [
+            {
+              eClass: 'DiagramModelArchimateConnection',
+              id: 'c2',
+              source: 'x',
+              target: 'c1',
+              archimateRelationship: 'about',
+            },
+            {
+              eClass: 'DiagramModelArchimateConnection',
+              id: 'c3',
+              source: 'x',
+              target: 'a',
+              archimateRelationship: 'serves',
+            },
+          ],
+        }),
+      ],
+    });
+    expect(result.connections.map((connection) => [connection.id, connection.hidden])).toEqual([
+      ['c1', true],
+      ['c2', true],
+      ['c3', false],
+    ]);
+  });
+
+  it('puts the arrows of an access relationship where its access type says', () => {
+    const result = scene({
+      id: 'v',
+      children: [
+        element('p', 'process', at(0, 0, 120, 55), {
+          sourceConnections: [
+            {
+              eClass: 'DiagramModelArchimateConnection',
+              id: 'c1',
+              source: 'p',
+              target: 'a',
+              archimateRelationship: 'reads',
+            },
+          ],
+        }),
+        element('a', 'actor', at(300, 0, 120, 55)),
+      ],
+    });
+    expect(result.connections[0]?.style).toMatchObject({ dash: '2', target: undefined });
+    expect(result.connections[0]?.style.source).toBeDefined();
+  });
+
+  it('moves an object with everything nested in it, and routes its connections again', () => {
+    const before = scene({
+      id: 'v',
+      children: [
+        element('a', 'actor', at(0, 0, 300, 200), {
+          children: [element('r', 'role', at(20, 40, 120, 55))],
+        }),
+        element('p', 'process', at(500, 40, 120, 55), {
+          sourceConnections: [
+            {
+              eClass: 'DiagramModelArchimateConnection',
+              id: 'c1',
+              source: 'p',
+              target: 'r',
+              archimateRelationship: 'serves',
+            },
+          ],
+        }),
+      ],
+    });
+    const after = moveObject(before, 'a', 10, 300);
+    expect(after.objects.map((object) => object.bounds)).toEqual([
+      at(10, 300, 300, 200),
+      at(30, 340, 120, 55),
+      at(500, 40, 120, 55),
+    ]);
+    expect(after.connections[0]?.points).not.toEqual(before.connections[0]?.points);
+    // No overlap any more: the orthogonal anchor meets the role at its top right corner.
+    expect(after.connections[0]?.points.at(-1)).toEqual({ x: 150, y: 340 });
+  });
+
+  it('routes again only the connections on what moved, and those on them', () => {
+    const before = scene({
+      id: 'v',
+      children: [
+        element('a', 'actor', at(0, 0, 120, 55), {
+          sourceConnections: [
+            {
+              eClass: 'DiagramModelArchimateConnection',
+              id: 'moves',
+              source: 'a',
+              target: 'r',
+              archimateRelationship: 'assigned',
+            },
+          ],
+        }),
+        element('r', 'role', at(300, 0, 120, 55)),
+        element('p', 'process', at(0, 200, 120, 55), {
+          sourceConnections: [
+            {
+              eClass: 'DiagramModelArchimateConnection',
+              id: 'stays',
+              source: 'p',
+              target: 'x',
+              archimateRelationship: 'serves',
+            },
+            {
+              eClass: 'DiagramModelArchimateConnection',
+              id: 'on-moves',
+              source: 'p',
+              target: 'moves',
+              archimateRelationship: 'about',
+            },
+          ],
+        }),
+        element('x', 'actor', at(300, 200, 120, 55)),
+      ],
+    });
+    const after = moveObject(before, 'r', 0, 40);
+    const byId = (result: Scene) =>
+      new Map(result.connections.map((connection) => [connection.id, connection]));
+    expect(byId(after).get('stays')).toBe(byId(before).get('stays'));
+    expect(byId(after).get('moves')).not.toBe(byId(before).get('moves'));
+    // The connection on the moved connection follows its middle.
+    expect(byId(after).get('on-moves')?.points).not.toEqual(byId(before).get('on-moves')?.points);
+  });
+
+  it('adds a connection to the scene and routes it', () => {
+    const before = scene({
+      id: 'v',
+      children: [
+        element('a', 'actor', at(0, 0, 120, 55)),
+        element('r', 'role', at(300, 0, 120, 55)),
+      ],
+    });
+    const after = addConnection(before, {
+      id: 'new',
+      eClass: 'DiagramModelArchimateConnection',
+      sourceId: 'a',
+      targetId: 'r',
+      relationshipClass: 'AssignmentRelationship',
+      bendpoints: [],
+      style: {},
+      lineColour: '#000000',
+      lineWidth: 1,
+      text: '',
+    });
+    expect(after.connections[0]?.points).toEqual([
+      { x: 120, y: 27 },
+      { x: 300, y: 27 },
+    ]);
+    expect(sceneExtent(after)).toEqual(at(0, 0, 420, 55));
+  });
+});
+
+// The three views of the spike, checked against the model within 1 px (development plan,
+// iteration 6): every object at its absolute bounds, every bendpoint where DiagramModelUtils puts
+// it, and every end of a connection on the border of its figure.
+
+const ARCHISURANCE = new URL(
+  '../../../archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
+  import.meta.url,
+);
+
+const ACCESS_NAMES: Readonly<Record<number, string>> = Object.fromEntries(
+  ACCESS_TYPES.map((type) => [type.value, type.name === 'unspecified' ? 'access' : type.name]),
+);
+
+function conceptsOf(index: ModelIndex): Map<string, SceneConcept> {
+  const concepts = new Map<string, SceneConcept>();
+  for (const [id, object] of index.byId) {
+    if (isSubtypeOf(object.eClass, 'ArchimateConcept')) {
+      const fields = object as unknown as Readonly<Record<string, unknown>>;
+      concepts.set(id, {
+        type: object.eClass,
+        name: typeof fields.name === 'string' ? fields.name : '',
+        ...(object.eClass === 'AccessRelationship'
+          ? { accessType: ACCESS_NAMES[Number(fields.accessType ?? 0)] ?? 'write' }
+          : {}),
+        ...(object.eClass === 'AssociationRelationship'
+          ? { directed: fields.directed === true }
+          : {}),
+        ...(object.eClass === 'Junction'
+          ? { junctionType: fields.type === 'or' ? 'or' : 'and' }
+          : {}),
+      });
+    }
+  }
+  return concepts;
+}
+
+/** Whether a point lies on the border of a figure, within 1 px; rounded corners on their arc. */
+function onBorder(
+  point: Point,
+  bounds: Bounds,
+  corner: { width: number; height: number },
+): boolean {
+  const { x, y } = point;
+  const right = bounds.x + bounds.width;
+  const bottom = bounds.y + bounds.height;
+  if (x < bounds.x - 1 || x > right + 1 || y < bounds.y - 1 || y > bottom + 1) {
+    return false;
+  }
+  const rx = corner.width / 2;
+  const ry = corner.height / 2;
+  const cx = x < bounds.x + rx ? bounds.x + rx : x > right - rx ? right - rx : undefined;
+  const cy = y < bounds.y + ry ? bounds.y + ry : y > bottom - ry ? bottom - ry : undefined;
+  if (cx !== undefined && cy !== undefined && rx > 0 && ry > 0) {
+    // In a rounded corner: on the arc, within 1 px of the ellipse.
+    const distance = Math.hypot((x - cx) / rx, (y - cy) / ry);
+    return Math.abs(distance - 1) * Math.min(rx, ry) <= 1.5;
+  }
+  return (
+    Math.abs(x - bounds.x) <= 1 ||
+    Math.abs(x - right) <= 1 ||
+    Math.abs(y - bounds.y) <= 1 ||
+    Math.abs(y - bottom) <= 1
+  );
+}
+
+describe('the three views of the spike, within 1 px of the model', () => {
+  const { model } = loadArchimateFile(new Uint8Array(readFileSync(ARCHISURANCE)));
+  const index = indexModel(model);
+  const concepts = conceptsOf(index);
+  const SPIKE_VIEWS = [
+    ['Layered View', '4056', 37, 28],
+    ['Business Function View', '3722', 10, 19],
+    ['Actor Cooperation View', '4165', 21, 26],
+  ] as const;
+
+  /** The model's own bounds of every object, and the bounds of its parents, nearest first. */
+  function modelBounds(view: ViewInput): Map<string, Bounds> {
+    const result = new Map<string, Bounds>();
+    const visit = (nodes: readonly ViewNode[] | undefined, parents: readonly Bounds[]) => {
+      for (const node of nodes ?? []) {
+        const own = node.bounds ?? at(0, 0, -1, -1);
+        result.set(node.id, absoluteBounds(own, parents));
+        visit(node.children, [own, ...parents]);
+      }
+    };
+    visit(view.children, []);
+    return result;
+  }
+
+  for (const [name, id, objectCount, connectionCount] of SPIKE_VIEWS) {
+    describe(name, () => {
+      const view = index.byId.get(id) as unknown as ViewInput;
+      const result: Scene = buildScene(view, concepts, APPROXIMATE_MEASURE);
+      const expected = modelBounds(view);
+      const objects = new Map(result.objects.map((object) => [object.id, object]));
+
+      it('has every object and connection, each drawn as Archi draws it', () => {
+        expect(result.objects).toHaveLength(objectCount);
+        expect(result.connections).toHaveLength(connectionCount);
+        expect(result.placeholders).toBe(0);
+      });
+
+      it('places every object at its absolute bounds', () => {
+        for (const object of result.objects) {
+          expect(object.bounds, object.id).toEqual(expected.get(object.id));
+        }
+      });
+
+      it('places every bendpoint where DiagramModelUtils puts it', () => {
+        for (const connection of result.connections) {
+          const source = objects.get(connection.sourceId);
+          const target = objects.get(connection.targetId);
+          if (source === undefined || target === undefined) {
+            continue;
+          }
+          expect(connection.points.slice(1, -1), connection.id).toEqual(
+            bendpointPositions(source.bounds, target.bounds, connection.bendpoints),
+          );
+        }
+      });
+
+      it('ends every connection on the border of its figures', () => {
+        for (const connection of result.connections) {
+          const first = connection.points[0];
+          const last = connection.points.at(-1);
+          const source = objects.get(connection.sourceId);
+          const target = objects.get(connection.targetId);
+          expect(first, connection.id).toBeDefined();
+          expect(last, connection.id).toBeDefined();
+          for (const [end, object] of [
+            [first, source],
+            [last, target],
+          ] as const) {
+            if (end === undefined || object?.figure.anchor.kind !== 'orthogonal') {
+              continue;
+            }
+            expect(
+              onBorder(end, object.bounds, object.figure.anchor.corner),
+              `${connection.id} at ${JSON.stringify(end)}`,
+            ).toBe(true);
+          }
+        }
+      });
+
+      it('draws a connection without bendpoints straight where its objects overlap', () => {
+        for (const connection of result.connections) {
+          const source = objects.get(connection.sourceId);
+          const target = objects.get(connection.targetId);
+          if (source === undefined || target === undefined || connection.bendpoints.length > 0) {
+            continue;
+          }
+          const [a, b] = [source.bounds, target.bounds];
+          const overlapX = Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x);
+          const overlapY = Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y);
+          const [first, last] = [connection.points[0], connection.points.at(-1)];
+          if (overlapX > 5 && overlapY <= 0) {
+            expect(first?.x, connection.id).toBe(last?.x);
+          }
+          if (overlapY > 5 && overlapX <= 0) {
+            expect(first?.y, connection.id).toBe(last?.y);
+          }
+        }
+      });
+    });
+  }
+});
