@@ -87,6 +87,13 @@ jobs:
       - name: Run smoke suite
         run: node tests/integration/smoke-suite.mjs
 
+      # The GUI tests run against the same smoke stack, with Playwright's own Chromium.
+      - name: Install the browser of the GUI tests
+        run: pnpm --filter @webarchi/gui-tests exec playwright install --with-deps chromium
+
+      - name: Run GUI tests
+        run: pnpm test:gui
+
       - name: Collect container logs
         if: failure()
         run: |

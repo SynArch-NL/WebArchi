@@ -28,7 +28,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Every screen
 | 7 | The properties panel: the tabs Main (name, documentation as Markdown), Properties (user properties), and Analysis (model relations and "used in views", both clickable) for the model, folders, concepts, and views | done | `commit-summary-iteration07-properties.md` |
 | 8 | Views in the editor area: a view opens read-only in a tab, drawn by the own engine, with pan and zoom and selection linked to the tree and the properties; the outline panel shows the active view | done | `commit-summary-iteration07-views.md` |
 | 9 | The hints panel: Archi's hint pages generated into an asset (a generator in `scripts/`, MIT notice), shown for the selected concept type | done | `commit-summary-iteration07-hints.md` |
-| 10 | GUI tests: Playwright on desktop against the smoke stack (tree, search, properties, a view, hints, import and export), the visual check, a smoke step for the workbench, and Playwright in CI | open | |
+| 10 | GUI tests: Playwright on desktop against the smoke stack (tree, search, properties, a view, hints, import and export), the visual check, a smoke step for the workbench, and Playwright in CI | done | `commit-summary-iteration07-gui-tests.md` |
 | 11 | Iteration close: plan update, acceptance, ADR-0013 for decision G, full smoke suite, pull request with GitHub review | open | |
 
 **The reference model** is Archisurance (the demo model): the acceptance asks that tree and properties show it completely and that search results equal Archi's for the same searches.
@@ -43,7 +43,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Every screen
 
 ## Next step
 
-Workset 10: GUI tests. Add Playwright (Chromium, desktop) as a dev dependency with a config that runs against the smoke stack's web (5274), and tests for the flows of iteration 7 on the demo model: the library (open, export link, import of the kitchen sink), the tree (folders, icons, italics, keyboard), the search and its options, the properties (tabs, Markdown, analysis, showing in the tree), a view (open, select, Link to Editor, outline, viewpoint grey), and the hints. Add a smoke step that the workbench's script is served, a `pnpm test:gui` script, Playwright in the CI's smoke job (with its browser installed there), and the visual check of `docs/testing.md` with screenshots kept as artefacts, not as golden images.
+Workset 11: the close of iteration 7. Update the development plan with the result of the iteration (what was built, findings, deviations, what iteration 8 inherits); check the acceptance (GUI slices per protocol, tree and properties show Archisurance completely, search results equal Archi's, visual check and Playwright on desktop); write ADR-0013 for decision G (UI language: English with an i18n structure, proposed for the user to decide); run the full checks, smoke suite, and GUI tests on a clean smoke stack with HealthyData `main`; open the pull request of `iteration07` to `main`, review it with the code review skill and post the review on GitHub, fix the findings in a separate commit, and check in with the user.
 
 ## Decisions taken
 

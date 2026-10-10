@@ -24,6 +24,7 @@ All tests, fixtures, and scripts live in the repository. Local prerequisites (Do
 | Architecture rules | `.dependency-cruiser.cjs` | `pnpm depcruise` | nothing beyond Node |
 | Performance budgets | `packages/*/test/**/*.performance.ts` | `pnpm test:performance` | nothing beyond Node |
 | Smoke / integration | `tests/integration` | `pnpm smoke:integration` | a running `webarchi-smoke` stack |
+| GUI | `tests/gui` (Playwright, desktop Chromium) | `pnpm test:gui` | a running `webarchi-smoke` stack with the demo model, and a Chromium (see below) |
 
 `pnpm check` runs all layers except the smoke tests, in sequence. The performance budgets run after the unit tests, alone and one file at a time (`vitest.performance.config.mjs`): measured next to the parallel unit tests, the import of the large model took up to 5.3 s instead of about 1 s. The unit tests themselves run on half the processors (`maxWorkers: '50%'` in `vitest.config.mjs`). With one worker per processor, on a machine with 22 of them, the run took 69 s instead of 22 s, and tests that read all of Archisurance hit their timeouts.
 
@@ -208,6 +209,7 @@ PostgreSQL does not follow automatically: a PostgreSQL major upgrade requires an
 | read smoke | `tests/integration/read-smoke.mjs`, on the demo model and on the imported kitchen sink, each against the in-memory model of its file (ADR-0011):<br>- the tree and every folder: its nodes, their order, labels, relationship texts, `usedInViews`, `hasChildren`, and specializations;<br>- every concept, with its relations, whether a view shows each relation, and the views that use it;<br>- the tree path of every folder, concept, and view;<br>- every view: its components, bounds, connections, and bendpoints, and the concepts it shows;<br>- a search on names, with the folder path of every match, and the matches and folders in the order of the model tree;<br>- a regular expression, with every folder;<br>- the property keys, against every property in the file.<br>The HealthyData calls in `Server-Timing` stay within the bounds of ADR-0011, and every read within 10 seconds. |
 | reading writes nothing | a dataset fingerprint before and after the read smoke: the number of triples, the highest triple ID, and a SHA-256 of all triple IDs, paged through `GET /triples` |
 | web | the application shell is served |
+| web workbench | the main script names the chunk of the workbench, and it is served |
 | web icons | Archi's icons of the model tree are served as PNG, with their @2x images |
 | proxy | `GET /api/health` through the web container reaches the app-api |
 | proxy body limit | an import body of 2 MiB through the web container reaches the app-api, which refuses it with `400` `InvalidFile` (nginx allows up to 32 MiB and 180 s for `/api/`, above the app-api's import limit and write timeout) |
@@ -279,7 +281,26 @@ Every change that affects visible UI is checked in the browser and recorded in t
 - a mobile viewport without horizontal overflow;
 - the loading, error, and degraded states that the change affects.
 
-Automated GUI tests with Playwright follow from the first screen slice.
+`tests/gui/specs/visual.spec.ts` takes the screenshots of the library and the workbench (with a view open and Client selected) in light and dark theme, and of the library on a phone (390 px), where it also checks that nothing scrolls sideways. The screenshots are attached to the report as evidence to look at; they are no golden images, and nothing compares them with earlier ones.
+
+## GUI tests
+
+The GUI tests in `tests/gui` (the workspace package `@webarchi/gui-tests`) drive the web of the smoke stack (5274, or `WEBARCHI_SMOKE_WEB_URL`) with Playwright on desktop Chromium, one test at a time:
+
+- the library: open, export (the download is an `.archimate` file), and import of the kitchen sink;
+- the tree: Archi's folders and order, the icons, the keyboard, and the hints;
+- the search: text, a type filter, regular expressions and their refusal, and closing it;
+- the properties: the model's purpose, the tab kept across selections, the analysis, and a relation shown in the tree;
+- views: opening, selecting, "Link to Editor", "Used in Views", the outline, and the viewpoint grey in the tree;
+- the visual check above.
+
+Before the tests, a global setup checks that the web answers and that the demo model is stored. The tests import models, as the smoke suite does, so they run against the smoke stack only.
+
+```bash
+pnpm stack:test:up && pnpm test:gui
+```
+
+Playwright's Chromium is installed once with `pnpm --filter @webarchi/gui-tests exec playwright install chromium`. `WEBARCHI_CHROMIUM` names another Chromium instead, such as one already in Playwright's browser cache. The report lands in `test-results/gui-report/`, with traces and screenshots of failures in `test-results/gui/`.
 
 ## CI
 
@@ -289,7 +310,8 @@ Automated GUI tests with Playwright follow from the first screen slice.
 - **`integration-smoke`:**
   1. checks WebArchi out with the Archi submodule (the suite imports Archisurance from it), installs the dependencies (the suite compares models with `archimate-io` and `core`), and checks HealthyData `main` out into `.cache/healthydata`;
   2. starts the smoke stack and runs the smoke suite;
-  3. keeps `test-results/` (with container logs on failure) as an artifact.
+  3. installs Playwright's Chromium and runs the GUI tests against the same stack, without retries;
+  4. keeps `test-results/` (with the GUI report, and container logs on failure) as an artifact.
 
 This job requires the repository secret `HEALTHYDATA_REPO_TOKEN` with read access to `SynArch-NL/HealthyData`. Without that secret, the job fails with a clear message.
 
@@ -302,4 +324,4 @@ Thanks to the daily run, a breaking HealthyData change is noticed even without a
 | Documentation only | `git diff --check` |
 | Code without stack impact | `pnpm check` |
 | App-api, web, Docker, or HealthyData integration | `pnpm check`, `pnpm stack:test:up`, `pnpm smoke:integration`, and `pnpm stack:preview:update` for the preview |
-| Visible UI | additionally the visual check above |
+| Visible UI | additionally `pnpm test:gui`, with the visual check above |
