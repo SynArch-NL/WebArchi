@@ -1,10 +1,11 @@
-// The panels of the workbench. The model tree, properties, outline, hints, and views follow in
-// worksets 5 to 9 of iteration 7; until then each panel says so.
+// The panels of the workbench. The properties, outline, hints, and views follow in worksets 6 to
+// 9 of iteration 7; until then each panel says so.
 
 import type { IDockviewPanelProps } from 'dockview-react';
 import type { FunctionComponent } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { ModelTree } from './tree/ModelTree.tsx';
 import styles from './Workbench.module.css';
 
 function Placeholder({ text }: { text: string }) {
@@ -27,8 +28,7 @@ function WelcomePanel() {
 }
 
 function TreePanel() {
-  const { t } = useTranslation();
-  return <Placeholder text={t('workbench.panels.tree')} />;
+  return <ModelTree />;
 }
 
 function PropertiesPanel() {

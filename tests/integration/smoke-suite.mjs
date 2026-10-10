@@ -537,6 +537,20 @@ await step('web serves the spike page of the diagram engines', async () => {
   return `${script}, ${(await response.arrayBuffer()).byteLength} bytes`;
 });
 
+// The icons that the model tree shows, copied from Archi (scripts/generate-icons.mjs), with the
+// @2x image for dense screens.
+await step("web serves Archi's icons of the model tree", async () => {
+  const sizes = [];
+  for (const path of ['/icons/archimate/business-actor.png', '/icons/folder-default@2x.png']) {
+    const response = await fetch(`${WEB_URL}${path}`, { signal: AbortSignal.timeout(10_000) });
+    assert(response.ok, `${path} answered ${response.status}`);
+    const type = response.headers.get('content-type');
+    assert(type === 'image/png', `${path} is served as ${type}`);
+    sizes.push(`${path} ${(await response.arrayBuffer()).byteLength} bytes`);
+  }
+  return sizes.join(', ');
+});
+
 await step('web proxies /api to the app-api', async () => {
   const { json } = await getJson(`${WEB_URL}/api/health`);
   assert(json.service === 'webarchi-app-api', 'proxied response is not from the app-api');

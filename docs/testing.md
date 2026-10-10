@@ -17,7 +17,7 @@ All tests, fixtures, and scripts live in the repository. Local prerequisites (Do
 
 | Layer | Where | Command | Requires |
 | --- | --- | --- | --- |
-| Generated code | `packages/core/src/generated/`, `packages/semantic-install/assets/generated/`, `packages/healthydata-client/src/generated/` | `pnpm generate:check` | the Archi submodule |
+| Generated code | `packages/core/src/generated/`, `packages/semantic-install/assets/generated/`, `packages/healthydata-client/src/generated/`, `packages/app-api-client/src/generated/`, `apps/web/src/generated/`, `apps/web/public/icons/` | `pnpm generate:check` | the Archi submodule |
 | Unit | `apps/*/test`, `packages/*/test`, `scripts/**/*.test.mjs` | `pnpm test` | the Archi submodule |
 | Typecheck | all TypeScript workspaces | `pnpm typecheck` | nothing beyond Node |
 | Lint and formatting | whole repository | `pnpm lint`, `pnpm format:check` | nothing beyond Node |
@@ -37,6 +37,8 @@ The architecture rules guard, among others, these boundaries:
 - production code imports no devDependencies.
 
 The generated metamodel in `packages/core/src/generated/` and the generated Turtle in `packages/semantic-install/assets/generated/` are committed. After changing the generator or moving the Archi submodule to another commit, run `pnpm generate:metamodel` and review the diff of the generated module like any other change. Four checks catch generated output that is not current: `pnpm generate:check`, the generator test in `scripts/lib/archi-metamodel.test.mjs`, the `packages/core` tests that compare the tables with the Archi XML files, and the `packages/semantic-install` tests that compare the Turtle with the tables.
+
+The icons of the web app in `apps/web/public/icons/` are copies of the images that Archi shows for each class, chosen from its UI providers by `pnpm generate:icons` (`scripts/generate-icons.mjs`), with the module `apps/web/src/generated/icons.ts` that names them. They are committed, because the web image is built without the Archi submodule. `pnpm generate:check` compares them byte for byte with the submodule.
 
 The types of the HealthyData client in `packages/healthydata-client/src/generated/` are generated from `packages/healthydata-client/openapi/healthydata.openapi.json`, a committed snapshot of HealthyData's OpenAPI document without its prose (descriptions, summaries, and examples, which are in Dutch). When HealthyData `main` changes its contract, the smoke step "HealthyData contract" fails, also in the daily CI run. Then:
 
@@ -206,6 +208,8 @@ PostgreSQL does not follow automatically: a PostgreSQL major upgrade requires an
 | read smoke | `tests/integration/read-smoke.mjs`, on the demo model and on the imported kitchen sink, each against the in-memory model of its file (ADR-0011):<br>- the tree and every folder: its nodes, their order, labels, relationship texts, `usedInViews`, `hasChildren`, and specializations;<br>- every concept, with its relations and the views that use it;<br>- every view: its components, bounds, connections, and bendpoints, and the concepts it shows;<br>- a search on names, with the folder path of every match.<br>The HealthyData calls in `Server-Timing` stay within the bounds of ADR-0011, and every read within 10 seconds. |
 | reading writes nothing | a dataset fingerprint before and after the read smoke: the number of triples, the highest triple ID, and a SHA-256 of all triple IDs, paged through `GET /triples` |
 | web | the application shell is served |
+| web spike page | the spike page of the diagram engines and its script are served |
+| web icons | Archi's icons of the model tree are served as PNG, with their @2x images |
 | proxy | `GET /api/health` through the web container reaches the app-api |
 | proxy body limit | an import body of 2 MiB through the web container reaches the app-api, which refuses it with `400` `InvalidFile` (nginx allows up to 32 MiB and 180 s for `/api/`, above the app-api's import limit and write timeout) |
 

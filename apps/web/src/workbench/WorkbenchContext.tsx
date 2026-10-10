@@ -6,7 +6,7 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from 're
 /** An object of the model as the tree shows it: enough to read its details. */
 export interface Selected {
   readonly id: string;
-  readonly kind: 'folder' | 'element' | 'relationship' | 'view';
+  readonly kind: 'model' | 'folder' | 'element' | 'relationship' | 'view';
   readonly type: string;
   readonly label: string;
 }
@@ -14,7 +14,7 @@ export interface Selected {
 export interface Workbench {
   readonly modelId: string;
   readonly selected: Selected | undefined;
-  select(selected: Selected | undefined): void;
+  readonly select: (selected: Selected | undefined) => void;
 }
 
 const WorkbenchContext = createContext<Workbench | undefined>(undefined);

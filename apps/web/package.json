@@ -11,7 +11,10 @@
     "typecheck": "tsc -b"
   },
   "dependencies": {
+    "@headless-tree/core": "^1.7.0",
+    "@headless-tree/react": "^1.7.0",
     "@tanstack/react-query": "^5.104.1",
+    "@tanstack/react-virtual": "^3.14.13",
     "@webarchi/app-api-client": "workspace:*",
     "@webarchi/core": "workspace:*",
     "@webarchi/diagram": "workspace:*",

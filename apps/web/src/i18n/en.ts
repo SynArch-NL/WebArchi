@@ -46,6 +46,11 @@ export const en = {
     nothingSelected: 'Select something in the model tree.',
     outlineEmpty: 'The outline shows the view in the editor area.',
     followsLater: 'This panel follows in a later workset of iteration 7.',
+    tree: {
+      label: 'Model tree',
+      loading: 'Reading…',
+      failed: 'could not be read: {{message}}',
+    },
   },
   status: {
     heading: 'System status',

@@ -1,0 +1,78 @@
+.scroll {
+  height: 100%;
+  overflow: auto;
+  font-size: 0.8125rem;
+}
+
+.tree {
+  position: relative;
+  width: 100%;
+  outline: none;
+}
+
+.row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  width: 100%;
+  padding-right: 8px;
+  white-space: nowrap;
+  cursor: default;
+  user-select: none;
+}
+
+.row:hover {
+  background: var(--color-hover);
+}
+
+.row[data-selected] {
+  background: var(--color-selection);
+}
+
+.row:focus-visible {
+  outline: 1px solid var(--color-accent);
+  outline-offset: -1px;
+}
+
+.twisty {
+  flex: none;
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+  color: var(--color-muted);
+}
+
+.twisty svg {
+  transition: transform 80ms ease-out;
+}
+
+.twisty[data-expanded] svg {
+  transform: rotate(90deg);
+}
+
+.icon {
+  flex: none;
+}
+
+.text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.unused {
+  font-style: italic;
+}
+
+.note {
+  color: var(--color-muted);
+}
+
+.failure {
+  overflow: hidden;
+  color: var(--color-error);
+  text-overflow: ellipsis;
+}
