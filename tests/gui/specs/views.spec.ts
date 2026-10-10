@@ -37,6 +37,42 @@ test('opens a view from the tree in a tab, and shows what a press selects', asyn
   await expect(treeRow(page, 'Layered View', 3)).toHaveAttribute('aria-selected', 'true');
 });
 
+test('keeps the selection while the background pans, and a click there selects the view', async ({
+  page,
+}) => {
+  await treeRow(page, 'Layered View', 3).dblclick();
+  await figure(page, LAYERED, 'Client').click({ position: { x: 8, y: 30 } });
+  const handles = viewCanvas(page, LAYERED).locator(':scope > g > g:nth-child(4) > rect');
+  await expect(handles).toHaveCount(9);
+  // At 10% the view is small in the middle of the area, so its corner is background.
+  for (let step = 0; step < 4; step += 1) {
+    await page.getByRole('button', { name: 'Zoom Out' }).click();
+  }
+  await expect(page.getByRole('button', { name: 'Normal (100%)' })).toHaveText('10%');
+  const box = await viewCanvas(page, LAYERED).boundingBox();
+  if (box === null) {
+    throw new Error('The view has no box');
+  }
+  const corner = { x: box.x + box.width - 20, y: box.y + box.height - 20 };
+  const root = viewRoot(page, LAYERED);
+  const before = await root.getAttribute('transform');
+  await page.mouse.move(corner.x, corner.y);
+  await page.mouse.down();
+  await page.mouse.move(corner.x - 120, corner.y - 60, { steps: 6 });
+  await page.mouse.up();
+  await expect(root).not.toHaveAttribute('transform', before ?? '');
+  await expect(handles).toHaveCount(9);
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Client (Business Actor)' }),
+  ).toBeVisible();
+
+  await page.mouse.click(corner.x, corner.y);
+  await expect(handles).toHaveCount(0);
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Layered View', exact: true }),
+  ).toBeVisible();
+});
+
 test('links the view and the tree with "Link to Editor"', async ({ page }) => {
   await treeRow(page, 'Layered View', 3).dblclick();
   await page.getByRole('button', { name: 'Link to Editor' }).click();

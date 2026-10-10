@@ -110,9 +110,11 @@ describe('views in the editor area', () => {
     // The tree is not linked by default: it keeps its selection.
     expect(row('Layered View').getAttribute('aria-selected')).toBe('true');
 
-    canvas()?.dispatchEvent(
-      new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: -50, clientY: -50 }),
-    );
+    for (const type of ['pointerdown', 'pointerup']) {
+      canvas()?.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, button: 0, clientX: -50, clientY: -50 }),
+      );
+    }
     await waitFor(() => {
       expect(heading()).toBe('Layered View');
     });
@@ -169,6 +171,57 @@ describe('views in the editor area', () => {
       expect(layer(3)).toHaveLength(9);
     });
     expect(tabTitles()).toContain('Layered View');
+    // What the view was opened for is not kept with the layout.
+    await waitFor(() => {
+      expect(window.localStorage.getItem(LAYOUT_KEY)).toContain(`view:${LAYERED}`);
+    });
+    expect(window.localStorage.getItem(LAYOUT_KEY)).not.toMatch(/"select"|"request"/);
+  });
+
+  it('selects the concept again in a view that is open already', async () => {
+    await openLayeredView();
+    fireEvent.doubleClick(row('Business'));
+    await waitFor(() => {
+      expect(row('Actors')).toBeTruthy();
+    });
+    fireEvent.doubleClick(row('Actors'));
+    await waitFor(() => {
+      expect(row('Client')).toBeTruthy();
+    });
+    fireEvent.click(row('Client'));
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    // The tree is not linked, so the open view has nothing selected yet.
+    expect(layer(3)).toHaveLength(0);
+    fireEvent.click(screen.getByRole('tab', { name: 'Analysis' }));
+    const openFromAnalysis = () => {
+      const views = screen.getByRole('list', { name: 'Used in Views:' });
+      fireEvent.doubleClick(within(views).getByRole('button', { name: 'Layered View' }));
+    };
+    openFromAnalysis();
+    await waitFor(() => {
+      expect(layer(3)).toHaveLength(9);
+    });
+    expect(tabTitles().filter((title) => title === 'Layered View')).toHaveLength(1);
+
+    // Each opening selects again, also for the same concept. Showing Client moved the view, so
+    // the background is pressed far away from the figures.
+    for (const type of ['pointerdown', 'pointerup']) {
+      canvas()?.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, button: 0, clientX: -1e5, clientY: -1e5 }),
+      );
+    }
+    expect(layer(3)).toHaveLength(0);
+    fireEvent.click(row('Client'));
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    fireEvent.click(screen.getByRole('tab', { name: 'Analysis' }));
+    openFromAnalysis();
+    await waitFor(() => {
+      expect(layer(3)).toHaveLength(9);
+    });
   });
 
   it('shows the active view in the outline, and nothing when it closes', async () => {
@@ -183,6 +236,22 @@ describe('views in the editor area', () => {
       throw new Error('The view tab has no close action');
     }
     fireEvent.click(close);
+    expect(await screen.findByText('The outline shows the view in the editor area.')).toBeTruthy();
+  });
+
+  it('is no longer the active view once another tab hides it', async () => {
+    await openLayeredView();
+    const outline = await screen.findByRole('img', { name: 'Outline of the active view' });
+    expect(outline.querySelectorAll('rect').length).toBeGreaterThan(1);
+    const welcome = [...document.querySelectorAll<HTMLElement>('.dv-default-tab')].find(
+      (each) => each.textContent === 'Views',
+    );
+    if (welcome === undefined) {
+      throw new Error('No tab of the welcome panel');
+    }
+    fireEvent.pointerDown(welcome);
+    fireEvent.mouseDown(welcome);
+    fireEvent.click(welcome);
     expect(await screen.findByText('The outline shows the view in the editor area.')).toBeTruthy();
   });
 

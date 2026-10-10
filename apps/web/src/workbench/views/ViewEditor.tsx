@@ -7,9 +7,10 @@
 // - with "Link to Editor" on (TreeSelectionSynchroniser, off by default as `LINK_VIEW`), the
 //   selection shows in the model tree, a selection in the tree selects the concept's figures here,
 //   and activating the view selects it in the tree;
-// - the active view is the workbench's, for the viewpoint filter of the tree and the outline;
-// - opened from "Used in Views", it selects the concept (EditorManager.openDiagramEditor and
-//   `selectObjects` of UsedInViewsSection).
+// - the active view is the workbench's, for the viewpoint filter of the tree and the outline,
+//   until another view becomes active or this one is out of sight;
+// - opened from "Used in Views", also when it is open already, it selects the concept
+//   (EditorManager.openDiagramEditor and `selectObjects` of UsedInViewsSection).
 
 import { useQuery } from '@tanstack/react-query';
 import type { ViewContent } from '@webarchi/app-api-client';
@@ -63,21 +64,28 @@ function figuresOf(scene: Scene, conceptId: string): string[] {
   ];
 }
 
-/** The dockview panel of a view: its parameters say which view, and what to select in it. */
+/**
+ * The dockview panel of a view: its parameters say which view, and what to select in it for the
+ * request that opened it.
+ */
 export function ViewPanel({ params, api }: IDockviewPanelProps) {
   const values = params as Record<string, unknown>;
   const viewId = typeof values.viewId === 'string' ? values.viewId : '';
   const select = typeof values.select === 'string' ? values.select : undefined;
-  return <ViewEditor key={viewId} viewId={viewId} initialSelect={select} panel={api} />;
+  const request = typeof values.request === 'number' ? values.request : 0;
+  return <ViewEditor key={viewId} viewId={viewId} select={select} request={request} panel={api} />;
 }
 
 function ViewEditor({
   viewId,
-  initialSelect,
+  select,
+  request,
   panel,
 }: {
   viewId: string;
-  initialSelect: string | undefined;
+  /** The concept to select, for the request that opened the view. */
+  select: string | undefined;
+  request: number;
   panel: DockviewPanelApi;
 }) {
   const { t } = useTranslation();
@@ -178,20 +186,26 @@ function ViewEditor({
       },
     });
     diagram.current = mounted;
-    if (initialSelect !== undefined) {
-      const figures = figuresOf(scene, initialSelect);
-      mounted.select(figures);
-      if (figures[0] !== undefined) {
-        mounted.reveal(figures[0]);
-      }
-    }
     return () => {
       mounted.destroy();
       diagram.current = undefined;
     };
-    // The scene decides; the initial selection only counts when the view opens.
+    // The scene decides; the rest is read through `latest`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene]);
+
+  // The concept that the view was opened for: each request selects and shows it.
+  useEffect(() => {
+    const current = diagram.current;
+    if (current === undefined || select === undefined) {
+      return;
+    }
+    const figures = figuresOf(current.scene(), select);
+    current.select(figures);
+    if (figures[0] !== undefined) {
+      current.reveal(figures[0]);
+    }
+  }, [scene, select, request]);
 
   // The active view: when this tab becomes active, the workbench follows it.
   useEffect(() => {
@@ -221,21 +235,35 @@ function ViewEditor({
         void showInTree(viewId).catch(() => undefined);
       }
     };
-    if (panel.isActive) {
-      activate();
-    }
-    const listener = panel.onDidActiveChange((event) => {
-      if (event.isActive) {
-        activate();
-      }
-    });
-    return () => {
-      listener.dispose();
+    /** This view is no longer the active one, when it was. */
+    const deactivate = () => {
       const { workbench: now } = latest.current;
       if (now.diagrams.active()?.viewId === viewId) {
         now.diagrams.setActive(undefined);
       }
       now.setActiveView((active) => (active?.id === viewId ? undefined : active));
+    };
+    if (panel.isActive) {
+      activate();
+    }
+    const listeners = [
+      panel.onDidActiveChange((event) => {
+        if (event.isActive) {
+          activate();
+        }
+      }),
+      // Another tab in front of it, such as the welcome tab, takes it out of sight.
+      panel.onDidVisibilityChange((event) => {
+        if (!event.isVisible) {
+          deactivate();
+        }
+      }),
+    ];
+    return () => {
+      for (const listener of listeners) {
+        listener.dispose();
+      }
+      deactivate();
     };
     // The view decides; the rest is read through `latest`.
     // eslint-disable-next-line react-hooks/exhaustive-deps

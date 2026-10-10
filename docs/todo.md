@@ -30,6 +30,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Every screen
 | 9 | The hints panel: Archi's hint pages generated into an asset (a generator in `scripts/`, MIT notice), shown for the selected concept type | done | `commit-summary-iteration07-hints.md` |
 | 10 | GUI tests: Playwright on desktop against the smoke stack (tree, search, properties, a view, hints, import and export), the visual check, a smoke step for the workbench, and Playwright in CI | done | `commit-summary-iteration07-gui-tests.md` |
 | 11 | Iteration close: plan update, acceptance, ADR-0013 for decision G, full smoke suite, pull request with GitHub review | done | `commit-summary-iteration07-close.md` |
+| R | The fixes of the 11 findings of the review of pull request [#10](https://github.com/SynArch-NL/WebArchi/pull/10), each with a regression test | done | `commit-summary-iteration07-review-fixes.md` |
 
 **The reference model** is Archisurance (the demo model): the acceptance asks that tree and properties show it completely and that search results equal Archi's for the same searches.
 
@@ -40,7 +41,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Every screen
   2. open the views Layered View (`4056`), Business Function View (`3722`), and Actor Cooperation View (`4165`), and export each with *File > Export > View As Image…* (or right-click on the canvas), format *SVG Image*, at 100%;
   3. place the files in `packages/notation/test/fixtures/archi-exports/` as `layered-view.svg`, `business-function-view.svg`, and `actor-cooperation-view.svg`.
 - **Decision G:** the UI language. [ADR-0013](adr/0013-ui-language.md) proposes English with the i18n structure, as built in iteration 7. Accept it, or choose Dutch or both.
-- **The pull request of iteration 7** (`iteration07` to `main`): it is reviewed on GitHub and its findings are fixed; merge it after green CI, or ask for the merge.
+- **The pull request of iteration 7** ([#10](https://github.com/SynArch-NL/WebArchi/pull/10), `iteration07` to `main`): reviewed on GitHub, and all 11 findings are fixed (`commit-summary-iteration07-review-fixes.md`). Merge it after green CI, or ask for the merge.
 - **The GUI tests in CI:** their first run in CI is in this pull request.
 
 ## Next step

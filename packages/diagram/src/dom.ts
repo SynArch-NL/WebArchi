@@ -2,8 +2,9 @@
 // date with as few DOM changes as possible, pans and zooms with d3-zoom, and turns pointer events
 // into the gestures of `interactions.ts`. Every change stays on the local copy of the scene;
 // `onChange` hands it to the caller. Read-only, a press selects instead: `onSelect` reports the
-// object or connection under the pointer, and `select` shows a selection with GEF-like handles
-// (rebuilt, no GEF code; archi-analysis §4.13).
+// object or connection under the pointer, or nothing for a click on the background, which a drag
+// pans; `select` shows a selection with GEF-like handles (rebuilt, no GEF code; archi-analysis
+// §4.13).
 
 import { select } from 'd3-selection';
 import { zoom, zoomIdentity, type D3ZoomEvent } from 'd3-zoom';
@@ -95,6 +96,8 @@ export interface Diagram {
 }
 
 const HANDLE = 6;
+/** How far, in pixels, a press on the background may move and still count as a click. */
+const CLICK_TOLERANCE = 3;
 
 /** A layer of keyed nodes: each item has one DOM node, patched or replaced when it changes. */
 function keyedLayer<T extends { readonly id: string }>(
@@ -315,6 +318,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     }
   };
 
+  /** Where a press on the background began, read-only, until it ends. */
+  let backgroundPress: { x: number; y: number } | undefined;
+
   const modelPoint = (event: PointerEvent): Point => {
     const rect = svg.getBoundingClientRect();
     return toModel(viewport, { x: event.clientX - rect.left, y: event.clientY - rect.top });
@@ -352,21 +358,24 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   selection.call(zoomBehaviour);
 
   const onPointerDown = (event: PointerEvent) => {
+    backgroundPress = undefined;
     if (event.button !== 0) {
       return;
     }
     const at = modelPoint(event);
     if (options.readOnly === true) {
-      // Connections lie above the objects, so they are hit first.
+      // A press selects an object or connection at once, as GEF's selection tool does;
+      // connections lie above the objects, so they are hit first. A press on the background
+      // starts a pan, so it selects nothing only once it ends where it began.
       const connection = connectionAt(scene, at);
       const object = connection === undefined ? objectAt(scene, at) : undefined;
-      options.onSelect?.(
-        connection !== undefined
-          ? { id: connection.id, kind: 'connection' }
-          : object !== undefined
-            ? { id: object.id, kind: 'object' }
-            : undefined,
-      );
+      if (connection !== undefined) {
+        options.onSelect?.({ id: connection.id, kind: 'connection' });
+      } else if (object !== undefined) {
+        options.onSelect?.({ id: object.id, kind: 'object' });
+      } else {
+        backgroundPress = { x: event.clientX, y: event.clientY };
+      }
       return;
     }
     if (mode === 'connect') {
@@ -400,6 +409,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   };
   /** Ends a gesture without its result: a dragged object goes back to where it was. */
   const cancelGesture = () => {
+    backgroundPress = undefined;
     if (drag !== undefined) {
       scene = drag.base;
       drag = undefined;
@@ -411,7 +421,15 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     }
   };
   // The browser releases the pointer capture by itself after pointerup and pointercancel.
-  const onPointerUp = () => {
+  const onPointerUp = (event: PointerEvent) => {
+    const press = backgroundPress;
+    backgroundPress = undefined;
+    if (
+      press !== undefined &&
+      Math.hypot(event.clientX - press.x, event.clientY - press.y) <= CLICK_TOLERANCE
+    ) {
+      options.onSelect?.(undefined);
+    }
     if (drag !== undefined) {
       drag = undefined;
       options.onChange?.(scene);

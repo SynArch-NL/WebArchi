@@ -42,6 +42,8 @@ export function Workbench({ modelId }: { modelId: string }) {
   const model = useModel(modelId);
   const dark = usePrefersDark();
   const dockview = useRef<DockviewApi | undefined>(undefined);
+  /** The openings of views, so that each opening of an open view selects again. */
+  const requests = useRef(0);
   const title = (id: PanelId) => t(`workbench.panels.${id}`);
 
   // A view opens as a tab in the editor area, next to the other views; an open view comes to the
@@ -53,9 +55,16 @@ export function Workbench({ modelId }: { modelId: string }) {
         return;
       }
       const id = viewPanelId(view.id);
+      requests.current += 1;
+      const params = {
+        viewId: view.id,
+        modelId,
+        request: requests.current,
+        ...(view.select === undefined ? {} : { select: view.select }),
+      };
       const open = api.getPanel(id);
       if (open !== undefined) {
-        open.api.updateParameters({ viewId: view.id, modelId, select: view.select });
+        open.api.updateParameters(params);
         open.api.setActive();
         return;
       }
@@ -69,11 +78,7 @@ export function Workbench({ modelId }: { modelId: string }) {
         id,
         component: 'view',
         title: view.label,
-        params: {
-          viewId: view.id,
-          modelId,
-          ...(view.select === undefined ? {} : { select: view.select }),
-        },
+        params,
         ...(editor === undefined ? {} : { position: { referencePanel: editor.id } }),
       });
     },

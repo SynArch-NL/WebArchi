@@ -33,23 +33,25 @@ import {
   archiKeys,
   archiPointer,
   TreeRows,
+  useFocus,
   useOpenItem,
+  useReveal,
   useScrollToItem,
   useSelection,
 } from './TreeRows.tsx';
 
-export function ModelTree() {
-  const { modelId, revealed } = useWorkbench();
+/** The whole model tree; `hidden` while the filtered tree takes its place. */
+export function ModelTree({ hidden = false }: { hidden?: boolean }) {
+  const { modelId } = useWorkbench();
   const client = useQueryClient();
   const [expandedItems, setExpandedItems] = useState<string[]>([MODEL_ITEM]);
-  const [focusedItem, setFocusedItem] = useState<string | null>(MODEL_ITEM);
+  const [focus, setFocusedItem] = useFocus(MODEL_ITEM, true);
   const [failed, setFailed] = useState<Readonly<Record<string, string>>>({});
   const { virtualizer, scrollToItem } = useScrollToItem();
   const openItem = useOpenItem();
   const viewsFolderOpened = useRef(false);
   const read = useRef(new Map<string, TreeItem>());
   const wasExpanded = useRef<readonly string[]>(expandedItems);
-  const pendingScroll = useRef<string | undefined>(undefined);
 
   const model = async () => modelItem(await client.query(modelQuery(modelId)));
 
@@ -84,7 +86,7 @@ export function ModelTree() {
 
   const tree = useTree<TreeItem>({
     rootItemId: ROOT_ITEM,
-    state: { expandedItems, focusedItem },
+    state: { expandedItems, focusedItem: focus.item },
     setExpandedItems,
     setFocusedItem,
     getItemName: (item) => item.getItemData().text,
@@ -122,30 +124,14 @@ export function ModelTree() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [expandedItems]);
 
-  // An item to reveal: its folders open, it is selected, and once its row exists, scrolled to.
-  useEffect(() => {
-    if (revealed === undefined) {
-      return;
-    }
-    setExpandedItems((expanded) => [...new Set([...expanded, MODEL_ITEM, ...revealed.path])]);
-    setFocusedItem(revealed.id);
-    pendingScroll.current = revealed.id;
-    // A new request has a new serial.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [revealed?.serial]);
-  useEffect(() => {
-    const id = pendingScroll.current;
-    if (id === undefined) {
-      return;
-    }
-    const index = tree.getItems().findIndex((item) => item.getId() === id);
-    if (index >= 0) {
-      pendingScroll.current = undefined;
-      virtualizer.current?.scrollToIndex(index, { align: 'center' });
-    }
+  useReveal(tree, {
+    inSight: !hidden,
+    holds: () => true,
+    setExpandedItems,
+    setFocusedItem,
+    virtualizer,
   });
-
-  useSelection(tree, focusedItem, { selectFirst: true });
+  useSelection(tree, focus);
 
   return <TreeRows tree={tree} virtualizer={virtualizer} failed={failed} />;
 }

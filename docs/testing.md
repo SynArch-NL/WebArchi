@@ -291,7 +291,7 @@ The GUI tests in `tests/gui` (the workspace package `@webarchi/gui-tests`) drive
 - the tree: Archi's folders and order, the icons, the keyboard, and the hints;
 - the search: text, a type filter, regular expressions and their refusal, and closing it;
 - the properties: the model's purpose, the tab kept across selections, the analysis, and a relation shown in the tree;
-- views: opening, selecting, "Link to Editor", "Used in Views", the outline, and the viewpoint grey in the tree;
+- views: opening, selecting, panning that keeps the selection and a click on the background, "Link to Editor", "Used in Views", the outline, and the viewpoint grey in the tree;
 - the visual check above.
 
 Before the tests, a global setup checks that the web answers and that the demo model is stored. The tests import models, as the smoke suite does, so they run against the smoke stack only.

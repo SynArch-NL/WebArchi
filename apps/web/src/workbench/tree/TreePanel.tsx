@@ -1,7 +1,8 @@
 // The Models panel: Archi's tree view with its search toggle (TreeModelView's "Search" action)
 // above the model tree. While the search bar filters, the filtered tree takes the place of the
 // whole tree, which keeps its open folders; when the bar closes, the filter is gone and the item
-// selected while filtering is shown in the whole tree, as Archi's SearchWidget.close() does.
+// selected while filtering is shown in the whole tree, as Archi's SearchWidget.close() does. An item
+// that another panel reveals shows in the tree in sight.
 
 import type { SearchNode } from '@webarchi/app-api-client';
 import { useEffect, useRef, useState } from 'react';
@@ -94,7 +95,7 @@ export function TreePanel() {
       ) : null}
       <div className={styles.body}>
         <div className={styles.fill} hidden={filtering}>
-          <ModelTree />
+          <ModelTree hidden={filtering} />
         </div>
         {filtering ? (
           <div className={styles.fill}>

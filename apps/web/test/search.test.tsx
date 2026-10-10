@@ -43,6 +43,37 @@ function SelectionProbe() {
   return <output aria-label="selection">{selected === undefined ? '' : selected.label}</output>;
 }
 
+/** Selects something that is not in the tree, and reveals an item, as other panels do. */
+function OtherPanel() {
+  const { select, reveal } = useWorkbench();
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => {
+          select({ id: 'elsewhere', kind: 'view', type: 'ArchimateDiagramModel', label: 'Other' });
+        }}
+      >
+        Select elsewhere
+      </button>
+      {[recorded('text=customer').matches.find((match) => match.kind !== 'folder'), PROCESS].map(
+        (node) =>
+          node === undefined ? null : (
+            <button
+              key={node.id}
+              type="button"
+              onClick={() => {
+                reveal(node.id, node.path);
+              }}
+            >
+              {`Reveal ${node.text}`}
+            </button>
+          ),
+      )}
+    </>
+  );
+}
+
 function renderPanel(activeView?: ActiveView) {
   return renderWithProviders(
     <WorkbenchProvider
@@ -51,6 +82,7 @@ function renderPanel(activeView?: ActiveView) {
     >
       <TreePanel />
       <SelectionProbe />
+      <OtherPanel />
     </WorkbenchProvider>,
   );
 }
@@ -87,6 +119,29 @@ const recorded = (query: string): SearchResponse => {
   }
   return result;
 };
+
+/** A business process, which a search for "customer" does not find, with its folders. */
+const PROCESS = (() => {
+  const parents = new Map<string, string>();
+  for (const folder of Object.values(fixtures.folders)) {
+    for (const item of folder.items) {
+      parents.set(item.id, folder.folder.id);
+    }
+  }
+  const process = Object.values(fixtures.folders)
+    .flatMap((folder) => folder.items)
+    .find(
+      (item) => item.type === 'BusinessProcess' && !item.text.toLowerCase().includes('customer'),
+    );
+  if (process === undefined) {
+    return undefined;
+  }
+  const path: string[] = [];
+  for (let up = parents.get(process.id); up !== undefined; up = parents.get(up)) {
+    path.unshift(up);
+  }
+  return { ...process, path };
+})();
 
 async function openSearch() {
   fireEvent.click(await screen.findByRole('button', { name: 'Search' }));
@@ -240,6 +295,62 @@ describe('the search of the model tree', () => {
     expect(
       await screen.findByText(`The first 2 of ${String(total)} matches are shown.`, {}, SEARCH),
     ).toBeTruthy();
+  });
+
+  it('selects the first item of the filtered tree when it is clicked', async () => {
+    renderPanel();
+    await waitFor(() => {
+      expect(selection()).toBe('Archisurance');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Select elsewhere' }));
+    type(await openSearch(), 'customer');
+    await waitFor(() => {
+      expect(outline()).toEqual(expectedOutline(recorded('text=customer')));
+    }, SEARCH);
+    expect(selection()).toBe('Other');
+    const model = rows()[0];
+    expect(model?.getAttribute('aria-selected')).toBe('true');
+    if (model !== undefined) {
+      fireEvent.click(model);
+    }
+    await waitFor(() => {
+      expect(selection()).toBe('Archisurance');
+    });
+  });
+
+  it('reveals in the filtered tree while searching, and only what it shows', async () => {
+    const match = recorded('text=customer').matches.find((each) => each.kind !== 'folder');
+    if (match === undefined || PROCESS === undefined) {
+      throw new Error('No match or process in the fixtures');
+    }
+    renderPanel();
+    await waitFor(() => {
+      expect(selection()).toBe('Archisurance');
+    });
+    type(await openSearch(), 'customer');
+    await waitFor(() => {
+      expect(outline()).toEqual(expectedOutline(recorded('text=customer')));
+    }, SEARCH);
+
+    // What the filter hides stays out of the tree and out of the selection.
+    fireEvent.click(screen.getByRole('button', { name: `Reveal ${PROCESS.text}` }));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(selection()).toBe('Archisurance');
+    expect(outline()).toEqual(expectedOutline(recorded('text=customer')));
+
+    fireEvent.click(screen.getByRole('button', { name: `Reveal ${match.text}` }));
+    await waitFor(() => {
+      expect(selection()).toBe(match.label);
+    });
+    const selected = rows().filter((each) => each.getAttribute('aria-selected') === 'true');
+    expect(selected.map((each) => each.title)).toEqual([match.text]);
+
+    // Closing the search shows the revealed item in the whole tree.
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    await waitFor(() => {
+      const shown = rows().filter((each) => each.getAttribute('aria-selected') === 'true');
+      expect(shown.map((each) => each.title)).toEqual([match.text]);
+    });
   });
 
   it('shows the item chosen while filtering in the whole tree when the search closes', async () => {

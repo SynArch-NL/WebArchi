@@ -251,19 +251,30 @@ describe('the own engine, read-only', () => {
     return { diagram: mounted, objects: layers[0], selection: layers[3], changes };
   }
 
-  it('selects on a press: the topmost object, a connection, or nothing on the background', () => {
+  it('selects on a press the topmost object or a connection, and nothing on a background click', () => {
     const selections: (DiagramTarget | undefined)[] = [];
     const { diagram } = mountReadOnly(selections);
     fire(diagram.svg, 'pointerdown', 60, 60);
     fire(diagram.svg, 'pointerdown', 200, 150);
     fire(diagram.svg, 'pointerdown', 560, 200);
     fire(diagram.svg, 'pointerdown', 700, 500);
+    fire(diagram.svg, 'pointerup', 701, 501);
     expect(selections).toEqual([
       { id: 'r', kind: 'object' },
       { id: 'a', kind: 'object' },
       { id: 'c2', kind: 'connection' },
       undefined,
     ]);
+  });
+
+  it('keeps the selection while a drag on the background pans', () => {
+    const selections: (DiagramTarget | undefined)[] = [];
+    const { diagram } = mountReadOnly(selections);
+    fire(diagram.svg, 'pointerdown', 200, 150);
+    fire(diagram.svg, 'pointerdown', 700, 500);
+    fire(diagram.svg, 'pointermove', 650, 450);
+    fire(diagram.svg, 'pointerup', 650, 450);
+    expect(selections).toEqual([{ id: 'a', kind: 'object' }]);
   });
 
   it('moves nothing and adds nothing', () => {

@@ -61,9 +61,26 @@ export function savedLayout(): ReturnType<DockviewApi['toJSON']> | undefined {
   }
 }
 
+/** The parameters of a view's tab that belong to the moment it opened, not to the layout. */
+const MOMENTARY_PARAMS: ReadonlySet<string> = new Set(['select', 'request']);
+
 export function saveLayout(api: DockviewApi): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(api.toJSON()));
+    const layout = api.toJSON();
+    const panels = Object.fromEntries(
+      Object.entries(layout.panels).map(([id, panel]) => [
+        id,
+        panel.params === undefined
+          ? panel
+          : {
+              ...panel,
+              params: Object.fromEntries(
+                Object.entries(panel.params).filter(([key]) => !MOMENTARY_PARAMS.has(key)),
+              ),
+            },
+      ]),
+    );
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...layout, panels }));
   } catch {
     // Without storage the layout is simply not kept.
   }

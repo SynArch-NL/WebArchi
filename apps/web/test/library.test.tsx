@@ -83,6 +83,28 @@ describe('the model library', () => {
     });
   });
 
+  it('reports an answer to the import without a model instead of opening it', async () => {
+    server.use(
+      http.post(
+        '*/api/models/import',
+        () =>
+          new HttpResponse('<html>Signed out</html>', {
+            status: 200,
+            headers: { 'content-type': 'text/html' },
+          }),
+      ),
+    );
+    renderWithProviders(<ModelLibrary />);
+    const input = await screen.findByLabelText('Import .archimate file…');
+    fireEvent.change(input, { target: { files: [new File(['x'], 'new.archimate')] } });
+    expect(
+      await screen.findByText(
+        'The import of new.archimate failed: The answer to the import has no model (status 200)',
+      ),
+    ).toBeTruthy();
+    expect(window.location.hash).toBe('');
+  });
+
   it('shows why an import was refused, with the problems of the file', async () => {
     server.use(
       http.post('*/api/models/import', () =>

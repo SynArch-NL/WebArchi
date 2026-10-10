@@ -41,4 +41,21 @@ describe('documentation as Markdown', () => {
     expect(links[0]?.getAttribute('target')).toBe('_blank');
     expect(links[0]?.getAttribute('rel')).toBe('noopener noreferrer');
   });
+
+  it('removes styles and forms, which could pose as part of the workbench', () => {
+    const rendered = html(
+      '<div style="position:fixed;inset:0;z-index:9999" id="root">' +
+        '<style>body { display: none }</style>' +
+        '<form action="https://example.com/"><label>Password <input name="password"></label>' +
+        '<textarea></textarea><select><option>a</option></select><button>Sign in</button></form>' +
+        'Text</div>',
+    );
+    const div = rendered.querySelector('div');
+    expect(div?.hasAttribute('style')).toBe(false);
+    expect(div?.getAttribute('id')).toBe('user-content-root');
+    for (const tag of ['style', 'form', 'label', 'input', 'textarea', 'select', 'button']) {
+      expect(rendered.querySelector(tag), tag).toBeNull();
+    }
+    expect(div?.textContent).toContain('Text');
+  });
 });

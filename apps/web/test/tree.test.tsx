@@ -37,11 +37,27 @@ function SelectionProbe() {
   );
 }
 
+/** Selects something that is not in the tree, as a view does. */
+function SelectElsewhere() {
+  const { select } = useWorkbench();
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        select({ id: 'elsewhere', kind: 'view', type: 'ArchimateDiagramModel', label: 'Other' });
+      }}
+    >
+      Select elsewhere
+    </button>
+  );
+}
+
 function renderTree() {
   return renderWithProviders(
     <WorkbenchProvider modelId={fixtures.MODEL_ID}>
       <ModelTree />
       <SelectionProbe />
+      <SelectElsewhere />
     </WorkbenchProvider>,
   );
 }
@@ -156,6 +172,22 @@ describe('the model tree', () => {
       expect(row('Business').getAttribute('aria-expanded')).toBe('false');
     });
     expect(screen.queryByRole('treeitem', { name: 'Actors' })).toBeNull();
+  });
+
+  it('selects the item that has the focus again when it is clicked after a selection elsewhere', async () => {
+    renderTree();
+    const business = await screen.findByRole('treeitem', { name: 'Business' });
+    fireEvent.click(business);
+    await waitFor(() => {
+      expect(selection()).toBe('folder Folder Business');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Select elsewhere' }));
+    expect(selection()).toBe('view ArchimateDiagramModel Other');
+    expect(business.getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(business);
+    await waitFor(() => {
+      expect(selection()).toBe('folder Folder Business');
+    });
   });
 
   it('shows a concept that no view shows in italics', async () => {

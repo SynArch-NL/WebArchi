@@ -531,7 +531,7 @@ At the start of an iteration, the contents are refined into worksets and recorde
 
       The properties panel shows these read models; the GUI tests open them for the model, folders, concepts, relationships, and views.
     - **The search results equal Archi's.** The app-api applies Archi's `SearchFilter` (name, documentation, property keys and values, specializations, types, views, match case, regular expressions). The read smoke checks the matches against the file, in the order of the tree, with the folders above them. Regular expressions use RE2 syntax, without Java's backreferences and lookaround (`commit-summary-iteration07-tree-filters.md`).
-    - **Visual check and Playwright on desktop:** 19 GUI tests, the screenshots in light and dark theme, and the library on a phone.
+    - **Visual check and Playwright on desktop:** 20 GUI tests, the screenshots in light and dark theme, and the library on a phone.
     - **Decision G** is proposed in [ADR-0013](adr/0013-ui-language.md): English, with the i18n structure. The user decides.
   - **Findings that the refinement did not foresee:**
     - pnpm's minimum release age refused packages a day old and offered to except them; the previous releases are used instead (TanStack Virtual, Playwright).

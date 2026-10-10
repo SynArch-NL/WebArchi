@@ -1140,7 +1140,12 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         const contents = new Map<string | undefined, string[]>();
         for (const iri of nodes.keys()) {
           const parent = folderOf(iri);
-          contents.set(parent, [...(contents.get(parent) ?? []), iri]);
+          const list = contents.get(parent);
+          if (list === undefined) {
+            contents.set(parent, [iri]);
+          } else {
+            list.push(iri);
+          }
         }
         const order: string[] = [];
         const visited = new Set<string>();

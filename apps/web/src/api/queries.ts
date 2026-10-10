@@ -187,6 +187,17 @@ export async function importArchimateFile(file: File): Promise<ImportResponse> {
   if (!response.ok) {
     throw new ImportError(response.status, body as Partial<ImportErrorResponse>);
   }
+  // An answer without the stored model, such as a page from a proxy, is not the app-api's.
+  if (
+    typeof body !== 'object' ||
+    body === null ||
+    typeof (body as { id?: unknown }).id !== 'string'
+  ) {
+    throw new AppApiError(
+      response.status,
+      `The answer to the import has no model (status ${String(response.status)})`,
+    );
+  }
   return body as ImportResponse;
 }
 
@@ -194,6 +205,7 @@ export function useImportModel() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: importArchimateFile,
-    onSuccess: () => client.invalidateQueries({ queryKey: queryKeys.models }),
+    // Also after an answer that is not understood: the model may have been stored.
+    onSettled: () => client.invalidateQueries({ queryKey: queryKeys.models }),
   });
 }

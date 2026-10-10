@@ -1,7 +1,7 @@
 // The rows of the model tree, shared by the whole tree and the filtered tree: Archi's text, icon,
 // and font of an item (`ModelTreeViewerLabelProvider` in TreeModelViewer), its grey when the
 // viewpoint of the active view does not allow it (TreeViewpointFilterProvider), the bold of a
-// match while searching, and Archi's mouse and keys.
+// match while searching, Archi's mouse and keys, and how the focus selects and a reveal shows.
 
 import type {
   CustomHotkeysConfig,
@@ -11,12 +11,20 @@ import type {
 } from '@headless-tree/core';
 import { useVirtualizer, type Virtualizer } from '@tanstack/react-virtual';
 import { getViewpoint } from '@webarchi/core';
-import { useEffect, useRef, type RefObject } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ClassIcon } from '../../icons.tsx';
 import { useWorkbench } from '../WorkbenchContext.tsx';
-import { isOutsideViewpoint, isUnused, selectionOf, type TreeItem } from './items.ts';
+import { isOutsideViewpoint, isUnused, MODEL_ITEM, selectionOf, type TreeItem } from './items.ts';
 import styles from './ModelTree.module.css';
 
 export const ROW_HEIGHT = 22;
@@ -97,32 +105,102 @@ export function useScrollToItem(): {
   };
 }
 
+/** The focused item of a tree, and how many times the tree has set its focus. */
+export interface Focus {
+  readonly item: string | null;
+  readonly serial: number;
+}
+
 /**
- * Makes the focused item of a tree the selection of the workbench. With `selectFirst`, the item
- * focused from the start is selected too; otherwise only a later choice is.
+ * The focus of a tree, for its state. Every time the tree sets it counts: a click, also on the
+ * item that has the focus already, a key, or a reveal. With `selectFirst`, the item focused from
+ * the start counts too.
+ */
+export function useFocus(
+  initial: string | null,
+  selectFirst: boolean,
+): [Focus, Dispatch<SetStateAction<string | null>>] {
+  const [focus, setFocus] = useState<Focus>({ item: initial, serial: selectFirst ? 1 : 0 });
+  const setFocusedItem = useCallback((update: SetStateAction<string | null>) => {
+    setFocus((current) => ({
+      item: typeof update === 'function' ? update(current.item) : update,
+      serial: current.serial + 1,
+    }));
+  }, []);
+  return [focus, setFocusedItem];
+}
+
+/**
+ * Makes the focused item of a tree the selection of the workbench every time the tree sets its
+ * focus, once the item's data is there.
  */
 export function useSelection(
   tree: TreeInstance<TreeItem>,
-  focusedItem: string | null,
-  options: { selectFirst: boolean; onSelect?: (item: TreeItem) => void },
+  focus: Focus,
+  onSelect?: (item: TreeItem) => void,
 ): void {
   const { select } = useWorkbench();
-  const first = useRef(focusedItem);
-  const data = focusedItem === null ? undefined : tree.getItemInstance(focusedItem).getItemData();
+  const handled = useRef(0);
+  const data = focus.item === null ? undefined : tree.getItemInstance(focus.item).getItemData();
   const selection = data === undefined ? undefined : selectionOf(data);
   useEffect(() => {
-    if (selection === undefined || data === undefined) {
+    if (focus.serial === handled.current || selection === undefined || data === undefined) {
       return;
     }
-    if (!options.selectFirst && focusedItem === first.current) {
-      return;
-    }
-    first.current = null;
+    handled.current = focus.serial;
     select(selection);
-    options.onSelect?.(data);
-    // The selection changes with the item, not with each new object for the same item.
+    onSelect?.(data);
+    // A new focus, or the data of the focused item once it is read; not each new object for it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selection?.id, selection?.kind]);
+  }, [focus.serial, selection?.id, selection?.kind]);
+}
+
+/**
+ * Shows an item that another panel reveals, as Archi's `setSelection(selection, true)`: its
+ * folders open, it is selected, and once its row exists, it is scrolled to. Only the tree in sight
+ * takes a reveal, and only when it holds the item: Archi's filtered tree cannot select what its
+ * filter hides. A reveal from before the tree was there is not repeated.
+ */
+export function useReveal(
+  tree: TreeInstance<TreeItem>,
+  options: {
+    readonly inSight: boolean;
+    readonly holds: (id: string) => boolean;
+    readonly setExpandedItems: Dispatch<SetStateAction<string[]>>;
+    readonly setFocusedItem: Dispatch<SetStateAction<string | null>>;
+    readonly virtualizer: RefObject<RowVirtualizer | undefined>;
+  },
+): void {
+  const { revealed } = useWorkbench();
+  const seen = useRef(revealed?.serial);
+  const pendingScroll = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (revealed === undefined || revealed.serial === seen.current) {
+      return;
+    }
+    seen.current = revealed.serial;
+    if (!options.inSight || !options.holds(revealed.id)) {
+      return;
+    }
+    options.setExpandedItems((expanded) => [
+      ...new Set([...expanded, MODEL_ITEM, ...revealed.path]),
+    ]);
+    options.setFocusedItem(revealed.id);
+    pendingScroll.current = revealed.id;
+    // A new request has a new serial.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revealed?.serial]);
+  useEffect(() => {
+    const id = pendingScroll.current;
+    if (id === undefined) {
+      return;
+    }
+    const index = tree.getItems().findIndex((item) => item.getId() === id);
+    if (index >= 0) {
+      pendingScroll.current = undefined;
+      options.virtualizer.current?.scrollToIndex(index, { align: 'center' });
+    }
+  });
 }
 
 interface TreeRowsProps {

@@ -7,7 +7,7 @@ import { hotkeysCoreFeature, syncDataLoaderFeature } from '@headless-tree/core';
 import { useTree } from '@headless-tree/react';
 import { useQuery } from '@tanstack/react-query';
 import type { SearchNode, SearchResponse } from '@webarchi/app-api-client';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { searchQuery, useModel } from '../../api/queries.ts';
@@ -25,7 +25,9 @@ import {
   archiKeys,
   archiPointer,
   TreeRows,
+  useFocus,
   useOpenItem,
+  useReveal,
   useScrollToItem,
   useSelection,
 } from './TreeRows.tsx';
@@ -64,6 +66,13 @@ export function FilteredTree({
   const { modelId } = useWorkbench();
   const model = useModel(modelId);
   const search = useQuery(searchQuery(modelId, query));
+  const nodes = useMemo(
+    () =>
+      search.data === undefined || model.data === undefined
+        ? undefined
+        : filteredTree(modelItem(model.data), search.data),
+    [search.data, model.data],
+  );
 
   if (search.isError) {
     return (
@@ -72,7 +81,7 @@ export function FilteredTree({
       </p>
     );
   }
-  if (!search.isSuccess || !model.isSuccess) {
+  if (!search.isSuccess || nodes === undefined) {
     return (
       <p role="status" className={styles.message}>
         {t('workbench.search.searching')}
@@ -96,11 +105,7 @@ export function FilteredTree({
           })}
         </p>
       ) : null}
-      <FilteredRows
-        key={query}
-        nodes={filteredTree(modelItem(model.data), search.data)}
-        {...(onSelect === undefined ? {} : { onSelect })}
-      />
+      <FilteredRows key={query} nodes={nodes} {...(onSelect === undefined ? {} : { onSelect })} />
     </>
   );
 }
@@ -116,15 +121,16 @@ function FilteredRows({
   const { data, children, matched } = nodes;
   // Every folder open, as Archi's tree expands all while it filters.
   const [expandedItems, setExpandedItems] = useState<string[]>(() => [...children.keys()]);
-  // The selection stays when it is in the filtered tree.
-  const [focusedItem, setFocusedItem] = useState<string | null>(() =>
+  // The selection stays when it is in the filtered tree; a click on an item selects it.
+  const [focus, setFocusedItem] = useFocus(
     selected !== undefined && data.has(selected.id) ? selected.id : MODEL_ITEM,
+    false,
   );
   const { virtualizer, scrollToItem } = useScrollToItem();
   const openItem = useOpenItem();
   const tree = useTree<TreeItem>({
     rootItemId: ROOT_ITEM,
-    state: { expandedItems, focusedItem },
+    state: { expandedItems, focusedItem: focus.item },
     setExpandedItems,
     setFocusedItem,
     getItemName: (item) => item.getItemData().text,
@@ -138,13 +144,17 @@ function FilteredRows({
     hotkeys: archiKeys,
     features: [syncDataLoaderFeature, hotkeysCoreFeature, archiPointer],
   });
-  useSelection(tree, focusedItem, {
-    selectFirst: false,
-    onSelect: (item) => {
-      if (item.kind !== 'model' && item.kind !== 'loading' && 'path' in item) {
-        onSelect?.(item as SearchNode);
-      }
-    },
+  useReveal(tree, {
+    inSight: true,
+    holds: (id) => data.has(id),
+    setExpandedItems,
+    setFocusedItem,
+    virtualizer,
+  });
+  useSelection(tree, focus, (item) => {
+    if (item.kind !== 'model' && item.kind !== 'loading' && 'path' in item) {
+      onSelect?.(item as SearchNode);
+    }
   });
   return <TreeRows tree={tree} virtualizer={virtualizer} matched={matched} />;
 }
