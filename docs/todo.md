@@ -29,21 +29,23 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Every screen
 | 8 | Views in the editor area: a view opens read-only in a tab, drawn by the own engine, with pan and zoom and selection linked to the tree and the properties; the outline panel shows the active view | done | `commit-summary-iteration07-views.md` |
 | 9 | The hints panel: Archi's hint pages generated into an asset (a generator in `scripts/`, MIT notice), shown for the selected concept type | done | `commit-summary-iteration07-hints.md` |
 | 10 | GUI tests: Playwright on desktop against the smoke stack (tree, search, properties, a view, hints, import and export), the visual check, a smoke step for the workbench, and Playwright in CI | done | `commit-summary-iteration07-gui-tests.md` |
-| 11 | Iteration close: plan update, acceptance, ADR-0013 for decision G, full smoke suite, pull request with GitHub review | open | |
+| 11 | Iteration close: plan update, acceptance, ADR-0013 for decision G, full smoke suite, pull request with GitHub review | done | `commit-summary-iteration07-close.md` |
 
 **The reference model** is Archisurance (the demo model): the acceptance asks that tree and properties show it completely and that search results equal Archi's for the same searches.
 
 ## Waiting for the user
 
-- **Reference exports from Archi** (the user will make them, 2026-10-10; they do not block iteration 7). For the comparison of the drawing with Archi's own pixels (archi-analysis §4.3). In Archi 5.x:
+- **Reference exports from Archi** (the user will make them, 2026-10-10; iteration 8 needs them for its pixel comparison). For the comparison of the drawing with Archi's own pixels (archi-analysis §4.3). In Archi 5.x:
   1. open `archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate`;
   2. open the views Layered View (`4056`), Business Function View (`3722`), and Actor Cooperation View (`4165`), and export each with *File > Export > View As Image…* (or right-click on the canvas), format *SVG Image*, at 100%;
   3. place the files in `packages/notation/test/fixtures/archi-exports/` as `layered-view.svg`, `business-function-view.svg`, and `actor-cooperation-view.svg`.
-- **Decision G** at the end of the iteration: the UI language, on ADR-0013. Until then the GUI is English with an i18n structure, the recommendation of the development agreements §12.
+- **Decision G:** the UI language. [ADR-0013](adr/0013-ui-language.md) proposes English with the i18n structure, as built in iteration 7. Accept it, or choose Dutch or both.
+- **The pull request of iteration 7** (`iteration07` to `main`): it is reviewed on GitHub and its findings are fixed; merge it after green CI, or ask for the merge.
+- **The GUI tests in CI:** their first run in CI is in this pull request.
 
 ## Next step
 
-Workset 11: the close of iteration 7. Update the development plan with the result of the iteration (what was built, findings, deviations, what iteration 8 inherits); check the acceptance (GUI slices per protocol, tree and properties show Archisurance completely, search results equal Archi's, visual check and Playwright on desktop); write ADR-0013 for decision G (UI language: English with an i18n structure, proposed for the user to decide); run the full checks, smoke suite, and GUI tests on a clean smoke stack with HealthyData `main`; open the pull request of `iteration07` to `main`, review it with the code review skill and post the review on GitHub, fix the findings in a separate commit, and check in with the user.
+Iteration 7 is complete; waiting for the user (see above). After the merge, iteration 8 (complete view rendering, milestone M1) starts with its refinement into worksets: read its section in the development plan and what iteration 7 left it.
 
 ## Decisions taken
 
