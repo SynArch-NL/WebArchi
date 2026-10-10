@@ -61,8 +61,6 @@ export interface ModelFile {
 export interface ModelCatalog {
   /** The stored models under the base IRI, by name and then by import time. */
   list(): Promise<ModelSummary[]>;
-  /** The summary of one stored model, as the list has it. */
-  get(id: string): Promise<ModelSummary>;
   /** The `.archimate` file of a stored model. */
   exportFile(id: string): Promise<ModelFile>;
 }
@@ -130,29 +128,6 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
         (a, b) =>
           a.name.localeCompare(b.name) || (a.importedAt ?? '').localeCompare(b.importedAt ?? ''),
       );
-    },
-
-    async get(id) {
-      if (!isModelId(id)) {
-        throw new ModelCatalogError('ModelNotFound', `No model ${id} is stored`);
-      }
-      const iri = modelIri(options.baseIri, id);
-      let triples;
-      try {
-        triples = await options.client.triplesOfSubject(iri);
-      } catch (error: unknown) {
-        if (error instanceof HealthyDataError) {
-          throw unavailable(error);
-        }
-        throw error;
-      }
-      const isModel = triples.some(
-        (triple) => triple.predicate === RDF_TERMS.type && triple.object === RDF_TERMS.modelClass,
-      );
-      if (!isModel) {
-        throw new ModelCatalogError('ModelNotFound', `No model ${id} is stored`);
-      }
-      return summaryOf(id, iri, triples);
     },
 
     async exportFile(id) {

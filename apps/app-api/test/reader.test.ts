@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs';
 
 import { loadArchimateFile } from '@webarchi/archimate-io';
+import { buildLargeModel } from '@webarchi/core/testing';
 import {
   ACCESS_TYPES,
   RDF_TERMS,
@@ -51,17 +52,27 @@ const list = (object: unknown, name: string): unknown[] => {
   return Array.isArray(value) ? value : [];
 };
 
-function readerOver(models: readonly [string, ArchimateModel][]) {
-  const triples: RdfTriple[] = models.flatMap(([modelId, model]) =>
-    modelToTriples(model, { baseIri: BASE_IRI, modelId }),
+function readerOver(
+  models: readonly [string, ArchimateModel][],
+  options: {
+    readonly latencyMs?: number;
+    /** Which stored triples HealthyData keeps, to store a broken model. */
+    readonly keep?: (triple: RdfTriple) => boolean;
+  } = {},
+) {
+  const triples: RdfTriple[] = models
+    .flatMap(([modelId, model]) => modelToTriples(model, { baseIri: BASE_IRI, modelId }))
+    .filter(options.keep ?? (() => true));
+  const healthyData = memoryHealthyData(
+    triples,
+    options.latencyMs === undefined ? {} : { latencyMs: options.latencyMs },
   );
-  const healthyData = memoryHealthyData(triples);
   const client = createHealthyDataClient({
     baseUrl: new URL('http://healthydata.test'),
     timeoutMs: 1000,
     fetch: healthyData.fetch,
   });
-  return { reader: createModelReader({ client, baseIri: BASE_IRI }), triples };
+  return { reader: createModelReader({ client, baseIri: BASE_IRI }), triples, healthyData };
 }
 
 /** Runs a read in a call log, as a request does, and gives its result and number of calls. */
@@ -237,6 +248,7 @@ describe('the read models over Archisurance', () => {
         label: labelOf(folder),
         text: labelOf(folder),
         folderType: str(folder, 'type'),
+        hasChildren: list(folder, 'folders').length + list(folder, 'elements').length > 0,
       });
       const contents = [...list(folder, 'folders'), ...list(folder, 'elements')] as ModelObject[];
       expect(result.items, str(folder, 'name')).toEqual(expectedOrder(contents, index));
@@ -521,6 +533,69 @@ describe('the search criteria of Archi', () => {
   });
 });
 
+describe('reads above 200 objects, which search in chunks', () => {
+  // One relationship folder of 450 relationships, whose ends lie in other folders, and views of
+  // 250 objects: the use in views and the ends are searched in chunks of 200 (ADR-0011).
+  const large = buildLargeModel(
+    { elements: 600, relationships: 450, views: 3, objectsPerView: 250, foldersPerLayer: 1 },
+    7,
+  );
+  const { reader, triples, healthyData } = readerOver([['l1', large]], { latencyMs: 2 });
+  const model = triplesToModel(triples, modelIri(BASE_IRI, 'l1')).model;
+  const index = indexOf(model);
+  const folders = [...index.byId.values()].filter((object) => object.eClass === 'Folder');
+
+  it('reads every folder as the oracle, the largest one above 200 items', async () => {
+    let largest = 0;
+    for (const folder of folders) {
+      const contents = [...list(folder, 'folders'), ...list(folder, 'elements')] as ModelObject[];
+      largest = Math.max(largest, contents.length);
+      const { items } = await reader.folder('l1', str(folder, 'id'));
+      expect(items, str(folder, 'name')).toEqual(expectedOrder(contents, index));
+    }
+    expect(largest).toBeGreaterThan(200);
+  });
+
+  it('finds above 200 matches with their paths, as the oracle', async () => {
+    const { matches } = await reader.search('l1', { text: 'a' });
+    const expected = [...index.byId.values()].filter((object) =>
+      str(object, 'name').toLowerCase().includes('a'),
+    );
+    expect(matches.length).toBeGreaterThan(200);
+    expect(matches.map((match) => match.id).sort()).toEqual(
+      expected.map((object) => str(object, 'id')).sort(),
+    );
+    for (const match of matches) {
+      expect(match.usedInViews ?? false, match.id).toBe(
+        kindOf(index.byId.get(match.id)?.eClass ?? '') === 'folder' ||
+          kindOf(index.byId.get(match.id)?.eClass ?? '') === 'view'
+          ? false
+          : index.viewsOf.has(match.id),
+      );
+    }
+  });
+
+  it('runs at most 12 HealthyData calls of one read at the same time', async () => {
+    const relations = folders.find(
+      (folder) =>
+        list(folder, 'elements').length > 200 &&
+        list(folder, 'elements').every(
+          (item) => kindOf((item as ModelObject).eClass) === 'relationship',
+        ),
+    );
+    await Promise.all([
+      reader.folder('l1', str(relations, 'id')),
+      reader.search('l1', { text: 'a' }),
+    ]);
+    // Two reads at once, each within its own twelve.
+    expect(healthyData.maxOpen()).toBeLessThanOrEqual(24);
+    const alone = readerOver([['l1', large]], { latencyMs: 2 });
+    await alone.reader.search('l1', { text: 'a' });
+    expect(alone.healthyData.maxOpen()).toBeLessThanOrEqual(12);
+    expect(alone.healthyData.maxOpen()).toBeGreaterThan(1);
+  });
+});
+
 describe('folders with properties of their own', () => {
   // Found by the read smoke on the kitchen sink: a folder contains its own properties and
   // features too, which are no nodes of the tree and give no folder contents.
@@ -591,6 +666,42 @@ describe('the reasons why a read fails', () => {
       code: 'ConceptNotFound',
     });
     await expect(reader.view('m1', 'x')).rejects.toMatchObject({ code: 'ViewNotFound' });
+  });
+
+  it('answers StoredModelInvalid for a relationship whose end the store lacks', async () => {
+    let next = 0;
+    const base = createModel('Broken', { newId: () => `id-${String(++next)}` });
+    const actor = createObject('BusinessActor', { id: 'actor', name: 'Actor' });
+    const role = createObject('BusinessRole', { id: 'role', name: 'Role' });
+    const assignment = createObject('AssignmentRelationship', {
+      id: 'assignment',
+      name: 'Assigns',
+      source: 'actor',
+      target: 'role',
+    });
+    const brokenModel = {
+      ...base,
+      folders: base.folders.map((folder) =>
+        folder.type === 'business'
+          ? { ...folder, elements: [actor, role] }
+          : folder.type === 'relations'
+            ? { ...folder, elements: [assignment] }
+            : folder,
+      ),
+    } as ArchimateModel;
+    const roleIri = resourceIri(modelIri(BASE_IRI, 'b1'), 'concept', 'role');
+    const broken = readerOver([['b1', brokenModel]], {
+      keep: (triple) => triple.subject !== roleIri,
+    });
+    const relations = brokenModel.folders.find((folder) => folder.type === 'relations');
+    for (const read of [
+      () => broken.reader.relations('b1', 'actor'),
+      () => broken.reader.concept('b1', 'assignment'),
+      () => broken.reader.folder('b1', relations?.id ?? ''),
+      () => broken.reader.search('b1', { text: 'assigns' }),
+    ]) {
+      await expect(read()).rejects.toMatchObject({ code: 'StoredModelInvalid' });
+    }
   });
 
   it('answers StorageUnavailable when HealthyData cannot be reached', async () => {

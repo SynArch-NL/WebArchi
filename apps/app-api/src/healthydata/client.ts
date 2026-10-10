@@ -17,7 +17,7 @@ import {
   type ValidationCapabilities,
 } from '@webarchi/healthydata-client';
 
-import { recordCall } from './call-log.ts';
+import { startCall } from './call-log.ts';
 
 export {
   HealthyDataError,
@@ -142,11 +142,11 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
   const api = createHealthyDataApi({
     baseUrl: options.baseUrl,
     fetch: async (request) => {
-      const started = now();
+      const ended = startCall(now);
       try {
         return await doFetch(request);
       } finally {
-        recordCall(now() - started);
+        ended();
       }
     },
   });

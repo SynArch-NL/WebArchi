@@ -54,6 +54,11 @@ export interface TreeSortKey {
 
 const collator = new Intl.Collator('en');
 
+/** Compares two labels as the model tree does, also for the lists that Archi does not order. */
+export function compareLabels(a: string, b: string): number {
+  return collator.compare(a, b);
+}
+
 /**
  * Archi's comparator of the model tree (`TreeModelViewer`): folders before other nodes; two
  * folders of which one is not a user folder are equal; the rest by label. Nodes that compare
@@ -64,7 +69,7 @@ export function compareTreeNodes(a: TreeSortKey, b: TreeSortKey): number {
     return a.isFolder ? -1 : 1;
   }
   const byLabel =
-    a.isFolder && (!a.isUserFolder || !b.isUserFolder) ? 0 : collator.compare(a.label, b.label);
+    a.isFolder && (!a.isUserFolder || !b.isUserFolder) ? 0 : compareLabels(a.label, b.label);
   return byLabel !== 0 ? byLabel : a.position - b.position;
 }
 

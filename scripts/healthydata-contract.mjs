@@ -4,13 +4,16 @@
 //   node scripts/healthydata-contract.mjs check  [--url <HealthyData URL>]
 //   node scripts/healthydata-contract.mjs update [--url <HealthyData URL>]
 //
-// The URL defaults to the HealthyData of the smoke stack, which runs HealthyData `main`. After an
-// update, run "pnpm generate:healthydata-client" and adapt the clients to what changed.
+// The URL defaults to the HealthyData of the smoke stack, which must run HealthyData `main`
+// (pnpm healthydata:check); the script refuses otherwise, so that the snapshot never follows an
+// older HealthyData. With another URL, its revision is not checked. After an update, run
+// "pnpm generate:healthydata-client" and adapt the clients to what changed.
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { checkStack } from './lib/healthydata.mjs';
 import {
   OPENAPI_SNAPSHOT_PATH,
   compareSnapshots,
@@ -28,6 +31,14 @@ if ((action !== 'check' && action !== 'update') || baseUrl === undefined) {
 }
 
 try {
+  if (urlFlag < 0) {
+    const stack = checkStack('test');
+    if (!stack.ok) {
+      throw new Error(`${stack.message}. Update the smoke stack first (pnpm stack:test:up).`);
+    }
+  } else {
+    console.log(`The revision of ${baseUrl} is not checked; it should run HealthyData main.`);
+  }
   const response = await fetch(new URL('docs/openapi.json', `${baseUrl.replace(/\/$/, '')}/`), {
     signal: AbortSignal.timeout(10_000),
   });

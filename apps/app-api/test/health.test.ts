@@ -26,7 +26,6 @@ beforeAll(async () => {
     models: { importFile: () => Promise.reject(new Error('unused')) },
     catalog: {
       list: () => Promise.reject(new Error('unused')),
-      get: () => Promise.reject(new Error('unused')),
       exportFile: () => Promise.reject(new Error('unused')),
     },
     healthyData: { ...fakeHealthyData(), probeHealth: () => Promise.resolve(probe) },

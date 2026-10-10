@@ -41,7 +41,6 @@ async function appOver(fetch: typeof globalThis.fetch): Promise<AppInstance> {
     models: { importFile: () => Promise.reject(new Error('unused')) },
     catalog: {
       list: () => Promise.reject(new Error('unused')),
-      get: () => Promise.reject(new Error('unused')),
       exportFile: () => Promise.reject(new Error('unused')),
     },
     reader: createModelReader({ client, baseIri: BASE_IRI }),

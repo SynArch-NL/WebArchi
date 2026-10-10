@@ -10,6 +10,8 @@
  *   DiagramModelUtils.findReferencedDiagramsForArchimateConcept     "Used in Views"
  */
 
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 import {
   ACCESS_TYPES,
   ELEMENT_CATEGORIES,
@@ -18,6 +20,7 @@ import {
   RDF_FEATURES,
   RDF_TERMS,
   RELATIONSHIP_TYPES,
+  compareLabels,
   isSubtypeOf,
   relationshipTreeText,
   sortTreeNodes,
@@ -124,20 +127,46 @@ const MAX_CONTENT_PROBES = 100;
  * search one page at a time, so one search over thousands of objects is a long chain of calls.
  */
 const CHUNK = 200;
-/** At most this many searches of one read run at the same time. */
+/** At most this many HealthyData calls of one read run at the same time. */
 const PARALLEL = 12;
 
-/** Runs `run` on every item, at most {@link PARALLEL} at a time, and keeps the order. */
-async function inParallel<T, R>(items: readonly T[], run: (item: T) => Promise<R>): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let next = 0;
-  const worker = async () => {
-    for (let index = next++; index < items.length; index = next++) {
-      results[index] = await run(items[index] as T);
+/** Permits for the HealthyData calls of one read: a call waits while all are taken. */
+class Permits {
+  #free: number;
+  readonly #waiting: (() => void)[] = [];
+
+  constructor(count: number) {
+    this.#free = count;
+  }
+
+  async run<T>(task: () => Promise<T>): Promise<T> {
+    if (this.#free > 0) {
+      this.#free--;
+    } else {
+      await new Promise<void>((resolve) => {
+        this.#waiting.push(resolve);
+      });
     }
-  };
-  await Promise.all(Array.from({ length: Math.min(PARALLEL, items.length) }, worker));
-  return results;
+    try {
+      return await task();
+    } finally {
+      const next = this.#waiting.shift();
+      if (next === undefined) {
+        this.#free++;
+      } else {
+        next();
+      }
+    }
+  }
+}
+
+/** The permits of the read that is running; every read gets its own (`guarded`). */
+const readPermits = new AsyncLocalStorage<Permits>();
+
+/** Runs one HealthyData call within the permits of the running read. */
+function limited<T>(task: () => Promise<T>): Promise<T> {
+  const permits = readPermits.getStore();
+  return permits === undefined ? task() : permits.run(task);
 }
 
 function chunks<T>(items: readonly T[]): T[][] {
@@ -261,10 +290,21 @@ function positionOf(graph: SubjectGraph): number {
   return Number.isInteger(position) ? position : 0;
 }
 
-/** Runs a read and turns the failures of HealthyData and of the mapping into read errors. */
+/** A relationship end that the stored model does not have: the model cannot be read. */
+function missingEnd(id: string): ModelReadError {
+  return new ModelReadError(
+    'StoredModelInvalid',
+    `The stored model cannot be read: a relationship ends at ${id}, which it does not hold`,
+  );
+}
+
+/**
+ * Runs a read with its own permits for HealthyData calls, and turns the failures of HealthyData
+ * and of the mapping into read errors.
+ */
 async function guarded<T>(run: () => Promise<T>): Promise<T> {
   try {
-    return await run();
+    return await readPermits.run(new Permits(PARALLEL), run);
   } catch (error: unknown) {
     if (error instanceof HealthyDataError) {
       throw new ModelReadError('StorageUnavailable', error.message);
@@ -278,9 +318,6 @@ async function guarded<T>(run: () => Promise<T>): Promise<T> {
     throw error;
   }
 }
-
-/** The collator of the model tree, for the lists that Archi does not order. */
-const collator = new Intl.Collator('en');
 
 export function createModelReader(options: ModelReaderOptions): ModelReader {
   const { client } = options;
@@ -300,12 +337,14 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
 
   /** After a lookup that found nothing: fails with ModelNotFound when the model is missing. */
   async function assertModel(model: string, modelId: string): Promise<void> {
-    if (!isModel(await client.triplesOfSubject(model))) {
+    if (!isModel(await subjectTriples(model))) {
       throw new ModelReadError('ModelNotFound', `No model ${modelId} is stored`);
     }
   }
 
-  const search = (patterns: readonly SubjectPattern[]) => client.subjectGraphsMatching(patterns);
+  const search = (patterns: readonly SubjectPattern[]) =>
+    limited(() => client.subjectGraphsMatching(patterns));
+  const subjectTriples = (subject: string) => limited(() => client.triplesOfSubject(subject));
   const treeClassPattern: SubjectPattern = {
     predicate: RDF_TERMS.type,
     objects: TREE_CLASSES.map((name) => iriObject(classIri(name))),
@@ -319,8 +358,8 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
     predicate: string,
     objects: readonly SearchObject[],
   ): Promise<SubjectGraph[]> {
-    const found = await inParallel(chunks(objects), (chunk) =>
-      search([...fixed, { predicate, objects: chunk }]),
+    const found = await Promise.all(
+      chunks(objects).map((chunk) => search([...fixed, { predicate, objects: chunk }])),
     );
     return found.flat();
   }
@@ -344,9 +383,11 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
     }
     const flags = await Promise.all(
       folders.map(async (folder) => {
-        const first = await client.subjectGraphsMatching(
-          [{ predicate: RDF_TERMS.container, objects: [iriObject(folder)] }, treeClassPattern],
-          { firstPage: 1 },
+        const first = await limited(() =>
+          client.subjectGraphsMatching(
+            [{ predicate: RDF_TERMS.container, objects: [iriObject(folder)] }, treeClassPattern],
+            { firstPage: 1 },
+          ),
         );
         return [folder, first.length > 0] as const;
       }),
@@ -408,6 +449,15 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
     readonly contents?: ReadonlyMap<string, boolean>;
   }
 
+  /** The label of a relationship end; an end that the read did not find is broken data. */
+  function endLabel(context: NodeContext, id: string): string {
+    const label = context.labels.get(id);
+    if (label === undefined) {
+      throw missingEnd(id);
+    }
+    return label;
+  }
+
   /** A node of the model tree, with what its order needs. */
   function treeNode(iri: string, object: ModelObject, position: number, context: NodeContext) {
     const kind = kindOf(object.eClass);
@@ -426,8 +476,8 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         kind === 'relationship'
           ? relationshipTreeText(
               label,
-              context.labels.get(text(object, 'source')) ?? '',
-              context.labels.get(text(object, 'target')) ?? '',
+              endLabel(context, text(object, 'source')),
+              endLabel(context, text(object, 'target')),
             )
           : label,
       ...(folderType === undefined ? {} : { folderType }),
@@ -506,7 +556,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
       guarded(async () => {
         const model = modelIriOf(modelId);
         const [own, contents] = await Promise.all([
-          client.triplesOfSubject(model),
+          subjectTriples(model),
           contentsOf([model, `${model}/metadata`]),
         ]);
         if (!isModel(own)) {
@@ -574,7 +624,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         const model = modelIriOf(modelId);
         const folder = resourceIri(model, 'folder', folderId);
         const [own, children] = await Promise.all([
-          client.triplesOfSubject(folder),
+          subjectTriples(folder),
           search([
             { predicate: RDF_TERMS.container, objects: [iriObject(folder)] },
             treeClassPattern,
@@ -628,7 +678,10 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           throw new ModelReadError('FolderNotFound', `No folder ${folderId} in model ${modelId}`);
         }
         return {
-          folder: treeNode(folder, folderObject, 0, { labels: new Map() }).node,
+          folder: treeNode(folder, folderObject, 0, {
+            labels: new Map(),
+            contents: new Map([[folder, children.length > 0]]),
+          }).node,
           items: sorted(
             children.flatMap((graph) => {
               const object = objects.get(graph.subject);
@@ -644,10 +697,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
       guarded(async () => {
         const model = modelIriOf(modelId);
         const concept = resourceIri(model, 'concept', conceptId);
-        const [own, contents] = await Promise.all([
-          client.triplesOfSubject(concept),
-          contentsOf([concept]),
-        ]);
+        const [own, contents] = await Promise.all([subjectTriples(concept), contentsOf([concept])]);
         if (own.length === 0) {
           await assertModel(model, modelId);
           throw new ModelReadError(
@@ -681,7 +731,10 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         const kind = kindOf(object.eClass);
         const ref = (id: string) => {
           const end = byId.get(id);
-          return end === undefined ? undefined : conceptRef(end);
+          if (end === undefined) {
+            throw missingEnd(id);
+          }
+          return conceptRef(end);
         };
         const sourceRef = source === '' ? undefined : ref(source);
         const targetRef = target === '' ? undefined : ref(target);
@@ -727,7 +780,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           ...new Map([...asSource, ...asTarget].map((graph) => [graph.subject, graph])).values(),
         ];
         if (graphs.length === 0) {
-          if ((await client.triplesOfSubject(concept)).length === 0) {
+          if ((await subjectTriples(concept)).length === 0) {
             await assertModel(model, modelId);
             throw new ModelReadError(
               'ConceptNotFound',
@@ -751,9 +804,10 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         }
         const ref = (id: string): ConceptRef => {
           const object = known.get(id);
-          return object === undefined
-            ? { id, kind: 'element', type: '', name: '', label: '' }
-            : conceptRef(object);
+          if (object === undefined) {
+            throw missingEnd(id);
+          }
+          return conceptRef(object);
         };
         const items: Relation[] = [...relationships.values()].map((object) => {
           const source = ref(text(object, 'source'));
@@ -771,7 +825,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         });
         items.sort(
           (a, b) =>
-            collator.compare(a.relationship.text, b.relationship.text) ||
+            compareLabels(a.relationship.text, b.relationship.text) ||
             a.relationship.id.localeCompare(b.relationship.id),
         );
         return { items };
@@ -787,7 +841,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         ]);
         let pending = [...asElement, ...asRelationship];
         if (pending.length === 0) {
-          if ((await client.triplesOfSubject(concept)).length === 0) {
+          if ((await subjectTriples(concept)).length === 0) {
             await assertModel(model, modelId);
             throw new ModelReadError(
               'ConceptNotFound',
@@ -826,7 +880,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         });
         const objects = shallow(model, await resourcesById(model, viewIds));
         const items = [...objects.values()].map(viewRef);
-        items.sort((a, b) => collator.compare(a.label, b.label) || a.id.localeCompare(b.id));
+        items.sort((a, b) => compareLabels(a.label, b.label) || a.id.localeCompare(b.id));
         return { items };
       }),
 
@@ -835,7 +889,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         const model = modelIriOf(modelId);
         const view = resourceIri(model, 'view', viewId);
         const [own, first, profiles] = await Promise.all([
-          client.triplesOfSubject(view),
+          subjectTriples(view),
           contentsOf([view]),
           profilesOf(model),
         ]);
@@ -928,7 +982,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             },
           ]);
         const [groupGraphs, profiles, propertyGraphs] = await Promise.all([
-          inParallel(groups, byType),
+          Promise.all(groups.map(byType)),
           profilesOf(model),
           filter.properties ? byType(['Property']) : Promise.resolve([] as SubjectGraph[]),
         ]);
@@ -1014,7 +1068,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           ).node,
           path: pathOf(iri).map((folder) => archiIdOf(model, folder) ?? ''),
         }));
-        matches.sort((a, b) => collator.compare(a.text, b.text) || a.id.localeCompare(b.id));
+        matches.sort((a, b) => compareLabels(a.text, b.text) || a.id.localeCompare(b.id));
         const folderIris = new Set(matched.flatMap(([iri]) => pathOf(iri)));
         const folders = [...folderIris].flatMap((iri) => {
           const object = objects.get(iri);

@@ -41,7 +41,7 @@ Every read route of a model's content is under `/api/models/:modelId`. The IDs o
 | `GET /api/models/:modelId/views/:viewId` | the whole content of a view in one response, ready to render, with the concepts it references | 4, plus one per further level of contained resources |
 | `GET /api/models/:modelId/search` | the search of the model tree | one per class group, plus pages, plus the profiles, the properties (with property criteria), the ends of relationships outside the result, and the use of the matches in views, in chunks |
 
-"Plus pages" counts the extra pages of a result above 100 subjects. "Plus chunks" counts the extra searches of a large set of objects: a set is searched in chunks of 200, in parallel, because HealthyData pages one search one page at a time (measured in iteration 5, [measurements/iteration05-reads.md](../measurements/iteration05-reads.md)). At most 12 searches of one read run at the same time. A route needs one more call when a lookup finds nothing, to tell a missing model from a missing concept, folder, or view.
+"Plus pages" counts the extra pages of a result above 100 subjects. "Plus chunks" counts the extra searches of a large set of objects: a set is searched in chunks of 200, in parallel, because HealthyData pages one search one page at a time (measured in iteration 5, [measurements/iteration05-reads.md](../measurements/iteration05-reads.md)). At most 12 HealthyData calls of one read run at the same time: every read has its own permits, which all its calls share. A route needs one more call when a lookup finds nothing, to tell a missing model from a missing concept, folder, or view.
 
 ### A query plan per route, without a cache
 
@@ -106,12 +106,12 @@ Regular expressions are deferred, a deviation from Archi: a pattern from a reque
 | `ConceptNotFound` | 404 | no concept with this ID in the model |
 | `ViewNotFound` | 404 | no view with this ID in the model |
 | `InvalidSearch` | 400 | a search without any criterion |
-| `StoredModelInvalid` | 500 | stored triples that the mapping cannot read |
+| `StoredModelInvalid` | 500 | stored triples that the mapping cannot read, such as a relationship whose end the store lacks |
 | `StorageUnavailable` | 503 | HealthyData could not be read |
 
 ### Measurement
 
-- **Server-Timing:** every read route reports `healthydata;dur=<ms>;desc="<n> calls"`, the summed duration and the number of its HealthyData calls, and `total;dur=<ms>`. Unit tests count the calls against the bounds of the route table.
+- **Server-Timing:** every read route reports `healthydata;dur=<ms>;desc="<n> calls"` and `total;dur=<ms>`. The duration is the time in which at least one HealthyData call was open, so that parallel calls do not count twice. Unit tests count the calls against the bounds of the route table.
 - **Proof that reading writes nothing:** the read smoke takes a dataset fingerprint before and after its navigation group: the number of triples, the highest triple ID, and a SHA-256 of all triple IDs, paged through `GET /triples`. Stored triples are never changed in place, and new ones get higher IDs, so any write changes the fingerprint.
 
 ## Alternatives considered

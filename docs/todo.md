@@ -26,15 +26,15 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | 6 | Routes and contracts under `/api/models/:modelId`: the model, the tree (top level and one folder), a concept with its relations and views, a view, and the search; TypeBox schemas, OpenAPI, reason codes, and contract tests | done | `commit-summary-iteration05-read-routes.md` |
 | 7 | Read smoke on `webarchi-smoke`: every route on the demo model and on imported models, compared with the in-memory model as the oracle, the call counts of `Server-Timing`, and a dataset fingerprint before and after | done | `commit-summary-iteration05-read-smoke.md` |
 | 8 | Measurements: duration and HealthyData calls per route for Archisurance and the largest storable generated model (197,051 triples); budgets in the development agreements §9 | done | `commit-summary-iteration05-read-measurements.md`, report `measurements/iteration05-reads.md` |
-| 9 | Iteration close: plan update, acceptance, full smoke suite, pull request with GitHub review | done up to the merge: plan and acceptance, smoke suite 36/36; the pull request, its review, and the merge follow | `commit-summary-iteration05-close.md` |
+| 9 | Iteration close: plan update, acceptance, full smoke suite, pull request with GitHub review | done up to the merge: plan and acceptance, smoke suite 36/36; pull request #8 reviewed (10 findings) and fixed; the merge is the user's | `commit-summary-iteration05-close.md`, `commit-summary-iteration05-review-fixes.md` |
 
 ## Waiting for the user
 
-- **Merge of the pull request of iteration 5:** after its review and green CI, by the user or on the user's explicit request.
+- **Merge of pull request [#8](https://github.com/SynArch-NL/WebArchi/pull/8) (iteration 5):** after green CI, by the user or on the user's explicit request.
 
 ## Next step
 
-Open the pull request of iteration 5 from `iteration05` to `main`, review its complete diff with the code review skill, post the review on GitHub, fix the findings on this branch with their own commit summary (`commit-summary-iteration05-review-fixes.md`), and check in with the user. After the merge, iteration 6 (diagram engine spike and notation foundation) starts on a branch that the user asks for.
+Wait for the user's merge of pull request #8. After the merge, iteration 6 (diagram engine spike and notation foundation) starts on a branch that the user asks for.
 
 ## Decisions taken
 
@@ -60,4 +60,5 @@ Known follow-up work from earlier commit summaries, not yet scheduled in an iter
 - Check the licence terms of the Open Group XSDs before redistribution (iteration 17).
 - The `xsd:string` bug of rdf-validation 0.1.1 is reported upstream (2026-10-09, with the user's approval): issue [rdf-ext/rdf-validation#17](https://github.com/rdf-ext/rdf-validation/issues/17) and pull request [rdf-ext/rdf-validation#18](https://github.com/rdf-ext/rdf-validation/pull/18), from the fork `SynArch-NL/rdf-validation`. Follow them; return to `sh:datatype xsd:string` once a fixed release reaches shacl-engine and HealthyData (`commit-summary-iteration04-string-shapes.md`, analysis in `commit-summary-iteration04-rdf-validation-analysis.md`).
 - Before the editing iterations (iteration 9): under the install variant `demo`, every update restores the demo model to the file, so edits to it would not survive an update. Decide then whether the demo model is installed only when it is missing, or stays a fixture (`commit-summary-iteration04-followup-review-fixes.md`).
+- The search of the model tree answers every match, without a limit (3,646 on a model at the capacity budget). Decide a limit with a count, or paging, with the reading GUI of iteration 7 (review of pull request #8, finding 10).
 - HealthyData accepts inserts through `POST /triples` and `POST /triples/batch` without the mutation token; only `POST /triples/transaction` requires it. The stacks listen on `127.0.0.1` only; production hosting (iteration 22) has to close this, generically in HealthyData or in the network.
