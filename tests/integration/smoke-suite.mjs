@@ -224,8 +224,15 @@ await step('app-api publishes its OpenAPI contract', async () => {
   for (const path of [
     '/api/models',
     '/api/models/import',
-    '/api/models/{id}',
-    '/api/models/{id}/export',
+    '/api/models/{modelId}',
+    '/api/models/{modelId}/export',
+    '/api/models/{modelId}/tree',
+    '/api/models/{modelId}/tree/{folderId}',
+    '/api/models/{modelId}/concepts/{conceptId}',
+    '/api/models/{modelId}/concepts/{conceptId}/relations',
+    '/api/models/{modelId}/concepts/{conceptId}/views',
+    '/api/models/{modelId}/views/{viewId}',
+    '/api/models/{modelId}/search',
   ]) {
     assert(path in (json.paths ?? {}), `OpenAPI lacks ${path}`);
   }

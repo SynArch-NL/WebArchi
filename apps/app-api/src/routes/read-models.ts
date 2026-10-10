@@ -1,0 +1,243 @@
+// The read routes of a stored model (ADR-0011), on the read layer of models/reader.ts. Every route
+// only reads; each reports its HealthyData calls through `Server-Timing` (app.ts).
+
+import type { FastifyReply, FastifyRequest } from 'fastify';
+
+import type { AppInstance } from '../app-instance.ts';
+import { ErrorResponse, errorBody } from '../errors.ts';
+import {
+  ConceptDetails,
+  ConceptParams,
+  ConceptViewsResponse,
+  FolderParams,
+  FolderResponse,
+  ModelDetails,
+  ModelParams,
+  RelationsResponse,
+  SearchQuery,
+  SearchResponse,
+  TreeResponse,
+  ViewContent,
+  ViewParams,
+} from '../models/read-contract.ts';
+import {
+  ModelReadError,
+  type ModelReadErrorCode,
+  type ModelReader,
+  type SearchCriteria,
+} from '../models/reader.ts';
+
+export interface ReadModelRouteDependencies {
+  readonly reader: ModelReader;
+}
+
+/** The HTTP status per reason of a read. */
+export const READ_ERROR_STATUS: Readonly<Record<ModelReadErrorCode, 400 | 404 | 500 | 503>> = {
+  ModelNotFound: 404,
+  FolderNotFound: 404,
+  ConceptNotFound: 404,
+  ViewNotFound: 404,
+  InvalidSearch: 400,
+  StoredModelInvalid: 500,
+  StorageUnavailable: 503,
+};
+
+const ERRORS = { 404: ErrorResponse, 500: ErrorResponse, 503: ErrorResponse } as const;
+const SEARCH_FIELDS = new Set(['name', 'documentation', 'properties']);
+
+/** The items of a comma-separated list, without empty ones. */
+function listOf(value: string | undefined): string[] {
+  return value === undefined
+    ? []
+    : value
+        .split(',')
+        .map((item) => item.trim())
+        .filter((item) => item !== '');
+}
+
+/** The criteria of a search query, as the read layer takes them. */
+export function searchCriteria(query: SearchQuery): SearchCriteria {
+  const where = listOf(query.in);
+  for (const field of where) {
+    if (!SEARCH_FIELDS.has(field)) {
+      throw new ModelReadError(
+        'InvalidSearch',
+        `Unknown search field ${field}; use name, documentation, or properties`,
+      );
+    }
+  }
+  return {
+    ...(query.text === undefined ? {} : { text: query.text }),
+    ...(where.length === 0 ? {} : { in: where as NonNullable<SearchCriteria['in']> }),
+    propertyKeys: listOf(query.propertyKeys),
+    types: listOf(query.types),
+    specializations: listOf(query.specializations),
+    views: query.views === 'true',
+    matchCase: query.matchCase === 'true',
+  };
+}
+
+export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDependencies): void {
+  const { reader } = deps;
+
+  /** Answers a read, or sends its failure in the error shape of the app-api. */
+  async function answer<T>(
+    request: FastifyRequest,
+    reply: FastifyReply,
+    read: () => Promise<T>,
+  ): Promise<T | undefined> {
+    try {
+      return await read();
+    } catch (error: unknown) {
+      if (!(error instanceof ModelReadError)) {
+        throw error;
+      }
+      const statusCode = READ_ERROR_STATUS[error.code];
+      if (statusCode === 500) {
+        request.log.error({ err: error }, 'stored model not readable');
+      }
+      await reply.code(statusCode).send(errorBody(request, statusCode, error.message, error.code));
+      return undefined;
+    }
+  }
+
+  app.get(
+    '/api/models/:modelId',
+    {
+      schema: {
+        summary: 'A stored model',
+        description:
+          'The model with its provenance, purpose, properties, metadata, and specializations. ' +
+          'The import answers this route as the location of a new model.',
+        tags: ['models'],
+        params: ModelParams,
+        response: { 200: ModelDetails, ...ERRORS },
+      },
+    },
+    (request, reply) => answer(request, reply, () => reader.model(request.params.modelId)),
+  );
+
+  app.get(
+    '/api/models/:modelId/tree',
+    {
+      schema: {
+        summary: 'The top-level folders of the model tree',
+        description:
+          'The folders of the model in model order. The contents of a folder follow from ' +
+          '/api/models/{modelId}/tree/{folderId}.',
+        tags: ['model tree'],
+        params: ModelParams,
+        response: { 200: TreeResponse, ...ERRORS },
+      },
+    },
+    (request, reply) => answer(request, reply, () => reader.tree(request.params.modelId)),
+  );
+
+  app.get(
+    '/api/models/:modelId/tree/:folderId',
+    {
+      schema: {
+        summary: 'One folder of the model tree with its contents',
+        description:
+          "The contents in the order of Archi's model tree: folders first, then the rest by " +
+          'label; a relationship as "label (source - target)".',
+        tags: ['model tree'],
+        params: FolderParams,
+        response: { 200: FolderResponse, ...ERRORS },
+      },
+    },
+    (request, reply) =>
+      answer(request, reply, () => reader.folder(request.params.modelId, request.params.folderId)),
+  );
+
+  app.get(
+    '/api/models/:modelId/concepts/:conceptId',
+    {
+      schema: {
+        summary: 'A concept',
+        description:
+          'The properties, specializations, and, for a relationship, its ends and attributes.',
+        tags: ['concepts'],
+        params: ConceptParams,
+        response: { 200: ConceptDetails, ...ERRORS },
+      },
+    },
+    (request, reply) =>
+      answer(request, reply, () =>
+        reader.concept(request.params.modelId, request.params.conceptId),
+      ),
+  );
+
+  app.get(
+    '/api/models/:modelId/concepts/:conceptId/relations',
+    {
+      schema: {
+        summary: 'The relations of a concept ("Model Relations")',
+        description: 'The relationships with the concept as source or target, by text.',
+        tags: ['concepts'],
+        params: ConceptParams,
+        response: { 200: RelationsResponse, ...ERRORS },
+      },
+    },
+    (request, reply) =>
+      answer(request, reply, () =>
+        reader.relations(request.params.modelId, request.params.conceptId),
+      ),
+  );
+
+  app.get(
+    '/api/models/:modelId/concepts/:conceptId/views',
+    {
+      schema: {
+        summary: 'The views that use a concept ("Used in Views")',
+        description: 'The views with a component that refers to the concept, by label.',
+        tags: ['concepts'],
+        params: ConceptParams,
+        response: { 200: ConceptViewsResponse, ...ERRORS },
+      },
+    },
+    (request, reply) =>
+      answer(request, reply, () =>
+        reader.conceptViews(request.params.modelId, request.params.conceptId),
+      ),
+  );
+
+  app.get(
+    '/api/models/:modelId/views/:viewId',
+    {
+      schema: {
+        summary: 'The whole content of a view',
+        description:
+          'The view with its diagram components in one response, ready to render, with the ' +
+          'concepts and views it refers to.',
+        tags: ['views'],
+        params: ViewParams,
+        response: { 200: ViewContent, ...ERRORS },
+      },
+    },
+    (request, reply) =>
+      answer(request, reply, () => reader.view(request.params.modelId, request.params.viewId)),
+  );
+
+  app.get(
+    '/api/models/:modelId/search',
+    {
+      schema: {
+        summary: 'Search the model tree',
+        description:
+          "The criteria of Archi's search filter, without regular expressions: text in the " +
+          'name, documentation, or property values (optionally for chosen property keys), ' +
+          'concept types, specializations, views, and match case. Every match has the folders ' +
+          'above it.',
+        tags: ['model tree'],
+        params: ModelParams,
+        querystring: SearchQuery,
+        response: { 200: SearchResponse, 400: ErrorResponse, ...ERRORS },
+      },
+    },
+    (request, reply) =>
+      answer(request, reply, () =>
+        reader.search(request.params.modelId, searchCriteria(request.query)),
+      ),
+  );
+}

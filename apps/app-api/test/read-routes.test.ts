@@ -1,0 +1,177 @@
+// The read routes through Fastify (ADR-0011): status codes, the shapes of the contract, the
+// reasons of a failure, and Server-Timing with the number of HealthyData calls of each request.
+
+import { readFileSync } from 'node:fs';
+
+import { loadArchimateFile } from '@webarchi/archimate-io';
+import { modelToTriples } from '@webarchi/model-rdf';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import type { AppInstance } from '../src/app-instance.ts';
+import { buildApp } from '../src/app.ts';
+import { createHealthyDataClient } from '../src/healthydata/client.ts';
+import { createMetamodelService } from '../src/metamodel/service.ts';
+import type {
+  ConceptDetails,
+  FolderResponse,
+  RelationsResponse,
+  SearchResponse,
+  TreeResponse,
+  ViewContent,
+} from '../src/models/read-contract.ts';
+import { createModelReader } from '../src/models/reader.ts';
+import { memoryHealthyData } from './memory-healthydata.ts';
+
+const BASE_IRI = 'https://synarch.nl/id/';
+const ARCHISURANCE = new URL(
+  '../../../archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
+  import.meta.url,
+);
+
+async function appOver(fetch: typeof globalThis.fetch): Promise<AppInstance> {
+  const client = createHealthyDataClient({
+    baseUrl: new URL('http://healthydata.test'),
+    timeoutMs: 1000,
+    fetch,
+  });
+  return buildApp({
+    config: { logLevel: 'silent', revision: 'test', importMaxBytes: 1024 * 1024 },
+    healthyData: client,
+    metamodel: createMetamodelService(() => Promise.reject(new Error('unused'))),
+    models: { importFile: () => Promise.reject(new Error('unused')) },
+    catalog: {
+      list: () => Promise.reject(new Error('unused')),
+      get: () => Promise.reject(new Error('unused')),
+      exportFile: () => Promise.reject(new Error('unused')),
+    },
+    reader: createModelReader({ client, baseIri: BASE_IRI }),
+  });
+}
+
+/** The number of HealthyData calls that Server-Timing reports. */
+function reportedCalls(header: unknown): number {
+  const match = /healthydata;dur=[\d.]+;desc="(\d+) calls", total;dur=[\d.]+/.exec(String(header));
+  return match === null ? Number.NaN : Number(match[1]);
+}
+
+describe('the read routes', () => {
+  const model = loadArchimateFile(new Uint8Array(readFileSync(ARCHISURANCE))).model;
+  const healthyData = memoryHealthyData(
+    modelToTriples(model, { baseIri: BASE_IRI, modelId: 'm1' }),
+  );
+  let app: AppInstance;
+
+  beforeAll(async () => {
+    app = await appOver(healthyData.fetch);
+  });
+  afterAll(async () => {
+    await app.close();
+  });
+
+  const get = async (url: string) => {
+    const before = healthyData.calls();
+    const response = await app.inject({ method: 'GET', url });
+    return { response, calls: healthyData.calls() - before };
+  };
+
+  it('answers the tree and a folder, and reports their calls in Server-Timing', async () => {
+    const tree = await get('/api/models/m1/tree');
+    expect(tree.response.statusCode).toBe(200);
+    const { items } = tree.response.json<TreeResponse>();
+    expect(items.map((item) => item.label)).toEqual(model.folders.map((folder) => folder.name));
+    expect(reportedCalls(tree.response.headers['server-timing'])).toBe(tree.calls);
+
+    const business = items[1];
+    const folder = await get(`/api/models/m1/tree/${business?.id ?? ''}`);
+    expect(folder.response.statusCode).toBe(200);
+    expect(folder.response.json<FolderResponse>().folder).toMatchObject({ id: business?.id });
+    expect(reportedCalls(folder.response.headers['server-timing'])).toBe(folder.calls);
+  });
+
+  it('answers a concept with its relations and views, and a view', async () => {
+    const elementsOf = (
+      folder: (typeof model.folders)[number],
+    ): (typeof folder.elements)[number][] => [
+      ...folder.elements,
+      ...folder.folders.flatMap(elementsOf),
+    ];
+    const relationship = model.folders
+      .flatMap(elementsOf)
+      .find((element) => element.eClass === 'AssignmentRelationship');
+    expect(relationship).toBeDefined();
+    const id = relationship?.id ?? '';
+    const concept = await get(`/api/models/m1/concepts/${id}`);
+    expect(concept.response.statusCode).toBe(200);
+    expect(concept.response.json<ConceptDetails>()).toMatchObject({
+      id,
+      kind: 'relationship',
+      type: 'AssignmentRelationship',
+    });
+    const source = concept.response.json<ConceptDetails>().source?.id ?? '';
+    const relations = await get(`/api/models/m1/concepts/${source}/relations`);
+    expect(relations.response.statusCode).toBe(200);
+    expect(
+      relations.response
+        .json<RelationsResponse>()
+        .items.some((item) => item.relationship.id === id),
+    ).toBe(true);
+    const views = await get(`/api/models/m1/concepts/${source}/views`);
+    expect(views.response.statusCode).toBe(200);
+    const [first] = views.response.json<{ items: { id: string }[] }>().items;
+    const view = await get(`/api/models/m1/views/${first?.id ?? ''}`);
+    expect(view.response.statusCode).toBe(200);
+    const content = view.response.json<ViewContent>();
+    expect(content.view).toMatchObject({ eClass: 'ArchimateDiagramModel', id: first?.id });
+    expect(Array.isArray(content.view.children)).toBe(true);
+    expect(reportedCalls(view.response.headers['server-timing'])).toBe(view.calls);
+  });
+
+  it('answers the search, and refuses a search without criteria or with an unknown field', async () => {
+    const found = await get('/api/models/m1/search?text=customer&in=name,documentation');
+    expect(found.response.statusCode).toBe(200);
+    expect(found.response.json<SearchResponse>().matches.length).toBeGreaterThan(0);
+
+    const empty = await get('/api/models/m1/search');
+    expect(empty.response.statusCode).toBe(400);
+    expect(empty.response.json()).toMatchObject({ code: 'InvalidSearch' });
+    expect(empty.calls).toBe(0);
+
+    const unknownField = await get('/api/models/m1/search?text=x&in=colour');
+    expect(unknownField.response.json()).toMatchObject({ statusCode: 400, code: 'InvalidSearch' });
+    const invalidFlag = await get('/api/models/m1/search?text=x&matchCase=yes');
+    expect(invalidFlag.response.json()).toMatchObject({ statusCode: 400, code: 'InvalidRequest' });
+  });
+
+  it('answers 404 with the reason for a missing model, folder, concept, or view', async () => {
+    for (const [url, code] of [
+      ['/api/models/nope', 'ModelNotFound'],
+      ['/api/models/nope/tree', 'ModelNotFound'],
+      ['/api/models/m1/tree/nope', 'FolderNotFound'],
+      ['/api/models/m1/concepts/nope', 'ConceptNotFound'],
+      ['/api/models/m1/concepts/nope/relations', 'ConceptNotFound'],
+      ['/api/models/m1/concepts/nope/views', 'ConceptNotFound'],
+      ['/api/models/m1/views/nope', 'ViewNotFound'],
+    ] as const) {
+      const { response } = await get(url);
+      expect(response.statusCode, url).toBe(404);
+      expect(response.json(), url).toMatchObject({ code, path: url });
+    }
+  });
+});
+
+describe('a read route while HealthyData is unreachable', () => {
+  it('answers 503 StorageUnavailable', async () => {
+    const app = await appOver(() => Promise.reject(new TypeError('fetch failed')));
+    const response = await app.inject({ method: 'GET', url: '/api/models/m1/tree' });
+    expect(response.statusCode).toBe(503);
+    expect(response.json()).toMatchObject({ code: 'StorageUnavailable' });
+    await app.close();
+  });
+
+  it('reports no calls for a route that makes none', async () => {
+    const app = await appOver(() => Promise.reject(new Error('HealthyData was called')));
+    const response = await app.inject({ method: 'GET', url: '/api/models/m1/search' });
+    expect(reportedCalls(response.headers['server-timing'])).toBe(0);
+    await app.close();
+  });
+});

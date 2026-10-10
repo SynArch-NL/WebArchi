@@ -8,14 +8,13 @@ import {
   type ModelCatalogErrorCode,
   type ModelSummary as StoredModelSummary,
 } from '../models/catalog.ts';
+import type { ModelSummary } from '../models/contract.ts';
 import {
   ModelFileResponse,
-  ModelIdParams,
   ModelImportErrorResponse,
   ModelImportQuery,
   ModelImportResponse,
   ModelListResponse,
-  ModelSummary,
 } from '../models/contract.ts';
 import {
   ModelImportError,
@@ -23,6 +22,7 @@ import {
   type ModelImportErrorCode,
   type ModelImporter,
 } from '../models/import.ts';
+import { ModelParams } from '../models/read-contract.ts';
 
 export interface ModelRouteDependencies {
   readonly importer: ModelImporter;
@@ -106,35 +106,7 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
   );
 
   app.get(
-    '/api/models/:id',
-    {
-      schema: {
-        summary: 'A stored model',
-        description:
-          'The model with its provenance, as the list has it. The import answers this route as ' +
-          'the location of a new model.',
-        tags: ['models'],
-        params: ModelIdParams,
-        response: { 200: ModelSummary, 404: ErrorResponse, 503: ErrorResponse },
-      },
-    },
-    async (request, reply) => {
-      try {
-        return toSummaryResponse(await deps.catalog.get(request.params.id));
-      } catch (error: unknown) {
-        if (!(error instanceof ModelCatalogError)) {
-          throw error;
-        }
-        const statusCode = error.code === 'ModelNotFound' ? 404 : 503;
-        return reply
-          .code(statusCode)
-          .send(errorBody(request, statusCode, error.message, error.code));
-      }
-    },
-  );
-
-  app.get(
-    '/api/models/:id/export',
+    '/api/models/:modelId/export',
     {
       schema: {
         summary: 'Export a stored model as an .archimate file',
@@ -142,7 +114,7 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
           'Reads the model from HealthyData and writes it as Archi saves it. The file name is the ' +
           'imported file, or the model name.',
         tags: ['models'],
-        params: ModelIdParams,
+        params: ModelParams,
         produces: ['application/octet-stream'],
         response: {
           200: ModelFileResponse,
@@ -155,7 +127,7 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
     async (request, reply) => {
       let file;
       try {
-        file = await deps.catalog.exportFile(request.params.id);
+        file = await deps.catalog.exportFile(request.params.modelId);
       } catch (error: unknown) {
         if (!(error instanceof ModelCatalogError)) {
           throw error;
@@ -163,7 +135,7 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
         const statusCode = CATALOG_ERROR_STATUS[error.code];
         if (statusCode === 500) {
           request.log.error(
-            { err: error, modelId: request.params.id },
+            { err: error, modelId: request.params.modelId },
             'stored model not readable',
           );
         }

@@ -23,7 +23,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | 3 | Generated HealthyData client `packages/healthydata-client`: types from a checked-in snapshot of HealthyData's OpenAPI (`openapi-typescript`, without its Dutch descriptions) and `openapi-fetch`; `pnpm generate:check` covers it; a contract check in CI compares the snapshot with HealthyData `main`; the app-api and the semantic installation move to it | done | `commit-summary-iteration05-healthydata-client.md` |
 | 4 | Read decoding: in `packages/model-rdf`, typed read structures from resource graphs (folders, concepts, views, diagram components with bounds, bendpoints, properties, and features) without a whole model; in `packages/core`, the tree labels and order; tests against the in-memory model of `archimate-io` as the oracle | done | `commit-summary-iteration05-read-decoding.md` |
 | 5 | App-api read layer: model properties, folder contents (with the "used in views" flag and the relationship ends), concept details, relations, used in views, view content, and search, each with counted HealthyData calls and `Server-Timing`; unit tests with a fake HealthyData that count the calls | done | `commit-summary-iteration05-read-layer.md` |
-| 6 | Routes and contracts under `/api/models/:modelId`: the model, the tree (top level and one folder), a concept with its relations and views, a view, and the search; TypeBox schemas, OpenAPI, reason codes, and contract tests | open | |
+| 6 | Routes and contracts under `/api/models/:modelId`: the model, the tree (top level and one folder), a concept with its relations and views, a view, and the search; TypeBox schemas, OpenAPI, reason codes, and contract tests | done | `commit-summary-iteration05-read-routes.md` |
 | 7 | Read smoke on `webarchi-smoke`: every route on the demo model and on imported models, compared with the in-memory model as the oracle, the call counts of `Server-Timing`, and a dataset fingerprint before and after | open | |
 | 8 | Measurements: duration and HealthyData calls per route for Archisurance and the largest storable generated model (197,051 triples); budgets in the development agreements §9 | open | |
 | 9 | Iteration close: plan update, acceptance, full smoke suite, pull request with GitHub review | open | |
@@ -34,11 +34,11 @@ Nothing at the moment.
 
 ## Next step
 
-Workset 6: the routes under `/api/models/:modelId` on the read layer:
+Workset 7: the read smoke on `webarchi-smoke`:
 
-- `GET /api/models/:modelId` (extended), `/tree`, `/tree/:folderId`, `/concepts/:conceptId` with `/relations` and `/views`, `/views/:viewId`, and `/search`;
-- the call log per request with `Server-Timing`;
-- the reason codes as HTTP statuses, OpenAPI, and contract tests through Fastify.
+- every read route on the demo model and on an imported model, compared with the in-memory model of the same file as the oracle;
+- the call counts of `Server-Timing` within the bounds of ADR-0011;
+- a dataset fingerprint (count, highest triple ID, and a hash of all triple IDs, paged through `GET /triples`) before and after the read group.
 
 ## Decisions taken
 

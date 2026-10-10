@@ -4,6 +4,7 @@ import type { AppInstance } from '../src/app-instance.ts';
 import { buildApp } from '../src/app.ts';
 import type { HealthyDataProbe } from '../src/healthydata/client.ts';
 import { createMetamodelService, type MetamodelStatus } from '../src/metamodel/service.ts';
+import { createModelReader } from '../src/models/reader.ts';
 import { fakeHealthyData } from './fake-healthydata.ts';
 
 let probe: HealthyDataProbe = { status: 'up', durationMs: 1 };
@@ -29,6 +30,7 @@ beforeAll(async () => {
       exportFile: () => Promise.reject(new Error('unused')),
     },
     healthyData: { ...fakeHealthyData(), probeHealth: () => Promise.resolve(probe) },
+    reader: createModelReader({ client: fakeHealthyData(), baseIri: 'https://synarch.nl/id/' }),
     metamodel: {
       ...createMetamodelService(() => Promise.reject(new Error('unused'))),
       status: () => metamodel,
@@ -99,9 +101,16 @@ describe('GET /api/docs/openapi.json', () => {
       '/api/health',
       '/api/metamodel',
       '/api/models',
-      '/api/models/{id}',
-      '/api/models/{id}/export',
+      '/api/models/{modelId}/export',
       '/api/models/import',
+      '/api/models/{modelId}',
+      '/api/models/{modelId}/tree',
+      '/api/models/{modelId}/tree/{folderId}',
+      '/api/models/{modelId}/concepts/{conceptId}',
+      '/api/models/{modelId}/concepts/{conceptId}/relations',
+      '/api/models/{modelId}/concepts/{conceptId}/views',
+      '/api/models/{modelId}/views/{viewId}',
+      '/api/models/{modelId}/search',
     ]);
   });
 });

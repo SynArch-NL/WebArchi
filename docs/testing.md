@@ -193,7 +193,7 @@ PostgreSQL does not follow automatically: a PostgreSQL major upgrade requires an
 | installation profile | the installer's read-only comparison (`readInstallationState`) finds the assets and the demo model of the profile `demo` current |
 | dataset audit | `POST /validation/dataset` is valid, before and after the imports |
 | app-api | `GET /api/health`: `status: ok`, HealthyData `up`, `Server-Timing` header present |
-| OpenAPI | `GET /api/docs/openapi.json` contains `/api/health` and the model routes |
+| OpenAPI | `GET /api/docs/openapi.json` contains `/api/health`, the model routes, and the read routes of ADR-0011 |
 | metamodel | `GET /api/metamodel`: 72 concept types, 25 viewpoints, a relationship rule |
 | demo model | `GET /api/models` lists `demo-archisurance` with the source `Archisurance.archimate` and no import time; its export is canonically equal to Archisurance |
 | import | `POST /api/models/import` of Archisurance (296 concepts, 17 views) and the kitchen sink (4 images): `201` with a `location`, whose `GET` answers the model's summary |
