@@ -15,7 +15,7 @@ describe('loadConfig', () => {
     expect(config.healthyDataBodyLimitBytes).toBe(8 * 1024 * 1024);
     expect(config.semanticBaseIri).toBe('https://synarch.nl/id/');
     expect(config.importMaxBytes).toBe(32 * 1024 * 1024);
-    expect(config.datasetTripleBudget).toBe(120_000);
+    expect(config.datasetTripleBudget).toBe(200_000);
     expect(config.revision).toBe('dev');
   });
 
@@ -30,7 +30,7 @@ describe('loadConfig', () => {
       HEALTHYDATA_BODY_LIMIT_BYTES: '67108864',
       WEBARCHI_SEMANTIC_BASE_IRI: 'https://example.org/data/',
       WEBARCHI_IMPORT_MAX_BYTES: '1048576',
-      WEBARCHI_DATASET_TRIPLE_BUDGET: '200000',
+      WEBARCHI_DATASET_TRIPLE_BUDGET: '150000',
       WEBARCHI_REVISION: 'abc1234',
     });
 
@@ -43,7 +43,7 @@ describe('loadConfig', () => {
       healthyDataBodyLimitBytes: 67_108_864,
       semanticBaseIri: 'https://example.org/data/',
       importMaxBytes: 1_048_576,
-      datasetTripleBudget: 200_000,
+      datasetTripleBudget: 150_000,
       revision: 'abc1234',
     });
     expect(config.healthyDataBaseUrl.href).toBe('http://healthydata-api:3000/');
