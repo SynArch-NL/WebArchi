@@ -30,7 +30,7 @@ import {
   type Drag,
   type RelationshipRules,
 } from './interactions.ts';
-import { IDENTITY, fitViewport, toModel, type Viewport } from './viewport.ts';
+import { IDENTITY, MAX_SCALE, MIN_SCALE, fitViewport, toModel, type Viewport } from './viewport.ts';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -232,7 +232,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
 
   // Pan on the background and with the wheel; objects and connections take their own gestures.
   const zoomBehaviour = zoom<SVGSVGElement, unknown>()
-    .scaleExtent([0.1, 8])
+    .scaleExtent([MIN_SCALE, MAX_SCALE])
     .filter((event: Event) => {
       if (event.type === 'wheel') {
         return true;
@@ -282,6 +282,18 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       showFeedback();
     }
   };
+  /** Ends a gesture without its result: a dragged object goes back to where it was. */
+  const cancelGesture = () => {
+    if (drag !== undefined) {
+      scene = drag.base;
+      drag = undefined;
+      render();
+    }
+    if (connect !== undefined) {
+      connect = undefined;
+      showFeedback();
+    }
+  };
   // The browser releases the pointer capture by itself after pointerup and pointercancel.
   const onPointerUp = () => {
     if (drag !== undefined) {
@@ -301,7 +313,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   svg.addEventListener('pointerdown', onPointerDown);
   svg.addEventListener('pointermove', onPointerMove);
   svg.addEventListener('pointerup', onPointerUp);
-  svg.addEventListener('pointercancel', onPointerUp);
+  svg.addEventListener('pointercancel', cancelGesture);
 
   const fit = () => {
     const fitted = fitViewport(sceneExtent(scene), host.clientWidth, host.clientHeight);
@@ -314,14 +326,16 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     scene: () => scene,
     viewport: () => viewport,
     update(nextScene) {
+      // A scene from outside wins over a gesture in progress.
+      drag = undefined;
+      connect = undefined;
+      showFeedback();
       scene = nextScene;
       render();
     },
     setMode(nextMode) {
+      cancelGesture();
       mode = nextMode;
-      drag = undefined;
-      connect = undefined;
-      showFeedback();
     },
     fit,
     destroy() {
@@ -329,7 +343,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       svg.removeEventListener('pointerdown', onPointerDown);
       svg.removeEventListener('pointermove', onPointerMove);
       svg.removeEventListener('pointerup', onPointerUp);
-      svg.removeEventListener('pointercancel', onPointerUp);
+      svg.removeEventListener('pointercancel', cancelGesture);
       svg.remove();
     },
   };

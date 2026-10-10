@@ -25,6 +25,7 @@ import {
   type Point,
   type Scene,
   type SceneConnection,
+  type SceneObject,
   type SvgElement,
 } from '@webarchi/notation';
 
@@ -99,9 +100,29 @@ export function jointPane(
   let mode: DiagramMode = 'select';
   const shown = new Map<string, unknown>();
 
-  const objectOf = (id: string) => scene?.objects.find((object) => object.id === id);
-  const connectionOf = (id: string) =>
-    scene?.connections.find((connection) => connection.id === id);
+  // The scene by id, built once per scene: anchors look up every link end on every render.
+  let index:
+    | {
+        readonly scene: Scene;
+        readonly objects: ReadonlyMap<string, SceneObject>;
+        readonly connections: ReadonlyMap<string, SceneConnection>;
+      }
+    | undefined;
+  const indexed = () => {
+    if (scene === undefined) {
+      return undefined;
+    }
+    if (index?.scene !== scene) {
+      index = {
+        scene,
+        objects: new Map(scene.objects.map((object) => [object.id, object])),
+        connections: new Map(scene.connections.map((connection) => [connection.id, connection])),
+      };
+    }
+    return index;
+  };
+  const objectOf = (id: string) => indexed()?.objects.get(id);
+  const connectionOf = (id: string) => indexed()?.connections.get(id);
   const conceptOf = (id: string): ConceptRef | undefined => {
     const object = objectOf(id);
     if (object?.elementId !== undefined && object.elementClass !== undefined) {
@@ -427,7 +448,15 @@ export function jointPane(
         update(next);
       }
     },
-    ready: () => rendered,
+    // After the first render, an update is drawn on the next frame: wait for it if one is due.
+    ready: () =>
+      paper.hasScheduledUpdates()
+        ? new Promise<void>((resolve) => {
+            paper.once('render:done', () => {
+              resolve();
+            });
+          })
+        : rendered,
     setMode(next) {
       mode = next;
       drag = undefined;

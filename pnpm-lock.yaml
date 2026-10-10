@@ -347,9 +347,6 @@ importers:
       '@types/node':
         specifier: ^24.0.0
         version: 24.19.1
-      '@webarchi/archimate-io':
-        specifier: workspace:*
-        version: link:../archimate-io
       happy-dom:
         specifier: ^20.14.6
         version: 20.14.6

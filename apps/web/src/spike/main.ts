@@ -208,21 +208,32 @@ function start(root: HTMLElement, measuring: boolean): void {
     return { scene: built, readMs: read - started, sceneMs: performance.now() - read };
   };
 
-  const showView = async () => {
-    const modelId = modelSelect.value;
-    const viewId = viewSelect.value;
-    if (modelId === '' || viewId === '') {
-      return;
-    }
-    note.textContent = 'Reading the view…';
-    try {
-      const { scene: built, readMs, sceneMs } = await readView(modelId, viewId);
-      await showScene(built);
-      share(built);
-      note.textContent += ` Read ${readMs.toFixed(0)} ms, scene ${sceneMs.toFixed(1)} ms${built.placeholders > 0 ? `, ${String(built.placeholders)} placeholders` : ''}.`;
-    } catch (error) {
-      note.textContent = `The view could not be read: ${message(error)}`;
-    }
+  // Views are shown one after the other, and a choice that a later one overtook is skipped, so
+  // that a slow read cannot replace a view chosen after it.
+  let latest = 0;
+  let queue: Promise<void> = Promise.resolve();
+  const showView = () => {
+    const request = ++latest;
+    queue = queue.then(async () => {
+      const modelId = modelSelect.value;
+      const viewId = viewSelect.value;
+      if (request !== latest || modelId === '' || viewId === '') {
+        return;
+      }
+      note.textContent = 'Reading the view…';
+      try {
+        const { scene: built, readMs, sceneMs } = await readView(modelId, viewId);
+        if (request !== latest) {
+          return;
+        }
+        await showScene(built);
+        share(built);
+        note.textContent += ` Read ${readMs.toFixed(0)} ms, scene ${sceneMs.toFixed(1)} ms${built.placeholders > 0 ? `, ${String(built.placeholders)} placeholders` : ''}.`;
+      } catch (error) {
+        note.textContent = `The view could not be read: ${message(error)}`;
+      }
+    });
+    return queue;
   };
 
   /** The measurements of workset 8: the three views, then the synthetic view of 500 objects. */
@@ -263,8 +274,20 @@ function start(root: HTMLElement, measuring: boolean): void {
         frame: summary(times.map((time) => time.frame)),
         work: summary(times.map((time) => time.work)),
       });
-      const group = steps(await engine.drag(synthetic.dragGroup, 120, 80, 60));
-      const nested = steps(await engine.drag(synthetic.dragElement, 60, 40, 60));
+      // Each drag must have moved its object by the distance dragged (at 100%, screen pixels are
+      // model pixels); otherwise the times measured an engine that did nothing.
+      const dragged = async (id: string, dx: number, dy: number) => {
+        const before = scene?.objects.find((object) => object.id === id)?.bounds;
+        const times = steps(await engine.drag(id, dx, dy, 60));
+        const after = scene?.objects.find((object) => object.id === id)?.bounds;
+        const moved =
+          before === undefined || after === undefined
+            ? undefined
+            : { dx: after.x - before.x, dy: after.y - before.y };
+        return { ...times, moved, ok: moved?.dx === dx && moved.dy === dy };
+      };
+      const group = await dragged(synthetic.dragGroup, 120, 80);
+      const nested = await dragged(synthetic.dragElement, 60, 40);
       await Promise.all(engines.map((other) => other.ready()));
       await nextFrame();
       engineResults.push({

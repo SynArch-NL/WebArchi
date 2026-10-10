@@ -63,7 +63,11 @@ export const APPROXIMATE_MEASURE: TextMeasure = {
   lineHeight: (font) => Math.ceil(fontPixels(font) * 1.33),
 };
 
-/** Breaks text into lines of at most `maxWidth`, at spaces where possible and at line breaks. */
+/**
+ * Breaks text into lines of at most `maxWidth`, at spaces where possible and at line breaks. A
+ * word wider than the line is broken by characters wherever it stands (Archi's default soft word
+ * wrap); its last piece starts the next line.
+ */
 export function wrapText(
   text: string,
   maxWidth: number,
@@ -71,25 +75,31 @@ export function wrapText(
   measure: TextMeasure,
 ): string[] {
   const lines: string[] = [];
+  const fits = (value: string) => measure.width(value, font) <= maxWidth;
+  const breakWord = (word: string): string => {
+    let rest = word;
+    while (rest.length > 1 && !fits(rest)) {
+      let end = rest.length - 1;
+      while (end > 1 && !fits(rest.slice(0, end))) {
+        end -= 1;
+      }
+      lines.push(rest.slice(0, end));
+      rest = rest.slice(end);
+    }
+    return rest;
+  };
   for (const paragraph of text.split(/\r\n|\r|\n/)) {
     let line = '';
     for (const word of paragraph.split(' ')) {
       const candidate = line === '' ? word : `${line} ${word}`;
-      if (line === '' || measure.width(candidate, font) <= maxWidth) {
+      if (fits(candidate)) {
         line = candidate;
         continue;
       }
-      lines.push(line);
-      line = word;
-    }
-    // A single word wider than the line is broken by characters.
-    while (line.length > 1 && measure.width(line, font) > maxWidth) {
-      let end = line.length - 1;
-      while (end > 1 && measure.width(line.slice(0, end), font) > maxWidth) {
-        end -= 1;
+      if (line !== '') {
+        lines.push(line);
       }
-      lines.push(line.slice(0, end));
-      line = line.slice(end);
+      line = breakWord(word);
     }
     lines.push(line);
   }
@@ -170,7 +180,7 @@ export function drawLabel(lines: readonly LabelLine[], font: Font, colour: strin
   return svgElement(
     'g',
     {
-      'font-family': font.family,
+      'font-family': cssFontFamily(font),
       'font-size': fontPixels(font),
       'font-weight': font.bold ? 'bold' : undefined,
       'font-style': font.italic ? 'italic' : undefined,
@@ -196,8 +206,16 @@ export interface TextContext {
 
 /** The CSS font of an Archi font, at 96 dots per inch. */
 export function cssFont(font: Font): string {
-  const family = /^[\w-]+$/.test(font.family) ? font.family : `"${font.family}"`;
-  return `${font.italic ? 'italic ' : ''}${font.bold ? 'bold ' : ''}${fontPixels(font)}px ${family}, sans-serif`;
+  return `${font.italic ? 'italic ' : ''}${font.bold ? 'bold ' : ''}${fontPixels(font)}px ${cssFontFamily(font)}`;
+}
+
+/**
+ * The CSS font family of an Archi font, with a fallback: the same list for measuring and for
+ * drawing, so that text is drawn in the font it was wrapped for.
+ */
+export function cssFontFamily(font: Font): string {
+  const family = /^[\w-]+$/.test(font.family) ? font.family : `"${font.family.replace(/"/g, '')}"`;
+  return `${family}, sans-serif`;
 }
 
 /** A measure with a canvas: the browser's own font metrics. */

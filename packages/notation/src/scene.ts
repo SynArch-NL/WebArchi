@@ -346,8 +346,9 @@ export function routeConnections(
     const waiting = pending.filter(
       (connection) => !(ready(connection.sourceId) && ready(connection.targetId)),
     );
+    const waits = new Set(waiting);
     for (const connection of pending) {
-      if (!waiting.includes(connection)) {
+      if (!waits.has(connection)) {
         route(connection);
       }
     }

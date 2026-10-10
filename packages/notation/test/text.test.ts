@@ -61,6 +61,12 @@ describe('word wrapping', () => {
     expect(wrapText('Abcdefghijkl', 5, DEFAULT_FONT, MONO)).toEqual(['Abcde', 'fghij', 'kl']);
     expect(wrapText('One\nTwo', 50, DEFAULT_FONT, MONO)).toEqual(['One', 'Two']);
   });
+
+  it('breaks a word wider than the line also where other words follow it', () => {
+    // A regression: only the last word of a paragraph was broken.
+    expect(wrapText('Abcdefghijkl xy', 5, DEFAULT_FONT, MONO)).toEqual(['Abcde', 'fghij', 'kl xy']);
+    expect(wrapText('ab Cdefghijkl', 5, DEFAULT_FONT, MONO)).toEqual(['ab', 'Cdefg', 'hijkl']);
+  });
 });
 
 describe('the place of a label', () => {
@@ -113,7 +119,7 @@ describe('the place of a label', () => {
       MONO,
     );
     expect(svgMarkup(drawLabel(lines, { ...DEFAULT_FONT, bold: true }, '#000000'))).toBe(
-      '<g font-family="Segoe UI" font-size="12" font-weight="bold" fill="#000000">' +
+      '<g font-family="&quot;Segoe UI&quot;, sans-serif" font-size="12" font-weight="bold" fill="#000000">' +
         '<text x="20" y="12" text-anchor="middle">A &amp; B</text></g>',
     );
   });

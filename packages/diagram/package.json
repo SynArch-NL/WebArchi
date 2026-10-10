@@ -20,7 +20,6 @@
     "@types/d3-selection": "^3.0.12",
     "@types/d3-zoom": "^3.0.9",
     "@types/node": "^24.0.0",
-    "@webarchi/archimate-io": "workspace:*",
     "happy-dom": "^20.14.6",
     "typescript": "~6.0.2",
     "vitest": "^5.0.0"

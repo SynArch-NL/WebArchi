@@ -47,7 +47,7 @@ Archisurance has no junctions, notes, or relationships to relationships. The kit
 - **The merge** of the pull request of iteration 6, after the review and with green CI.
 - **Decision C:** the diagram engine. [ADR-0012](adr/0012-diagram-engine.md) proposes the own SVG engine on the notation package, from the measurements in [measurements/iteration06-engines.md](measurements/iteration06-engines.md):
   - equal fidelity (0 px);
-  - five times faster with 500 objects;
+  - somewhat faster (first render of 500 objects 25 against 117 ms, both dragging at the display rate);
   - one model instead of two;
   - no commercial edition needed.
 - **The spike on the preview:** the preview stores no models (install profile `empty`). Installing the `demo` profile (`pnpm stack:preview:update -- --profile demo`) lets the spike page show Archisurance there; only on the user's request.

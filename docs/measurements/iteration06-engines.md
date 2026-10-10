@@ -18,7 +18,11 @@ They were measured with `pnpm measure:engines` (`tests/integration/measure-engin
   - **The first render:** the time until an engine's DOM is complete, at once for A and at JointJS's `render:done` for B. The browser paints both at the end of that frame.
   - **Fidelity:** the largest deviation of the drawn positions and routes, read from each engine's DOM, from the scene of the notation, and what is missing.
   - **Dragging:** 60 steps through each engine's own gesture. Per step: the time until the next frame (at least the display interval, 16.7 ms), and the JavaScript work (the event handling plus the frame callbacks before the measurement's own, where JointJS draws).
-- **Three runs.** The tables give the median of the three runs; the second run was slower on everything, as the machine was busier.
+- **Three runs.** The tables give the median of the three runs. Every drag moved its object exactly as far as asked, which the script checks.
+- **Revised after the review of the pull request.**
+  - The first three runs measured prototype B with a linear search of the scene in its anchor functions, on every link end.
+  - That overhead of the prototype, not of JointJS, made B look slower: 252 ms for the first render of 500 objects, 15.2 ms of work per step when dragging a group, and dropped frames.
+  - The numbers below are from three new runs after the fix.
 
 ## Fidelity
 
@@ -37,24 +41,24 @@ Both engines draw the geometry of the notation exactly, because both draw the sa
 
 | View | Read | Scene | A | B |
 | --- | ---: | ---: | ---: | ---: |
-| Layered View | 141 ms | 20.8 ms | 6.5 ms | 44.4 ms |
-| Business Function View | 99 ms | 2.4 ms | 1.4 ms | 17.4 ms |
-| Actor Cooperation View | 111 ms | 7.4 ms | 2.1 ms | 17.1 ms |
-| 500 objects | | 28.3 ms | 51.4 ms | 251.7 ms |
+| Layered View | 96 ms | 14.1 ms | 3.8 ms | 32.6 ms |
+| Business Function View | 51 ms | 1.1 ms | 0.7 ms | 11.3 ms |
+| Actor Cooperation View | 61 ms | 3.4 ms | 0.9 ms | 17.2 ms |
+| 500 objects | | 13.0 ms | 25.3 ms | 117.2 ms |
 
 **Dragging in the view of 500 objects** (median of three runs; per step):
 
 | Gesture | Engine | Frame, median | Frame, 95th percentile | Work, median | Work, 95th percentile |
 | --- | --- | ---: | ---: | ---: | ---: |
-| a group with 24 nested elements and their relationships | A | 16.6 ms | 20.2 ms | 3.6 ms | 16.3 ms |
-| | B | 19.6 ms | 27.0 ms | 15.2 ms | 21.0 ms |
-| a nested element | A | 16.7 ms | 17.1 ms | 2.1 ms | 11.2 ms |
-| | B | 16.9 ms | 17.5 ms | 3.6 ms | 19.7 ms |
+| a group with 24 nested elements and their relationships | A | 16.5 ms | 21.3 ms | 5.5 ms | 10.0 ms |
+| | B | 16.4 ms | 22.4 ms | 8.8 ms | 13.6 ms |
+| a nested element | A | 16.5 ms | 21.8 ms | 4.9 ms | 9.0 ms |
+| | B | 16.4 ms | 23.4 ms | 5.6 ms | 10.5 ms |
 
-- **A** drags a group with 24 nested elements and their relationships at the display rate (60 frames per second), with a few milliseconds of work per step.
-- **B** does about four times the work per step for that group. Its median frame takes longer than the display interval, so it drops frames.
-- For a single nested element both keep up.
-- The first render of B takes five times as long as that of A for 500 objects, and seven to twelve times as long for the small views, where JointJS's frame dominates.
+- **Both engines drag at the display rate** (60 frames per second), also a group with 24 nested elements and their relationships in a view of 500 objects.
+- **The work per step for a group** is about 1.6 times as much in B as in A. For a single nested element the two are close.
+- **The first render** of B takes about 4.6 times as long as that of A for 500 objects, and ten to twenty times as long for the small views, where JointJS's first frame dominates.
+- **Speed is therefore no reason to rule out JointJS** for views of this size; it is a modest advantage of the own engine.
 
 ## Size and code
 

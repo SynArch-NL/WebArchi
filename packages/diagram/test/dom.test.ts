@@ -173,6 +173,48 @@ describe('the DOM of the own engine', () => {
     });
   });
 
+  it('puts a dragged object back when the browser cancels the pointer', () => {
+    const changes: Scene[] = [];
+    const { diagram, objects } = mount(scene, changes);
+    fire(diagram.svg, 'pointerdown', 200, 150);
+    fire(diagram.svg, 'pointermove', 260, 190);
+    expect(objects?.children[0]?.getAttribute('transform')).toBe('translate(60 40)');
+    fire(diagram.svg, 'pointercancel', 260, 190);
+    expect(objects?.children[0]?.getAttribute('transform')).toBe('translate(0 0)');
+    expect(diagram.scene()).toBe(scene);
+    expect(changes).toHaveLength(0);
+  });
+
+  it('adds no relationship when the browser cancels the pointer', () => {
+    const changes: Scene[] = [];
+    const { diagram, connections, feedback, ids } = mount(scene, changes);
+    diagram.setMode('connect');
+    fire(diagram.svg, 'pointerdown', 560, 320);
+    fire(diagram.svg, 'pointermove', 400, 67);
+    fire(diagram.svg, 'pointercancel', 400, 67);
+    expect(feedback?.children).toHaveLength(0);
+    expect(ids(connections)).toEqual(['c1', 'c2']);
+    expect(changes).toHaveLength(0);
+  });
+
+  it('cancels a drag when the mode changes or a scene comes from outside', () => {
+    const changes: Scene[] = [];
+    const { diagram, objects } = mount(scene, changes);
+    fire(diagram.svg, 'pointerdown', 200, 150);
+    fire(diagram.svg, 'pointermove', 260, 190);
+    diagram.setMode('connect');
+    expect(objects?.children[0]?.getAttribute('transform')).toBe('translate(0 0)');
+    diagram.setMode('select');
+    fire(diagram.svg, 'pointerdown', 200, 150);
+    fire(diagram.svg, 'pointermove', 260, 190);
+    const outside = moveObject(scene, 's', 0, 10);
+    diagram.update(outside);
+    fire(diagram.svg, 'pointermove', 300, 200);
+    fire(diagram.svg, 'pointerup', 300, 200);
+    expect(diagram.scene()).toBe(outside);
+    expect(changes).toHaveLength(0);
+  });
+
   it('removes its SVG element when destroyed', () => {
     const { diagram } = mount(scene);
     const host = diagram.svg.parentElement;

@@ -76,6 +76,9 @@ function startChromium(executable, profile) {
     { stdio: ['ignore', 'ignore', 'pipe'] },
   );
   const url = new Promise((resolve, reject) => {
+    setTimeout(() => {
+      reject(new Error('Chromium did not open its DevTools endpoint within 30 s'));
+    }, 30_000).unref();
     let output = '';
     browser.stderr.on('data', (chunk) => {
       output += String(chunk);
@@ -164,6 +167,19 @@ try {
   if (results.error) {
     throw new Error(`The spike page failed: ${results.error}`);
   }
+  // A drag that did not move its object measured nothing.
+  for (const engine of results.synthetic.engines) {
+    for (const [name, drag] of [
+      ['the group', engine.dragGroup],
+      ['the nested element', engine.dragNestedElement],
+    ]) {
+      if (!drag.ok) {
+        throw new Error(
+          `${engine.engine} did not drag ${name} as asked: moved ${JSON.stringify(drag.moved)}`,
+        );
+      }
+    }
+  }
   const directory = join(REPO_ROOT, 'test-results', 'measurements');
   mkdirSync(directory, { recursive: true });
   writeFileSync(join(directory, 'engines.json'), `${JSON.stringify(results, null, 2)}\n`);
@@ -181,9 +197,12 @@ try {
   }
   log('written to test-results/measurements/engines.json');
 } finally {
-  const exited = new Promise((resolve) => browser.once('exit', resolve));
-  browser.kill();
-  await exited;
+  // Wait for Chromium to stop, unless it already has: its exit event would not come again.
+  if (browser.exitCode === null && browser.signalCode === null) {
+    const exited = new Promise((resolve) => browser.once('exit', resolve));
+    browser.kill();
+    await exited;
+  }
   // Chromium may hold its profile a moment longer.
   rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 }

@@ -175,5 +175,7 @@ describe('the viewport', () => {
     expect(fitViewport(at(0, 0, 400, 200), 1000, 1000)).toEqual({ x: 20, y: 20, k: 1 });
     expect(fitViewport(at(100, 0, 1000, 500), 540, 540)).toEqual({ x: -30, y: 20, k: 0.5 });
     expect(fitViewport(at(0, 0, 0, 0), 500, 500)).toEqual({ x: 0, y: 0, k: 1 });
+    // A screen too small for its margins gets the smallest scale, never a negative one.
+    expect(fitViewport(at(0, 0, 400, 200), 30, 300).k).toBe(0.1);
   });
 });

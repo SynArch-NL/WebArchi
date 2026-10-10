@@ -43,8 +43,8 @@ It keeps its own graph, which the prototype synchronises with the scene in both 
 | Criterion | A: own engine | B: JointJS core |
 | --- | --- | --- |
 | Fidelity (largest deviation from the model) | 0 px on all three views and on 500 objects after dragging | 0 px, the same, because it draws the scene's routes |
-| First render, 500 objects | 51 ms | 252 ms |
-| Dragging a group with 24 nested elements (work per step, median) | 3.6 ms, 60 frames per second | 15.2 ms, frames dropped (median frame 19.6 ms) |
+| First render, 500 objects | 25 ms | 117 ms |
+| Dragging a group with 24 nested elements (work per step, median) | 5.5 ms, 60 frames per second | 8.8 ms, 60 frames per second |
 | Who owns the model | the WebArchi scene, one model | JointJS's graph and the scene, kept in step |
 | What is missing for an editor | everything beyond the spike: selection, snapping, undo, keyboard, and accessibility | the same in JointJS core; pan, zoom, selection, snap lines, and undo are in the commercial JointJS+; no relationship from a relationship |
 | Size in the production build | 196 kB with the notation and the core (37 kB gzip) | 428 kB more (129 kB gzip) |
@@ -63,7 +63,7 @@ The reasons, from the spike:
 
 - **Equal fidelity, by construction.** Both engines draw the geometry of the notation exactly. JointJS adds nothing to fidelity, since its own anchors and routers cannot be Archi's and are bypassed.
 - **One model instead of two.** In B, most of the code and every subtle behaviour came from keeping JointJS's graph and the scene in step. That is the risk that technology choices §3 foresaw.
-- **Faster where it matters.** The own engine renders five times faster with 500 objects and drags a group with its nested elements at the display rate, where JointJS drops frames.
+- **Somewhat faster.** With 500 objects the own engine renders about 4.6 times faster and does less work per step when dragging a group; both keep the display rate. Speed alone would not rule out JointJS for views of this size. The first measurements suggested more, but they included a slow lookup in the JointJS prototype that the review of the pull request found.
 - **No dependency on a commercial edition.** The editor features that JointJS core lacks are in JointJS+, and WebArchi would build them for either engine.
 - **Testable without a browser,** with regression tests for the bugs the spike found.
 
