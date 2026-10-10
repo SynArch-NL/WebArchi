@@ -25,7 +25,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | 5 | Prototype A, an own SVG engine: renders the scene, with pan and zoom, and the two interactions on a local copy of the view (moving a nested element with its connections, and drawing a relationship to a relationship within the relationship rules); the spike page of the web app starts here, with prototype A | done | `commit-summary-iteration06-own-engine.md` |
 | 6 | Prototype B, JointJS core: the same scene and the same two interactions, synchronised with the same local copy, in a pane of the spike page beside prototype A | done | `commit-summary-iteration06-jointjs-prototype.md` |
 | 7 | The spike page in the web app: both prototypes side by side on the three views, read through the app-api, on the preview for a visual comparison | done | `commit-summary-iteration06-spike-page.md` |
-| 8 | Measurements and ADR-0012 (decision C, proposed to the user): fidelity against the scene in a real browser, performance with 500 objects (render and drag), complexity, and licence | open | |
+| 8 | Measurements and ADR-0012 (decision C, proposed to the user): fidelity against the scene in a real browser, performance with 500 objects (render and drag), complexity, and licence | done | `commit-summary-iteration06-measurements-adr.md` |
 | 9 | Iteration close: plan update, acceptance, full smoke suite, pull request with GitHub review | open | |
 
 **The three views of the spike** (Archisurance):
@@ -44,11 +44,16 @@ Archisurance has no junctions, notes, or relationships to relationships. The kit
   3. place the files in `packages/notation/test/fixtures/archi-exports/` as `layered-view.svg`, `business-function-view.svg`, and `actor-cooperation-view.svg`.
 
   Without them, the spike checks against the model and `DiagramModelUtils` only.
-- **Decision C** at the end of the iteration: the diagram engine, on ADR-0012.
+- **Decision C:** the diagram engine. [ADR-0012](adr/0012-diagram-engine.md) proposes the own SVG engine on the notation package, from the measurements in [measurements/iteration06-engines.md](measurements/iteration06-engines.md):
+  - equal fidelity (0 px);
+  - five times faster with 500 objects;
+  - one model instead of two;
+  - no commercial edition needed.
+- **The spike on the preview:** the preview stores no models (install profile `empty`). Installing the `demo` profile (`pnpm stack:preview:update -- --profile demo`) lets the spike page show Archisurance there; only on the user's request.
 
 ## Next step
 
-Workset 8: the measurement report `docs/measurements/iteration06-engines.md` from the three runs of `pnpm measure:engines` (fidelity 0 px for both engines; first render and drag times; sizes and lines of code; licences), and ADR-0012 for decision C, proposed to the user with the measured results: fidelity, performance with 500 objects, complexity, and licence.
+Workset 9: close iteration 6. Update the development plan with the result, write the acceptance, run the full smoke suite on a clean smoke stack with HealthyData at the current `main`, open the pull request, review it with the code-review skill and post the review on GitHub, and check in with the user on decision C, the demo profile, and the merge.
 
 ## Decisions taken
 
