@@ -28,6 +28,8 @@ import {
   type SvgElement,
 } from '@webarchi/notation';
 
+import { numbersOf, timeStep, type DrawnGeometry, type EnginePane } from './panes.ts';
+
 /** The notation's description of SVG as JointJS markup. */
 function markup(element: SvgElement): dia.MarkupNodeJSON {
   return {
@@ -84,22 +86,16 @@ function linkAttributes(connection: SceneConnection) {
   };
 }
 
-export interface JointPane {
-  readonly title: string;
-  show(scene: Scene): void;
-  setMode(mode: DiagramMode): void;
-  fit(): void;
-  destroy(): void;
-}
-
 /** Prototype B: the scene in a JointJS paper. */
 export function jointPane(
   host: HTMLElement,
   status: HTMLElement,
   rules: RelationshipRules,
   onChange: (scene: Scene) => void,
-): JointPane {
+  fitOnShow = true,
+): EnginePane {
   let scene: Scene | undefined;
+  let rendered: Promise<void> = Promise.resolve();
   let mode: DiagramMode = 'select';
   const shown = new Map<string, unknown>();
 
@@ -359,8 +355,11 @@ export function jointPane(
       );
       shown.set(connection.id, connection);
     });
-    paper.once('render:done', () => {
-      status.textContent = `First render ${(performance.now() - started).toFixed(1)} ms`;
+    rendered = new Promise((resolve) => {
+      paper.once('render:done', () => {
+        status.textContent = `First render ${(performance.now() - started).toFixed(1)} ms`;
+        resolve();
+      });
     });
     graph.resetCells(cells);
     for (const object of next.objects) {
@@ -421,16 +420,69 @@ export function jointPane(
       if (scene === undefined) {
         scene = next;
         load(next);
-        fit();
+        if (fitOnShow) {
+          fit();
+        }
       } else if (scene !== next) {
         update(next);
       }
     },
+    ready: () => rendered,
     setMode(next) {
       mode = next;
       drag = undefined;
     },
     fit,
+    geometry(): DrawnGeometry {
+      const objects = new Map(
+        [...host.querySelectorAll('.joint-element')].map((node) => {
+          const [x = Number.NaN, y = Number.NaN] = numbersOf(node.getAttribute('transform'));
+          return [node.getAttribute('model-id') ?? '', { x, y }];
+        }),
+      );
+      const routes = new Map(
+        [...host.querySelectorAll('.joint-link')].map((node) => [
+          node.getAttribute('model-id') ?? '',
+          numbersOf(node.querySelector('[joint-selector=line]')?.getAttribute('d') ?? null),
+        ]),
+      );
+      return { objects, routes };
+    },
+    async drag(id, dx, dy, steps) {
+      const node = host.querySelector(`.joint-element[model-id="${CSS.escape(id)}"]`);
+      if (node === null) {
+        return [];
+      }
+      // Inside the element, at its top left, clear of what is embedded in it; JointJS listens
+      // to the mouse, and to the document while dragging.
+      const rect = node.getBoundingClientRect();
+      const start = { x: rect.left + 4, y: rect.top + 4 };
+      const mouse = (type: string, x: number, y: number, buttons: number) =>
+        new MouseEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          clientX: x,
+          clientY: y,
+          button: 0,
+          buttons,
+          view: window,
+        });
+      (document.elementFromPoint(start.x, start.y) ?? node).dispatchEvent(
+        mouse('mousedown', start.x, start.y, 1),
+      );
+      const times = [];
+      for (let step = 1; step <= steps; step++) {
+        times.push(
+          await timeStep(() => {
+            document.dispatchEvent(
+              mouse('mousemove', start.x + (dx * step) / steps, start.y + (dy * step) / steps, 1),
+            );
+          }),
+        );
+      }
+      document.dispatchEvent(mouse('mouseup', start.x + dx, start.y + dy, 0));
+      return times;
+    },
     destroy() {
       paper.remove();
       graph.clear();

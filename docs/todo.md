@@ -24,7 +24,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | 4 | The view scene: from the view of `GET /api/models/:modelId/views/:viewId` to an engine-neutral scene (absolute bounds, z-order, figures, connection routes), checked against the model within 1 px for the three views of the spike | done | `commit-summary-iteration06-view-scene.md` |
 | 5 | Prototype A, an own SVG engine: renders the scene, with pan and zoom, and the two interactions on a local copy of the view (moving a nested element with its connections, and drawing a relationship to a relationship within the relationship rules); the spike page of the web app starts here, with prototype A | done | `commit-summary-iteration06-own-engine.md` |
 | 6 | Prototype B, JointJS core: the same scene and the same two interactions, synchronised with the same local copy, in a pane of the spike page beside prototype A | done | `commit-summary-iteration06-jointjs-prototype.md` |
-| 7 | The spike page in the web app: both prototypes side by side on the three views, read through the app-api, on the preview for a visual comparison | open | |
+| 7 | The spike page in the web app: both prototypes side by side on the three views, read through the app-api, on the preview for a visual comparison | done | `commit-summary-iteration06-spike-page.md` |
 | 8 | Measurements and ADR-0012 (decision C, proposed to the user): fidelity against the scene in a real browser, performance with 500 objects (render and drag), complexity, and licence | open | |
 | 9 | Iteration close: plan update, acceptance, full smoke suite, pull request with GitHub review | open | |
 
@@ -48,7 +48,7 @@ Archisurance has no junctions, notes, or relationships to relationships. The kit
 
 ## Next step
 
-Workset 7: finish the spike page. The panes side by side are in place since worksets 5 and 6. Still to do: a way to compare the engines at a glance (the same viewport in both panes, and the geometry check of A against B on the page itself), a measurement mode for workset 8 that writes its results into the page (render and drag times, and a synthetic view of 500 objects), and the page on the preview. The preview stores no models (install profile `empty`): ask the user at the close of the iteration whether to install the `demo` profile, so that Archisurance can be seen there.
+Workset 8: the measurement report `docs/measurements/iteration06-engines.md` from the three runs of `pnpm measure:engines` (fidelity 0 px for both engines; first render and drag times; sizes and lines of code; licences), and ADR-0012 for decision C, proposed to the user with the measured results: fidelity, performance with 500 objects, complexity, and licence.
 
 ## Decisions taken
 

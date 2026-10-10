@@ -2,16 +2,14 @@
 // It reads a view through the app-api, builds the scene of the notation, and lets each engine
 // draw and edit it. Every change stays in this page: a local copy of the view, shared by the
 // engines, that is never stored.
+//
+// With `?measure=1` the page measures both engines by itself (workset 8 of iteration 6) and
+// writes the results as JSON into `#measurements`, for `tests/integration/measure-engines.mjs`.
 
 import './spike.css';
 
 import { createRelationshipGraph, getValidRelationships, type ConceptRef } from '@webarchi/core';
-import {
-  mountDiagram,
-  type Diagram,
-  type DiagramMode,
-  type RelationshipRules,
-} from '@webarchi/diagram';
+import type { DiagramMode, RelationshipRules } from '@webarchi/diagram';
 import {
   buildScene,
   canvasMeasure,
@@ -20,6 +18,10 @@ import {
   type TextMeasure,
   type ViewInput,
 } from '@webarchi/notation';
+
+import { ownPane } from './own.ts';
+import { fidelity, nextFrame, summary, type EnginePane, type StepTime } from './panes.ts';
+import { syntheticView } from './synthetic.ts';
 
 // Prototype B in a chunk of its own, so that the size of each engine shows in the build.
 const jointjs = import('./jointjs.ts');
@@ -41,15 +43,6 @@ interface ViewContent {
   readonly concepts: readonly (SceneConcept & { readonly id: string })[];
 }
 
-/** An engine in a pane of the page. */
-interface EnginePane {
-  readonly title: string;
-  show(scene: Scene): void;
-  setMode(mode: DiagramMode): void;
-  fit(): void;
-  destroy(): void;
-}
-
 async function getJson<T>(path: string): Promise<T> {
   const response = await fetch(path, { headers: { accept: 'application/json' } });
   if (!response.ok) {
@@ -68,6 +61,8 @@ function element<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
 /**
  * The relationship rules of the core. The graph is empty: the view read model gives the concepts
  * of the view without their relationships, so the junction rules see no relationships yet.
@@ -75,38 +70,7 @@ function element<K extends keyof HTMLElementTagNameMap>(
 const rules: RelationshipRules = (source: ConceptRef, target: ConceptRef) =>
   getValidRelationships(createRelationshipGraph([]), source, target);
 
-/** Prototype A: the own SVG engine of `@webarchi/diagram`. */
-function ownEnginePane(
-  host: HTMLElement,
-  status: HTMLElement,
-  onChange: (scene: Scene) => void,
-): EnginePane {
-  let diagram: Diagram | undefined;
-  return {
-    title: 'A: own SVG engine',
-    show(scene) {
-      if (diagram === undefined) {
-        const started = performance.now();
-        diagram = mountDiagram(host, scene, { rules, onChange });
-        diagram.fit();
-        status.textContent = `First render ${(performance.now() - started).toFixed(1)} ms`;
-      } else if (diagram.scene() !== scene) {
-        diagram.update(scene);
-      }
-    },
-    setMode(mode) {
-      diagram?.setMode(mode);
-    },
-    fit() {
-      diagram?.fit();
-    },
-    destroy() {
-      diagram?.destroy();
-    },
-  };
-}
-
-function start(root: HTMLElement): void {
+function start(root: HTMLElement, measuring: boolean): void {
   const context = document.createElement('canvas').getContext('2d');
   if (context === null) {
     root.textContent = 'This browser cannot measure text on a canvas.';
@@ -119,6 +83,7 @@ function start(root: HTMLElement): void {
   const selectButton = element('button', { type: 'button', textContent: 'Select and move' });
   const connectButton = element('button', { type: 'button', textContent: 'Draw relationship' });
   const fitButton = element('button', { type: 'button', textContent: 'Fit' });
+  const compareButton = element('button', { type: 'button', textContent: 'Compare' });
   const note = element('div', { className: 'spike__note' });
   const panes = element('div', { className: 'spike__panes' });
   root.append(
@@ -134,34 +99,45 @@ function start(root: HTMLElement): void {
         selectButton,
         connectButton,
         fitButton,
+        compareButton,
       ),
       note,
       panes,
     ),
   );
 
+  let scene: Scene | undefined;
   let mode: DiagramMode = 'select';
   const engines: EnginePane[] = [];
   const share = (changed: Scene) => {
+    scene = changed;
     for (const engine of engines) {
       engine.show(changed);
     }
     note.textContent = `${String(changed.objects.length)} objects, ${String(changed.connections.length)} connections; changes stay on this page.`;
   };
 
-  const addPane = (create: (host: HTMLElement, status: HTMLElement) => EnginePane) => {
-    const canvas = element('div', { className: 'spike__canvas' });
-    const status = element('div', { className: 'spike__status' });
-    const heading = element('h2');
-    panes.append(element('section', { className: 'spike__pane' }, heading, canvas, status));
-    const engine = create(canvas, status);
-    heading.textContent = engine.title;
-    engines.push(engine);
-  };
-  const addPanes = async () => {
+  /** Fresh engines in fresh panes, so that every first render is measured alike. */
+  const replacePanes = async () => {
     const { jointPane } = await jointjs;
-    addPane((host, status) => ownEnginePane(host, status, share));
-    addPane((host, status) => jointPane(host, status, rules, share));
+    for (const engine of engines.splice(0)) {
+      engine.destroy();
+    }
+    panes.replaceChildren();
+    const factories = [
+      (host: HTMLElement, status: HTMLElement) => ownPane(host, status, rules, share, !measuring),
+      (host: HTMLElement, status: HTMLElement) => jointPane(host, status, rules, share, !measuring),
+    ];
+    for (const create of factories) {
+      const canvas = element('div', { className: 'spike__canvas' });
+      const status = element('div', { className: 'spike__status' });
+      const heading = element('h2');
+      panes.append(element('section', { className: 'spike__pane' }, heading, canvas, status));
+      const engine = create(canvas, status);
+      heading.textContent = engine.title;
+      engines.push(engine);
+    }
+    setMode(mode);
   };
 
   const setMode = (next: DiagramMode) => {
@@ -183,7 +159,54 @@ function start(root: HTMLElement): void {
       engine.fit();
     }
   });
+  // The drawn geometry of each engine against the scene, after the engines finished drawing.
+  compareButton.addEventListener('click', () => {
+    void (async () => {
+      if (scene === undefined) {
+        return;
+      }
+      await Promise.all(engines.map((engine) => engine.ready()));
+      await nextFrame();
+      const current = scene;
+      note.textContent = engines
+        .map((engine) => {
+          const result = fidelity(current, engine.geometry());
+          return `${engine.title}: ${String(result.objects)} objects and ${String(result.routes)} routes, largest deviation ${String(result.maxDeviation)} px, ${String(result.missing.length)} missing`;
+        })
+        .join('; ');
+    })();
+  });
   setMode('select');
+
+  /**
+   * Shows a scene in fresh engines; per engine the time until its DOM is complete: at once for an
+   * engine that draws synchronously, on the first animation frame for JointJS. The browser paints
+   * both at the end of that frame.
+   */
+  const showScene = async (next: Scene) => {
+    await replacePanes();
+    const times: number[] = [];
+    for (const engine of engines) {
+      const started = performance.now();
+      engine.show(next);
+      await engine.ready();
+      times.push(performance.now() - started);
+      await nextFrame();
+    }
+    scene = next;
+    return times;
+  };
+
+  const readView = async (modelId: string, viewId: string) => {
+    const started = performance.now();
+    const content = await getJson<ViewContent>(
+      `/api/models/${encodeURIComponent(modelId)}/views/${encodeURIComponent(viewId)}`,
+    );
+    const read = performance.now();
+    const concepts = new Map(content.concepts.map((concept) => [concept.id, concept]));
+    const built = buildScene(content.view, concepts, measure);
+    return { scene: built, readMs: read - started, sceneMs: performance.now() - read };
+  };
 
   const showView = async () => {
     const modelId = modelSelect.value;
@@ -193,32 +216,81 @@ function start(root: HTMLElement): void {
     }
     note.textContent = 'Reading the view…';
     try {
-      const started = performance.now();
-      const content = await getJson<ViewContent>(
-        `/api/models/${encodeURIComponent(modelId)}/views/${encodeURIComponent(viewId)}`,
-      );
-      const read = performance.now();
-      const concepts = new Map(content.concepts.map((concept) => [concept.id, concept]));
-      const built = buildScene(content.view, concepts, measure);
-      const sceneMs = performance.now() - read;
-      // Each view gets fresh engines, so that every first render is measured alike.
-      for (const engine of engines.splice(0)) {
-        engine.destroy();
-      }
-      panes.replaceChildren();
-      await addPanes();
-      setMode(mode);
+      const { scene: built, readMs, sceneMs } = await readView(modelId, viewId);
+      await showScene(built);
       share(built);
-      note.textContent += ` Read ${(read - started).toFixed(0)} ms, scene ${sceneMs.toFixed(1)} ms${built.placeholders > 0 ? `, ${String(built.placeholders)} placeholders` : ''}.`;
+      note.textContent += ` Read ${readMs.toFixed(0)} ms, scene ${sceneMs.toFixed(1)} ms${built.placeholders > 0 ? `, ${String(built.placeholders)} placeholders` : ''}.`;
     } catch (error) {
-      note.textContent = `The view could not be read: ${error instanceof Error ? error.message : String(error)}`;
+      note.textContent = `The view could not be read: ${message(error)}`;
     }
   };
 
-  const fillViews = () => {
-    viewSelect.replaceChildren(
-      ...SPIKE_VIEWS.map(([id, name]) => element('option', { value: id, textContent: name })),
+  /** The measurements of workset 8: the three views, then the synthetic view of 500 objects. */
+  const runMeasurements = async (modelId: string) => {
+    const output = element('pre', { id: 'measurements' });
+    root.append(output);
+    const round = (value: number) => Math.round(value * 10) / 10;
+    const titles = () => engines.map((engine) => engine.title);
+    const views = [];
+    for (const [viewId, name] of SPIKE_VIEWS) {
+      const { scene: built, readMs, sceneMs } = await readView(modelId, viewId);
+      const renders = await showScene(built);
+      views.push({
+        viewId,
+        name,
+        objects: built.objects.length,
+        connections: built.connections.length,
+        placeholders: built.placeholders,
+        readMs: round(readMs),
+        sceneMs: round(sceneMs),
+        engines: engines.map((engine, index) => ({
+          engine: titles()[index],
+          firstRenderMs: round(renders[index] ?? 0),
+          fidelity: fidelity(built, engine.geometry()),
+        })),
+      });
+    }
+    const synthetic = syntheticView();
+    const sceneStarted = performance.now();
+    const built = buildScene(synthetic.view, synthetic.concepts, measure);
+    const sceneMs = performance.now() - sceneStarted;
+    const renders = await showScene(built);
+    const engineResults = [];
+    for (const [index, engine] of engines.entries()) {
+      // Each engine drags on its own scene: the other engines follow, as on the page, but the
+      // dragging engine is the one measured.
+      const steps = (times: readonly StepTime[]) => ({
+        frame: summary(times.map((time) => time.frame)),
+        work: summary(times.map((time) => time.work)),
+      });
+      const group = steps(await engine.drag(synthetic.dragGroup, 120, 80, 60));
+      const nested = steps(await engine.drag(synthetic.dragElement, 60, 40, 60));
+      await Promise.all(engines.map((other) => other.ready()));
+      await nextFrame();
+      engineResults.push({
+        engine: titles()[index],
+        firstRenderMs: round(renders[index] ?? 0),
+        dragGroup: group,
+        dragNestedElement: nested,
+        fidelityAfterDrags: scene === undefined ? undefined : fidelity(scene, engine.geometry()),
+      });
+    }
+    output.textContent = JSON.stringify(
+      {
+        userAgent: navigator.userAgent,
+        devicePixelRatio: window.devicePixelRatio,
+        views,
+        synthetic: {
+          objects: built.objects.length,
+          connections: built.connections.length,
+          sceneMs: round(sceneMs),
+          engines: engineResults,
+        },
+      },
+      null,
+      2,
     );
+    output.dataset.done = 'true';
   };
 
   modelSelect.addEventListener('change', () => void showView());
@@ -237,15 +309,26 @@ function start(root: HTMLElement): void {
       );
       modelSelect.value =
         items.find((model) => model.name === 'Archisurance')?.id ?? items[0]?.id ?? '';
-      fillViews();
-      await showView();
+      viewSelect.replaceChildren(
+        ...SPIKE_VIEWS.map(([id, name]) => element('option', { value: id, textContent: name })),
+      );
+      if (measuring) {
+        await runMeasurements(modelSelect.value);
+      } else {
+        await showView();
+      }
     } catch (error) {
-      note.textContent = `The models could not be read: ${error instanceof Error ? error.message : String(error)}`;
+      note.textContent = `The models could not be read: ${message(error)}`;
+      const output = document.getElementById('measurements');
+      if (output !== null) {
+        output.textContent = JSON.stringify({ error: message(error) });
+        output.dataset.done = 'true';
+      }
     }
   })();
 }
 
 const root = document.getElementById('spike');
 if (root !== null) {
-  start(root);
+  start(root, new URLSearchParams(location.search).get('measure') === '1');
 }
