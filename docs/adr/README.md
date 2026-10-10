@@ -14,6 +14,7 @@ Every architecture decision gets its own file `NNNN-<topic>.md` in this folder. 
 | [0008](0008-diagram-storage.md) | Diagram storage as triples (decision A) | Accepted |
 | [0009](0009-current-state-with-provenance.md) | Current state with provenance, no history in the dataset (decision B) | Accepted |
 | [0010](0010-models-per-dataset.md) | Several models per dataset, within a capacity budget (decision E) | Accepted |
+| [0011](0011-read-models-over-healthydata.md) | Read models over HealthyData: routes under the model, a bounded query plan per route without a cache, and the model tree as Archi orders and labels it | Accepted |
 
 The decisions that are still open are in [development-agreements.md](../development-agreements.md) §12.
 

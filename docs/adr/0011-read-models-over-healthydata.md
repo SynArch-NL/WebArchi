@@ -1,0 +1,130 @@
+# 0011. Read models over HealthyData
+
+- Status: Accepted
+- Date: 2026-10-10
+- Decides: the routes and the query plans of the read models of iteration 5 ([development-plan.md](../development-plan.md), iteration 5), within the development agreements §2 (bounded and measured HealthyData calls) and §9 (reading writes nothing)
+- Builds on: [ADR-0007](0007-rdf-mapping-of-models.md) (the RDF mapping of models), [ADR-0010](0010-models-per-dataset.md) (several models per dataset)
+
+## Context
+
+Iteration 5 gives a client what it needs to browse a stored model: the model library, the model tree, a concept with its relations and the views that use it, the content of a view, and the search of the model tree. The models are stored as triples in HealthyData (ADR-0007), several models per dataset (ADR-0010).
+
+What applies:
+
+- **The agreements:**
+  - GET routes have no side effects and do no heavy computation (`AGENTS.md`);
+  - a read model makes a bounded and measured number of HealthyData calls, and reports them through `Server-Timing` (development agreements §2);
+  - pages hold at most 100 subjects.
+- **What HealthyData offers** (`main` `a896b3c`):
+  - `GET /triples` with filters on subject, predicate, and object;
+  - `POST /triples/subjects/search`, which returns the whole graph of every subject that matches all patterns, each pattern with a set of objects;
+  - no read of a set of subjects by IRI, no text search, and no count.
+- **What the mapping offers.** Every resource carries `mdl:model`, `mdl:container`, and `mdl:position`, and every resource with an Archi ID carries `mdl:archiId`. Concepts refer to their ends through `am:source` and `am:target`, and diagram components to their concept through `mdl:archimateElement` or `mdl:archimateRelationship`. The kind of a resource is in its IRI (`<model IRI>/<kind>/<archiId>`).
+- **The cost of a call**, measured on the smoke stack (refinement of iteration 5): 7–60 ms. The contents of all 26 folders of Archisurance take 4 calls (0.12 s), and the whole model 9 calls (0.17 s).
+- **Archi IDs are unique only within a model.** Archisurance uses short IDs, and the smoke stack holds it twice.
+
+## Decision
+
+### Routes under the model
+
+Every read route of a model's content is under `/api/models/:modelId`. The IDs of concepts, folders, and views are their Archi IDs. All routes are GET routes that only read.
+
+| Route | Contents | HealthyData calls |
+| --- | --- | --- |
+| `GET /api/models` | the model library (exists since iteration 4) | 1, plus pages |
+| `GET /api/models/:modelId` | the model: name, purpose, provenance, properties, metadata, and profiles (specializations) | 2, plus pages |
+| `GET /api/models/:modelId/tree` | the top-level folders, in model order | 1, plus one per folder |
+| `GET /api/models/:modelId/tree/:folderId` | one folder and its contents, sorted as Archi's model tree | 5, plus one per subfolder |
+| `GET /api/models/:modelId/concepts/:conceptId` | a concept: name, documentation, properties, specializations, and for a relationship its ends and attributes | 3 |
+| `GET /api/models/:modelId/concepts/:conceptId/relations` | "Model Relations": the relationships with the concept as source or target | 3 |
+| `GET /api/models/:modelId/concepts/:conceptId/views` | "Used in Views": the views with a component that references the concept | 3, plus one per nesting level of those components |
+| `GET /api/models/:modelId/views/:viewId` | the whole content of a view in one response, ready to render, with the concepts it references | 2, plus one per level of contained resources |
+| `GET /api/models/:modelId/search` | the search of the model tree | one per class group, plus pages, plus one for property criteria |
+
+"Plus pages" counts the extra pages of a result above 100 subjects. A route needs one more call when a lookup finds nothing, to tell a missing model from a missing concept, folder, or view.
+
+### A query plan per route, without a cache
+
+Each route reads what it shows with targeted queries, and runs independent queries in parallel:
+
+- **A folder** (`/tree/:folderId`), in five queries, plus one per subfolder:
+  - its own triples;
+  - its contents (`mdl:container`);
+  - the diagram components that reference its elements (`mdl:archimateElement`);
+  - the diagram components that reference its relationships (`mdl:archimateRelationship`), for the italics of concepts that no view uses;
+  - the ends of its relationships by `mdl:archiId`, for their labels;
+  - per subfolder, one query of one result (`limit=1`) on `mdl:container`, to know whether it has contents. Above 100 subfolders that flag is left out, and the client finds out on expanding.
+- **A set of resources by ID:** one search on `mdl:model` together with `mdl:archiId` and the set of IDs. A literal in a search carries the datatype `xsd:string`, because HealthyData reads `"2"` as an integer.
+- **Used in views:** the referencing components first. Their `mdl:container` shows in its IRI whether it is a view; for every container that is a component, one query per level walks up.
+- **A view:** its triples, then its contained resources level by level with `mdl:container` and the set of containers of the previous level. That covers diagram objects, connections, bounds, bendpoints, properties, and features. The referenced concepts and views follow in one search by ID.
+- **The search:**
+  - The concepts, folders, and views of the model, in one search per class group (`mdl:model` together with `rdf:type` and the classes of the group). The groups are the layers of the elements, the relationships, the views, and the folders, so their pages run in parallel.
+  - With property criteria, one more search for the properties of the model.
+  - The app-api filters the result.
+
+The app-api keeps **no cache** of models:
+
+- **Correctness:** other writers (the semantic installation, which replaces the demo model; HealthyData clients) change the data without the app-api noticing.
+- **Cost:** the measured cost of a call does not call for one.
+
+A read that takes several calls is not a snapshot: a write between two of its calls can mix two states. Until the editing iterations there is no such write. The first mutation contract (iteration 9) adds a check on the model's last change (ADR-0009) before and after a read.
+
+### Labels and order of the model tree, as Archi has them
+
+This follows Archi's `TreeModelViewer` and `ArchiLabelProvider`. The app-api returns the nodes ordered and labelled, so that every client shows the same tree.
+
+- **Order:**
+  - folders before other nodes;
+  - the top-level folders in model order;
+  - user folders and other nodes by label, with a collator: Archi uses Java's `Collator` for its default locale, with alphanumeric sorting off by default. WebArchi uses `Intl.Collator('en')`, its closest equivalent; the two can differ for rare characters, which the tests record;
+  - nodes with an equal label in model order.
+- **Label:** the name, with line breaks replaced by a space. Without a name, the label is Archi's default name of the class: "Business Actor", "Assignment relation", "View". These names are derived from the Archi sources by a generator.
+- **Relationship:** the tree text is "label (source label - target label)". It is sorted by its own label, as Archi sorts it.
+- **Concept that no view references:** it gets `usedInViews: false`, which Archi shows in italics.
+- **Every node** carries its kind (folder, element, relationship, or view), its class, its stored name, its label, and its specialization (the primary profile), for the icon.
+
+### Search
+
+The criteria follow Archi's `SearchFilter`:
+
+- text in the name, the documentation (the purpose, for the model), or property values, optionally only for chosen property keys;
+- filters on concept types, specializations, and views;
+- match case.
+
+Without match case, the comparison ignores case, as Archi's does.
+
+The response holds the matching nodes and the ancestor folders of each, so that a client can show the filtered tree. "Show all folders" is a client option.
+
+Regular expressions are deferred, a deviation from Archi: a pattern from a request, evaluated in the app-api, can take exponential time, and JavaScript cannot interrupt a running match.
+
+### Errors
+
+| Reason | HTTP | When |
+| --- | --- | --- |
+| `ModelNotFound` | 404 | no model with this ID |
+| `FolderNotFound` | 404 | no folder with this ID in the model |
+| `ConceptNotFound` | 404 | no concept with this ID in the model |
+| `ViewNotFound` | 404 | no view with this ID in the model |
+| `InvalidSearch` | 400 | a search without any criterion |
+| `StoredModelInvalid` | 500 | stored triples that the mapping cannot read |
+| `StorageUnavailable` | 503 | HealthyData could not be read |
+
+### Measurement
+
+- **Server-Timing:** every read route reports `healthydata;dur=<ms>;desc="<n> calls"`, the summed duration and the number of its HealthyData calls, and `total;dur=<ms>`. Unit tests count the calls against the bounds of the route table.
+- **Proof that reading writes nothing:** the read smoke takes a dataset fingerprint before and after its navigation group: the number of triples, the highest triple ID, and a SHA-256 of all triple IDs, paged through `GET /triples`. Stored triples are never changed in place, and new ones get higher IDs, so any write changes the fingerprint.
+
+## Alternatives considered
+
+- **Read the whole model per request and answer from the in-memory model.** This is simple, and Archisurance reads in 0.17 s, but a model of about 200,000 triples takes over 4 s per request, and the number of calls grows with the model. It is kept as the oracle of the tests.
+- **A cache of models in the app-api**, invalidated by the model's last change. It is not correct while other writers exist, and costs memory per model. It can be reconsidered if a budget is not met.
+- **A direct reference from every diagram component to its view** (`mdl:view`). It would make "Used in Views" a fixed two calls, but it changes the mapping and adds a triple per component, while the nesting depth of diagrams is small.
+- **A generic count or dataset fingerprint in HealthyData.** It would make the read smoke cheaper, and let the app-api enforce the capacity budget for the whole dataset (ADR-0010). It is a HealthyData change that needs the user's approval, and paging through `GET /triples` suffices for now.
+
+## Consequences
+
+- A client addresses a concept, folder, or view always together with its model.
+- Every bound in the route table is tested, and measured through `Server-Timing`, in the measurements of iteration 5.
+- Some bounds depend on the shape of the data, not on the size of the model: subfolders, the nesting depth of views, and pages.
+- The default names of tool classes are generated from the Archi sources, as `AGENTS.md` requires for derived assets.
+- The images of a view are referenced by path, not included. Serving them belongs to the rendering iterations.
