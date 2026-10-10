@@ -34,6 +34,7 @@ import { ghost } from './figure-parts.ts';
 import { layoutConnectionLabel, type ConnectionLabel } from './connection-labels.ts';
 import { connectionStyle, lineConnectionStyle, type ConnectionStyle } from './connections.ts';
 import { connectionLine } from './curves.ts';
+import { manhattanPoints } from './manhattan.ts';
 import {
   defaultSize,
   drawFigure,
@@ -99,6 +100,8 @@ export interface ViewInput {
   readonly eClass?: string;
   /** The viewpoint of an ArchiMate view; what it does not allow is drawn faded. */
   readonly viewpoint?: string;
+  /** The router of its connections: 2 Manhattan, otherwise along the bendpoints. */
+  readonly connectionRouterType?: number;
   readonly children?: readonly ViewNode[];
 }
 
@@ -153,6 +156,8 @@ export interface SceneConnection {
 
 export interface Scene {
   readonly viewId: string;
+  /** How the connections are routed: along their bendpoints, or Manhattan. */
+  readonly router: Router;
   /** In paint order. */
   readonly objects: readonly SceneObject[];
   /** In paint order, above all objects. */
@@ -344,6 +349,7 @@ export function routeConnections(
   objects: readonly SceneObject[],
   connections: readonly SceneConnection[],
   only?: ReadonlySet<string>,
+  router: Router = 'bendpoint',
 ): SceneConnection[] {
   const objectsById = new Map(objects.map((object) => [object.id, object]));
   const routed = new Map<string, readonly Point[]>();
@@ -387,6 +393,19 @@ export function routeConnections(
     if (source === undefined || target === undefined || from === undefined || to === undefined) {
       routed.set(connection.id, []);
       return;
+    }
+    const sourceObject = objectsById.get(connection.sourceId);
+    const targetObject = objectsById.get(connection.targetId);
+    if (router === 'manhattan' && sourceObject !== undefined && targetObject !== undefined) {
+      // Manhattan routes leave out the bendpoints; their ends aim at each other's reference.
+      const [start, end] = connectionPoints(source, target, []);
+      if (start !== undefined && end !== undefined) {
+        routed.set(
+          connection.id,
+          manhattanPoints(sourceObject.bounds, start, targetObject.bounds, end),
+        );
+        return;
+      }
     }
     const bendpoints = bendpointsBetween(from, to, connection.bendpoints);
     routed.set(connection.id, connectionPoints(source, target, bendpoints));
@@ -531,6 +550,14 @@ function ghostedConnections(
   );
 }
 
+/** How a view routes its connections (`connectionRouterType` of ArchimateDiagramModel). */
+export type Router = 'bendpoint' | 'manhattan';
+
+/** The router of a view: Manhattan for 2; the others, including the shortest path router that Archi no longer offers, along the bendpoints. */
+export function routerOf(view: ViewInput): Router {
+  return view.connectionRouterType === 2 ? 'manhattan' : 'bendpoint';
+}
+
 /** The scene of a view, with the concepts it shows. */
 export function buildScene(
   view: ViewInput,
@@ -574,6 +601,7 @@ export function buildScene(
   );
   const hidden = hiddenConnections(objects, unrouted);
   const ghosted = ghostedConnections(objects, unrouted, allowed);
+  const router = routerOf(view);
   const connections = drawnLines(
     routeConnections(
       objects,
@@ -589,10 +617,13 @@ export function buildScene(
             }
           : { ...connection, hidden: hidden.has(connection.id) },
       ),
+      undefined,
+      router,
     ),
   );
   return {
     viewId: view.id,
+    router,
     objects,
     connections,
     placeholders: objects.filter((object) => object.figure.fidelity === 'placeholder').length,
@@ -633,7 +664,7 @@ export function moveObject(scene: Scene, id: string, dx: number, dy: number): Sc
   return {
     ...scene,
     objects,
-    connections: drawnLines(routeConnections(objects, scene.connections, affected)),
+    connections: drawnLines(routeConnections(objects, scene.connections, affected, scene.router)),
   };
 }
 
@@ -650,7 +681,9 @@ export function addConnection(
   const connections = [...scene.connections, { ...added, hidden }];
   return {
     ...scene,
-    connections: drawnLines(routeConnections(scene.objects, connections, new Set([connection.id]))),
+    connections: drawnLines(
+      routeConnections(scene.objects, connections, new Set([connection.id]), scene.router),
+    ),
   };
 }
 

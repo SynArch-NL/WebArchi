@@ -27,7 +27,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The figures,
 | 6 | Figure type 1, part 2: the own shapes of the strategy, motivation, and implementation and migration elements, location, and grouping | done | `commit-summary-iteration08-figure-type-1-other.md` |
 | 7 | Formatting: gradients, fonts, transparency of fill and line, line width, text position and alignment, icon colour and visibility, derived line colours, and the dimming of what the viewpoint does not allow | done | `commit-summary-iteration08-formatting.md` |
 | 8 | Connections: Archi's curves and line jumps (`RoundedPolylineConnection`), connection labels, the line style and arrows of plain connections, junction arrows, and the checks of association directions and access types | done | `commit-summary-iteration08-connections.md` |
-| 9 | Manhattan routing, rebuilt from draw2d's behaviour, for views with `connectionRouterType` Manhattan | open | |
+| 9 | Manhattan routing, rebuilt from draw2d's behaviour, for views with `connectionRouterType` Manhattan | done | `commit-summary-iteration08-manhattan.md` |
 | 10 | Images, view references, and legends: an app-api route for the images of a model, image objects, images in elements and from specializations, the figure of a view reference, and Archi's legend | open | |
 | 11 | Label expressions: Archi's text renderers ported to `core` with their tests; the app-api renders them in the view read model and in the model tree (the expressions of folders) | open | |
 | 12 | The properties of diagram components selected in a view: groups, notes, view references, and images, read-only | open | |
@@ -44,7 +44,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The figures,
 
 ## Next step
 
-Workset 9: Manhattan routing. Rebuild draw2d's `ManhattanConnectionRouter` from its behaviour (no EPL code) for views with `connectionRouterType` Manhattan, and compare the Manhattan routing view of the kitchen sink with Archi's image. Also look at the two connections to connections in the Relationships view that attach differently from Archi (workset 8, known limitations).
+Workset 10: images, view references, and legends. First the contract: an app-api route for the images of a model (OneDB stores them per ADR-0007), with its HealthyData calls in ADR-0011, its fixtures, and a smoke step. Then the figures: `DiagramImageFigure`, the images of elements and specializations (`IconicDelegate`, `imagePosition`, `imageSource`), `DiagramModelReferenceFigure`, and `LegendFigure` with `LegendGraphics`.
 
 ## Decisions taken
 
