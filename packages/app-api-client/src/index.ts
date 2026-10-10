@@ -59,6 +59,9 @@ export type ConceptViewsResponse = GetResponse<'/api/models/{modelId}/concepts/{
 export type ViewContent = GetResponse<'/api/models/{modelId}/views/{viewId}'>;
 export type SearchQuery = GetQuery<'/api/models/{modelId}/search'>;
 export type SearchResponse = GetResponse<'/api/models/{modelId}/search'>;
+/** A node of the filtered tree: a match or a folder, with the folders above it. */
+export type SearchNode = SearchResponse['matches'][number];
+export type PropertyKeysResponse = GetResponse<'/api/models/{modelId}/property-keys'>;
 export type HealthResponse = GetResponse<'/api/health'>;
 
 /** The error shape of the app-api (development agreements §7). */

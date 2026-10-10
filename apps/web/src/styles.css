@@ -13,6 +13,7 @@
   --color-on-accent: #ffffff;
   --color-selection: #dbe7fb;
   --color-hover: #eef1f6;
+  --color-ghost: #808080;
   --color-ok: #2e8540;
   --color-warning: #b7791f;
   --color-error: #c53030;
@@ -39,6 +40,7 @@
     --color-on-accent: #10151f;
     --color-selection: #2a3a57;
     --color-hover: #262e3d;
+    --color-ghost: #7d8596;
     --color-ok: #48bb78;
     --color-warning: #ecc94b;
     --color-error: #fc8181;

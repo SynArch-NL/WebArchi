@@ -463,6 +463,43 @@ describe('the read models over Archisurance', () => {
     );
   });
 
+  it('answers the matches and their folders in the order of the model tree, depth first', async () => {
+    // The order of the whole tree, which the folder reads give as Archi orders it.
+    const order: TreeNode[] = [];
+    const walk = async (nodes: readonly TreeNode[]) => {
+      for (const node of nodes) {
+        order.push(node);
+        if (node.kind === 'folder') {
+          await walk((await reader.folder('m1', node.id)).items);
+        }
+      }
+    };
+    await walk((await reader.tree('m1')).items);
+    for (const text of ['customer', 'a', 'process']) {
+      const result = await reader.search('m1', { text });
+      const matched = new Set(result.matches.map((match) => match.id));
+      expect(
+        result.matches.map((match) => match.id),
+        text,
+      ).toEqual(order.filter((node) => matched.has(node.id)).map((node) => node.id));
+      // The folders above the matches, and the folders that match themselves.
+      const shown = new Set([...matched, ...result.matches.flatMap((match) => match.path)]);
+      expect(
+        result.folders.map((folder) => folder.id),
+        text,
+      ).toEqual(
+        order.filter((node) => node.kind === 'folder' && shown.has(node.id)).map((node) => node.id),
+      );
+      for (const folder of result.folders) {
+        const path: string[] = [];
+        for (let up = index.parent.get(folder.id); up !== undefined; up = index.parent.get(up)) {
+          path.unshift(up);
+        }
+        expect(folder.path, folder.id).toEqual(path);
+      }
+    }
+  });
+
   it('filters on concept types and views without text', async () => {
     const actors = await reader.search('m1', { types: ['BusinessActor'] });
     expect(actors.matches.map((match) => match.id).sort()).toEqual(
@@ -483,9 +520,12 @@ describe('the read models over Archisurance', () => {
     const limited = await reader.search('m1', { text: 'a', limit: 3 });
     expect(limited.total).toBe(all.total);
     expect(limited.matches).toEqual(all.matches.slice(0, 3));
-    // Only the folders on the paths of the matches answered.
-    const paths = new Set(limited.matches.flatMap((match) => match.path));
-    expect(limited.folders.map((folder) => folder.id).sort()).toEqual([...paths].sort());
+    // Only the folders above the matches answered, and those among them.
+    const shown = new Set([
+      ...limited.matches.filter((match) => match.kind === 'folder').map((match) => match.id),
+      ...limited.matches.flatMap((match) => match.path),
+    ]);
+    expect(limited.folders.map((folder) => folder.id).sort()).toEqual([...shown].sort());
   });
 
   it('gives a relationship in the tree the classes of its ends', async () => {
@@ -560,6 +600,66 @@ describe('the search criteria of Archi', () => {
         .map((folder) => folder.id)
         .sort(),
     );
+  });
+
+  it('matches a regular expression anywhere in a value, ignoring case unless asked', async () => {
+    expect(await ids({ text: '^ins.*nt$', regex: true })).toEqual(['actor']);
+    expect(await ids({ text: 'sur', regex: true })).toEqual(['actor']);
+    expect(await ids({ text: '^ins', regex: true, matchCase: true })).toEqual([]);
+    expect(await ids({ text: '^Ins', regex: true, matchCase: true })).toEqual(['actor']);
+    expect(await ids({ text: 'pre.ium', regex: true, in: ['documentation'] })).toEqual(['actor']);
+    // Without the flag, the same text is plain text.
+    expect(await ids({ text: '^ins.*nt$' })).toEqual([]);
+    await expect(reader.search('s1', { text: '(unclosed', regex: true })).rejects.toMatchObject({
+      code: 'InvalidSearch',
+      message: 'Invalid regular expression: error parsing regexp: missing closing ): `(unclosed`',
+    });
+    // RE2 has no lookaround, which Java's expressions have.
+    await expect(reader.search('s1', { text: '(?=a)', regex: true })).rejects.toMatchObject({
+      code: 'InvalidSearch',
+    });
+  });
+
+  it('answers every folder when asked, also those without matches', async () => {
+    const some = await reader.search('s1', { text: 'insurant' });
+    expect(some.folders.map((folder) => folder.id)).toEqual([business?.id]);
+    // A folder that matches itself is among the folders of the tree.
+    const named = await reader.search('s1', { text: 'business' });
+    expect(named.folders.map((folder) => folder.id)).toEqual([business?.id]);
+    const all = await reader.search('s1', { text: 'insurant', allFolders: true });
+    expect(all.matches.map((match) => match.id)).toEqual(['actor']);
+    expect(all.folders.map((folder) => folder.id)).toEqual(
+      searchModel.folders.map((folder) => folder.id),
+    );
+    for (const folder of all.folders) {
+      expect(folder.path).toEqual([]);
+    }
+  });
+
+  it('lists the property keys as Archi does: each once, not blank, ignoring case', async () => {
+    const keyed = createObject('BusinessObject', {
+      id: 'keyed',
+      name: 'Keyed',
+      properties: [
+        property('beta', '1'),
+        property('Alpha', '2'),
+        property('  ', '3'),
+        property('Gamma', '4'),
+        property('delta', '5'),
+        property('beta', '6'),
+      ],
+    });
+    const keysModel = {
+      ...searchModel,
+      folders: searchModel.folders.map((folder) =>
+        folder.id === business?.id ? { ...folder, elements: [actor, role, keyed] } : folder,
+      ),
+    } as ArchimateModel;
+    const { reader: keys } = readerOver([['k1', keysModel]]);
+    expect(await keys.propertyKeys('k1')).toEqual({
+      keys: ['Alpha', 'beta', 'delta', 'Gamma', 'owner', 'status'],
+    });
+    await expect(keys.propertyKeys('nope')).rejects.toMatchObject({ code: 'ModelNotFound' });
   });
 
   it('refuses a search without criteria, and an unknown concept type', async () => {

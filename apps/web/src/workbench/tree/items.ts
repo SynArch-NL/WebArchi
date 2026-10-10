@@ -2,6 +2,7 @@
 // app-api reads them (`TreeNode`), in the order of Archi's model tree.
 
 import type { ModelDetails, TreeNode } from '@webarchi/app-api-client';
+import { isAllowedConcept, type ConceptType, type ViewpointDefinition } from '@webarchi/core';
 
 import type { Selected } from '../WorkbenchContext.tsx';
 
@@ -59,4 +60,21 @@ export function selectionOf(item: TreeItem): Selected | undefined {
     default:
       return { id: item.id, kind: item.kind, type: item.type, label: item.label };
   }
+}
+
+/**
+ * Archi's viewpoint filter of the model tree (`TreeViewpointFilterProvider.getTextColor`): an
+ * element whose type the viewpoint does not allow, and a relationship whose source or target type
+ * it does not allow, are grey. The type of the relationship itself does not count.
+ */
+export function isOutsideViewpoint(item: TreeItem, viewpoint: ViewpointDefinition): boolean {
+  const allowed = (type: string | undefined) =>
+    type === undefined || isAllowedConcept(viewpoint, type as ConceptType);
+  if (item.kind === 'element') {
+    return !allowed(item.type);
+  }
+  if (item.kind === 'relationship') {
+    return !(allowed(item.sourceType) && allowed(item.targetType));
+  }
+  return false;
 }

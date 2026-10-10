@@ -1,5 +1,6 @@
 .scroll {
-  height: 100%;
+  flex: 1 1 0;
+  min-height: 0;
   overflow: auto;
   font-size: 0.8125rem;
 }
@@ -75,4 +76,25 @@
   overflow: hidden;
   color: var(--color-error);
   text-overflow: ellipsis;
+}
+
+/* A match while searching, as Archi's tree shows it: bold. */
+.match {
+  font-weight: 600;
+}
+
+/* Outside the viewpoint of the active view: Archi's grey (128, 128, 128). */
+.ghost {
+  color: var(--color-ghost);
+}
+
+.message {
+  margin: 0;
+  padding: 6px 12px;
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+}
+
+.message[role='alert'] {
+  color: var(--color-error);
 }

@@ -848,6 +848,105 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/models/{modelId}/property-keys': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The property keys of a model
+     * @description The keys of the user properties in the model, to choose the keys that the search filters on.
+     */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The ID of a stored model, as the import answered it. */
+          modelId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description The keys of the user properties in the model, each once, without keys of only white space, sorted ignoring case, as Archi lists them for its search filter. */
+              keys: string[];
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/models/{modelId}/search': {
     parameters: {
       query?: never;
@@ -857,11 +956,13 @@ export interface paths {
     };
     /**
      * Search the model tree
-     * @description The criteria of Archi's search filter, without regular expressions: text in the name, documentation, or property values (optionally for chosen property keys), concept types, specializations, views, and match case. Every match has the folders above it.
+     * @description The criteria of Archi's search filter: text in the name, documentation, or property values (optionally for chosen property keys), concept types, specializations, views, match case, and regular expressions (RE2 syntax). Every match has the folders above it, in the order of the filtered model tree.
      */
     get: {
       parameters: {
         query?: {
+          /** @description Answer every folder, also those without matches (Archi's Show All Folders). */
+          allFolders?: 'true' | 'false';
           /** @description Where to find the text, comma-separated: name, documentation, properties (default name). */
           in?: string;
           /** @description At most this many matches, the first in the order of the answer (default 1000). */
@@ -869,6 +970,8 @@ export interface paths {
           matchCase?: 'true' | 'false';
           /** @description Only properties with these keys, comma-separated; with no text, any value matches. */
           propertyKeys?: string;
+          /** @description Match the text as a regular expression in RE2 syntax, anywhere in a value; an invalid expression is refused. */
+          regex?: 'true' | 'false';
           /** @description Only concepts with these specializations (IDs). */
           specializations?: string;
           /** @description The text to find. */
@@ -893,7 +996,7 @@ export interface paths {
           };
           content: {
             'application/json': {
-              /** @description Every folder on the paths of the matches answered, to show the filtered tree. */
+              /** @description The folders of the filtered tree: those above the matches answered and those among them, or every folder with allFolders; in the same order. */
               folders: {
                 /** @description The folder type, such as user or business. */
                 folderType?: string;
@@ -906,6 +1009,8 @@ export interface paths {
                 label: string;
                 /** @description The stored name; empty when it has none. */
                 name: string;
+                /** @description The IDs of the folders above the node, from the top-level folder down. */
+                path: string[];
                 /** @description For a relationship: the class of its source, for Archi's viewpoint filter. */
                 sourceType?: string;
                 /** @description A specialization (profile) of the model. */
@@ -924,7 +1029,7 @@ export interface paths {
                 /** @description For an ArchiMate view: its viewpoint. */
                 viewpoint?: string;
               }[];
-              /** @description The nodes that match, by text; at most the limit. */
+              /** @description The nodes that match, at most the limit, in the order of the filtered model tree: each folder's contents in Archi's order, depth first. */
               matches: {
                 /** @description The folder type, such as user or business. */
                 folderType?: string;

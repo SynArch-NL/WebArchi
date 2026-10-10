@@ -8,94 +8,40 @@
 // - when the model opens, its Views folder is open and the model is selected
 //   (`PROPERTY_MODEL_OPENED` in TreeModelView);
 // - a click selects, a double click or Enter opens or closes a folder, and the arrow keys move
-//   the selection, as in a native tree.
+//   the selection, as in a native tree (TreeRows.tsx);
+// - an item revealed by another panel or by the search gets its folders opened, is selected, and
+//   is scrolled to, as Archi's `setSelection(selection, true)`.
 // The selection is a single item: Archi's multiple selection serves its edit actions, which follow
 // with the editing iterations.
 
-import {
-  asyncDataLoaderFeature,
-  hotkeysCoreFeature,
-  type CustomHotkeysConfig,
-  type FeatureImplementation,
-  type ItemInstance,
-} from '@headless-tree/core';
+import { asyncDataLoaderFeature, hotkeysCoreFeature } from '@headless-tree/core';
 import { useTree } from '@headless-tree/react';
 import { useQueryClient } from '@tanstack/react-query';
-import { useVirtualizer, type Virtualizer } from '@tanstack/react-virtual';
 import { useEffect, useRef, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import { folderQuery, modelQuery, treeQuery } from '../../api/queries.ts';
-import { ClassIcon } from '../../icons.tsx';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import {
   isExpandable,
-  isUnused,
   LOADING_ITEM,
   MODEL_ITEM,
   modelItem,
   ROOT_ITEM,
-  selectionOf,
   type TreeItem,
 } from './items.ts';
-import styles from './ModelTree.module.css';
-
-export const ROW_HEIGHT = 22;
-const INDENT = 16;
-
-function toggle(item: ItemInstance<TreeItem>): void {
-  if (item.isExpanded()) {
-    item.collapse();
-  } else {
-    item.expand();
-  }
-}
-
-/** Archi's mouse: a click selects without opening, a double click opens or closes a folder. */
-const archiPointer: FeatureImplementation<TreeItem> = {
-  key: 'archi-pointer',
-  itemInstance: {
-    getProps: ({ item, prev }) => ({
-      ...prev?.(),
-      'aria-selected': item.isFocused() ? 'true' : 'false',
-      onClick: () => {
-        item.setFocused();
-      },
-      onDoubleClick: () => {
-        if (item.isFolder()) {
-          toggle(item);
-        }
-      },
-    }),
-  },
-};
-
-/** Enter opens or closes a folder, as a double click does. */
-const archiKeys: CustomHotkeysConfig<TreeItem> = {
-  customOpenOrClose: {
-    hotkey: 'Enter',
-    preventDefault: true,
-    handler: (_event, tree) => {
-      const item = tree.getFocusedItem();
-      if (item.isFolder()) {
-        toggle(item);
-      }
-    },
-  },
-};
+import { archiKeys, archiPointer, TreeRows, useScrollToItem, useSelection } from './TreeRows.tsx';
 
 export function ModelTree() {
-  const { t } = useTranslation();
-  const { modelId, select } = useWorkbench();
+  const { modelId, revealed } = useWorkbench();
   const client = useQueryClient();
   const [expandedItems, setExpandedItems] = useState<string[]>([MODEL_ITEM]);
   const [focusedItem, setFocusedItem] = useState<string | null>(MODEL_ITEM);
   const [failed, setFailed] = useState<Readonly<Record<string, string>>>({});
-  const scrollElement = useRef<HTMLDivElement>(null);
-  const virtualizer = useRef<Virtualizer<HTMLDivElement, Element> | undefined>(undefined);
+  const { virtualizer, scrollToItem } = useScrollToItem();
   const viewsFolderOpened = useRef(false);
   const read = useRef(new Map<string, TreeItem>());
   const wasExpanded = useRef<readonly string[]>(expandedItems);
+  const pendingScroll = useRef<string | undefined>(undefined);
 
   const model = async () => modelItem(await client.query(modelQuery(modelId)));
 
@@ -146,9 +92,7 @@ export function ModelTree() {
           : (read.current.get(itemId) ?? LOADING_ITEM),
       getChildrenWithData: children,
     },
-    scrollToItem: (item) => {
-      virtualizer.current?.scrollToIndex(item.getItemMeta().index);
-    },
+    scrollToItem,
     hotkeys: archiKeys,
     features: [asyncDataLoaderFeature, hotkeysCoreFeature, archiPointer],
   });
@@ -169,89 +113,30 @@ export function ModelTree() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [expandedItems]);
 
-  // The selected item of the tree is the selection of the workbench.
-  const focused =
-    focusedItem === null ? undefined : tree.getItemInstance(focusedItem).getItemData();
-  const selection = focused === undefined ? undefined : selectionOf(focused);
+  // An item to reveal: its folders open, it is selected, and once its row exists, scrolled to.
   useEffect(() => {
-    if (selection !== undefined) {
-      select(selection);
+    if (revealed === undefined) {
+      return;
     }
-    // The selection changes with the item, not with each new object for the same item.
+    setExpandedItems((expanded) => [...new Set([...expanded, MODEL_ITEM, ...revealed.path])]);
+    setFocusedItem(revealed.id);
+    pendingScroll.current = revealed.id;
+    // A new request has a new serial.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selection?.id, selection?.kind]);
-
-  const items = tree.getItems();
-  const rows = useVirtualizer({
-    count: items.length,
-    getScrollElement: () => scrollElement.current,
-    estimateSize: () => ROW_HEIGHT,
-    overscan: 12,
+  }, [revealed?.serial]);
+  useEffect(() => {
+    const id = pendingScroll.current;
+    if (id === undefined) {
+      return;
+    }
+    const index = tree.getItems().findIndex((item) => item.getId() === id);
+    if (index >= 0) {
+      pendingScroll.current = undefined;
+      virtualizer.current?.scrollToIndex(index, { align: 'center' });
+    }
   });
-  virtualizer.current = rows;
 
-  return (
-    <div ref={scrollElement} className={styles.scroll}>
-      <div
-        {...tree.getContainerProps(t('workbench.tree.label'))}
-        className={styles.tree}
-        style={{ height: rows.getTotalSize() }}
-      >
-        {rows.getVirtualItems().map((row) => {
-          const item = items[row.index];
-          if (item === undefined) {
-            return null;
-          }
-          const data = item.getItemData();
-          const failure = failed[item.getId()];
-          return (
-            <div
-              {...item.getProps()}
-              key={item.getKey()}
-              className={styles.row}
-              data-selected={item.isFocused() || undefined}
-              title={data.text}
-              style={{
-                height: ROW_HEIGHT,
-                transform: `translateY(${String(row.start)}px)`,
-                paddingLeft: item.getItemMeta().level * INDENT,
-              }}
-            >
-              <span
-                className={styles.twisty}
-                data-expanded={item.isExpanded() || undefined}
-                aria-hidden="true"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  toggle(item);
-                }}
-              >
-                {item.isFolder() ? <Chevron /> : null}
-              </span>
-              <ClassIcon type={data.type} className={styles.icon ?? ''} />
-              <span className={isUnused(data) ? `${styles.text} ${styles.unused}` : styles.text}>
-                {data.kind === 'loading' ? t('workbench.tree.loading') : data.text}
-              </span>
-              {item.isExpanded() && item.isLoading() ? (
-                <span className={styles.note}>{t('workbench.tree.loading')}</span>
-              ) : null}
-              {failure === undefined ? null : (
-                <span className={styles.failure} title={failure}>
-                  {t('workbench.tree.failed', { message: failure })}
-                </span>
-              )}
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
+  useSelection(tree, focusedItem, { selectFirst: true });
 
-function Chevron() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.5" />
-    </svg>
-  );
+  return <TreeRows tree={tree} virtualizer={virtualizer} failed={failed} />;
 }

@@ -5,7 +5,7 @@ import type { IDockviewPanelProps } from 'dockview-react';
 import type { FunctionComponent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ModelTree } from './tree/ModelTree.tsx';
+import { TreePanel } from './tree/TreePanel.tsx';
 import styles from './Workbench.module.css';
 
 function Placeholder({ text }: { text: string }) {
@@ -25,10 +25,6 @@ function WelcomePanel() {
       <p>{t('workbench.welcome')}</p>
     </div>
   );
-}
-
-function TreePanel() {
-  return <ModelTree />;
 }
 
 function PropertiesPanel() {

@@ -156,9 +156,38 @@ describe('the read routes', () => {
     }
   });
 
+  it('searches with a regular expression and every folder, and refuses an invalid one', async () => {
+    const regex = await get('/api/models/m1/search?text=%5Ecust.*er%24&regex=true&allFolders=true');
+    expect(regex.response.statusCode).toBe(200);
+    const body = regex.response.json<SearchResponse>();
+    expect(body.matches.map((match) => match.name).sort()).toEqual(
+      body.matches
+        .map((match) => match.name)
+        .filter((name) => /^cust.*er$/i.test(name))
+        .sort(),
+    );
+    expect(body.matches.length).toBeGreaterThan(0);
+    const folders = (await get('/api/models/m1/tree')).response.json<TreeResponse>().items;
+    for (const folder of folders) {
+      expect(body.folders.some((each) => each.id === folder.id)).toBe(true);
+    }
+    const invalid = await get('/api/models/m1/search?text=(x&regex=true');
+    expect(invalid.response.json()).toMatchObject({ statusCode: 400, code: 'InvalidSearch' });
+  });
+
+  it('answers the property keys of a model', async () => {
+    const keys = await get('/api/models/m1/property-keys');
+    expect(keys.response.statusCode).toBe(200);
+    // Archisurance has no user properties: one search, and one check that the model exists.
+    expect(keys.response.json()).toEqual({ keys: [] });
+    expect(keys.calls).toBe(2);
+    expect(reportedCalls(keys.response.headers['server-timing'])).toBe(2);
+  });
+
   it('answers 404 with the reason for a missing model, folder, concept, or view', async () => {
     for (const [url, code] of [
       ['/api/models/nope', 'ModelNotFound'],
+      ['/api/models/nope/property-keys', 'ModelNotFound'],
       ['/api/models/nope/tree', 'ModelNotFound'],
       ['/api/models/m1/tree/nope', 'FolderNotFound'],
       ['/api/models/m1/concepts/nope', 'ConceptNotFound'],

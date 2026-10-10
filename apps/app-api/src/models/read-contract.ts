@@ -265,6 +265,18 @@ export const SearchQuery = Type.Object({
   specializations: Type.Optional(List('Only concepts with these specializations (IDs).')),
   views: Type.Optional(Flag),
   matchCase: Type.Optional(Flag),
+  regex: Type.Optional(
+    Type.Union([Type.Literal('true'), Type.Literal('false')], {
+      description:
+        'Match the text as a regular expression in RE2 syntax, anywhere in a value; an invalid ' +
+        'expression is refused.',
+    }),
+  ),
+  allFolders: Type.Optional(
+    Type.Union([Type.Literal('true'), Type.Literal('false')], {
+      description: "Answer every folder, also those without matches (Archi's Show All Folders).",
+    }),
+  ),
   limit: Type.Optional(
     Type.Integer({
       minimum: 1,
@@ -275,22 +287,37 @@ export const SearchQuery = Type.Object({
 });
 export type SearchQuery = Static<typeof SearchQuery>;
 
+/** A node of the filtered tree, with the folders above it. */
+const SearchNode = Type.Object({
+  ...TreeNode.properties,
+  path: Type.Array(Type.String(), {
+    description: 'The IDs of the folders above the node, from the top-level folder down.',
+  }),
+});
+
 export const SearchResponse = Type.Object({
-  matches: Type.Array(
-    Type.Object({
-      ...TreeNode.properties,
-      path: Type.Array(Type.String(), {
-        description: 'The IDs of the folders above the node, from the top-level folder down.',
-      }),
-    }),
-    { description: 'The nodes that match, by text; at most the limit.' },
-  ),
+  matches: Type.Array(SearchNode, {
+    description:
+      'The nodes that match, at most the limit, in the order of the filtered model tree: each ' +
+      "folder's contents in Archi's order, depth first.",
+  }),
   total: Type.Integer({
     minimum: 0,
     description: 'How many nodes match in all; more than the matches when the limit cut them off.',
   }),
-  folders: Type.Array(TreeNode, {
-    description: 'Every folder on the paths of the matches answered, to show the filtered tree.',
+  folders: Type.Array(SearchNode, {
+    description:
+      'The folders of the filtered tree: those above the matches answered and those among ' +
+      'them, or every folder with allFolders; in the same order.',
   }),
 });
 export type SearchResponse = Static<typeof SearchResponse>;
+
+export const PropertyKeysResponse = Type.Object({
+  keys: Type.Array(Type.String(), {
+    description:
+      'The keys of the user properties in the model, each once, without keys of only white ' +
+      'space, sorted ignoring case, as Archi lists them for its search filter.',
+  }),
+});
+export type PropertyKeysResponse = Static<typeof PropertyKeysResponse>;

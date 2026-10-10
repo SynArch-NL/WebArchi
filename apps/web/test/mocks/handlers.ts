@@ -84,6 +84,10 @@ export const handlers = [
     }),
   ),
   http.get<ModelParams>(
+    '*/api/models/:modelId/property-keys',
+    ofModel(() => HttpResponse.json(fixtures.propertyKeys)),
+  ),
+  http.get<ModelParams>(
     '*/api/models/:modelId/search',
     ofModel((_params, url) => {
       const result = fixtures.searches[url.searchParams.toString()];

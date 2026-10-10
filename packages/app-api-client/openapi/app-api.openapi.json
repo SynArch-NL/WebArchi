@@ -1544,9 +1544,111 @@
         "tags": ["models"]
       }
     },
+    "/api/models/{modelId}/property-keys": {
+      "get": {
+        "description": "The keys of the user properties in the model, to choose the keys that the search filters on.",
+        "parameters": [
+          {
+            "description": "The ID of a stored model, as the import answered it.",
+            "in": "path",
+            "name": "modelId",
+            "required": true,
+            "schema": { "maxLength": 200, "pattern": "^[A-Za-z0-9._~-]+$", "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "keys": {
+                      "description": "The keys of the user properties in the model, each once, without keys of only white space, sorted ignoring case, as Archi lists them for its search filter.",
+                      "items": { "type": "string" },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["keys"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "The property keys of a model",
+        "tags": ["model tree"]
+      }
+    },
     "/api/models/{modelId}/search": {
       "get": {
-        "description": "The criteria of Archi's search filter, without regular expressions: text in the name, documentation, or property values (optionally for chosen property keys), concept types, specializations, views, and match case. Every match has the folders above it.",
+        "description": "The criteria of Archi's search filter: text in the name, documentation, or property values (optionally for chosen property keys), concept types, specializations, views, match case, and regular expressions (RE2 syntax). Every match has the folders above it, in the order of the filtered model tree.",
         "parameters": [
           {
             "description": "The text to find.",
@@ -1606,6 +1708,30 @@
             }
           },
           {
+            "description": "Match the text as a regular expression in RE2 syntax, anywhere in a value; an invalid expression is refused.",
+            "in": "query",
+            "name": "regex",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                { "enum": ["true"], "type": "string" },
+                { "enum": ["false"], "type": "string" }
+              ]
+            }
+          },
+          {
+            "description": "Answer every folder, also those without matches (Archi's Show All Folders).",
+            "in": "query",
+            "name": "allFolders",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                { "enum": ["true"], "type": "string" },
+                { "enum": ["false"], "type": "string" }
+              ]
+            }
+          },
+          {
             "description": "At most this many matches, the first in the order of the answer (default 1000).",
             "in": "query",
             "name": "limit",
@@ -1627,9 +1753,8 @@
                 "schema": {
                   "properties": {
                     "folders": {
-                      "description": "Every folder on the paths of the matches answered, to show the filtered tree.",
+                      "description": "The folders of the filtered tree: those above the matches answered and those among them, or every folder with allFolders; in the same order.",
                       "items": {
-                        "description": "A node of the model tree.",
                         "properties": {
                           "folderType": {
                             "description": "The folder type, such as user or business.",
@@ -1656,6 +1781,11 @@
                           "name": {
                             "description": "The stored name; empty when it has none.",
                             "type": "string"
+                          },
+                          "path": {
+                            "description": "The IDs of the folders above the node, from the top-level folder down.",
+                            "items": { "type": "string" },
+                            "type": "array"
                           },
                           "sourceType": {
                             "description": "For a relationship: the class of its source, for Archi's viewpoint filter.",
@@ -1691,13 +1821,13 @@
                             "type": "string"
                           }
                         },
-                        "required": ["id", "kind", "type", "name", "label", "text"],
+                        "required": ["id", "kind", "type", "name", "label", "text", "path"],
                         "type": "object"
                       },
                       "type": "array"
                     },
                     "matches": {
-                      "description": "The nodes that match, by text; at most the limit.",
+                      "description": "The nodes that match, at most the limit, in the order of the filtered model tree: each folder's contents in Archi's order, depth first.",
                       "items": {
                         "properties": {
                           "folderType": {

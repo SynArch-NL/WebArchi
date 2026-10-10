@@ -1,0 +1,393 @@
+// @vitest-environment happy-dom
+
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type { SearchResponse, TreeNode } from '@webarchi/app-api-client';
+import { http, HttpResponse } from 'msw';
+import { useEffect } from 'react';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+
+import { isFiltering, NO_FILTER, searchParams } from '../src/workbench/tree/filter.ts';
+import { ModelTree } from '../src/workbench/tree/ModelTree.tsx';
+import { TreePanel } from '../src/workbench/tree/TreePanel.tsx';
+import {
+  useWorkbench,
+  WorkbenchProvider,
+  type ActiveView,
+} from '../src/workbench/WorkbenchContext.tsx';
+import * as fixtures from './fixtures/archisurance.ts';
+import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+
+// happy-dom lays nothing out; the tree's virtualiser reads the height of its scroll element.
+const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
+beforeAll(() => {
+  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+    configurable: true,
+    get: () => 4000,
+  });
+});
+afterAll(() => {
+  if (offsetHeight !== undefined) {
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', offsetHeight);
+  }
+});
+useFixtureServer();
+afterEach(() => {
+  cleanup();
+});
+
+/** The search waits for Archi's delay after the last key press. */
+const SEARCH = { timeout: 3000 };
+
+function SelectionProbe() {
+  const { selected } = useWorkbench();
+  return <output aria-label="selection">{selected === undefined ? '' : selected.label}</output>;
+}
+
+function renderPanel(activeView?: ActiveView) {
+  return renderWithProviders(
+    <WorkbenchProvider
+      modelId={fixtures.MODEL_ID}
+      {...(activeView === undefined ? {} : { activeView })}
+    >
+      <TreePanel />
+      <SelectionProbe />
+    </WorkbenchProvider>,
+  );
+}
+
+const rows = () => screen.queryAllByRole('treeitem').filter((row) => !row.closest('[hidden]'));
+const outline = () =>
+  rows().map(
+    (row) =>
+      `${row.getAttribute('aria-level') ?? ''} ${row.title}${
+        row.querySelector('[class*="match"]') === null ? '' : ' *'
+      }`,
+  );
+const selection = () => screen.getByRole('status', { name: 'selection' }).textContent;
+
+/** The filtered tree that a search answer gives: folders and matches under their folders. */
+function expectedOutline(result: SearchResponse): string[] {
+  const matched = new Set(result.matches.map((match) => match.id));
+  const nodes = [...result.folders, ...result.matches.filter((match) => match.kind !== 'folder')];
+  const lines: string[] = ['1 Archisurance'];
+  const walk = (parent: string | undefined, level: number) => {
+    for (const node of nodes.filter((each) => each.path.at(-1) === parent)) {
+      lines.push(`${String(level)} ${node.text}${matched.has(node.id) ? ' *' : ''}`);
+      walk(node.id, level + 1);
+    }
+  };
+  walk(undefined, 2);
+  return lines;
+}
+
+const recorded = (query: string): SearchResponse => {
+  const result = fixtures.searches[query];
+  if (result === undefined) {
+    throw new Error(`No recorded search ${query}`);
+  }
+  return result;
+};
+
+async function openSearch() {
+  fireEvent.click(await screen.findByRole('button', { name: 'Search' }));
+  return screen.getByRole('searchbox', { name: 'Filter the model tree' });
+}
+
+function type(field: HTMLElement, text: string) {
+  fireEvent.change(field, { target: { value: text } });
+}
+
+function openOptions() {
+  fireEvent.click(screen.getByRole('button', { name: 'Filter options' }));
+  return screen.getByRole('group', { name: 'Filter options' });
+}
+
+describe('the filter of the model tree', () => {
+  it("filters as Archi's SearchFilter does, and builds the query of the search", () => {
+    expect(isFiltering(NO_FILTER)).toBe(false);
+    expect(isFiltering({ ...NO_FILTER, text: 'a' })).toBe(true);
+    // A text without a field to find it in does not filter, nor do the options alone.
+    expect(isFiltering({ ...NO_FILTER, text: 'a', name: false })).toBe(false);
+    expect(isFiltering({ ...NO_FILTER, matchCase: true, regex: true, allFolders: true })).toBe(
+      false,
+    );
+    expect(isFiltering({ ...NO_FILTER, views: true })).toBe(true);
+    expect(isFiltering({ ...NO_FILTER, propertyKeys: ['owner'] })).toBe(true);
+
+    expect(searchParams({ ...NO_FILTER, text: 'customer' })).toBe('text=customer');
+    expect(searchParams({ ...NO_FILTER, text: 'customer', allFolders: true })).toBe(
+      'text=customer&allFolders=true',
+    );
+    expect(searchParams({ ...NO_FILTER, text: '^cust.*er$', regex: true })).toBe(
+      'text=%5Ecust.*er%24&regex=true',
+    );
+    expect(searchParams({ ...NO_FILTER, text: 'premium', documentation: true })).toBe(
+      'text=premium&in=name%2Cdocumentation',
+    );
+    expect(searchParams({ ...NO_FILTER, types: ['BusinessRole', 'BusinessActor'] })).toBe(
+      'types=BusinessActor%2CBusinessRole',
+    );
+    // Match case and regular expressions need a text; without a field, the text goes.
+    expect(searchParams({ ...NO_FILTER, views: true, matchCase: true, regex: true })).toBe(
+      'views=true',
+    );
+    expect(searchParams({ ...NO_FILTER, text: 'x', name: false, views: true })).toBe('views=true');
+  });
+});
+
+describe('the search of the model tree', () => {
+  it('shows the matches in bold under their folders, all open, without changing the selection', async () => {
+    renderPanel();
+    await waitFor(() => {
+      expect(selection()).toBe('Archisurance');
+    });
+    type(await openSearch(), 'customer');
+    await waitFor(() => {
+      expect(outline()).toEqual(expectedOutline(recorded('text=customer')));
+    }, SEARCH);
+    expect(selection()).toBe('Archisurance');
+  });
+
+  it('searches at once on Enter, and shows every folder when asked', async () => {
+    renderPanel();
+    const field = await openSearch();
+    const options = openOptions();
+    fireEvent.click(within(options).getByRole('checkbox', { name: 'Show All Folders' }));
+    type(field, 'customer');
+    fireEvent.keyDown(field, { key: 'Enter' });
+    const result = recorded('text=customer&allFolders=true');
+    await waitFor(() => {
+      expect(outline()).toEqual(expectedOutline(result));
+    });
+    // A folder without matches is there, without contents.
+    const strategy = rows().find((row) => row.title === 'Strategy');
+    expect(strategy?.getAttribute('aria-expanded')).toBeNull();
+  });
+
+  it('filters on concept types from the menus of the layers', async () => {
+    renderPanel();
+    await openSearch();
+    const options = openOptions();
+    const business = within(options).getByText('Business', { selector: 'summary' });
+    fireEvent.click(business);
+    fireEvent.click(within(options).getByRole('checkbox', { name: 'Business Role' }));
+    fireEvent.click(within(options).getByRole('checkbox', { name: 'Business Actor' }));
+    await waitFor(() => {
+      expect(outline()).toEqual(expectedOutline(recorded('types=BusinessActor%2CBusinessRole')));
+    });
+    fireEvent.click(within(options).getByRole('button', { name: 'Reset Filters' }));
+    expect(within(options).getByRole('checkbox', { name: 'Business Actor' })).toHaveProperty(
+      'checked',
+      false,
+    );
+    expect(within(options).getByRole('checkbox', { name: 'Name' })).toHaveProperty('checked', true);
+  });
+
+  it('filters on the property keys of the model, read when the group opens', async () => {
+    let asked = 0;
+    let searched: string | undefined;
+    server.use(
+      http.get(`*/api/models/${fixtures.MODEL_ID}/property-keys`, () => {
+        asked++;
+        return HttpResponse.json({ keys: ['owner', 'status'] });
+      }),
+      http.get(`*/api/models/${fixtures.MODEL_ID}/search`, ({ request }) => {
+        searched = new URL(request.url).search;
+        return HttpResponse.json({ matches: [], total: 0, folders: [] });
+      }),
+    );
+    renderPanel();
+    await openSearch();
+    const options = openOptions();
+    expect(asked).toBe(0);
+    fireEvent.click(within(options).getByText('Properties', { selector: 'summary' }));
+    fireEvent.click(await within(options).findByRole('checkbox', { name: 'status' }));
+    expect(asked).toBe(1);
+    expect(await screen.findByText('Nothing matches the filter.')).toBeTruthy();
+    expect(searched).toBe('?propertyKeys=status');
+  });
+
+  it('says why a search was refused, and when the matches were cut off', async () => {
+    server.use(
+      http.get(`*/api/models/${fixtures.MODEL_ID}/search`, ({ request }) => {
+        const text = new URL(request.url).searchParams.get('text');
+        if (text === '(x') {
+          return HttpResponse.json(
+            {
+              statusCode: 400,
+              error: 'Bad Request',
+              message: 'Invalid regular expression: error parsing regexp: missing closing ): `(x`',
+              code: 'InvalidSearch',
+            },
+            { status: 400 },
+          );
+        }
+        const all = recorded('text=customer');
+        return HttpResponse.json({ ...all, matches: all.matches.slice(0, 2) });
+      }),
+    );
+    renderPanel();
+    const field = await openSearch();
+    type(field, '(x');
+    expect(
+      (await screen.findByText(/^The search failed: Invalid regular expression/, {}, SEARCH))
+        .textContent,
+    ).toBe(
+      'The search failed: Invalid regular expression: error parsing regexp: missing closing ): `(x`',
+    );
+    type(field, 'customer');
+    const total = recorded('text=customer').total;
+    expect(
+      await screen.findByText(`The first 2 of ${String(total)} matches are shown.`, {}, SEARCH),
+    ).toBeTruthy();
+  });
+
+  it('shows the item chosen while filtering in the whole tree when the search closes', async () => {
+    renderPanel();
+    type(await openSearch(), 'customer');
+    const result = recorded('text=customer');
+    const chosen = result.matches.find((match) => match.path.length >= 2);
+    if (chosen === undefined) {
+      throw new Error('No match two folders deep in the recorded search');
+    }
+    await waitFor(() => {
+      expect(rows().some((row) => row.title === chosen.text)).toBe(true);
+    }, SEARCH);
+    const row = rows().find((each) => each.title === chosen.text);
+    if (row === undefined) {
+      throw new Error(`No row ${chosen.text}`);
+    }
+    fireEvent.click(row);
+    await waitFor(() => {
+      expect(selection()).toBe(chosen.label);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    await waitFor(() => {
+      const selected = rows().filter((each) => each.getAttribute('aria-selected') === 'true');
+      expect(selected.map((each) => each.title)).toEqual([chosen.text]);
+    });
+    for (const folderId of chosen.path) {
+      const folder = fixtures.folders[folderId]?.folder;
+      const open = rows().filter(
+        (each) => each.title === folder?.text && each.getAttribute('aria-expanded') === 'true',
+      );
+      expect(open.length, folder?.text).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('the viewpoint filter of the model tree', () => {
+  /** The folders above each item of the recorded folders. */
+  const parents = new Map<string, string>();
+  for (const folder of Object.values(fixtures.folders)) {
+    for (const item of folder.items) {
+      parents.set(item.id, folder.folder.id);
+    }
+  }
+  const pathOf = (id: string) => {
+    const path: string[] = [];
+    for (let up = parents.get(id); up !== undefined; up = parents.get(up)) {
+      path.unshift(up);
+    }
+    return path;
+  };
+  const items = Object.values(fixtures.folders).flatMap((folder) => folder.items);
+  const find = (test: (item: TreeNode) => boolean, what: string) => {
+    const item = items.find(test);
+    if (item === undefined) {
+      throw new Error(`No ${what} in the recorded folders`);
+    }
+    return item;
+  };
+
+  function Reveal({ id }: { id: string }) {
+    const { reveal } = useWorkbench();
+    useEffect(() => {
+      reveal(id, pathOf(id));
+    }, [id, reveal]);
+    return null;
+  }
+
+  const textOf = (item: TreeNode) => {
+    const row = rows().find((each) => each.title === item.text);
+    return row?.querySelector('[class*="text"]');
+  };
+
+  it('greys what the viewpoint of the active view does not allow, as Archi', async () => {
+    // The Organization viewpoint allows actors and roles, not processes.
+    const process = find((item) => item.type === 'BusinessProcess', 'business process');
+    const actor = find(
+      (item) => item.type === 'BusinessActor' && item.text !== 'Archisurance',
+      'actor',
+    );
+    const allowedRelation = find(
+      (item) =>
+        item.kind === 'relationship' &&
+        item.sourceType === 'BusinessActor' &&
+        item.targetType === 'BusinessRole',
+      'relationship of an actor and a role',
+    );
+    const greyRelation = find(
+      (item) => item.kind === 'relationship' && item.targetType === 'BusinessProcess',
+      'relationship to a process',
+    );
+    renderWithProviders(
+      <WorkbenchProvider
+        modelId={fixtures.MODEL_ID}
+        activeView={{ id: 'view', viewpoint: 'organization' }}
+      >
+        <ModelTree />
+        <Reveal id={process.id} />
+      </WorkbenchProvider>,
+    );
+    await waitFor(() => {
+      expect(textOf(process)?.className).toMatch(/ghost/);
+    });
+    cleanup();
+
+    for (const [item, grey] of [
+      [actor, false],
+      [allowedRelation, false],
+      [greyRelation, true],
+    ] as const) {
+      renderWithProviders(
+        <WorkbenchProvider
+          modelId={fixtures.MODEL_ID}
+          activeView={{ id: 'view', viewpoint: 'organization' }}
+        >
+          <ModelTree />
+          <Reveal id={item.id} />
+        </WorkbenchProvider>,
+      );
+      await waitFor(() => {
+        expect(textOf(item), item.text).toBeTruthy();
+      });
+      expect(textOf(item)?.className, item.text).toSatisfy((name: string) =>
+        grey ? name.includes('ghost') : !name.includes('ghost'),
+      );
+      cleanup();
+    }
+  });
+
+  it('greys nothing without an active view, or for a view without a viewpoint', async () => {
+    const process = find((item) => item.type === 'BusinessProcess', 'business process');
+    for (const activeView of [undefined, { id: 'sketch', viewpoint: undefined }]) {
+      renderWithProviders(
+        <WorkbenchProvider
+          modelId={fixtures.MODEL_ID}
+          {...(activeView === undefined ? {} : { activeView })}
+        >
+          <ModelTree />
+          <Reveal id={process.id} />
+        </WorkbenchProvider>,
+      );
+      await waitFor(() => {
+        expect(textOf(process)).toBeTruthy();
+      });
+      expect(textOf(process)?.className).not.toMatch(/ghost/);
+      cleanup();
+    }
+  });
+});

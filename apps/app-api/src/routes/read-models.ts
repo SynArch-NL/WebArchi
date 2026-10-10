@@ -14,6 +14,7 @@ import {
   ModelDetails,
   ModelParams,
   RelationsResponse,
+  PropertyKeysResponse,
   SearchQuery,
   SearchResponse,
   TreeResponse,
@@ -74,6 +75,8 @@ export function searchCriteria(query: SearchQuery): SearchCriteria {
     specializations: listOf(query.specializations),
     views: query.views === 'true',
     matchCase: query.matchCase === 'true',
+    regex: query.regex === 'true',
+    allFolders: query.allFolders === 'true',
     ...(query.limit === undefined ? {} : { limit: query.limit }),
   };
 }
@@ -226,10 +229,10 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
       schema: {
         summary: 'Search the model tree',
         description:
-          "The criteria of Archi's search filter, without regular expressions: text in the " +
-          'name, documentation, or property values (optionally for chosen property keys), ' +
-          'concept types, specializations, views, and match case. Every match has the folders ' +
-          'above it.',
+          "The criteria of Archi's search filter: text in the name, documentation, or " +
+          'property values (optionally for chosen property keys), concept types, ' +
+          'specializations, views, match case, and regular expressions (RE2 syntax). Every ' +
+          'match has the folders above it, in the order of the filtered model tree.',
         tags: ['model tree'],
         params: ModelParams,
         querystring: SearchQuery,
@@ -240,5 +243,21 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
       answer(request, reply, () =>
         reader.search(request.params.modelId, searchCriteria(request.query)),
       ),
+  );
+
+  app.get(
+    '/api/models/:modelId/property-keys',
+    {
+      schema: {
+        summary: 'The property keys of a model',
+        description:
+          'The keys of the user properties in the model, to choose the keys that the search ' +
+          'filters on.',
+        tags: ['model tree'],
+        params: ModelParams,
+        response: { 200: PropertyKeysResponse, ...ERRORS },
+      },
+    },
+    (request, reply) => answer(request, reply, () => reader.propertyKeys(request.params.modelId)),
   );
 }

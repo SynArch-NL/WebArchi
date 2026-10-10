@@ -17,6 +17,8 @@ export const queryKeys = {
   model: (modelId: string) => ['models', modelId] as const,
   tree: (modelId: string) => ['models', modelId, 'tree'] as const,
   folder: (modelId: string, folderId: string) => ['models', modelId, 'tree', folderId] as const,
+  search: (modelId: string, query: string) => ['models', modelId, 'search', query] as const,
+  propertyKeys: (modelId: string) => ['models', modelId, 'property-keys'] as const,
 };
 
 export const modelQuery = (modelId: string) =>
@@ -44,6 +46,33 @@ export const folderQuery = (modelId: string, folderId: string) =>
           params: { path: { modelId, folderId } },
           signal,
         }),
+      ),
+  });
+
+/**
+ * A search of the model tree, by the query that `searchParams` of the tree filter builds. The
+ * query passes as it is, so that it reaches the app-api exactly as the filter chose it.
+ */
+export const searchQuery = (modelId: string, query: string) =>
+  queryOptions({
+    queryKey: queryKeys.search(modelId, query),
+    queryFn: ({ signal }) =>
+      expectData(
+        api.GET('/api/models/{modelId}/search', {
+          params: { path: { modelId } },
+          querySerializer: () => query,
+          signal,
+        }),
+      ),
+  });
+
+/** The keys of the user properties in a model, to filter the search on. */
+export const propertyKeysQuery = (modelId: string) =>
+  queryOptions({
+    queryKey: queryKeys.propertyKeys(modelId),
+    queryFn: ({ signal }) =>
+      expectData(
+        api.GET('/api/models/{modelId}/property-keys', { params: { path: { modelId } }, signal }),
       ),
   });
 

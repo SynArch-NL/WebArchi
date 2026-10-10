@@ -52,6 +52,12 @@ const search = async (query) => {
 };
 await search('text=customer');
 await search('types=BusinessActor');
+// The filters of the tree (workset 6), with the query strings that the web app builds.
+await search('text=customer&allFolders=true');
+await search('text=%5Ecust.*er%24&regex=true');
+await search('text=premium&in=name%2Cdocumentation');
+await search('types=BusinessActor%2CBusinessRole');
+await search('views=true');
 const picks = [
   ['text=Client&types=BusinessActor', 'Client'],
   ['text=Customer&types=BusinessRole', 'Customer'],
@@ -80,6 +86,7 @@ for (const id of conceptIds) {
   conceptViews[id] = await get(`${model}/concepts/${id}/views`);
 }
 const views = { 4056: await get(`${model}/views/4056`) };
+const propertyKeys = await get(`${model}/property-keys`);
 
 const demoOnly = { items: models.items.filter((item) => item.id === MODEL_ID) };
 const constant = (name, type, value) =>
@@ -91,6 +98,7 @@ const source = [
   'import type {',
   '  ConceptDetails,',
   '  ConceptViewsResponse,',
+  '  PropertyKeysResponse,',
   '  FolderResponse,',
   '  ModelDetails,',
   '  ModelList,',
@@ -111,6 +119,7 @@ const source = [
   constant('views', 'Readonly<Record<string, ViewContent>>', views),
   '/** Searches by their query string. */',
   constant('searches', 'Readonly<Record<string, SearchResponse>>', searches),
+  constant('propertyKeys', 'PropertyKeysResponse', propertyKeys),
 ].join('\n');
 
 const file = join(REPO_ROOT, TARGET);

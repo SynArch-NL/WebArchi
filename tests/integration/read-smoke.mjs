@@ -443,7 +443,70 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
         }
         assert(same(match.path, path), `the path of ${match.id} differs`);
       }
-      return `${actual.length} matches in ${calls} calls`;
+
+      // The order of the filtered tree: the order of the whole tree of the file, depth first.
+      const treeOrder = [];
+      const walk = (nodes) => {
+        for (const node of nodes) {
+          treeOrder.push(node);
+          if (node.kind === 'folder') {
+            walk(expectedContents(index.byId.get(node.id), index));
+          }
+        }
+      };
+      walk(model.folders.map((folder) => expectedNode(folder, index)));
+      const ids = (nodes) => nodes.map((node) => node.id);
+      const matched = new Set(ids(json.matches));
+      assert(
+        same(ids(json.matches), ids(treeOrder.filter((node) => matched.has(node.id)))),
+        'the matches are not in the order of the model tree',
+      );
+      const shown = new Set([...matched, ...json.matches.flatMap((match) => match.path)]);
+      const folderOrder = treeOrder.filter((node) => node.kind === 'folder');
+      assert(
+        same(ids(json.folders), ids(folderOrder.filter((node) => shown.has(node.id)))),
+        'the folders of the filtered tree differ',
+      );
+
+      // A regular expression, and every folder.
+      const regex = await read(
+        `/api/models/${id}/search?text=%5E%5Ba-c%5D&regex=true&allFolders=true`,
+      );
+      assert(
+        same(
+          ids(regex.json.matches).sort(),
+          [...index.byId.values()]
+            .filter((object) => /^[a-c]/i.test(str(object, 'name')))
+            .map((object) => object.id)
+            .sort(),
+        ),
+        'the regular expression found other nodes',
+      );
+      assert(same(ids(regex.json.folders), ids(folderOrder)), 'not every folder was answered');
+      return `${actual.length} matches in ${calls} calls, ${regex.json.matches.length} by regular expression`;
+    });
+
+    await step(`the property keys of ${label} are those of its file`, async () => {
+      // Every user property in the model, wherever it is: Archi lists the keys of all of them.
+      const keys = new Set();
+      const collect = (value) => {
+        if (Array.isArray(value)) {
+          value.forEach(collect);
+        } else if (value !== null && typeof value === 'object') {
+          if (value.eClass === 'Property' && str(value, 'key').trim() !== '') {
+            keys.add(str(value, 'key'));
+          }
+          Object.values(value).forEach(collect);
+        }
+      };
+      collect(model);
+      const { json, calls } = await read(`/api/models/${id}/property-keys`);
+      assert(
+        same([...json.keys].sort(), [...keys].sort()),
+        `the property keys differ: ${JSON.stringify(json.keys)}`,
+      );
+      assert(calls <= 2, `the property keys took ${calls} calls`);
+      return `${json.keys.length} keys in ${calls} calls`;
     });
   }
 

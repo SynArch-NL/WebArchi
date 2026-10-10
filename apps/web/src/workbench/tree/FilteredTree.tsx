@@ -1,0 +1,141 @@
+// The model tree while the search filters it, as Archi's SearchWidget shows it: only the matches
+// and the folders above them (or every folder, "Show All Folders"), all open, the matches in bold
+// (`getFont` of TreeModelViewer while searching). The app-api applies the filter and answers the
+// nodes in the order of the tree; this places them under their folders.
+
+import { hotkeysCoreFeature, syncDataLoaderFeature } from '@headless-tree/core';
+import { useTree } from '@headless-tree/react';
+import { useQuery } from '@tanstack/react-query';
+import type { SearchNode, SearchResponse } from '@webarchi/app-api-client';
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { searchQuery, useModel } from '../../api/queries.ts';
+import { useWorkbench } from '../WorkbenchContext.tsx';
+import {
+  LOADING_ITEM,
+  MODEL_ITEM,
+  modelItem,
+  ROOT_ITEM,
+  type ModelItem,
+  type TreeItem,
+} from './items.ts';
+import styles from './ModelTree.module.css';
+import { archiKeys, archiPointer, TreeRows, useScrollToItem, useSelection } from './TreeRows.tsx';
+
+/** The nodes of the filtered tree, each under the last folder of its path. */
+function filteredTree(model: ModelItem, result: SearchResponse) {
+  const data = new Map<string, TreeItem>([[MODEL_ITEM, model]]);
+  const children = new Map<string, string[]>([[ROOT_ITEM, [MODEL_ITEM]]]);
+  const place = (node: SearchNode) => {
+    data.set(node.id, node);
+    const parent = node.path.at(-1) ?? MODEL_ITEM;
+    const list = children.get(parent);
+    if (list === undefined) {
+      children.set(parent, [node.id]);
+    } else {
+      list.push(node.id);
+    }
+  };
+  // In each folder, its folders come before its other contents, as in the model tree; both lists
+  // are in the order of the tree, and the folders hold the folders that match.
+  result.folders.forEach(place);
+  result.matches.filter((match) => match.kind !== 'folder').forEach(place);
+  return { data, children, matched: new Set(result.matches.map((match) => match.id)) };
+}
+
+export function FilteredTree({
+  query,
+  onSelect,
+}: {
+  /** The query of the search, from `searchParams`. */
+  query: string;
+  /** Called with a node that the user selects, with the folders above it. */
+  onSelect?: (node: SearchNode) => void;
+}) {
+  const { t } = useTranslation();
+  const { modelId } = useWorkbench();
+  const model = useModel(modelId);
+  const search = useQuery(searchQuery(modelId, query));
+
+  if (search.isError) {
+    return (
+      <p role="alert" className={styles.message}>
+        {t('workbench.search.failed', { message: search.error.message })}
+      </p>
+    );
+  }
+  if (!search.isSuccess || !model.isSuccess) {
+    return (
+      <p role="status" className={styles.message}>
+        {t('workbench.search.searching')}
+      </p>
+    );
+  }
+  if (search.data.total === 0) {
+    return (
+      <p role="status" className={styles.message}>
+        {t('workbench.search.none')}
+      </p>
+    );
+  }
+  return (
+    <>
+      {search.data.total > search.data.matches.length ? (
+        <p role="status" className={styles.message}>
+          {t('workbench.search.limited', {
+            shown: search.data.matches.length.toLocaleString('en'),
+            total: search.data.total.toLocaleString('en'),
+          })}
+        </p>
+      ) : null}
+      <FilteredRows
+        key={query}
+        nodes={filteredTree(modelItem(model.data), search.data)}
+        {...(onSelect === undefined ? {} : { onSelect })}
+      />
+    </>
+  );
+}
+
+function FilteredRows({
+  nodes,
+  onSelect,
+}: {
+  nodes: ReturnType<typeof filteredTree>;
+  onSelect?: (node: SearchNode) => void;
+}) {
+  const { selected } = useWorkbench();
+  const { data, children, matched } = nodes;
+  // Every folder open, as Archi's tree expands all while it filters.
+  const [expandedItems, setExpandedItems] = useState<string[]>(() => [...children.keys()]);
+  // The selection stays when it is in the filtered tree.
+  const [focusedItem, setFocusedItem] = useState<string | null>(() =>
+    selected !== undefined && data.has(selected.id) ? selected.id : MODEL_ITEM,
+  );
+  const { virtualizer, scrollToItem } = useScrollToItem();
+  const tree = useTree<TreeItem>({
+    rootItemId: ROOT_ITEM,
+    state: { expandedItems, focusedItem },
+    setExpandedItems,
+    setFocusedItem,
+    getItemName: (item) => item.getItemData().text,
+    isItemFolder: (item) => (children.get(item.getId())?.length ?? 0) > 0,
+    dataLoader: {
+      getItem: (itemId) => data.get(itemId) ?? LOADING_ITEM,
+      getChildren: (itemId) => children.get(itemId) ?? [],
+    },
+    scrollToItem,
+    hotkeys: archiKeys,
+    features: [syncDataLoaderFeature, hotkeysCoreFeature, archiPointer],
+  });
+  useSelection(tree, focusedItem, {
+    selectFirst: false,
+    onSelect: (item) => {
+      if (item.kind !== 'model' && item.kind !== 'loading' && 'path' in item) {
+        onSelect?.(item as SearchNode);
+      }
+    },
+  });
+  return <TreeRows tree={tree} virtualizer={virtualizer} matched={matched} />;
+}

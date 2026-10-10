@@ -40,6 +40,7 @@ Every read route of a model's content is under `/api/models/:modelId`. The IDs o
 | `GET /api/models/:modelId/concepts/:conceptId/views` | "Used in Views": the views with a component that references the concept | 3, plus one per nesting level of those components |
 | `GET /api/models/:modelId/views/:viewId` | the whole content of a view in one response, ready to render, with the concepts it references | 4, plus one per further level of contained resources |
 | `GET /api/models/:modelId/search` | the search of the model tree | one per class group, plus pages, plus the profiles, the properties (with property criteria), the ends of relationships outside the result, and the use of the matches in views, in chunks |
+| `GET /api/models/:modelId/property-keys` | the keys of the user properties, for the search filter (added in iteration 7) | 1, plus pages |
 
 "Plus pages" counts the extra pages of a result above 100 subjects. "Plus chunks" counts the extra searches of a large set of objects: a set is searched in chunks of 200, in parallel, because HealthyData pages one search one page at a time (measured in iteration 5, [measurements/iteration05-reads.md](../measurements/iteration05-reads.md)). At most 12 HealthyData calls of one read run at the same time: every read has its own permits, which all its calls share. A route needs one more call when a lookup finds nothing, to tell a missing model from a missing concept, folder, or view.
 
