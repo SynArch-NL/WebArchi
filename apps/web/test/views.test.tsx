@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { imageFileName } from '../src/workbench/views/exportView.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import { renderWithProviders, useFixtureServer } from './render.tsx';
@@ -253,6 +254,50 @@ describe('views in the editor area', () => {
     fireEvent.mouseDown(welcome);
     fireEvent.click(welcome);
     expect(await screen.findByText('The outline shows the view in the editor area.')).toBeTruthy();
+  });
+
+  it('exports the view as an SVG image named after it', async () => {
+    const blobs: Blob[] = [];
+    const created = vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      blobs.push(blob as Blob);
+      return 'blob:view';
+    });
+    const saved: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      saved.push(this.download);
+    });
+    try {
+      await openLayeredView();
+      fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+      const menu = screen.getByRole('group', { name: 'Export View As Image' });
+      expect(
+        within(menu)
+          .getAllByRole('button')
+          .map((button) => button.textContent),
+      ).toEqual(['SVG image', 'PNG image (100%)', 'PNG image (200%)']);
+      fireEvent.click(within(menu).getByRole('button', { name: 'SVG image' }));
+      expect(saved).toEqual(['Layered View.svg']);
+      expect(screen.queryByRole('group', { name: 'Export View As Image' })).toBeNull();
+      const text = (await blobs[0]?.text()) ?? '';
+      expect(
+        text.startsWith(
+          '<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg"',
+        ),
+      ).toBe(true);
+      expect(text).toContain('>Client<');
+      expect(blobs[0]?.type).toBe('image/svg+xml');
+    } finally {
+      created.mockRestore();
+      click.mockRestore();
+    }
+  });
+
+  it('names an image after the view, without what file systems refuse', () => {
+    expect(imageFileName('Layered View', 'png')).toBe('Layered View.png');
+    expect(imageFileName('a/b\\c:d*e?f"g<h>i|j', 'svg')).toBe('a_b_c_d_e_f_g_h_i_j.svg');
+    expect(imageFileName('  ', 'svg')).toBe('view.svg');
   });
 
   it('reopens the views of this model with the layout, not those of another model', async () => {

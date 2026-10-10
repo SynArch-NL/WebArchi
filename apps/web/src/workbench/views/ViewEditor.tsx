@@ -10,7 +10,8 @@
 // - the active view is the workbench's, for the viewpoint filter of the tree and the outline,
 //   until another view becomes active or this one is out of sight;
 // - opened from "Used in Views", also when it is open already, it selects the concept
-//   (EditorManager.openDiagramEditor and `selectObjects` of UsedInViewsSection).
+//   (EditorManager.openDiagramEditor and `selectObjects` of UsedInViewsSection);
+// - the toolbar exports the view as an image (`ExportMenu`).
 
 import { useQuery } from '@tanstack/react-query';
 import type { ViewContent } from '@webarchi/app-api-client';
@@ -32,6 +33,7 @@ import { viewQuery } from '../../api/queries.ts';
 import { useRevealInTree } from '../properties/sections.tsx';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import type { ActiveDiagram } from '../diagrams.ts';
+import { ExportMenu } from './ExportMenu.tsx';
 import styles from './ViewEditor.module.css';
 
 /** The zoom levels of the editor's steps. */
@@ -98,6 +100,7 @@ function ViewEditor({
   /** The concept selected in this view, so that its own selection does not come back to it. */
   const selectedHere = useRef<string | undefined>(undefined);
   const [scale, setScale] = useState(1);
+  const [exportFailure, setExportFailure] = useState<string | undefined>(undefined);
   // The callbacks of the engine see the latest workbench through this.
   const latest = useRef({ workbench, revealInTree });
   latest.current = { workbench, revealInTree };
@@ -348,7 +351,17 @@ function ViewEditor({
         >
           {t('views.fit')}
         </button>
+        <ExportMenu
+          scene={() => diagram.current?.scene()}
+          viewName={viewSelection?.label ?? viewId}
+          onFailure={setExportFailure}
+        />
       </div>
+      {exportFailure === undefined ? null : (
+        <p role="alert" className={styles.message}>
+          {t('views.exportFailed', { message: exportFailure })}
+        </p>
+      )}
       {content.isError ? (
         <p role="alert" className={styles.message}>
           {t('views.failed', { message: content.error.message })}

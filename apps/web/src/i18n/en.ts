@@ -96,6 +96,11 @@ export const en = {
     loading: 'Reading the view…',
     failed: 'The view could not be read: {{message}}',
     outline: 'Outline of the active view',
+    export: 'Export',
+    exportTitle: 'Export View As Image',
+    exportSvg: 'SVG image',
+    exportPng: 'PNG image ({{scale}}%)',
+    exportFailed: 'The image could not be made: {{message}}',
   },
   properties: {
     tabs: { main: 'Main', properties: 'Properties', analysis: 'Analysis' },

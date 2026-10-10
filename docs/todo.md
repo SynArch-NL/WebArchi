@@ -20,7 +20,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The figures,
 | # | Workset | Status | Commit summary |
 | --- | --- | --- | --- |
 | 1 | Refine iteration 8 into worksets: the Archi sources, what iterations 6 and 7 left, the reference images, and the place of the label expressions | done | `commit-summary-iteration08-refinement.md` |
-| 2 | Export of a view as SVG and PNG from its toolbar, as Archi's image export makes them (margin, scale), drawn from the scene | open | |
+| 2 | Export of a view as SVG and PNG from its toolbar, as Archi's image export makes them (margin, scale), drawn from the scene | done | `commit-summary-iteration08-export.md` |
 | 3 | Archi's reference images: every view of Archisurance and the kitchen sink as PNG from Archi 5.5's command line (`--html.createReport`), a frozen fixture; the pixel comparison with the export, its report, and a proposed tolerance | open | |
 | 4 | Figure type 0 of every element type: the icons of all 52 element figures and the box of each type | open | |
 | 5 | Figure type 1, part 1: the own shapes of the business, application, technology, and physical elements | open | |
@@ -44,7 +44,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The figures,
 
 ## Next step
 
-Workset 2: the export of a view as SVG and PNG. Read Archi's image export (`DiagramUtils.createImage`, `ImageExportProvider`, and `export.svg`) and the scene of `packages/notation`.
+Workset 3: Archi's reference images. Make the HTML reports of Archisurance and the kitchen sink with Archi 5.5's command line, keep their view images as a frozen fixture, and compare them with the PNG export of the same views (`HTMLReportExporter`, `DiagramUtils.createModelReferencedImage`).
 
 ## Decisions taken
 

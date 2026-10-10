@@ -1,7 +1,9 @@
-// Views in the editor area: opening, selecting, linking with the tree, the outline, and the
-// viewpoint filter of the tree.
+// Views in the editor area: opening, selecting, linking with the tree, the outline, the
+// viewpoint filter of the tree, and the export as an image.
 
-import { expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+import { expect, test, type Page } from '@playwright/test';
 
 import {
   figure,
@@ -71,6 +73,45 @@ test('keeps the selection while the background pans, and a click there selects t
   await expect(
     page.getByRole('heading', { level: 2, name: 'Layered View', exact: true }),
   ).toBeVisible();
+});
+
+/** Exports the open view with an item of its export menu, and reads the file. */
+async function exportView(page: Page, item: string) {
+  await page.getByRole('button', { name: 'Export', exact: true }).click();
+  const downloading = page.waitForEvent('download');
+  await page
+    .getByRole('group', { name: 'Export View As Image' })
+    .getByRole('button', { name: item })
+    .click();
+  const download = await downloading;
+  return { name: download.suggestedFilename(), bytes: readFileSync(await download.path()) };
+}
+
+test('exports the view as an SVG image and as PNG images at 100% and 200%', async ({ page }) => {
+  await treeRow(page, 'Layered View', 3).dblclick();
+  await expect(figure(page, LAYERED, 'Client')).toBeVisible();
+
+  const svg = await exportView(page, 'SVG image');
+  expect(svg.name).toBe('Layered View.svg');
+  const text = svg.bytes.toString('utf8');
+  expect(text).toContain('>Client<');
+  const size = /<svg [^>]*width="([0-9]+)" height="([0-9]+)"/.exec(text);
+  const width = Number(size?.[1]);
+  const height = Number(size?.[2]);
+  expect(width).toBeGreaterThan(100);
+
+  for (const scale of [1, 2]) {
+    const png = await exportView(page, `PNG image (${String(scale * 100)}%)`);
+    expect(png.name).toBe('Layered View.png');
+    expect(png.bytes.subarray(1, 4).toString('latin1')).toBe('PNG');
+    // The size in the header of the image, after the signature and the length and type of IHDR.
+    expect([png.bytes.readUInt32BE(16), png.bytes.readUInt32BE(20)]).toEqual([
+      width * scale,
+      height * scale,
+    ]);
+    // A drawn view does not compress like an empty white image.
+    expect(png.bytes.length).toBeGreaterThan(20_000 * scale);
+  }
 });
 
 test('links the view and the tree with "Link to Editor"', async ({ page }) => {
