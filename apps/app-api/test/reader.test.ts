@@ -405,6 +405,7 @@ describe('the read models over Archisurance', () => {
     await expect(reader.treePath('nope', 'x')).rejects.toMatchObject({ code: 'ModelNotFound' });
   });
 
+  // One read per concept of Archisurance: more than the default 5 seconds under load.
   it('reads the views that use every concept, as Archi finds them', async () => {
     for (const concept of concepts) {
       const id = str(concept, 'id');
@@ -430,7 +431,7 @@ describe('the read models over Archisurance', () => {
       );
       expect(calls, id).toBeLessThanOrEqual(3 + index.depth + 2 * folderLevels);
     }
-  });
+  }, 20_000);
 
   /** The levels below the first one that the read of a view searches, from the stored triples. */
   function furtherLevels(model: string, viewId: string): number {

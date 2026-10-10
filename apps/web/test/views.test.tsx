@@ -54,6 +54,18 @@ const heading = () =>
   [...document.querySelectorAll('h2')].find((each) => each.closest('article') === null)
     ?.textContent;
 
+/** The tabs of the properties panel. */
+const propertyTabs = () =>
+  [...document.querySelectorAll('[id^="properties-tab-"]')].map((tab) => tab.textContent);
+
+function openPropertyTab(tab: string) {
+  const button = document.getElementById(`properties-tab-${tab}`);
+  if (button === null) {
+    throw new Error(`No properties tab ${tab}`);
+  }
+  fireEvent.click(button);
+}
+
 async function openLayeredView() {
   renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />);
   await waitFor(() => {
@@ -121,6 +133,50 @@ describe('views in the editor area', () => {
       expect(heading()).toBe('Layered View');
     });
     expect(layer(3)).toHaveLength(0);
+  });
+
+  it("shows a figure's own appearance, label, figure, and image beside its concept", async () => {
+    await openLayeredView();
+    pressOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    expect(propertyTabs()).toEqual([
+      'Main',
+      'Properties',
+      'Analysis',
+      'Appearance',
+      'Label',
+      'Figure',
+      'Image',
+    ]);
+    openPropertyTab('appearance');
+    const value = (label: string) => screen.getByLabelText<HTMLInputElement>(label).value;
+    expect(value('Line Width:')).toBe('Normal');
+    expect(value('Line Colour:')).toBe('Derived from fill colour');
+    expect(value('Text Position:')).toBe('Top');
+    openPropertyTab('figure');
+    expect(value('Figure Type:')).toBe('The box with an icon');
+    openPropertyTab('image');
+    expect(value('Image:')).toBe('(none)');
+    expect(value('Show Icon:')).toBe('If no image defined');
+  });
+
+  it('shows a group with its own name, properties, appearance, and label', async () => {
+    await openLayeredView();
+    pressOn('External Business Services');
+    await waitFor(() => {
+      expect(heading()).toBe('External Business Services');
+    });
+    expect(propertyTabs()).toEqual(['Main', 'Properties', 'Appearance', 'Label', 'Image']);
+    const value = (label: string) => screen.getByLabelText<HTMLInputElement>(label).value;
+    openPropertyTab('main');
+    expect(value('Name:')).toBe('External Business Services');
+    openPropertyTab('appearance');
+    expect(value('Border:')).toBe('Tabbed');
+    expect(value('Text Alignment:')).toBe('Left');
+    // The tree has no row for a group: it keeps its selection.
+    expect(row('Layered View').getAttribute('aria-selected')).toBe('true');
   });
 
   it('links the tree and the view with "Link to Editor"', async () => {

@@ -150,23 +150,51 @@ const PLAIN_LINE: Decoration = {
   fill: 'line',
 };
 
+/** The arrow at an end of a plain connection. */
+export type PlainArrow = 'fill' | 'line' | 'hollow' | 'none';
+
+/** What the bits of a plain connection's type say: its line style and the arrow at each end. */
+export interface LineConnectionType {
+  readonly lineStyle: 'solid' | 'dashed' | 'dotted';
+  readonly source: PlainArrow;
+  readonly target: PlainArrow;
+}
+
 /**
- * The figure of a plain connection, from the bits of its type (`LineConnectionFigure`): dashed or
- * dotted, and at each end a filled, open, or hollow arrow, in that order of precedence.
+ * The bits of a plain connection's type (`LineConnectionFigure`): dashed or dotted, and at each
+ * end a filled, open, or hollow arrow, in that order of precedence.
  */
-export function lineConnectionStyle(type: number): ConnectionStyle {
-  const end = (filled: number, line: number, hollow: number) =>
+export function lineConnectionType(type: number): LineConnectionType {
+  const end = (filled: number, line: number, hollow: number): PlainArrow =>
     (type & filled) !== 0
-      ? PLAIN_FILLED
+      ? 'fill'
       : (type & line) !== 0
-        ? PLAIN_LINE
+        ? 'line'
         : (type & hollow) !== 0
-          ? PLAIN_HOLLOW
-          : undefined;
+          ? 'hollow'
+          : 'none';
   return {
-    dash: (type & LINE_DASHED) !== 0 ? '4' : (type & LINE_DOTTED) !== 0 ? '1 4' : undefined,
+    lineStyle:
+      (type & LINE_DASHED) !== 0 ? 'dashed' : (type & LINE_DOTTED) !== 0 ? 'dotted' : 'solid',
     source: end(ARROW_FILL_SOURCE, ARROW_LINE_SOURCE, ARROW_HOLLOW_SOURCE),
     target: end(ARROW_FILL_TARGET, ARROW_LINE_TARGET, ARROW_HOLLOW_TARGET),
+  };
+}
+
+const PLAIN_ARROWS: Readonly<Record<PlainArrow, Decoration | undefined>> = {
+  fill: PLAIN_FILLED,
+  line: PLAIN_LINE,
+  hollow: PLAIN_HOLLOW,
+  none: undefined,
+};
+
+/** The figure of a plain connection, from the bits of its type (`lineConnectionType`). */
+export function lineConnectionStyle(type: number): ConnectionStyle {
+  const { lineStyle, source, target } = lineConnectionType(type);
+  return {
+    dash: lineStyle === 'dashed' ? '4' : lineStyle === 'dotted' ? '1 4' : undefined,
+    source: PLAIN_ARROWS[source],
+    target: PLAIN_ARROWS[target],
   };
 }
 

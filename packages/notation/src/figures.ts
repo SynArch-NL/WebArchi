@@ -103,6 +103,11 @@ function integerFeature(object: StyledObject, name: string, defaultValue: number
 const isSet = (value: string | undefined): value is string =>
   value !== undefined && value.trim() !== '';
 
+/** Whether an object's line colour derives from its fill colour (`deriveElementLineColor`). */
+export function derivesLineColour(object: StyledObject): boolean {
+  return feature(object, 'deriveElementLineColor') !== 'false';
+}
+
 /**
  * The style of a diagram object, with Archi's defaults: the fill colour of its element class
  * (`elementClass`) or of its own class, and a line colour derived from the fill colour unless the
@@ -116,7 +121,7 @@ export function resolveStyle(
 ): FigureStyle {
   const colourClass = elementClass ?? object.eClass;
   const fillColour = isSet(object.fillColor) ? object.fillColor : defaultFillColour(colourClass);
-  const deriveLineColour = feature(object, 'deriveElementLineColor') !== 'false';
+  const deriveLineColour = derivesLineColour(object);
   const lineColour = deriveLineColour
     ? derivedLineColour(fillColour)
     : isSet(object.lineColor)

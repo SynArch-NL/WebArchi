@@ -8,6 +8,7 @@ import {
   drawSceneConnection,
   layoutConnectionLabel,
   lineConnectionStyle,
+  lineConnectionType,
   placeConnectionLabel,
   svgMarkup,
   type Point,
@@ -102,6 +103,21 @@ describe('plain connections', () => {
     // An open arrow at the source; a filled one wins over the other kinds.
     expect(lineConnectionStyle(128).source).toMatchObject({ closed: false, scaleX: 8 });
     expect(lineConnectionStyle(8 | 32 | 128).source).toMatchObject({ closed: true, fill: 'line' });
+  });
+
+  it('name their line style and arrows, as the properties show them', () => {
+    expect(lineConnectionType(0)).toEqual({ lineStyle: 'solid', source: 'none', target: 'none' });
+    expect(lineConnectionType(52)).toEqual({
+      lineStyle: 'dotted',
+      source: 'hollow',
+      target: 'hollow',
+    });
+    // A filled arrow before an open one, and an open one before a hollow one.
+    expect(lineConnectionType(2 | 1 | 16 | 64 | 32 | 128)).toEqual({
+      lineStyle: 'dashed',
+      source: 'line',
+      target: 'fill',
+    });
   });
 });
 

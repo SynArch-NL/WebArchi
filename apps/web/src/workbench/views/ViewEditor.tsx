@@ -2,8 +2,9 @@
 // (`@webarchi/diagram` on the scene of `@webarchi/notation`). Rebuilt after Archi's diagram editor
 // (archi-master/com.archimatetool.editor/src/com/archimatetool/editor/diagram/):
 // - it opens at 100%, and zooms in steps, to 100%, or to fit;
-// - a press selects an object or connection; the properties show its concept, or the view for
-//   the background and for what has no concept (the properties of diagram components follow);
+// - a press selects an object or connection; the properties show its concept with the figure's
+//   own appearance, label, figure, and image, the component itself when it has no concept, or the
+//   view for the background;
 // - with "Link to Editor" on (TreeSelectionSynchroniser, off by default as `LINK_VIEW`), the
 //   selection shows in the model tree, a selection in the tree selects the concept's figures here,
 //   and activating the view selects it in the tree;
@@ -17,6 +18,7 @@
 // - a component with a label expression shows the text that the app-api rendered for it.
 
 import { useQuery } from '@tanstack/react-query';
+import { defaultName } from '@webarchi/core';
 import type { ViewContent } from '@webarchi/app-api-client';
 import { mountDiagram, type Diagram, type DiagramTarget } from '@webarchi/diagram';
 import {
@@ -188,24 +190,43 @@ function ViewEditor({
       }
       const { workbench: now, revealInTree: showInTree } = latest.current;
       const figure = current.scene();
-      const conceptId =
+      const object =
         target?.kind === 'object'
-          ? figure.objects.find((object) => object.id === target.id)?.elementId
-          : target?.kind === 'connection'
-            ? figure.connections.find((connection) => connection.id === target.id)?.relationshipId
-            : undefined;
+          ? figure.objects.find((each) => each.id === target.id)
+          : undefined;
+      const connection =
+        target?.kind === 'connection'
+          ? figure.connections.find((each) => each.id === target.id)
+          : undefined;
+      const pressed = object ?? connection;
+      const conceptId = object?.elementId ?? connection?.relationshipId;
       const concept = conceptId === undefined ? undefined : concepts.get(conceptId);
       current.select(target === undefined ? [] : [target.id]);
+      const component = pressed === undefined ? undefined : { viewId, id: pressed.id };
       const chosen: Selected | undefined =
-        concept === undefined
-          ? viewSelection
-          : { id: concept.id, kind: concept.kind, type: concept.type, label: concept.label };
+        concept !== undefined
+          ? {
+              id: concept.id,
+              kind: concept.kind,
+              type: concept.type,
+              label: concept.label,
+              ...(component === undefined ? {} : { component }),
+            }
+          : pressed !== undefined && component !== undefined
+            ? {
+                id: pressed.id,
+                kind: 'component',
+                type: pressed.eClass,
+                label: pressed.text.trim() === '' ? defaultName(pressed.eClass) : pressed.text,
+                component,
+              }
+            : viewSelection;
       if (chosen === undefined) {
         return;
       }
       selectedHere.current = chosen.id;
       now.select(chosen);
-      if (now.linked) {
+      if (now.linked && chosen.kind !== 'component') {
         void showInTree(chosen.id).catch(() => undefined);
       }
     };

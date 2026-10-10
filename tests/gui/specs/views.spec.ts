@@ -39,6 +39,29 @@ test('opens a view from the tree in a tab, and shows what a press selects', asyn
   await expect(treeRow(page, 'Layered View', 3)).toHaveAttribute('aria-selected', 'true');
 });
 
+test('shows the properties of a group pressed in a view, and the figure of a concept', async ({
+  page,
+}) => {
+  await treeRow(page, 'Layered View', 3).dblclick();
+  const group = figure(page, LAYERED, 'External Business Services');
+  await expect(group).toBeVisible();
+  await group.click({ position: { x: 8, y: 8 } });
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'External Business Services' }),
+  ).toBeVisible();
+  await propertiesTab(page, 'Appearance').click();
+  await expect(page.getByLabel('Border:')).toHaveValue('Tabbed');
+  await propertiesTab(page, 'Main').click();
+  await expect(page.getByLabel('Name:')).toHaveValue('External Business Services');
+  // A concept's figure adds its own tabs to the concept's.
+  await figure(page, LAYERED, 'Client').click({ position: { x: 8, y: 30 } });
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Client (Business Actor)' }),
+  ).toBeVisible();
+  await propertiesTab(page, 'Figure').click();
+  await expect(page.getByLabel('Figure Type:')).toHaveValue('The box with an icon');
+});
+
 test('keeps the selection while the background pans, and a click there selects the view', async ({
   page,
 }) => {

@@ -30,7 +30,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The figures,
 | 9 | Manhattan routing, rebuilt from draw2d's behaviour, for views with `connectionRouterType` Manhattan | done | `commit-summary-iteration08-manhattan.md` |
 | 10 | Images, view references, and legends: an app-api route for the images of a model, image objects, images in elements and from specializations, the figure of a view reference, and Archi's legend (deferred, see "Waiting for the user") | done | `commit-summary-iteration08-images.md` |
 | 11 | Label expressions: Archi's text renderers ported to `core` with their tests; the app-api renders them in the view read model and in the model tree (the expressions of folders) | done | `commit-summary-iteration08-label-expressions.md`, `commit-summary-iteration08-folder-labels.md` |
-| 12 | The properties of diagram components selected in a view: groups, notes, view references, and images, read-only | open | |
+| 12 | The properties of diagram components selected in a view: groups, notes, view references, and images, read-only | done | `commit-summary-iteration08-component-properties.md` |
 | 13 | A view with 500 objects opens within its budget: the measurement in the workbench, and the budget in the development agreements | open | |
 | 14 | Iteration close: GUI tests, plan update, acceptance, full smoke suite, pull request with GitHub review | open | |
 
@@ -45,7 +45,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The figures,
 
 ## Next step
 
-Workset 12: the properties of diagram components selected in a view, read-only, as Archi's property sections show them for groups, notes, view references, images, and the objects and connections of concepts (their appearance: fill, line, font, alignment, figure type, image, label expression). The view read model already holds every attribute; the web shows them in the properties panel, from the selection in the view.
+Workset 13: a view with 500 objects opens within its budget. Measure in the workbench (the reading of the view and its images, the scene, and the drawing) with a generated model of 500 objects and their connections on the smoke stack, record the measurement, and set the budget in the development agreements.
 
 ## Decisions taken
 
@@ -72,4 +72,5 @@ Known follow-up work from earlier commit summaries, not yet scheduled in an iter
 - Check the licence terms of the Open Group XSDs before redistribution (iteration 17).
 - The `xsd:string` bug of rdf-validation 0.1.1 is reported upstream (2026-10-09, with the user's approval): issue [rdf-ext/rdf-validation#17](https://github.com/rdf-ext/rdf-validation/issues/17) and pull request [rdf-ext/rdf-validation#18](https://github.com/rdf-ext/rdf-validation/pull/18), from the fork `SynArch-NL/rdf-validation`. Follow them; return to `sh:datatype xsd:string` once a fixed release reaches shacl-engine and HealthyData (`commit-summary-iteration04-string-shapes.md`, analysis in `commit-summary-iteration04-rdf-validation-analysis.md`).
 - Before the editing iterations (iteration 9): under the install variant `demo`, every update restores the demo model to the file, so edits to it would not survive an update. Decide then whether the demo model is installed only when it is missing, or stays a fixture (`commit-summary-iteration04-followup-review-fixes.md`).
+- The smoke stack collects the models of every run of the smoke suite (about fourteen); after about three runs without a clean rebuild the audit of the dataset after the imports takes longer than its 10 seconds. Remove the imported models at the end of the suite, or measure the audit against the size of the dataset (`commit-summary-iteration08-component-properties.md`).
 - HealthyData accepts inserts through `POST /triples` and `POST /triples/batch` without the mutation token; only `POST /triples/transaction` requires it. The stacks listen on `127.0.0.1` only; production hosting (iteration 22) has to close this, generically in HealthyData or in the network.

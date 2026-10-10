@@ -19,11 +19,20 @@ import { createDiagramHub, type DiagramHub } from './diagrams.ts';
 /** An object of the model as the tree shows it: enough to read its details. */
 export interface Selected {
   readonly id: string;
-  readonly kind: 'model' | 'folder' | 'element' | 'relationship' | 'view';
+  /** A diagram component without a concept is a `component`; one with a concept is its concept. */
+  readonly kind: 'model' | 'folder' | 'element' | 'relationship' | 'view' | 'component';
   readonly type: string;
   readonly label: string;
   /** The viewpoint of an ArchiMate view, for its hint. */
   readonly viewpoint?: string;
+  /** The diagram component selected in a view, whose own properties show too. */
+  readonly component?: SelectedComponent;
+}
+
+/** A diagram component selected in a view. */
+export interface SelectedComponent {
+  readonly viewId: string;
+  readonly id: string;
 }
 
 /** The view of the active editor, whose viewpoint the model tree follows. */
