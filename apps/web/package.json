@@ -11,6 +11,9 @@
     "typecheck": "tsc -b"
   },
   "dependencies": {
+    "@webarchi/core": "workspace:*",
+    "@webarchi/diagram": "workspace:*",
+    "@webarchi/notation": "workspace:*",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

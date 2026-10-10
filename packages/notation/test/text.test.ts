@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   DEFAULT_FONT,
+  canvasMeasure,
+  cssFont,
   drawLabel,
   fontPixels,
   layoutLabel,
@@ -113,6 +115,27 @@ describe('the place of a label', () => {
     expect(svgMarkup(drawLabel(lines, { ...DEFAULT_FONT, bold: true }, '#000000'))).toBe(
       '<g font-family="Segoe UI" font-size="12" font-weight="bold" fill="#000000">' +
         '<text x="20" y="12" text-anchor="middle">A &amp; B</text></g>',
+    );
+  });
+});
+
+describe('measuring with a canvas', () => {
+  it('sets the CSS font of the Archi font before each measurement', () => {
+    const fonts: string[] = [];
+    const context = {
+      font: '',
+      measureText(text: string) {
+        fonts.push(this.font);
+        return { width: text.length * 7, fontBoundingBoxAscent: 11.6, fontBoundingBoxDescent: 3.2 };
+      },
+    };
+    const measure = canvasMeasure(context);
+    expect(measure.width('abc', DEFAULT_FONT)).toBe(21);
+    expect(measure.lineHeight(DEFAULT_FONT)).toBe(15);
+    expect(measure.ascent?.(DEFAULT_FONT)).toBe(12);
+    expect(fonts[0]).toBe('12px "Segoe UI", sans-serif');
+    expect(cssFont({ family: 'Arial', size: 9, bold: true, italic: true })).toBe(
+      'italic bold 12px Arial, sans-serif',
     );
   });
 });

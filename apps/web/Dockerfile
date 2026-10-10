@@ -7,8 +7,14 @@ RUN corepack enable pnpm
 
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml tsconfig.base.json ./
 COPY apps/web/package.json apps/web/
+COPY packages/core/package.json packages/core/
+COPY packages/notation/package.json packages/notation/
+COPY packages/diagram/package.json packages/diagram/
 RUN pnpm install --frozen-lockfile --filter @webarchi/web...
 
+COPY packages/core/src packages/core/src
+COPY packages/notation/src packages/notation/src
+COPY packages/diagram/src packages/diagram/src
 COPY apps/web apps/web
 RUN pnpm --filter @webarchi/web build
 

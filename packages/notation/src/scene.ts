@@ -489,13 +489,21 @@ export function moveObject(scene: Scene, id: string, dx: number, dy: number): Sc
   };
 }
 
-/** The scene with a new connection, routed with the others. */
+/**
+ * The scene with a new connection, routed; hidden if Archi hides it. The other connections stay
+ * the same objects: none of them can end on the new one yet.
+ */
 export function addConnection(
   scene: Scene,
   connection: Omit<SceneConnection, 'points' | 'hidden'>,
 ): Scene {
-  const connections = [...scene.connections, { ...connection, points: [], hidden: false }];
-  return { ...scene, connections: routeConnections(scene.objects, connections) };
+  const added = { ...connection, points: [], hidden: false };
+  const hidden = hiddenConnections(scene.objects, [...scene.connections, added]).has(connection.id);
+  const connections = [...scene.connections, { ...added, hidden }];
+  return {
+    ...scene,
+    connections: routeConnections(scene.objects, connections, new Set([connection.id])),
+  };
 }
 
 /** The extent of a scene: the box around all objects and routes. */

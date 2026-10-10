@@ -523,6 +523,20 @@ await step('web serves the application shell', async () => {
   assert(body.includes('<div id="root">'), 'index.html lacks the #root element');
 });
 
+// The spike page of the diagram engines (iteration 6): its page and its script, which bundles the
+// engines and the notation.
+await step('web serves the spike page of the diagram engines', async () => {
+  const { body } = await get(`${WEB_URL}/spike.html`, { accept: 'text/html' });
+  assert(body.includes('<div id="spike">'), 'spike.html lacks the #spike element');
+  const script = /<script type="module" crossorigin src="(\/assets\/spike-[^"]+\.js)"/.exec(
+    body,
+  )?.[1];
+  assert(script !== undefined, 'spike.html loads no spike script');
+  const response = await fetch(`${WEB_URL}${script}`, { signal: AbortSignal.timeout(10_000) });
+  assert(response.ok, `the spike script answered ${response.status}`);
+  return `${script}, ${(await response.arrayBuffer()).byteLength} bytes`;
+});
+
 await step('web proxies /api to the app-api', async () => {
   const { json } = await getJson(`${WEB_URL}/api/health`);
   assert(json.service === 'webarchi-app-api', 'proxied response is not from the app-api');

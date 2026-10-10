@@ -25,7 +25,7 @@ All tests, fixtures, and scripts live in the repository. Local prerequisites (Do
 | Performance budgets | `packages/*/test/**/*.performance.ts` | `pnpm test:performance` | nothing beyond Node |
 | Smoke / integration | `tests/integration` | `pnpm smoke:integration` | a running `webarchi-smoke` stack |
 
-`pnpm check` runs all layers except the smoke tests, in sequence. The performance budgets run after the unit tests, alone and one file at a time (`vitest.performance.config.mjs`): measured next to the parallel unit tests, the import of the large model took up to 5.3 s instead of about 1 s.
+`pnpm check` runs all layers except the smoke tests, in sequence. The performance budgets run after the unit tests, alone and one file at a time (`vitest.performance.config.mjs`): measured next to the parallel unit tests, the import of the large model took up to 5.3 s instead of about 1 s. The unit tests themselves run on half the processors (`maxWorkers: '50%'` in `vitest.config.mjs`). With one worker per processor, on a machine with 22 of them, the run took 69 s instead of 22 s, and tests that read all of Archisurance hit their timeouts.
 
 The architecture rules guard, among others, these boundaries:
 

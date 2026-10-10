@@ -183,3 +183,38 @@ export function drawLabel(lines: readonly LabelLine[], font: Font, colour: strin
     })),
   );
 }
+
+/** The part of a canvas 2D context that measures text; no DOM types needed. */
+export interface TextContext {
+  font: string;
+  measureText(text: string): {
+    readonly width: number;
+    readonly fontBoundingBoxAscent?: number;
+    readonly fontBoundingBoxDescent?: number;
+  };
+}
+
+/** The CSS font of an Archi font, at 96 dots per inch. */
+export function cssFont(font: Font): string {
+  const family = /^[\w-]+$/.test(font.family) ? font.family : `"${font.family}"`;
+  return `${font.italic ? 'italic ' : ''}${font.bold ? 'bold ' : ''}${fontPixels(font)}px ${family}, sans-serif`;
+}
+
+/** A measure with a canvas: the browser's own font metrics. */
+export function canvasMeasure(context: TextContext): TextMeasure {
+  const metrics = (font: Font) => {
+    context.font = cssFont(font);
+    const sample = context.measureText('Mg');
+    const ascent = sample.fontBoundingBoxAscent ?? fontPixels(font) * 0.9;
+    const descent = sample.fontBoundingBoxDescent ?? fontPixels(font) * 0.25;
+    return { ascent: Math.round(ascent), height: Math.ceil(ascent + descent) };
+  };
+  return {
+    width(text, font) {
+      context.font = cssFont(font);
+      return context.measureText(text).width;
+    },
+    lineHeight: (font) => metrics(font).height,
+    ascent: (font) => metrics(font).ascent,
+  };
+}
