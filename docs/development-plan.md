@@ -572,6 +572,30 @@ At the start of an iteration, the contents are refined into worksets and recorde
 - **Depends on:** 6, 7.
 - **Size:** XL; split per figure group and per formatting aspect.
 - **Milestone M1:** WebArchi can be used as a viewer and sharing environment for Archi models.
+- **Refinement (2026-10-10):** fourteen worksets in `docs/todo.md`. What shapes them:
+  - **What iterations 6 and 7 left:**
+    - the notation draws the figures of the three spike views, groups, notes, and junctions; the other element types are marked placeholders;
+    - the connection decorations, hidden nested connections, and Archi's geometry and anchors are done;
+    - the workbench already zooms, pans, shows the outline, and links the selection, so the navigation of this iteration is done;
+    - still open: the properties of diagram components, the label expressions of folders in the tree, and the measurement of opening a view.
+  - **The Archi sources:**
+    - figures: `diagram/figures/**`, 52 element figures with their icons and the delegates (`Rectangle`, `RoundedRectangle`, `Ellipse`, `Process`, `Service`, `Cylinder`, `Parallelogram`, `Box`);
+    - the other objects: `diagram/figures/diagram/` (`DiagramModelReferenceFigure`, `DiagramImageFigure`, `LegendFigure`, `LegendGraphics`);
+    - connections: `diagram/figures/connections/` with `RoundedPolylineConnection`, whose curves and line jumps are on by default (`USE_LINE_CURVES`, `USE_LINE_JUMPS`) and which is Archi's own code (MIT);
+    - the ghosting by viewpoint: `AbstractArchimateElementEditPart.refreshFigure` (`VIEWPOINTS_GHOST_DIAGRAM_ELEMENTS`, on by default), drawn by `AbstractDiagramModelObjectFigure` at an alpha of at most 100;
+    - label expressions: `ui/textrender/**` (12 renderers) with their tests in `com.archimatetool.editor.tests` (`ui/textrender/*Tests`), and `TextRenderer.getFormatExpressionFromAncestorFolder` for folders in the tree;
+    - images: `DiagramUtils.createImage` and `HTMLReportExporter` (a margin of 10 at scale 1).
+  - **Manhattan routing is draw2d's** (EPL-2.0): it is rebuilt from its behaviour and measured against Archi's images, without its code (archi-analysis §4.13).
+  - **The reference images come from Archi's command line:**
+    - Archi 5.5.0 is installed on the development machine, and its command line already made the fixtures of iteration 3;
+    - `--html.createReport` draws every view of a model as a PNG image, so the user's exports by hand are no longer needed;
+    - Archi 5.5 has no legends yet (they are in the source of 5.10), so legends are checked against the source, not against images.
+  - **The pixel comparison runs through the export:** the export of a view as PNG (workset 2) is compared with Archi's image of the same view, after every workset that changes the drawing. The tolerance is proposed with the first measurement and agreed with the user at the close.
+  - **Label expressions are rendered by the app-api.**
+    - Archi's renderers reach beyond the view: the model, the folders of the concept and the view, parent objects, connections, and the model relations of a concept (`$serving:target`).
+    - The app-api has that data; the web has only the view. So the grammar is ported to `core` (isomorphic, with Archi's tests), and the app-api renders the labels of a view and of the model tree with it.
+    - The editing iterations can render in the browser with the same code when they need it.
+  - **Sketch and canvas views** stay with iteration 19.
 
 ### Phase C: Editing (milestone M2)
 
