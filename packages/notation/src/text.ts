@@ -105,6 +105,10 @@ export const TEXT_POSITION_BOTTOM = 2;
 
 /** Where the label of a figure goes: the box of its text and the margins inside that box. */
 export interface LabelBox {
+  /**
+   * The box of the text. It also clips the text, as draw2d clips a figure to its bounds: a word
+   * that does not fit is broken (Archi's default soft word wrap), and lines below the box are cut.
+   */
   readonly bounds: Bounds;
   readonly marginWidth: number;
   readonly marginHeight: number;

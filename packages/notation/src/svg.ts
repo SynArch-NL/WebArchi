@@ -4,7 +4,7 @@
 /** An SVG element with its attributes and children; text elements hold their text. */
 export interface SvgElement {
   readonly tag:
-    'g' | 'rect' | 'path' | 'circle' | 'ellipse' | 'polygon' | 'polyline' | 'line' | 'text';
+    'svg' | 'g' | 'rect' | 'path' | 'circle' | 'ellipse' | 'polygon' | 'polyline' | 'line' | 'text';
   readonly attributes: Readonly<Record<string, string | number>>;
   readonly children?: readonly SvgElement[];
   readonly text?: string;

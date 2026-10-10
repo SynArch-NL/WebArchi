@@ -1,0 +1,518 @@
+// The scene of a view: everything a diagram engine draws, without the engine (archi-analysis
+// §4.3, §4.4, §4.13). Objects with absolute bounds and their figures, and connections with their
+// routes, in paint order.
+//
+// Ported from Archi (MIT, THIRD_PARTY_NOTICES.md):
+//   com.archimatetool.editor/…/model/DiagramModelUtils.java      shouldBeHiddenConnection, with
+//     Archi's default preferences (nested connections on, all eleven relationship types hidden)
+//   com.archimatetool.editor/…/diagram/figures/AbstractContainerFigure.java   getDefaultSize
+//
+// Rebuilt from the behaviour of draw2d and GEF (EPL-2.0), without their code:
+//   - a width or height of -1 takes the preferred size of the figure (draw2d's XYLayout);
+//   - the paint order: objects in the order of the model, each parent before its children, and
+//     all connections above them in a layer of their own (GEF's layers);
+//   - the bendpoints of a connection on a connection follow the reference point of that
+//     connection's anchor, its middle (draw2d's RelativeBendpoint);
+//   - the bounds of a connection as the remote figure of an orthogonal anchor: the box around its
+//     points.
+//
+// The figures are drawn at (0, 0); an engine places each at its bounds, so that moving an object
+// changes only its position. Every position is in integers, as in Archi, so that the drawing is
+// the same as drawing at the bounds themselves.
+
+import {
+  connectionPoints,
+  ellipseAnchor,
+  lineAnchor,
+  orthogonalAnchor,
+  type Anchor,
+} from './anchors.ts';
+import { defaultLineColour } from './colours.ts';
+import { connectionStyle, type ConnectionStyle } from './connections.ts';
+import {
+  defaultSize,
+  drawFigure,
+  resolveStyle,
+  type Figure,
+  type FigureStyle,
+  type StyledObject,
+} from './figures.ts';
+import { bendpointsBetween, centre, type Bendpoint, type Bounds, type Point } from './geometry.ts';
+import { layoutLabel, type LabelLine, type TextMeasure } from './text.ts';
+
+/** A diagram object of a view, as the core model holds it (the parts the scene reads). */
+export interface ViewNode extends StyledObject {
+  readonly id: string;
+  readonly name?: string;
+  readonly bounds?: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  };
+  readonly children?: readonly ViewNode[];
+  readonly sourceConnections?: readonly ViewConnection[];
+  readonly archimateElement?: string;
+  /** The figure type of an element. */
+  readonly type?: number;
+  readonly borderType?: number;
+  /** The text of a note. */
+  readonly content?: string;
+}
+
+/** A connection of a view, as the core model holds it. */
+export interface ViewConnection {
+  readonly eClass: string;
+  readonly id: string;
+  readonly name?: string;
+  readonly source?: string;
+  readonly target?: string;
+  readonly archimateRelationship?: string;
+  readonly bendpoints?: readonly Bendpoint[];
+  readonly lineColor?: string;
+  readonly lineWidth?: number;
+  readonly sourceConnections?: readonly ViewConnection[];
+  readonly features?: readonly { readonly name: string; readonly value: string }[];
+}
+
+export interface ViewInput {
+  readonly id: string;
+  readonly children?: readonly ViewNode[];
+}
+
+/** A concept that a view shows, as the view read model of the app-api gives it. */
+export interface SceneConcept {
+  readonly type: string;
+  readonly name?: string;
+  /** Of an access relationship: write, read, access, or readWrite. */
+  readonly accessType?: string;
+  readonly directed?: boolean;
+  readonly junctionType?: string;
+}
+
+export interface SceneObject {
+  readonly id: string;
+  readonly parentId: string | undefined;
+  readonly eClass: string;
+  /** Absolute bounds. */
+  readonly bounds: Bounds;
+  /** The figure, drawn at (0, 0). */
+  readonly figure: Figure;
+  /** The lines of the label, at (0, 0) like the figure. */
+  readonly label: readonly LabelLine[];
+  readonly style: FigureStyle;
+  readonly text: string;
+  readonly elementId?: string;
+  readonly elementClass?: string;
+}
+
+export interface SceneConnection {
+  readonly id: string;
+  readonly eClass: string;
+  readonly sourceId: string;
+  readonly targetId: string;
+  readonly relationshipId?: string;
+  readonly relationshipClass?: string;
+  /** Archi's bendpoints: offsets from the centres of the ends. */
+  readonly bendpoints: readonly Bendpoint[];
+  /** The route: the two ends and the absolute bendpoints between them. */
+  readonly points: readonly Point[];
+  readonly style: ConnectionStyle;
+  readonly lineColour: string;
+  readonly lineWidth: number;
+  readonly text: string;
+  /** Hidden as Archi hides a connection between an object and the object it is nested in. */
+  readonly hidden: boolean;
+}
+
+export interface Scene {
+  readonly viewId: string;
+  /** In paint order. */
+  readonly objects: readonly SceneObject[];
+  /** In paint order, above all objects. */
+  readonly connections: readonly SceneConnection[];
+  /** The number of objects drawn as a placeholder, because the notation lacks their figure. */
+  readonly placeholders: number;
+}
+
+const ACCESS_TYPES: Readonly<Record<string, number>> = {
+  write: 0,
+  read: 1,
+  access: 2,
+  readWrite: 3,
+};
+
+/** The size of a container that grows to its children: 10 beyond the furthest child. */
+function sizeOf(
+  node: ViewNode,
+  concepts: ReadonlyMap<string, SceneConcept>,
+): { width: number; height: number } {
+  const bounds = node.bounds ?? { x: 0, y: 0, width: -1, height: -1 };
+  if (bounds.width >= 0 && bounds.height >= 0) {
+    return { width: bounds.width, height: bounds.height };
+  }
+  const elementClass = conceptOf(node.archimateElement, concepts)?.type;
+  let preferred = defaultSize(node.eClass, elementClass, node.type ?? 0);
+  for (const child of node.children ?? []) {
+    const size = sizeOf(child, concepts);
+    const x = child.bounds?.x ?? 0;
+    const y = child.bounds?.y ?? 0;
+    preferred = {
+      width: Math.max(preferred.width, x + size.width + 10),
+      height: Math.max(preferred.height, y + size.height + 10),
+    };
+  }
+  return {
+    width: bounds.width >= 0 ? bounds.width : preferred.width,
+    height: bounds.height >= 0 ? bounds.height : preferred.height,
+  };
+}
+
+function conceptOf(id: string | undefined, concepts: ReadonlyMap<string, SceneConcept>) {
+  return id === undefined || id === '' ? undefined : concepts.get(id);
+}
+
+function sceneObject(
+  node: ViewNode,
+  parent: SceneObject | undefined,
+  concepts: ReadonlyMap<string, SceneConcept>,
+  measure: TextMeasure,
+): SceneObject {
+  const concept = conceptOf(node.archimateElement, concepts);
+  const size = sizeOf(node, concepts);
+  const bounds = {
+    x: (node.bounds?.x ?? 0) + (parent?.bounds.x ?? 0),
+    y: (node.bounds?.y ?? 0) + (parent?.bounds.y ?? 0),
+    ...size,
+  };
+  const style = resolveStyle(node, concept?.type);
+  // The name of an element's object is the name of its element.
+  const text =
+    node.eClass === 'DiagramModelNote'
+      ? (node.content ?? '')
+      : node.eClass === 'DiagramModelArchimateObject'
+        ? (concept?.name ?? node.name ?? '')
+        : (node.name ?? '');
+  const figure = drawFigure(
+    {
+      objectClass: node.eClass,
+      ...(concept === undefined ? {} : { elementClass: concept.type }),
+      figureType: node.type ?? 0,
+      bounds: { x: 0, y: 0, ...size },
+      style,
+      text,
+      ...(node.borderType === undefined ? {} : { borderType: node.borderType }),
+      ...(concept?.junctionType === undefined ? {} : { junctionType: concept.junctionType }),
+    },
+    measure,
+  );
+  return {
+    id: node.id,
+    parentId: parent?.id,
+    eClass: node.eClass,
+    bounds,
+    figure,
+    label: figure.label === undefined ? [] : layoutLabel(text, figure.label, style.font, measure),
+    style,
+    text,
+    ...(concept === undefined || node.archimateElement === undefined
+      ? {}
+      : { elementId: node.archimateElement, elementClass: concept.type }),
+  };
+}
+
+function sceneConnection(
+  connection: ViewConnection,
+  owner: string,
+  concepts: ReadonlyMap<string, SceneConcept>,
+  hideJunctionArrows: ReadonlySet<string>,
+): SceneConnection {
+  const relationship = conceptOf(connection.archimateRelationship, concepts);
+  const sourceId = connection.source ?? owner;
+  const targetId = connection.target ?? '';
+  const accessType =
+    relationship?.accessType === undefined ? undefined : ACCESS_TYPES[relationship.accessType];
+  const style =
+    relationship === undefined
+      ? {}
+      : connectionStyle(
+          {
+            eClass: relationship.type,
+            ...(accessType === undefined ? {} : { accessType }),
+            ...(relationship.directed === undefined ? {} : { directed: relationship.directed }),
+          },
+          hideJunctionArrows.has(sourceId),
+          hideJunctionArrows.has(targetId),
+        );
+  const lineColour =
+    connection.lineColor !== undefined && connection.lineColor.trim() !== ''
+      ? connection.lineColor
+      : defaultLineColour(connection.eClass);
+  const nameVisible =
+    connection.features?.find((feature) => feature.name === 'nameVisible')?.value !== 'false';
+  return {
+    id: connection.id,
+    eClass: connection.eClass,
+    sourceId,
+    targetId,
+    ...(relationship === undefined || connection.archimateRelationship === undefined
+      ? {}
+      : { relationshipId: connection.archimateRelationship, relationshipClass: relationship.type }),
+    bendpoints: connection.bendpoints ?? [],
+    points: [],
+    style,
+    lineColour,
+    lineWidth: connection.lineWidth ?? 1,
+    text: nameVisible ? (relationship?.name ?? connection.name ?? '') : '',
+    hidden: false,
+  };
+}
+
+/** The box around a route, as the remote figure of an orthogonal anchor sees a connection. */
+function boxAround(points: readonly Point[]): Bounds | undefined {
+  if (points.length === 0) {
+    return undefined;
+  }
+  const xs = points.map((point) => point.x);
+  const ys = points.map((point) => point.y);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return { x, y, width: Math.max(...xs) - x + 1, height: Math.max(...ys) - y + 1 };
+}
+
+/**
+ * The routes of the connections: each end on its object or on the middle of its connection, the
+ * bendpoints between them. A connection on a connection is routed after that connection. With
+ * `only`, just those connections are routed; the others keep their route and stay the same
+ * objects.
+ */
+export function routeConnections(
+  objects: readonly SceneObject[],
+  connections: readonly SceneConnection[],
+  only?: ReadonlySet<string>,
+): SceneConnection[] {
+  const objectsById = new Map(objects.map((object) => [object.id, object]));
+  const routed = new Map<string, readonly Point[]>();
+  if (only !== undefined) {
+    for (const connection of connections) {
+      if (!only.has(connection.id)) {
+        routed.set(connection.id, connection.points);
+      }
+    }
+  }
+  const byId = new Map(connections.map((connection) => [connection.id, connection]));
+
+  const ready = (id: string) => objectsById.has(id) || routed.has(id) || !byId.has(id);
+  const reference = (id: string): Point | undefined => {
+    // Every anchor on an object has the centre of the object as its reference point.
+    const object = objectsById.get(id);
+    if (object !== undefined) {
+      return centre(object.bounds);
+    }
+    const points = routed.get(id);
+    return points === undefined || points.length === 0 ? undefined : lineAnchor(points).reference;
+  };
+  const remoteBounds = (id: string): Bounds | undefined =>
+    objectsById.get(id)?.bounds ?? boxAround(routed.get(id) ?? []);
+  const anchor = (id: string, remote: string): Anchor | undefined => {
+    const object = objectsById.get(id);
+    if (object !== undefined) {
+      const { anchor: kind } = object.figure;
+      return kind.kind === 'ellipse'
+        ? ellipseAnchor(object.bounds)
+        : orthogonalAnchor(object.bounds, kind.corner, remoteBounds(remote));
+    }
+    const points = routed.get(id);
+    return points === undefined || points.length === 0 ? undefined : lineAnchor(points);
+  };
+  const route = (connection: SceneConnection) => {
+    const source = anchor(connection.sourceId, connection.targetId);
+    const target = anchor(connection.targetId, connection.sourceId);
+    const from = reference(connection.sourceId);
+    const to = reference(connection.targetId);
+    if (source === undefined || target === undefined || from === undefined || to === undefined) {
+      routed.set(connection.id, []);
+      return;
+    }
+    const bendpoints = bendpointsBetween(from, to, connection.bendpoints);
+    routed.set(connection.id, connectionPoints(source, target, bendpoints));
+  };
+
+  let pending =
+    only === undefined
+      ? [...connections]
+      : connections.filter((connection) => only.has(connection.id));
+  while (pending.length > 0) {
+    const waiting = pending.filter(
+      (connection) => !(ready(connection.sourceId) && ready(connection.targetId)),
+    );
+    for (const connection of pending) {
+      if (!waiting.includes(connection)) {
+        route(connection);
+      }
+    }
+    if (waiting.length === pending.length) {
+      // Connections that wait on each other in a circle have no route.
+      for (const connection of waiting) {
+        routed.set(connection.id, []);
+      }
+      break;
+    }
+    pending = waiting;
+  }
+  return connections.map((connection) =>
+    only !== undefined && !only.has(connection.id)
+      ? connection
+      : { ...connection, points: routed.get(connection.id) ?? [] },
+  );
+}
+
+/** Whether Archi hides a connection because one end is nested in the other (`shouldBeHiddenConnection`). */
+function hiddenConnections(
+  objects: readonly SceneObject[],
+  connections: readonly SceneConnection[],
+): Set<string> {
+  const parents = new Map(objects.map((object) => [object.id, object.parentId]));
+  const byId = new Map(connections.map((connection) => [connection.id, connection]));
+  const hidden = new Set<string>();
+  const visiting = new Set<string>();
+  const isHidden = (connection: SceneConnection): boolean => {
+    if (hidden.has(connection.id)) {
+      return true;
+    }
+    if (visiting.has(connection.id)) {
+      return false;
+    }
+    visiting.add(connection.id);
+    const { sourceId, targetId } = connection;
+    const nested =
+      parents.has(sourceId) &&
+      parents.has(targetId) &&
+      (parents.get(targetId) === sourceId || parents.get(sourceId) === targetId);
+    // An ArchiMate connection is hidden for every relationship type, a plain one always.
+    const source = byId.get(sourceId);
+    const target = byId.get(targetId);
+    const result =
+      nested ||
+      (source !== undefined && isHidden(source)) ||
+      (source === undefined && target !== undefined && isHidden(target));
+    if (result) {
+      hidden.add(connection.id);
+    }
+    return result;
+  };
+  connections.forEach(isHidden);
+  return hidden;
+}
+
+/** The scene of a view, with the concepts it shows. */
+export function buildScene(
+  view: ViewInput,
+  concepts: ReadonlyMap<string, SceneConcept>,
+  measure: TextMeasure,
+): Scene {
+  const objects: SceneObject[] = [];
+  const viewConnections: (readonly [ViewConnection, string])[] = [];
+  const hideJunctionArrows = new Set<string>();
+  const collect = (connections: readonly ViewConnection[] | undefined, owner: string) => {
+    for (const connection of connections ?? []) {
+      viewConnections.push([connection, owner]);
+      collect(connection.sourceConnections, connection.id);
+    }
+  };
+  const visit = (nodes: readonly ViewNode[] | undefined, parent: SceneObject | undefined) => {
+    for (const node of nodes ?? []) {
+      const object = sceneObject(node, parent, concepts, measure);
+      objects.push(object);
+      const hidesArrows = node.features?.some(
+        (feature) => feature.name === 'hideJunctionArrows' && feature.value === 'true',
+      );
+      if (object.elementClass === 'Junction' && hidesArrows === true) {
+        hideJunctionArrows.add(node.id);
+      }
+      collect(node.sourceConnections, node.id);
+      visit(node.children, object);
+    }
+  };
+  visit(view.children, undefined);
+  const unrouted = viewConnections.map(([connection, owner]) =>
+    sceneConnection(connection, owner, concepts, hideJunctionArrows),
+  );
+  const hidden = hiddenConnections(objects, unrouted);
+  const connections = routeConnections(
+    objects,
+    unrouted.map((connection) => ({ ...connection, hidden: hidden.has(connection.id) })),
+  );
+  return {
+    viewId: view.id,
+    objects,
+    connections,
+    placeholders: objects.filter((object) => object.figure.fidelity === 'placeholder').length,
+  };
+}
+
+/** The scene with an object and everything nested in it moved, and the connections routed again. */
+export function moveObject(scene: Scene, id: string, dx: number, dy: number): Scene {
+  const moved = new Set([id]);
+  for (const object of scene.objects) {
+    if (object.parentId !== undefined && moved.has(object.parentId)) {
+      moved.add(object.id);
+    }
+  }
+  const objects = scene.objects.map((object) =>
+    moved.has(object.id)
+      ? {
+          ...object,
+          bounds: { ...object.bounds, x: object.bounds.x + dx, y: object.bounds.y + dy },
+        }
+      : object,
+  );
+  // Only the connections on a moved object, and those on them, get another route.
+  const affected = new Set<string>();
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const connection of scene.connections) {
+      const touches = (end: string) => moved.has(end) || affected.has(end);
+      if (
+        !affected.has(connection.id) &&
+        (touches(connection.sourceId) || touches(connection.targetId))
+      ) {
+        affected.add(connection.id);
+        grew = true;
+      }
+    }
+  }
+  return {
+    ...scene,
+    objects,
+    connections: routeConnections(objects, scene.connections, affected),
+  };
+}
+
+/** The scene with a new connection, routed with the others. */
+export function addConnection(
+  scene: Scene,
+  connection: Omit<SceneConnection, 'points' | 'hidden'>,
+): Scene {
+  const connections = [...scene.connections, { ...connection, points: [], hidden: false }];
+  return { ...scene, connections: routeConnections(scene.objects, connections) };
+}
+
+/** The extent of a scene: the box around all objects and routes. */
+export function sceneExtent(scene: Scene): Bounds {
+  const boxes = [
+    ...scene.objects.map((object) => object.bounds),
+    ...scene.connections.flatMap((connection) => {
+      const box = boxAround(connection.points);
+      return box === undefined ? [] : [box];
+    }),
+  ];
+  if (boxes.length === 0) {
+    return { x: 0, y: 0, width: 0, height: 0 };
+  }
+  const x = Math.min(...boxes.map((box) => box.x));
+  const y = Math.min(...boxes.map((box) => box.y));
+  const right = Math.max(...boxes.map((box) => box.x + box.width));
+  const bottom = Math.max(...boxes.map((box) => box.y + box.height));
+  return { x, y, width: right - x, height: bottom - y };
+}

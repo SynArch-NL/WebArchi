@@ -21,7 +21,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/).
 | 1 | Refine iteration 6 into worksets: the Archi sources of geometry, anchors, and figures, the licence boundary with draw2d, the three views of the spike, and where the prototypes live | done | `commit-summary-iteration06-refinement.md` |
 | 2 | `packages/notation`, geometry: absolute bounds and bendpoints with Archi's integer arithmetic (port of `DiagramModelUtils`, its tests translated), and the anchors: `OrthogonalAnchor` and `LineConnectionAnchor` ported, the chopbox anchor rebuilt from its behaviour, and the anchor on a connection | done | `commit-summary-iteration06-notation-geometry.md` |
 | 3 | `packages/notation`, figures: rectangle, rounded rectangle, process, service, junction, group, and note as pure functions (bounds and style to drawing primitives) with their SVG form, Archi's default sizes and colours, and the place of the label | done | `commit-summary-iteration06-notation-figures.md` |
-| 4 | The view scene: from the view of `GET /api/models/:modelId/views/:viewId` to an engine-neutral scene (absolute bounds, z-order, figures, connection routes), checked against the model within 1 px for the three views of the spike | open | |
+| 4 | The view scene: from the view of `GET /api/models/:modelId/views/:viewId` to an engine-neutral scene (absolute bounds, z-order, figures, connection routes), checked against the model within 1 px for the three views of the spike | done | `commit-summary-iteration06-view-scene.md` |
 | 5 | Prototype A, an own SVG engine: renders the scene, with pan and zoom, and the two interactions on a local copy of the view (moving a nested element with its connections, and drawing a relationship to a relationship within the relationship rules) | open | |
 | 6 | Prototype B, JointJS core: the same scene and the same two interactions, synchronised with the same local copy | open | |
 | 7 | The spike page in the web app: both prototypes side by side on the three views, read through the app-api, on the preview for a visual comparison | open | |
@@ -48,7 +48,7 @@ Archisurance has no junctions, notes, or relationships to relationships. The kit
 
 ## Next step
 
-Workset 4: the view scene in `packages/notation`. From the view of `GET /api/models/:modelId/views/:viewId` (the core model objects), build an engine-neutral scene: absolute bounds with the default sizes, the z-order of nesting, the figure of each object, and the route of each connection (anchors and bendpoints, connections to connections after their ends). Then check the scene of the three views of the spike against the model within 1 px: every object at its absolute bounds, every bendpoint where `DiagramModelUtils` puts it, and every connection end on the border of its figure.
+Workset 5: prototype A, the own SVG engine, in a package of its own for the browser. It draws the scene of `packages/notation` as SVG (each object placed at its bounds, its label clipped to its label box, connections above), with pan and zoom (d3-zoom as a helper, technology choices §3), and the two interactions on a local copy of the view: moving a nested element with its connections (`moveObject`), and drawing a relationship to a relationship within the relationship rules of `@webarchi/core` (`addConnection`). Tests run in a DOM test environment; a measurement page follows in workset 7.
 
 ## Decisions taken
 

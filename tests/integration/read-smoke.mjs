@@ -175,6 +175,22 @@ function expectedContents(folder, index) {
   ).map((item) => item.node);
 }
 
+const ACCESS_TYPE_NAMES = ['write', 'read', 'access', 'readWrite'];
+
+/** What the figure of a concept depends on besides its type, as the view read model gives it. */
+function notationOf(concept) {
+  switch (concept?.eClass) {
+    case 'Junction':
+      return { junctionType: str(concept, 'type') === 'or' ? 'or' : 'and' };
+    case 'AccessRelationship':
+      return { accessType: ACCESS_TYPE_NAMES[concept.accessType ?? 0] };
+    case 'AssociationRelationship':
+      return { directed: concept.directed === true };
+    default:
+      return {};
+  }
+}
+
 /** The geometry and references of a view, which a renderer needs, in a comparable form. */
 function viewShape(view) {
   const components = [];
@@ -370,6 +386,18 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
           [...referenced].every((item) => concepts.has(item)),
           `view ${view.name} lacks concepts it shows`,
         );
+        for (const item of json.concepts) {
+          const { accessType, directed, junctionType } = item;
+          const actual = Object.fromEntries(
+            Object.entries({ accessType, directed, junctionType }).filter(
+              ([, value]) => value !== undefined,
+            ),
+          );
+          assert(
+            same(actual, notationOf(index.byId.get(item.id))),
+            `view ${view.name} gives ${item.id} other figure attributes than its file`,
+          );
+        }
         // Four, plus one per further level: two levels per nesting of diagram objects at most.
         const bound = 4 + 2 * (index.depthOf.get(view.id) ?? 0);
         assert(calls <= bound, `view ${view.name} took ${calls} calls, more than ${bound}`);

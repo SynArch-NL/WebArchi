@@ -35,6 +35,10 @@ import { ModelReadError, createModelReader, type ModelReader } from '../src/mode
 import { memoryHealthyData } from './memory-healthydata.ts';
 
 const BASE_IRI = 'https://synarch.nl/id/';
+const KITCHEN_SINK = new URL(
+  '../../../packages/archimate-io/test/fixtures/kitchen-sink/kitchen-sink.saved.archimate',
+  import.meta.url,
+);
 const ARCHISURANCE = new URL(
   '../../../archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
   import.meta.url,
@@ -636,6 +640,54 @@ describe('folders with properties of their own', () => {
     expect(tree.items.find((item) => item.id === business?.id)).toMatchObject({
       hasChildren: true,
     });
+  });
+});
+
+describe('the concepts of a view, with what their figures depend on', () => {
+  const kitchenSink = loadArchimateFile(new Uint8Array(readFileSync(KITCHEN_SINK))).model;
+  const { reader, triples } = readerOver([['k1', kitchenSink]]);
+  const index = indexOf(triplesToModel(triples, modelIri(BASE_IRI, 'k1')).model);
+  const views = [...index.byId.values()].filter((object) => kindOf(object.eClass) === 'view');
+
+  it('gives junction types, access types, and directions as the concept details do', async () => {
+    const seen = new Set<string>();
+    for (const view of views) {
+      const { concepts } = await reader.view('k1', str(view, 'id'));
+      for (const concept of concepts) {
+        const details = await reader.concept('k1', concept.id);
+        expect(concept, concept.id).toEqual({
+          id: details.id,
+          kind: details.kind,
+          type: details.type,
+          name: details.name,
+          label: details.label,
+          ...(concept.specialization === undefined
+            ? {}
+            : { specialization: concept.specialization }),
+          ...(details.accessType === undefined ? {} : { accessType: details.accessType }),
+          ...(details.directed === undefined ? {} : { directed: details.directed }),
+          ...(details.junctionType === undefined ? {} : { junctionType: details.junctionType }),
+        });
+        for (const field of ['accessType', 'directed', 'junctionType'] as const) {
+          if (concept[field] !== undefined) {
+            seen.add(`${field}=${String(concept[field])}`);
+          }
+        }
+      }
+    }
+    // The kitchen sink shows every variant in its views.
+    expect([...seen].sort()).toEqual(
+      expect.arrayContaining([
+        'accessType=access',
+        'accessType=read',
+        'accessType=readWrite',
+        'accessType=write',
+        'directed=false',
+        'directed=true',
+        'junctionType=and',
+        'junctionType=or',
+      ]),
+    );
   });
 });
 

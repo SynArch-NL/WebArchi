@@ -82,9 +82,20 @@ export function bendpointPositions(
   target: Bounds,
   bendpoints: readonly Bendpoint[],
 ): Point[] {
+  return bendpointsBetween(centre(source), centre(target), bendpoints);
+}
+
+/**
+ * The absolute positions of bendpoints between two reference points: the centres of the source
+ * and the target object, or, for an end on a connection, the middle of that connection (the
+ * reference point of its anchor, which draw2d's relative bendpoints use).
+ */
+export function bendpointsBetween(
+  from: Point,
+  to: Point,
+  bendpoints: readonly Bendpoint[],
+): Point[] {
   const count = bendpoints.length + 1;
-  const from = centre(source);
-  const to = centre(target);
   return bendpoints.map((bendpoint, index) => {
     const weight = (index + 1) / count;
     // The order of the operations is Archi's, so that the floating point results are the same.
