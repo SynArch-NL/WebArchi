@@ -47,7 +47,10 @@ const canvas = () => document.querySelector(`[data-view="${LAYERED}"] svg`);
 const layer = (index: number) => [
   ...(canvas()?.firstElementChild?.children[index]?.children ?? []),
 ];
-const heading = () => document.querySelector('h2')?.textContent;
+/** The title of the properties panel; the hints panel has a heading of its own. */
+const heading = () =>
+  [...document.querySelectorAll('h2')].find((each) => each.closest('article') === null)
+    ?.textContent;
 
 async function openLayeredView() {
   renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />);

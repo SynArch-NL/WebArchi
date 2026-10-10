@@ -22,6 +22,8 @@ export interface Selected {
   readonly kind: 'model' | 'folder' | 'element' | 'relationship' | 'view';
   readonly type: string;
   readonly label: string;
+  /** The viewpoint of an ArchiMate view, for its hint. */
+  readonly viewpoint?: string;
 }
 
 /** The view of the active editor, whose viewpoint the model tree follows. */

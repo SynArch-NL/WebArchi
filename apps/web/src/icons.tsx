@@ -26,6 +26,7 @@ export function ClassIcon({ type, className }: { type: string; className?: strin
       height={16}
       alt=""
       draggable={false}
+      data-class-icon=""
     />
   );
 }

@@ -58,7 +58,13 @@ export function selectionOf(item: TreeItem): Selected | undefined {
     case 'model':
       return { id: item.id, kind: 'model', type: item.type, label: item.text };
     default:
-      return { id: item.id, kind: item.kind, type: item.type, label: item.label };
+      return {
+        id: item.id,
+        kind: item.kind,
+        type: item.type,
+        label: item.label,
+        ...(item.viewpoint === undefined ? {} : { viewpoint: item.viewpoint }),
+      };
   }
 }
 

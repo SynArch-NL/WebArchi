@@ -119,6 +119,9 @@ function ViewEditor({
             kind: 'view',
             type: textOf(view, 'eClass'),
             label: textOf(view, 'name') || t('properties.view'),
+            ...(textOf(view, 'eClass') === 'ArchimateDiagramModel'
+              ? { viewpoint: textOf(view, 'viewpoint') }
+              : {}),
           },
     [view, viewId, t],
   );

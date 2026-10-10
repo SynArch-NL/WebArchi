@@ -27,7 +27,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Every screen
 | 6 | The tree filters: Archi's search filter (name, documentation, properties, specializations, element and relationship types, views) and the viewpoint filter, which greys what the viewpoint of the active view does not allow | done | `commit-summary-iteration07-tree-filters.md` |
 | 7 | The properties panel: the tabs Main (name, documentation as Markdown), Properties (user properties), and Analysis (model relations and "used in views", both clickable) for the model, folders, concepts, and views | done | `commit-summary-iteration07-properties.md` |
 | 8 | Views in the editor area: a view opens read-only in a tab, drawn by the own engine, with pan and zoom and selection linked to the tree and the properties; the outline panel shows the active view | done | `commit-summary-iteration07-views.md` |
-| 9 | The hints panel: Archi's hint pages generated into an asset (a generator in `scripts/`, MIT notice), shown for the selected concept type | open | |
+| 9 | The hints panel: Archi's hint pages generated into an asset (a generator in `scripts/`, MIT notice), shown for the selected concept type | done | `commit-summary-iteration07-hints.md` |
 | 10 | GUI tests: Playwright on desktop against the smoke stack (tree, search, properties, a view, hints, import and export), the visual check, a smoke step for the workbench, and Playwright in CI | open | |
 | 11 | Iteration close: plan update, acceptance, ADR-0013 for decision G, full smoke suite, pull request with GitHub review | open | |
 
@@ -43,7 +43,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Every screen
 
 ## Next step
 
-Workset 9: the hints panel. Study `com.archimatetool.help`: the 109 hint registrations of its `plugin.xml` (class name, page, title), the 110 pages in `hints/` with their images and styles, and how Archi chooses a hint (`HintsView`, the selection of a tree item, a palette tool, or a diagram object). Generate an asset from them with a generator in `scripts/` (MIT notice in `THIRD_PARTY_NOTICES.md`, `generate:check`), and show the hint of the selected concept type, folder, model, or view in the Hints panel, read-only and sanitised.
+Workset 10: GUI tests. Add Playwright (Chromium, desktop) as a dev dependency with a config that runs against the smoke stack's web (5274), and tests for the flows of iteration 7 on the demo model: the library (open, export link, import of the kitchen sink), the tree (folders, icons, italics, keyboard), the search and its options, the properties (tabs, Markdown, analysis, showing in the tree), a view (open, select, Link to Editor, outline, viewpoint grey), and the hints. Add a smoke step that the workbench's script is served, a `pnpm test:gui` script, Playwright in the CI's smoke job (with its browser installed there), and the visual check of `docs/testing.md` with screenshots kept as artefacts, not as golden images.
 
 ## Decisions taken
 

@@ -45,7 +45,6 @@ export const en = {
     welcome: 'Open a view from the model tree to see it here.',
     nothingSelected: 'Select something in the model tree.',
     outlineEmpty: 'The outline shows the view in the editor area.',
-    followsLater: 'This panel follows in a later workset of iteration 7.',
     tree: {
       label: 'Model tree',
       loading: 'Reading…',
@@ -84,6 +83,9 @@ export const en = {
       none: 'Nothing matches the filter.',
       limited: 'The first {{shown}} of {{total}} matches are shown.',
     },
+  },
+  hints: {
+    label: 'Hint: {{title}}',
   },
   views: {
     toolbar: 'View',

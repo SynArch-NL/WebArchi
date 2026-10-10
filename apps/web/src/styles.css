@@ -136,3 +136,12 @@ a {
     grid-column: 2;
   }
 }
+
+/* Archi's icons are drawn in black for a light background; in the dark theme they keep a light
+   backing, so that they stay legible. */
+@media (prefers-color-scheme: dark) {
+  img[data-class-icon] {
+    border-radius: 2px;
+    background: #dfe3ea;
+  }
+}
