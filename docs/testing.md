@@ -243,7 +243,7 @@ The results are written to `test-results/measurements/reads.json`. The report of
 
 ## Diagram engine measurements
 
-`tests/integration/measure-engines.mjs` (`pnpm measure:engines`) measures the two prototypes of the diagram engine spike (iteration 6, ADR-0012). The spike page measures them itself (`/spike.html?measure=1`). The script opens that page on the smoke stack in headless Chromium, where animation frames run, and collects the results. It reads only, so a running smoke stack with the demo model suffices:
+`tests/integration/measure-engines.mjs` (`pnpm measure:engines`) measures the own diagram engine of ADR-0012, as it measured both prototypes of the spike in iteration 6. The spike page measures them itself (`/spike.html?measure=1`). The script opens that page on the smoke stack in headless Chromium, where animation frames run, and collects the results. It reads only, so a running smoke stack with the demo model suffices:
 
 ```bash
 pnpm stack:test:up && pnpm measure:engines

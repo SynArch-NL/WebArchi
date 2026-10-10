@@ -1,6 +1,7 @@
 // Diagram engine measurements on the webarchi-smoke stack (iteration 6, workset 8; docs/testing.md):
-// the spike page measures both prototypes by itself (`spike.html?measure=1`) in headless
-// Chromium, where animation frames run, and this script collects the results:
+// the spike page measures the own engine of ADR-0012 by itself (`spike.html?measure=1`) in
+// headless Chromium, where animation frames run, and this script collects the results. In
+// iteration 6 it measured JointJS beside it (docs/measurements/iteration06-engines.md).
 //
 //   pnpm stack:test:up && pnpm measure:engines
 //

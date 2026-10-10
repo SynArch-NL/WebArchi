@@ -1,10 +1,11 @@
-// The spike page of iteration 6 (decision C): the diagram engines side by side on the same scene.
-// It reads a view through the app-api, builds the scene of the notation, and lets each engine
-// draw and edit it. Every change stays in this page: a local copy of the view, shared by the
-// engines, that is never stored.
+// The spike page of iteration 6: the own diagram engine (ADR-0012) on the scene of a view. It
+// reads a view through the app-api, builds the scene of the notation, and lets the engine draw
+// and edit it. Every change stays in this page: a local copy of the view that is never stored.
+// The page compares the drawing with the scene ("Compare") until the workbench shows views.
+// JointJS, prototype B of the spike, left with ADR-0012; the page keeps room for more panes.
 //
-// With `?measure=1` the page measures both engines by itself (workset 8 of iteration 6) and
-// writes the results as JSON into `#measurements`, for `tests/integration/measure-engines.mjs`.
+// With `?measure=1` the page measures the engine by itself and writes the results as JSON into
+// `#measurements`, for `tests/integration/measure-engines.mjs`.
 
 import './spike.css';
 
@@ -22,9 +23,6 @@ import {
 import { ownPane } from './own.ts';
 import { fidelity, nextFrame, summary, type EnginePane, type StepTime } from './panes.ts';
 import { syntheticView } from './synthetic.ts';
-
-// Prototype B in a chunk of its own, so that the size of each engine shows in the build.
-const jointjs = import('./jointjs.ts');
 
 /** The three views of the spike in Archisurance. */
 const SPIKE_VIEWS: readonly (readonly [string, string])[] = [
@@ -118,15 +116,13 @@ function start(root: HTMLElement, measuring: boolean): void {
   };
 
   /** Fresh engines in fresh panes, so that every first render is measured alike. */
-  const replacePanes = async () => {
-    const { jointPane } = await jointjs;
+  const replacePanes = () => {
     for (const engine of engines.splice(0)) {
       engine.destroy();
     }
     panes.replaceChildren();
     const factories = [
       (host: HTMLElement, status: HTMLElement) => ownPane(host, status, rules, share, !measuring),
-      (host: HTMLElement, status: HTMLElement) => jointPane(host, status, rules, share, !measuring),
     ];
     for (const create of factories) {
       const canvas = element('div', { className: 'spike__canvas' });
@@ -184,7 +180,7 @@ function start(root: HTMLElement, measuring: boolean): void {
    * both at the end of that frame.
    */
   const showScene = async (next: Scene) => {
-    await replacePanes();
+    replacePanes();
     const times: number[] = [];
     for (const engine of engines) {
       const started = performance.now();
