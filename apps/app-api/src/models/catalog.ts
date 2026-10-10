@@ -95,7 +95,7 @@ function unavailable(error: unknown): ModelCatalogError {
 }
 
 /** The summary of a model from the triples of its model resource. */
-function summaryOf(id: string, iri: string, triples: readonly StoredTriple[]): ModelSummary {
+export function summaryOf(id: string, iri: string, triples: readonly StoredTriple[]): ModelSummary {
   const value = (predicate: string) =>
     triples.find((triple) => triple.predicate === predicate)?.object;
   return {

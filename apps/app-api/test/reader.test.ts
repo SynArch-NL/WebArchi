@@ -1,0 +1,563 @@
+// The read models (ADR-0011) against the in-memory model as the oracle, over HealthyData in memory
+// at the level of HTTP, so that the tests count the calls of every route against its bound.
+// Archisurance is stored twice (m1 and m2), as on the smoke stack, so that reads stay in their model.
+
+import { readFileSync } from 'node:fs';
+
+import { loadArchimateFile } from '@webarchi/archimate-io';
+import {
+  ACCESS_TYPES,
+  RDF_TERMS,
+  createModel,
+  createObject,
+  isSubtypeOf,
+  relationshipTreeText,
+  sortTreeNodes,
+  treeLabel,
+  type ArchimateModel,
+  type ModelObject,
+} from '@webarchi/core';
+import {
+  archiIdOf,
+  modelIri,
+  modelToTriples,
+  resourceIri,
+  triplesToModel,
+  type RdfTriple,
+} from '@webarchi/model-rdf';
+import { describe, expect, it } from 'vitest';
+
+import { currentCallLog, withCallLog } from '../src/healthydata/call-log.ts';
+import { createHealthyDataClient } from '../src/healthydata/client.ts';
+import type { TreeNode } from '../src/models/read-contract.ts';
+import { ModelReadError, createModelReader, type ModelReader } from '../src/models/reader.ts';
+import { memoryHealthyData } from './memory-healthydata.ts';
+
+const BASE_IRI = 'https://synarch.nl/id/';
+const ARCHISURANCE = new URL(
+  '../../../archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
+  import.meta.url,
+);
+
+type Fields = Readonly<Record<string, unknown>>;
+const fieldsOf = (object: unknown): Fields =>
+  typeof object === 'object' && object !== null ? (object as Fields) : {};
+const str = (object: unknown, name: string): string => {
+  const value = fieldsOf(object)[name];
+  return typeof value === 'string' ? value : '';
+};
+const list = (object: unknown, name: string): unknown[] => {
+  const value = fieldsOf(object)[name];
+  return Array.isArray(value) ? value : [];
+};
+
+function readerOver(models: readonly [string, ArchimateModel][]) {
+  const triples: RdfTriple[] = models.flatMap(([modelId, model]) =>
+    modelToTriples(model, { baseIri: BASE_IRI, modelId }),
+  );
+  const healthyData = memoryHealthyData(triples);
+  const client = createHealthyDataClient({
+    baseUrl: new URL('http://healthydata.test'),
+    timeoutMs: 1000,
+    fetch: healthyData.fetch,
+  });
+  return { reader: createModelReader({ client, baseIri: BASE_IRI }), triples };
+}
+
+/** Runs a read in a call log, as a request does, and gives its result and number of calls. */
+function counted<T>(run: () => Promise<T>): Promise<{ result: T; calls: number }> {
+  return withCallLog(async () => {
+    const log = currentCallLog();
+    const result = await run();
+    return { result, calls: log?.count ?? Number.NaN };
+  });
+}
+
+/** What the oracle knows of a model: objects by ID, containers, and the views that use concepts. */
+function indexOf(model: ArchimateModel) {
+  const byId = new Map<string, ModelObject>();
+  const parent = new Map<string, string>();
+  const viewsOf = new Map<string, Set<string>>();
+  const positionOf = new Map<string, number>();
+  let depth = 0;
+  const visitDiagram = (object: unknown, viewId: string, level: number) => {
+    depth = Math.max(depth, level);
+    for (const child of list(object, 'children')) {
+      const element = str(child, 'archimateElement');
+      if (element !== '') {
+        viewsOf.set(element, (viewsOf.get(element) ?? new Set()).add(viewId));
+      }
+      visitDiagram(child, viewId, level + 1);
+    }
+    for (const connection of list(object, 'sourceConnections')) {
+      const relationship = str(connection, 'archimateRelationship');
+      if (relationship !== '') {
+        viewsOf.set(relationship, (viewsOf.get(relationship) ?? new Set()).add(viewId));
+      }
+    }
+  };
+  const visitFolder = (folder: unknown) => {
+    list(folder, 'folders').forEach((child, index) => {
+      byId.set(str(child, 'id'), child as ModelObject);
+      parent.set(str(child, 'id'), str(folder, 'id'));
+      positionOf.set(str(child, 'id'), index);
+      visitFolder(child);
+    });
+    list(folder, 'elements').forEach((child, index) => {
+      byId.set(str(child, 'id'), child as ModelObject);
+      parent.set(str(child, 'id'), str(folder, 'id'));
+      positionOf.set(str(child, 'id'), index);
+      if (isSubtypeOf((child as ModelObject).eClass, 'DiagramModel')) {
+        visitDiagram(child, str(child, 'id'), 1);
+      }
+    });
+  };
+  model.folders.forEach((folder, index) => {
+    byId.set(folder.id, folder);
+    positionOf.set(folder.id, index);
+    visitFolder(folder);
+  });
+  const profiles = new Map(list(model, 'profiles').map((profile) => [str(profile, 'id'), profile]));
+  return { byId, parent, viewsOf, positionOf, profiles, depth };
+}
+
+type Index = ReturnType<typeof indexOf>;
+
+function kindOf(eClass: string): TreeNode['kind'] {
+  if (eClass === 'Folder') {
+    return 'folder';
+  }
+  if (isSubtypeOf(eClass, 'DiagramModel')) {
+    return 'view';
+  }
+  return isSubtypeOf(eClass, 'ArchimateRelationship') ? 'relationship' : 'element';
+}
+
+const labelOf = (object: unknown) => treeLabel((object as ModelObject).eClass, str(object, 'name'));
+
+/** The node that the oracle expects for an object in the contents of a folder. */
+function expectedNode(object: ModelObject, index: Index, inFolder: boolean): TreeNode {
+  const kind = kindOf(object.eClass);
+  const label = labelOf(object);
+  const endLabel = (name: string) => labelOf(index.byId.get(str(object, name)));
+  const [primary] = list(object, 'profiles') as string[];
+  return {
+    id: str(object, 'id'),
+    kind,
+    type: object.eClass,
+    name: str(object, 'name'),
+    label,
+    text:
+      kind === 'relationship'
+        ? relationshipTreeText(label, endLabel('source'), endLabel('target'))
+        : label,
+    ...(kind === 'folder' ? { folderType: str(object, 'type') } : {}),
+    ...(primary === undefined
+      ? {}
+      : { specialization: { id: primary, name: str(index.profiles.get(primary), 'name') } }),
+    ...(inFolder && (kind === 'element' || kind === 'relationship')
+      ? { usedInViews: index.viewsOf.has(str(object, 'id')) }
+      : {}),
+    ...(inFolder && kind === 'folder'
+      ? {
+          hasChildren: list(object, 'folders').length + list(object, 'elements').length > 0,
+        }
+      : {}),
+    ...(object.eClass === 'ArchimateDiagramModel' ? { viewpoint: str(object, 'viewpoint') } : {}),
+  };
+}
+
+function expectedOrder(objects: readonly ModelObject[], index: Index): TreeNode[] {
+  return sortTreeNodes(
+    objects.map((object) => ({
+      node: expectedNode(object, index, true),
+      isFolder: object.eClass === 'Folder',
+      isUserFolder: object.eClass === 'Folder' && str(object, 'type') === 'user',
+      label: labelOf(object),
+      position: index.positionOf.get(str(object, 'id')) ?? 0,
+    })),
+  ).map((item) => item.node);
+}
+
+const archisurance = (): ArchimateModel =>
+  loadArchimateFile(new Uint8Array(readFileSync(ARCHISURANCE))).model;
+
+describe('the read models over Archisurance', () => {
+  const { reader, triples } = readerOver([
+    ['m1', archisurance()],
+    ['m2', archisurance()],
+  ]);
+  const model = triplesToModel(triples, modelIri(BASE_IRI, 'm1')).model;
+  const index = indexOf(model);
+  const concepts = [...index.byId.values()].filter((object) => {
+    const kind = kindOf(object.eClass);
+    return kind === 'element' || kind === 'relationship';
+  });
+  const views = [...index.byId.values()].filter((object) => kindOf(object.eClass) === 'view');
+  const folders = [...index.byId.values()].filter((object) => object.eClass === 'Folder');
+
+  it('reads the model with its purpose, properties, metadata, and specializations', async () => {
+    const { result, calls } = await counted(() => reader.model('m1'));
+    expect(result).toMatchObject({
+      id: 'm1',
+      iri: modelIri(BASE_IRI, 'm1'),
+      name: model.name,
+      purpose: str(model, 'purpose'),
+      properties: list(model, 'properties').map((item) => ({
+        key: str(item, 'key'),
+        value: str(item, 'value'),
+      })),
+      metadata: list(fieldsOf(model).metadata, 'entries').map((item) => ({
+        key: str(item, 'key'),
+        value: str(item, 'value'),
+      })),
+    });
+    expect(result.profiles.map((profile) => profile.id)).toEqual(
+      list(model, 'profiles').map((profile) => str(profile, 'id')),
+    );
+    expect(calls).toBe(2);
+  });
+
+  it('reads the top-level folders in model order, with whether they have contents', async () => {
+    const { result, calls } = await counted(() => reader.tree('m1'));
+    expect(result.items).toEqual(
+      model.folders.map((folder) => expectedNode(folder as unknown as ModelObject, index, true)),
+    );
+    expect(calls).toBe(1 + model.folders.length);
+  });
+
+  it('reads every folder with its contents in the order of the model tree', async () => {
+    for (const folder of folders) {
+      const { result, calls } = await counted(() => reader.folder('m1', str(folder, 'id')));
+      expect(result.folder).toEqual({
+        id: str(folder, 'id'),
+        kind: 'folder',
+        type: 'Folder',
+        name: str(folder, 'name'),
+        label: labelOf(folder),
+        text: labelOf(folder),
+        folderType: str(folder, 'type'),
+      });
+      const contents = [...list(folder, 'folders'), ...list(folder, 'elements')] as ModelObject[];
+      expect(result.items, str(folder, 'name')).toEqual(expectedOrder(contents, index));
+      // ADR-0011: five, plus one per subfolder; Archisurance has no folder of over 100 items.
+      expect(calls, str(folder, 'name')).toBeLessThanOrEqual(5 + list(folder, 'folders').length);
+    }
+  });
+
+  it('reads every concept with its properties, specializations, and ends', async () => {
+    for (const concept of concepts) {
+      const id = str(concept, 'id');
+      const { result, calls } = await counted(() => reader.concept('m1', id));
+      const ref = (endId: string) => {
+        const end = index.byId.get(endId);
+        return {
+          id: endId,
+          kind: kindOf(end?.eClass ?? '') === 'relationship' ? 'relationship' : 'element',
+          type: end?.eClass,
+          name: str(end, 'name'),
+          label: labelOf(end),
+        };
+      };
+      const fields = fieldsOf(concept);
+      const accessType = ACCESS_TYPES.find((type) => type.value === fields.accessType)?.name;
+      expect(result, id).toEqual({
+        id,
+        kind: kindOf(concept.eClass) === 'relationship' ? 'relationship' : 'element',
+        type: concept.eClass,
+        name: str(concept, 'name'),
+        label: labelOf(concept),
+        documentation: str(concept, 'documentation'),
+        folderId: index.parent.get(id),
+        properties: list(concept, 'properties').map((item) => ({
+          key: str(item, 'key'),
+          value: str(item, 'value'),
+        })),
+        specializations: (list(concept, 'profiles') as string[]).map((profileId) => ({
+          id: profileId,
+          name: str(index.profiles.get(profileId), 'name'),
+        })),
+        ...(str(concept, 'source') === '' ? {} : { source: ref(str(concept, 'source')) }),
+        ...(str(concept, 'target') === '' ? {} : { target: ref(str(concept, 'target')) }),
+        ...(concept.eClass === 'AccessRelationship'
+          ? { accessType: accessType === 'unspecified' ? 'access' : accessType }
+          : {}),
+        ...(concept.eClass === 'InfluenceRelationship'
+          ? { strength: str(concept, 'strength') }
+          : {}),
+        ...(concept.eClass === 'AssociationRelationship'
+          ? { directed: fields.directed === true }
+          : {}),
+        ...(concept.eClass === 'Junction'
+          ? { junctionType: str(concept, 'type') === 'or' ? 'or' : 'and' }
+          : {}),
+      });
+      expect(calls, id).toBeLessThanOrEqual(3);
+    }
+  });
+
+  it('reads the relations of every concept, as Archi collects them', async () => {
+    for (const concept of concepts) {
+      const id = str(concept, 'id');
+      const expected = concepts.filter(
+        (other) => str(other, 'source') === id || str(other, 'target') === id,
+      );
+      const { result, calls } = await counted(() => reader.relations('m1', id));
+      expect(result.items.map((item) => item.relationship.id).sort(), id).toEqual(
+        expected.map((other) => str(other, 'id')).sort(),
+      );
+      for (const item of result.items) {
+        const relationship = index.byId.get(item.relationship.id);
+        expect(item.source.id).toBe(str(relationship, 'source'));
+        expect(item.target.id).toBe(str(relationship, 'target'));
+        expect(item.direction).toBe(item.source.id === id ? 'outgoing' : 'incoming');
+        expect(item.relationship.text).toBe(
+          relationshipTreeText(labelOf(relationship), item.source.label, item.target.label),
+        );
+      }
+      // Two searches, and one more: the ends of the relationships, or, without any, whether the
+      // concept exists.
+      expect(calls, id).toBeLessThanOrEqual(3);
+    }
+  });
+
+  it('reads the views that use every concept, as Archi finds them', async () => {
+    for (const concept of concepts) {
+      const id = str(concept, 'id');
+      const { result, calls } = await counted(() => reader.conceptViews('m1', id));
+      const expected = [...(index.viewsOf.get(id) ?? [])].map((viewId) => {
+        const view = index.byId.get(viewId);
+        return {
+          id: viewId,
+          type: view?.eClass,
+          name: str(view, 'name'),
+          label: labelOf(view),
+          ...(view?.eClass === 'ArchimateDiagramModel'
+            ? { viewpoint: str(view, 'viewpoint') }
+            : {}),
+        };
+      });
+      expect(new Set(result.items), id).toEqual(new Set(expected));
+      // Three, plus one per nesting level of the components that refer to the concept.
+      expect(calls, id).toBeLessThanOrEqual(3 + index.depth);
+    }
+  });
+
+  /** The levels below the first one that the read of a view searches, from the stored triples. */
+  function furtherLevels(model: string, viewId: string): number {
+    const contents = new Map<string, string[]>();
+    for (const triple of triples) {
+      if (triple.predicate === RDF_TERMS.container && triple.object.termType === 'iri') {
+        contents.set(triple.object.value, [
+          ...(contents.get(triple.object.value) ?? []),
+          triple.subject,
+        ]);
+      }
+    }
+    let level = contents.get(resourceIri(model, 'view', viewId)) ?? [];
+    let searches = 0;
+    for (;;) {
+      const containers = level.filter((subject) => archiIdOf(model, subject) !== undefined);
+      if (containers.length === 0) {
+        return searches;
+      }
+      searches++;
+      level = containers.flatMap((container) => contents.get(container) ?? []);
+    }
+  }
+
+  it('reads every view whole, with the concepts and views it refers to', async () => {
+    for (const view of views) {
+      const id = str(view, 'id');
+      const { result, calls } = await counted(() => reader.view('m1', id));
+      expect(result.view, id).toEqual(view);
+      const referenced = new Set<string>();
+      const collect = (object: unknown) => {
+        for (const name of ['archimateElement', 'archimateRelationship', 'referencedModel']) {
+          if (str(object, name) !== '') {
+            referenced.add(str(object, name));
+          }
+        }
+        list(object, 'children').forEach(collect);
+        list(object, 'sourceConnections').forEach(collect);
+      };
+      collect(view);
+      expect(
+        [...result.concepts.map((item) => item.id), ...result.views.map((item) => item.id)].sort(),
+        id,
+      ).toEqual([...referenced].sort());
+      // The view, its first level, and the profiles; one search per further level that holds
+      // resources with an Archi ID; and one for what it refers to.
+      expect(calls, id).toBe(
+        3 + furtherLevels(modelIri(BASE_IRI, 'm1'), id) + (referenced.size > 0 ? 1 : 0),
+      );
+    }
+  });
+
+  it('keeps each model to its own resources', async () => {
+    const [first, second] = await Promise.all([reader.tree('m1'), reader.tree('m2')]);
+    expect(second).toEqual(first);
+    const folderId = model.folders[0]?.id ?? '';
+    expect((await reader.folder('m2', folderId)).items).toEqual(
+      (await reader.folder('m1', folderId)).items,
+    );
+  });
+
+  it('finds names as Archi does, with the folders above each match', async () => {
+    const { result } = await counted(() => reader.search('m1', { text: 'customer' }));
+    const expected = [...index.byId.values()].filter((object) =>
+      str(object, 'name').toLowerCase().includes('customer'),
+    );
+    expect(result.matches.map((match) => match.id).sort()).toEqual(
+      expected.map((object) => str(object, 'id')).sort(),
+    );
+    for (const match of result.matches) {
+      const path: string[] = [];
+      for (
+        let folder = index.parent.get(match.id);
+        folder !== undefined;
+        folder = index.parent.get(folder)
+      ) {
+        path.unshift(folder);
+      }
+      expect(match.path, match.id).toEqual(path);
+      for (const folder of path) {
+        expect(result.folders.some((node) => node.id === folder)).toBe(true);
+      }
+    }
+    const caseSensitive = await reader.search('m1', { text: 'customer', matchCase: true });
+    expect(caseSensitive.matches.map((match) => match.id).sort()).toEqual(
+      expected
+        .filter((object) => str(object, 'name').includes('customer'))
+        .map((object) => str(object, 'id'))
+        .sort(),
+    );
+  });
+
+  it('filters on concept types and views without text', async () => {
+    const actors = await reader.search('m1', { types: ['BusinessActor'] });
+    expect(actors.matches.map((match) => match.id).sort()).toEqual(
+      concepts
+        .filter((object) => object.eClass === 'BusinessActor')
+        .map((object) => str(object, 'id'))
+        .sort(),
+    );
+    const allViews = await reader.search('m1', { views: true });
+    expect(allViews.matches.map((match) => match.id).sort()).toEqual(
+      views.map((object) => str(object, 'id')).sort(),
+    );
+  });
+});
+
+describe('the search criteria of Archi', () => {
+  // A small model built for the criteria, including Archi's rule that the first property with a
+  // chosen key decides.
+  const model = createModel('Search', {
+    newId: (() => {
+      let next = 0;
+      return () => `id-${String(++next)}`;
+    })(),
+  });
+  const business = model.folders.find((folder) => folder.type === 'business');
+  const property = (key: string, value: string) => createObject('Property', { key, value });
+  const actor = createObject('BusinessActor', {
+    id: 'actor',
+    name: 'Insurant',
+    documentation: 'Pays the premium',
+    properties: [property('owner', 'Alice'), property('owner', 'Bob')],
+  });
+  const role = createObject('BusinessRole', {
+    id: 'role',
+    name: 'Customer',
+    properties: [property('status', 'premium')],
+  });
+  const searchModel = {
+    ...model,
+    folders: model.folders.map((folder) =>
+      folder === business ? { ...folder, elements: [actor, role] } : folder,
+    ),
+  } as ArchimateModel;
+  const { reader } = readerOver([['s1', searchModel]]);
+  const ids = async (criteria: Parameters<ModelReader['search']>[1]) =>
+    (await reader.search('s1', criteria)).matches.map((match) => match.id).sort();
+
+  it('finds the text in the name, the documentation, or property values', async () => {
+    expect(await ids({ text: 'premium' })).toEqual([]);
+    expect(await ids({ text: 'premium', in: ['documentation'] })).toEqual(['actor']);
+    expect(await ids({ text: 'premium', in: ['properties'] })).toEqual(['role']);
+    expect(await ids({ text: 'premium', in: ['documentation', 'properties'] })).toEqual([
+      'actor',
+      'role',
+    ]);
+  });
+
+  it('decides on the first property with a chosen key', async () => {
+    expect(await ids({ propertyKeys: ['owner'] })).toEqual(['actor']);
+    expect(await ids({ propertyKeys: ['owner'], text: 'alice', in: ['properties'] })).toEqual([
+      'actor',
+    ]);
+    // Archi checks only the first "owner" property, whose value is Alice.
+    expect(await ids({ propertyKeys: ['owner'], text: 'bob', in: ['properties'] })).toEqual([]);
+  });
+
+  it('combines a type filter with the text', async () => {
+    expect(await ids({ text: 'u', types: ['BusinessRole'] })).toEqual(['role']);
+    expect(await ids({ text: 'business', in: ['name'] })).toEqual(
+      searchModel.folders
+        .filter((folder) => folder.name.toLowerCase().includes('business'))
+        .map((folder) => folder.id)
+        .sort(),
+    );
+  });
+
+  it('refuses a search without criteria, and an unknown concept type', async () => {
+    await expect(reader.search('s1', {})).rejects.toMatchObject({ code: 'InvalidSearch' });
+    await expect(reader.search('s1', { text: '' })).rejects.toMatchObject({
+      code: 'InvalidSearch',
+    });
+    await expect(reader.search('s1', { types: ['Nobody'] })).rejects.toMatchObject({
+      code: 'InvalidSearch',
+    });
+  });
+});
+
+describe('the reasons why a read fails', () => {
+  const { reader } = readerOver([['m1', archisurance()]]);
+
+  it('answers ModelNotFound for a missing or invalid model, on every read', async () => {
+    for (const read of [
+      () => reader.model('nope'),
+      () => reader.tree('nope'),
+      () => reader.folder('nope', 'x'),
+      () => reader.concept('nope', 'x'),
+      () => reader.relations('nope', 'x'),
+      () => reader.conceptViews('nope', 'x'),
+      () => reader.view('nope', 'x'),
+      () => reader.search('nope', { text: 'x' }),
+      () => reader.tree('not a model id'),
+    ]) {
+      await expect(read()).rejects.toMatchObject({ name: 'ModelReadError', code: 'ModelNotFound' });
+    }
+  });
+
+  it('answers the missing folder, concept, or view', async () => {
+    await expect(reader.folder('m1', 'x')).rejects.toMatchObject({ code: 'FolderNotFound' });
+    await expect(reader.concept('m1', 'x')).rejects.toMatchObject({ code: 'ConceptNotFound' });
+    await expect(reader.relations('m1', 'x')).rejects.toMatchObject({ code: 'ConceptNotFound' });
+    await expect(reader.conceptViews('m1', 'x')).rejects.toMatchObject({
+      code: 'ConceptNotFound',
+    });
+    await expect(reader.view('m1', 'x')).rejects.toMatchObject({ code: 'ViewNotFound' });
+  });
+
+  it('answers StorageUnavailable when HealthyData cannot be reached', async () => {
+    const client = createHealthyDataClient({
+      baseUrl: new URL('http://healthydata.test'),
+      timeoutMs: 1000,
+      fetch: () => Promise.reject(new TypeError('fetch failed')),
+    });
+    const unreachable = createModelReader({ client, baseIri: BASE_IRI });
+    await expect(unreachable.tree('m1')).rejects.toBeInstanceOf(ModelReadError);
+    await expect(unreachable.tree('m1')).rejects.toMatchObject({ code: 'StorageUnavailable' });
+  });
+});

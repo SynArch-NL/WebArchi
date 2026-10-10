@@ -38,8 +38,8 @@ Every read route of a model's content is under `/api/models/:modelId`. The IDs o
 | `GET /api/models/:modelId/concepts/:conceptId` | a concept: name, documentation, properties, specializations, and for a relationship its ends and attributes | 3 |
 | `GET /api/models/:modelId/concepts/:conceptId/relations` | "Model Relations": the relationships with the concept as source or target | 3 |
 | `GET /api/models/:modelId/concepts/:conceptId/views` | "Used in Views": the views with a component that references the concept | 3, plus one per nesting level of those components |
-| `GET /api/models/:modelId/views/:viewId` | the whole content of a view in one response, ready to render, with the concepts it references | 2, plus one per level of contained resources |
-| `GET /api/models/:modelId/search` | the search of the model tree | one per class group, plus pages, plus one for property criteria |
+| `GET /api/models/:modelId/views/:viewId` | the whole content of a view in one response, ready to render, with the concepts it references | 4, plus one per further level of contained resources |
+| `GET /api/models/:modelId/search` | the search of the model tree | one per class group, plus pages, plus up to five: the profiles, the properties (with property criteria), the ends of relationships outside the result, and the use of the matches in views (two) |
 
 "Plus pages" counts the extra pages of a result above 100 subjects. A route needs one more call when a lookup finds nothing, to tell a missing model from a missing concept, folder, or view.
 
@@ -56,7 +56,7 @@ Each route reads what it shows with targeted queries, and runs independent queri
   - per subfolder, one query of one result (`limit=1`) on `mdl:container`, to know whether it has contents. Above 100 subfolders that flag is left out, and the client finds out on expanding.
 - **A set of resources by ID:** one search on `mdl:model` together with `mdl:archiId` and the set of IDs. A literal in a search carries the datatype `xsd:string`, because HealthyData reads `"2"` as an integer.
 - **Used in views:** the referencing components first. Their `mdl:container` shows in its IRI whether it is a view; for every container that is a component, one query per level walks up.
-- **A view:** its triples, then its contained resources level by level with `mdl:container` and the set of containers of the previous level. That covers diagram objects, connections, bounds, bendpoints, properties, and features. The referenced concepts and views follow in one search by ID.
+- **A view:** its triples, its first level of contained resources, and the profiles of the model, in parallel. Then the further levels with `mdl:container` and the set of containers of the previous level, until a level holds no resource with an Archi ID: bendpoints, properties, and features contain nothing. That covers diagram objects, connections, bendpoints, properties, and features; bounds are predicates of their object. The referenced concepts and views follow in one search by ID.
 - **The search:**
   - The concepts, folders, and views of the model, in one search per class group (`mdl:model` together with `rdf:type` and the classes of the group). The groups are the layers of the elements, the relationships, the views, and the folders, so their pages run in parallel.
   - With property criteria, one more search for the properties of the model.

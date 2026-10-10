@@ -17,6 +17,8 @@ import {
   type ValidationCapabilities,
 } from '@webarchi/healthydata-client';
 
+import { recordCall } from './call-log.ts';
+
 export {
   HealthyDataError,
   type HealthyDataErrorDetails,
@@ -61,6 +63,25 @@ export interface HealthyDataCapabilities {
   readonly mutationTimeoutMs: number;
 }
 
+/** An object of a subject search: an IRI, or a literal with its datatype token such as `xsd:string`. */
+export type SearchObject =
+  | { readonly termType: 'iri'; readonly value: string }
+  | { readonly termType: 'literal'; readonly value: string; readonly datatype: string };
+
+/** A pattern of a subject search: the subject has the predicate with one of the objects. */
+export interface SubjectPattern {
+  readonly predicate: string;
+  readonly objects: readonly SearchObject[];
+}
+
+export interface SearchOptions {
+  /**
+   * Read only the first page, of at most this many subjects (1–100), such as to learn whether
+   * any subject matches. Without it, every page of 100 subjects is read.
+   */
+  readonly firstPage?: number;
+}
+
 export interface InsertOptions {
   /** Time allowed for the write, which includes the SHACL validation of the whole dataset. */
   readonly timeoutMs?: number;
@@ -79,6 +100,14 @@ export interface HealthyDataClient {
   subjectGraphsOfType(type: string): Promise<SubjectGraph[]>;
   /** The graphs of all subjects with the given IRI as object of the given predicate. */
   subjectGraphsWith(predicate: string, objectIri: string): Promise<SubjectGraph[]>;
+  /**
+   * The graphs of the subjects that match every pattern (`POST /triples/subjects/search`),
+   * without metadata. A pattern without objects matches nothing, so no call is made for it.
+   */
+  subjectGraphsMatching(
+    patterns: readonly SubjectPattern[],
+    options?: SearchOptions,
+  ): Promise<SubjectGraph[]>;
   /**
    * Writes triples all or nothing (`POST /triples/batch`): HealthyData validates the whole
    * resulting dataset once and commits every triple or none. Resolves to the number written.
@@ -107,11 +136,20 @@ export interface HealthyDataClientOptions {
 }
 
 export function createHealthyDataClient(options: HealthyDataClientOptions): HealthyDataClient {
+  const doFetch = options.fetch ?? globalThis.fetch;
+  const now = options.now ?? (() => performance.now());
+  // Every call counts in the call log of the request it runs for (`Server-Timing`).
   const api = createHealthyDataApi({
     baseUrl: options.baseUrl,
-    ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+    fetch: async (request) => {
+      const started = now();
+      try {
+        return await doFetch(request);
+      } finally {
+        recordCall(now() - started);
+      }
+    },
   });
-  const now = options.now ?? (() => performance.now());
 
   function triplesWhere(query: Record<string, string>): Promise<StoredTriple[]> {
     return allPages(async (cursor) => {
@@ -136,33 +174,44 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
   }
 
   function subjectGraphsWith(predicate: string, objectIri: string): Promise<SubjectGraph[]> {
-    return allPages(async (cursor) => {
-      const page = await send<{ items: SubjectGraphResponse[]; nextCursor?: string }>(
+    return subjectGraphsMatching([{ predicate, objects: [{ termType: 'iri', value: objectIri }] }]);
+  }
+
+  async function subjectGraphsMatching(
+    patterns: readonly SubjectPattern[],
+    searchOptions: SearchOptions = {},
+  ): Promise<SubjectGraph[]> {
+    if (patterns.some((pattern) => pattern.objects.length === 0)) {
+      return [];
+    }
+    const body = {
+      patterns: patterns.map((pattern) => ({
+        predicate: { termType: 'iri' as const, value: pattern.predicate },
+        objects: pattern.objects.map((object) => ({ ...object })),
+      })),
+      limit: searchOptions.firstPage ?? PAGE_SIZE,
+      includeMetadata: false,
+    };
+    const page = (cursor: string | undefined) =>
+      send<{ items: SubjectGraphResponse[]; nextCursor?: string }>(
         'POST /triples/subjects/search',
         (signal) =>
           api.POST('/triples/subjects/search', {
-            body: {
-              patterns: [
-                {
-                  predicate: { termType: 'iri', value: predicate },
-                  objects: [{ termType: 'iri', value: objectIri }],
-                },
-              ],
-              limit: PAGE_SIZE,
-              includeMetadata: false,
-              ...(cursor === undefined ? {} : { cursor }),
-            },
+            body: { ...body, ...(cursor === undefined ? {} : { cursor }) },
             signal,
           }),
         options.timeoutMs,
       );
-      return {
-        ...page,
-        items: page.items.map((item) => ({
-          subject: String(item.subject.rawValue),
-          triples: item.triples.map(toStoredTriple),
-        })),
-      };
+    const toGraph = (item: SubjectGraphResponse): SubjectGraph => ({
+      subject: String(item.subject.rawValue),
+      triples: item.triples.map(toStoredTriple),
+    });
+    if (searchOptions.firstPage !== undefined) {
+      return (await page(undefined)).items.map(toGraph);
+    }
+    return allPages(async (cursor) => {
+      const current = await page(cursor);
+      return { ...current, items: current.items.map(toGraph) };
     });
   }
 
@@ -213,6 +262,8 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
     },
 
     subjectGraphsWith,
+
+    subjectGraphsMatching,
 
     async insertAll(items, insertOptions = {}) {
       const body = { mode: 'all-or-nothing' as const, includeItems: false, items: [...items] };
