@@ -37,23 +37,106 @@ Before the first measurement the workbench did not yet wait for the tree, and th
 - **The connections of the objects:** three searches of 200 objects, in up to three pages each.
 - **The 1,079 concepts that the view shows:** six searches of 200, in two pages each.
 
-HealthyData pages a search one page at a time, so about twelve calls follow one another on the longest path, an estimate from the levels and pages above. A single search of the 24 objects of one group, sent straight to HealthyData, takes 0.22 to 0.25 s for 128 kB, and it did so throughout. The same read, sent straight to the app-api, took:
+HealthyData pages a search one page at a time, so about twelve calls follow one another on the longest path, an estimate from the levels and pages above. A single search of the 24 objects of one group, sent straight to HealthyData with curl, took 0.22 to 0.25 s for 128 kB; about 0.2 s of that was the client's connection to `localhost`, not HealthyData (see "Correction" below). The same read, sent straight to the app-api, took:
 
 - 1.1 to 1.3 s in the session of measurement 1;
 - 2.0 to 4.7 s in later sessions, growing over consecutive requests.
 
-**Smaller chunks made no clear difference.** With chunks of 100 instead of 200, so that every search of concepts fits in one page, the read took 34 calls and 1.5 to 2.6 s, against 29 calls and 2.0 to 3.4 s with chunks of 200 in the next session of the same kind. That is within the spread between sessions. More searches at once do not make HealthyData answer much faster when its work per page is the limit, so the chunks stay 200.
+**Smaller chunks made no clear difference.** With chunks of 100 instead of 200, so that every search of concepts fits in one page, the read took 34 calls and 1.5 to 2.6 s, against 29 calls and 2.0 to 3.4 s with chunks of 200 in the next session of the same kind. That is within the spread between sessions. The chunks stay 200.
 
 **The browser's own work** stays small: building the scene of 500 objects and 599 connections, with their curves, jumps, and labels, takes 0.1 to 0.4 s, and drawing it 0.08 to 0.21 s.
 
+## Pages of 1000 subjects (after the close, 2026-10-11)
+
+With the user's approval, HealthyData serves pages of up to 1000 items since pull request [SynArch-NL/HealthyData#25](https://github.com/SynArch-NL/HealthyData/pull/25) (`main` `1faecc6`); without a limit a page still holds 50. The app-api asks for pages of 1000 (`PAGE_SIZE` in `apps/app-api/src/healthydata/client.ts`).
+
+**The setup** is the one above, on a smoke stack rebuilt from clean with HealthyData `main` `1faecc6`, after a run of the integration smoke suite. For comparison, the same sequence with pages of 100 on the same HealthyData came first.
+
+| Pages of | Measurement | Opening | Read | Scene | Drawing | Runs (opening) |
+| ---: | --- | ---: | ---: | ---: | ---: | --- |
+| 100 | 1 | 2.43 s | 1.62 s | 0.17 s | 0.15 s | 2.82, 2.43, 2.45, 2.03, 2.07 s |
+| 1000 | 1 | 1.23 s | 0.76 s | 0.09 s | 0.06 s | 1.09, 1.23, 1.24, 1.14, 1.91 s |
+| 1000 | 2 | 1.97 s | 1.10 s | 0.22 s | 0.15 s | 1.97, 2.07, 2.10, 1.92, 1.30 s |
+| 1000 | 3 | 1.25 s | 0.81 s | 0.08 s | 0.05 s | 1.25, 1.23, 1.45, 1.06, 1.37 s |
+
+- **The read takes 16 HealthyData calls** instead of 29, and 0.52 to 0.63 s of HealthyData's time; sent straight to the app-api, the view read model took 0.60 to 0.72 s.
+- **In measurement 2** the browser's own work, which does not depend on HealthyData, took twice as long as in the others (scene 0.22 s against 0.08 to 0.09 s): the machine was busier. Its median still lies within the budget.
+- **The slowdown over consecutive measurements** of the iteration (measurements 2 and 3 above) did not return: measurement 3 equals measurement 1.
+
+### The other read routes with pages of 1000
+
+A call to HealthyData keeps its read timeout of 5 s while it now carries up to ten times the subjects. `pnpm measure:reads` therefore measured the read routes of ADR-0011 again on the largest generated model within the capacity budget (197,051 triples), on the same HealthyData. Iteration 5's maxima with pages of 100 ([iteration05-reads.md](iteration05-reads.md)) are given for comparison; the routes have gained reads since, such as the label expressions of iteration 8.
+
+Three runs on two clean smoke stacks:
+
+1. on the model that an import had stored a few minutes before;
+2. straight after an import;
+3. a few minutes later on the same stack.
+
+| Route | Pages of 100 (iteration 5): maximum | Pages of 1000: median (three runs) | Pages of 1000: maximum (three runs) | Calls |
+| --- | ---: | ---: | ---: | --- |
+| a folder of the tree | 1,163 ms | 60–124 ms | 721–1,850 ms | 4–27 |
+| the largest folder (360 relationships) | 692 ms | | 446–737 ms | 10 |
+| a concept | 46 ms | 17–19 ms | 34–141 ms | 2–3 |
+| its relations | 50 ms | 33–102 ms | 62–152 ms | 3–4 |
+| the views that use it | 42 ms | 52–166 ms | 89–315 ms | 3–8 |
+| a view (85 components at most) | 296 ms | 125–138 ms | 207–271 ms | 6–7 |
+| search on names | 4,419 ms, 173 calls | | 3,018–3,832 ms | 46 |
+| search on documentation and properties | 3,954 ms, 187 calls | | 2,791–2,931 ms | 42 |
+| search on one concept type | 128 ms | | 162–207 ms | 5 |
+
+- **No call reaches the read timeout.**
+- **Every route stays within its budget of the development agreements §9 in runs 1 and 3.**
+- **In run 2, straight after the import, "the views that use it" took up to 315 ms,** against its budget of 0.2 s. A few minutes later, in run 3, it took at most 126 ms. The route has more calls since the label expressions of iteration 8 (3 to 8 instead of 3 to 4); its page holds only a few subjects, so the page size does not change it.
+- **The searches take about a quarter of the calls** they took with pages of 100, and 0.5 to 1.4 s less.
+- **The import of this model took 109 s,** and once more than the app-api's write timeout of 120 s (`HEALTHYDATA_WRITE_TIMEOUT_MS`); HealthyData then still stored it. In iteration 5 it took 90.5 s. The import writes, so the page size does not change it either; it is in the backlog.
+
+## Correction: the time of one HealthyData call (2026-10-11)
+
+The figure of about 0.2 s per HealthyData page in this report came from requests that curl sent to `http://localhost:3011` on the development machine.
+
+- **The cause:** curl tries `localhost` over IPv6 first, where the stacks do not listen (they publish on `127.0.0.1`), and falls back to IPv4 after 200 ms. Every curl request paid that, so about 0.2 s of each measured request was the client's.
+- **Node** pays it once per connection: 127 ms for the first request, 3 ms after.
+- **The app-api** reaches HealthyData inside Docker by its service name, without this delay. Its `Server-Timing` and the measurements in the browser were not affected.
+
+Measured again over `127.0.0.1`, on the smoke stack with 62,983 triples (the profile `demo`, the models of the smoke suite, and the view of 500 objects), with HealthyData `main` `1faecc6`:
+
+| Request | Answer | Time (5 or 6 requests) |
+| --- | ---: | ---: |
+| `GET /health` | | 4–7 ms |
+| subject search of 8 subjects (53 triples) | 29 kB | 10–18 ms |
+| subject search of 52 subjects (319 triples) | 172 kB | 16–35 ms |
+| subject search of 502 subjects (3,015 triples), a page of 1000 | 1.68 MB | 73–148 ms, median 99 ms |
+
+**The database's share** of the largest search, from `EXPLAIN (ANALYZE)` of the SQL that HealthyData's repositories send for it (read only, on the same database):
+
+| Step | Execution time |
+| --- | ---: |
+| look up the predicate and the object (2 queries) | 0.3–0.6 ms |
+| the subjects that match the pattern | 1.2 ms |
+| the 3,015 triples of those subjects | 2.0–2.3 ms |
+| the 1,987 `valueList` rows of their values | 2.3–2.4 ms |
+| the strings (`dtString`, 1,507 values) | 1.8–3.2 ms |
+| the integers (`dtInt`, 480 values) | 23–29 ms |
+| the other datatypes | below 0.1 ms each |
+| **Total** | **about 31–39 ms** |
+
+- **The database does about a third of the 99 ms.** The rest is HealthyData's application: the HTTP request, the queries one after another, and building and sending 1.68 MB of JSON (about 560 bytes per triple).
+- **One query takes most of the database's time: the integers.**
+  - `dtInt` holds only 702 rows, so PostgreSQL scans the table and compares each row with the 480 IDs of the list (`"id" = ANY(...)`), instead of using its primary key.
+  - The other value tables are read by their key in 2 to 3 ms.
+- **The pattern of the search** takes 1.2 ms with the separate indexes on predicate and object (a bitmap of both). At this size it needs no combined index.
+- **The SQL was repeated with constants** instead of bind parameters, so PostgreSQL may plan HealthyData's own queries differently.
+
 ## Conclusions
 
-- **The budget of 2 s is not met.**
+- **The budget of 2 s is met since HealthyData's pages of 1000 subjects** (above): the opening takes a median of 1.23 to 1.97 s over three measurements. The user accepted it as met on 2026-10-11.
+- **At the close of the iteration, the budget of 2 s was not met.**
   - The browser needs about 0.3 to 0.6 s of the opening.
-  - The rest is the read, in which HealthyData's work per page dominates: about 0.2 s for every 100 subjects, with about twelve pages one after another for this view.
+  - The rest is the read, with about twelve HealthyData calls one after another for this view. The figure of about 0.2 s per page that this report first gave was mostly a measurement artefact (see "Correction" above).
 - **What would bring it within the budget lies with HealthyData:**
   - a larger page than 100 subjects, so that fewer pages follow one another;
   - a faster or more compact answer per page.
 
-  Both are changes to HealthyData, which need the user's approval, as do the budget and the acceptance. Proposed at the close of iteration 8.
+  Both are changes to HealthyData, which need the user's approval, as do the budget and the acceptance. Proposed at the close of iteration 8; the larger page came with HealthyData#25 (above).
 - **On the side of the app-api,** a view could be read in fewer levels if its components carried a link to their view, a change of the RDF mapping (ADR-0007, ADR-0008). That would save about four of the twelve pages.

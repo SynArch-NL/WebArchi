@@ -7,6 +7,15 @@ import type { paths } from './generated/healthydata-api.ts';
 
 export type HealthyDataApi = Client<paths>;
 
+/**
+ * The largest page that HealthyData serves for `GET /triples` and `POST /triples/subjects/search`:
+ * the `maximum` of their `limit` in the contract snapshot (`TRIPLE_MAX_LIMIT`, since `main`
+ * `1faecc6`). Without a limit, a page holds 50. Asking for the largest page makes fewer pages follow
+ * one another in a large read, such as the view of 500 objects of
+ * docs/measurements/iteration08-view-open.md.
+ */
+export const MAX_PAGE_SIZE = 1000;
+
 export interface HealthyDataApiOptions {
   /** The base URL of HealthyData, also with a path, such as `http://healthydata-api:3000`. */
   readonly baseUrl: URL | string;

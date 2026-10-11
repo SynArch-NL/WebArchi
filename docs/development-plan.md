@@ -632,10 +632,10 @@ At the start of an iteration, the contents are refined into worksets and recorde
     - **Archi's label expression tests pass,** ported to `packages/core/test/label-expressions.test.ts`.
       - One expectation follows Archi's library instead of Archi's test: commonmark-java 0.30, which Archi ships, indents the lines that continue a list item, which Archi's test of Markdown in documentation does not expect.
       - The conversion of Markdown is checked against that library itself (`apps/app-api/test/fixtures/markdown-text/`).
-    - **A view of 500 objects opens within the budget: not met.**
-      - The opening takes 1.9 to 5.2 s against the budget of 2 s ([measurements/iteration08-view-open.md](measurements/iteration08-view-open.md)).
-      - The browser needs 0.3 to 0.6 s of it; the rest is the read of the view, in which HealthyData's work per page of 100 subjects dominates.
-      - The way forward (a change to HealthyData, a link from components to their view in the RDF mapping, or another budget) is the user's decision.
+    - **A view of 500 objects opens within the budget: met after the close** ([measurements/iteration08-view-open.md](measurements/iteration08-view-open.md)).
+      - At the close, the opening took 1.9 to 5.2 s against the budget of 2 s. The browser needed 0.3 to 0.6 s of it; the rest was the read of the view, with about twelve HealthyData calls one after another.
+      - The user chose a change to HealthyData: it serves pages of up to 1000 subjects (pull request [SynArch-NL/HealthyData#25](https://github.com/SynArch-NL/HealthyData/pull/25), `main` `1faecc6`), and the app-api asks for them.
+      - Since then, the opening takes a median of 1.23 to 1.97 s over three measurements, and the view's read 16 HealthyData calls instead of 29. The user accepted the budget as met on 2026-10-11.
   - **Findings that the refinement did not foresee:**
     - **Archi 5.5 and the source of 5.10 differ:**
       - a connection whose bendpoint lies inside its source starts at the centre in 5.5, and at a corner in 5.10's `OrthogonalAnchor`, which WebArchi ports;

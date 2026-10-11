@@ -8,6 +8,7 @@
 
 import {
   HealthyDataError,
+  MAX_PAGE_SIZE,
   allPages,
   createHealthyDataApi,
   describeError,
@@ -115,7 +116,6 @@ export interface HealthyDataClient {
   insertAll(items: readonly TripleInput[], options?: InsertOptions): Promise<number>;
 }
 
-const PAGE_SIZE = 100;
 const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
 /** The status that HealthyData answers for a request body above its limit. */
 const PAYLOAD_TOO_LARGE = 413;
@@ -160,7 +160,7 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
             params: {
               query: {
                 ...query,
-                limit: PAGE_SIZE,
+                limit: MAX_PAGE_SIZE,
                 includeMetadata: false,
                 ...(cursor === undefined ? {} : { cursor }),
               },
@@ -189,7 +189,7 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
         predicate: { termType: 'iri' as const, value: pattern.predicate },
         objects: pattern.objects.map((object) => ({ ...object })),
       })),
-      limit: searchOptions.firstPage ?? PAGE_SIZE,
+      limit: searchOptions.firstPage ?? MAX_PAGE_SIZE,
       includeMetadata: false,
     };
     const page = (cursor: string | undefined) =>

@@ -14,7 +14,7 @@ What applies:
 - **The agreements:**
   - GET routes have no side effects and do no heavy computation (`AGENTS.md`);
   - a read model makes a bounded and measured number of HealthyData calls, and reports them through `Server-Timing` (development agreements §2);
-  - pages hold at most 100 subjects.
+  - pages hold at most 1000 subjects (`MAX_PAGE_SIZE` of `@webarchi/healthydata-client`); 100 until HealthyData `main` `1faecc6` allowed larger pages (2026-10-11).
 - **What HealthyData offers** (`main` `a896b3c`):
   - `GET /triples` with filters on subject, predicate, and object;
   - `POST /triples/subjects/search`, which returns the whole graph of every subject that matches all patterns, each pattern with a set of objects;
@@ -44,7 +44,7 @@ Every read route of a model's content is under `/api/models/:modelId`. The IDs o
 | `GET /api/models/:modelId/tree-path/:objectId` | the folders above a folder, concept, or view, to show it in the model tree (added in iteration 7) | 1, plus one per folder level |
 | `GET /api/models/:modelId/property-keys` | the keys of the user properties, for the search filter (added in iteration 7) | 1, plus pages |
 
-"Plus pages" counts the extra pages of a result above 100 subjects. "Plus chunks" counts the extra searches of a large set of objects: a set is searched in chunks of 200, in parallel, because HealthyData pages one search one page at a time (measured in iteration 5, [measurements/iteration05-reads.md](../measurements/iteration05-reads.md)). At most 12 HealthyData calls of one read run at the same time: every read has its own permits, which all its calls share. A route needs one more call when a lookup finds nothing, to tell a missing model from a missing concept, folder, or view.
+"Plus pages" counts the extra pages of a result above 1000 subjects (above 100 until 2026-10-11). "Plus chunks" counts the extra searches of a large set of objects: a set is searched in chunks of 200, in parallel, because HealthyData pages one search one page at a time (measured in iteration 5, [measurements/iteration05-reads.md](../measurements/iteration05-reads.md)). At most 12 HealthyData calls of one read run at the same time: every read has its own permits, which all its calls share. A route needs one more call when a lookup finds nothing, to tell a missing model from a missing concept, folder, or view.
 
 ### A query plan per route, without a cache
 

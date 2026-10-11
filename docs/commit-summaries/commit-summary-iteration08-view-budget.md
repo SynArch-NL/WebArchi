@@ -24,7 +24,7 @@ Workset 13 of iteration 8, on the branch `iteration08`. It measures how long the
 - **The browser's own work:** the scene of 500 objects and 599 connections, with curves, jumps, and labels, takes 0.1 to 0.4 s, and the drawing 0.08 to 0.21 s.
 - **The read takes the rest:** 29 HealthyData calls.
   - About twelve of them follow one another, because HealthyData pages a search one page at a time.
-  - Every page of 100 subjects costs HealthyData about 0.2 s: a single search of 24 objects took 0.22 to 0.25 s, sent straight to HealthyData.
+  - A single search of 24 objects took 0.22 to 0.25 s, sent straight to HealthyData with curl. Corrected on 2026-10-11: about 0.2 s of that was curl's connection to `localhost`, not HealthyData, so a page does not cost HealthyData about 0.2 s (`docs/measurements/iteration08-view-open.md`, "Correction").
   - Sent straight to the app-api, the read took 1.1 s in one session and 2.0 to 4.7 s in later ones, growing over consecutive requests.
 - **Chunks of 100 instead of 200** made no clear difference: 34 calls in 1.5 to 2.6 s, within the spread between sessions. The chunks stay 200.
 

@@ -4,6 +4,7 @@
 import type { Quad, Term } from '@rdfjs/types';
 import {
   HealthyDataError,
+  MAX_PAGE_SIZE,
   allPages,
   createHealthyDataApi,
   send,
@@ -18,7 +19,6 @@ import { datatypeToken } from './triples.ts';
 
 export { HealthyDataError } from '@webarchi/healthydata-client';
 
-const PAGE_SIZE = 100;
 const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
 
 /** A term in HealthyData's structured RDF input form. */
@@ -184,7 +184,7 @@ export class HealthyDataClient {
                   objects: [{ termType: 'iri', value: objectIri }],
                 },
               ],
-              limit: PAGE_SIZE,
+              limit: MAX_PAGE_SIZE,
               includeMetadata: objectKind === undefined,
               ...(cursor === undefined ? {} : { cursor }),
             },
@@ -209,7 +209,7 @@ export class HealthyDataClient {
               query: {
                 subjectType: 'uri',
                 subjectValue: subject,
-                limit: PAGE_SIZE,
+                limit: MAX_PAGE_SIZE,
                 includeMetadata: true,
                 ...(cursor === undefined ? {} : { cursor }),
               },
