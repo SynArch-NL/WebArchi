@@ -245,4 +245,23 @@ export async function operationsSmoke({
       return `create ${Math.round(durationMs)} ms`;
     },
   );
+
+  await step('app-api adds a property to a concept, and its inverse removes it', async () => {
+    const before = await concept();
+    const { response, json, durationMs } = await operate({
+      type: 'addProperty',
+      target: actorTarget,
+      key: 'smoke',
+      value: 'added',
+      expected: before.version,
+    });
+    assert(response.status === 200, `the add answered HTTP ${response.status}: ${json.code ?? ''}`);
+    const after = await concept();
+    const last = after.properties.at(-1);
+    assert(last?.key === 'smoke' && last.value === 'added', 'the property is not at the end');
+    const undone = await operate(json.inverse);
+    assert(undone.response.status === 200, `the undo answered HTTP ${undone.response.status}`);
+    assert((await concept()).version === before.version, 'the undo did not give the version back');
+    return `add ${Math.round(durationMs)} ms`;
+  });
 }

@@ -95,6 +95,8 @@ export type OperationErrorCode =
   | 'WrongFolder'
   /** A class that the operation cannot create, such as a relationship for createElement. */
   | 'UnknownType'
+  /** A place in a list that the list does not have. */
+  | 'InvalidIndex'
   /** The stored model is not one Archi would save, such as a folder outside the top folders. */
   | 'StoredModelInvalid'
   | ModelStoreErrorCode;
@@ -195,6 +197,42 @@ type TextOperation = Exclude<
   | CreateFolderOperation
   | CreateViewOperation
 >;
+
+/** The order of keys when properties are sorted, as Archi's Collator sorts them. */
+const KEY_ORDER = new Intl.Collator('en');
+
+interface PropertyItem {
+  readonly key: string;
+  readonly value: string;
+}
+
+/** The properties of an object as key and value. */
+function propertiesOf(object: ModelObject): PropertyItem[] {
+  const { properties } = object as { readonly properties?: unknown };
+  return Array.isArray(properties)
+    ? (properties as readonly Record<string, unknown>[]).map((item) => ({
+        key: typeof item.key === 'string' ? item.key : '',
+        value: typeof item.value === 'string' ? item.value : '',
+      }))
+    : [];
+}
+
+/** The object with the given properties. */
+function withProperties(object: ModelObject, items: readonly PropertyItem[]): ModelObject {
+  return {
+    ...object,
+    properties: items.map(({ key, value }) => ({ eClass: 'Property', key, value })),
+  } as unknown as ModelObject;
+}
+
+function assertIndex(index: number, size: number, what: string): void {
+  if (index >= size) {
+    throw new OperationError(
+      'InvalidIndex',
+      `The ${what} ${String(index)} lies beyond the list of ${String(size)} properties`,
+    );
+  }
+}
 
 /** The operations that create an object at the end of a folder. */
 type CreateOperation = CreateElementOperation | CreateFolderOperation | CreateViewOperation;
@@ -417,6 +455,100 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
             type: 'setDocumentation',
             target: operation.target,
             documentation: previous,
+            expected: version,
+          }),
+        };
+      }
+      case 'addProperty': {
+        assertXmlText(operation.key, 'key');
+        assertXmlText(operation.value, 'value');
+        const items = propertiesOf(object);
+        const index = operation.index ?? items.length;
+        assertIndex(index, items.length + 1, 'index');
+        items.splice(index, 0, { key: operation.key, value: operation.value });
+        return {
+          changed: withProperties(object, items),
+          inverse: (version) => ({
+            type: 'removeProperty',
+            target: operation.target,
+            index,
+            expected: version,
+          }),
+        };
+      }
+      case 'setProperty': {
+        const items = propertiesOf(object);
+        assertIndex(operation.index, items.length, 'index');
+        const previous = items[operation.index] ?? { key: '', value: '' };
+        const key = operation.key ?? previous.key;
+        const value = operation.value ?? previous.value;
+        assertXmlText(key, 'key');
+        assertXmlText(value, 'value');
+        items[operation.index] = { key, value };
+        return {
+          changed: withProperties(object, items),
+          inverse: (version) => ({
+            type: 'setProperty',
+            target: operation.target,
+            index: operation.index,
+            key: previous.key,
+            value: previous.value,
+            expected: version,
+          }),
+        };
+      }
+      case 'removeProperty': {
+        const items = propertiesOf(object);
+        assertIndex(operation.index, items.length, 'index');
+        const [removed] = items.splice(operation.index, 1);
+        return {
+          changed: withProperties(object, items),
+          inverse: (version) => ({
+            type: 'addProperty',
+            target: operation.target,
+            index: operation.index,
+            key: removed?.key ?? '',
+            value: removed?.value ?? '',
+            expected: version,
+          }),
+        };
+      }
+      case 'moveProperty': {
+        const items = propertiesOf(object);
+        assertIndex(operation.from, items.length, 'place');
+        assertIndex(operation.to, items.length, 'place');
+        const [moved] = items.splice(operation.from, 1);
+        if (moved !== undefined) {
+          items.splice(operation.to, 0, moved);
+        }
+        return {
+          changed: withProperties(object, items),
+          inverse: (version) => ({
+            type: 'moveProperty',
+            target: operation.target,
+            from: operation.to,
+            to: operation.from,
+            expected: version,
+          }),
+        };
+      }
+      case 'sortProperties':
+      case 'setProperties': {
+        const previous = propertiesOf(object);
+        const items =
+          operation.type === 'sortProperties'
+            ? [...previous].sort((a, b) => KEY_ORDER.compare(a.key, b.key))
+            : operation.properties.map(({ key, value }) => ({ key, value }));
+        for (const { key, value } of items) {
+          assertXmlText(key, 'key');
+          assertXmlText(value, 'value');
+        }
+        return {
+          changed: withProperties(object, items),
+          inverse: (version) => ({
+            type: 'setProperties',
+            target: operation.target,
+            properties: previous,
             expected: version,
           }),
         };

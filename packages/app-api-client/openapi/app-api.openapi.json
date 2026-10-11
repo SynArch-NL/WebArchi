@@ -2065,6 +2065,310 @@
                         },
                         "required": ["type", "folder", "viewType"],
                         "type": "object"
+                      },
+                      {
+                        "description": "Adds a property to a concept, folder, view, or the model, at an index or at the end (Archi: NewPropertyCommand of UserPropertiesSection).",
+                        "properties": {
+                          "expected": {
+                            "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                            "type": "string"
+                          },
+                          "index": {
+                            "description": "Where the property goes in the list; at its end without it.",
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "key": {
+                            "description": "The key; keys may repeat within one list.",
+                            "type": "string"
+                          },
+                          "target": {
+                            "anyOf": [
+                              {
+                                "description": "The model itself.",
+                                "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                "required": ["kind"],
+                                "type": "object"
+                              },
+                              {
+                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "anyOf": [
+                                      { "enum": ["folder"], "type": "string" },
+                                      { "enum": ["concept"], "type": "string" },
+                                      { "enum": ["view"], "type": "string" }
+                                    ]
+                                  }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              }
+                            ],
+                            "description": "The object that an operation changes."
+                          },
+                          "type": { "enum": ["addProperty"], "type": "string" },
+                          "value": { "type": "string" }
+                        },
+                        "required": ["type", "target", "key", "value", "expected"],
+                        "type": "object"
+                      },
+                      {
+                        "description": "Changes the key, the value, or both of a property (Archi: Set Property Name, Set Property Value).",
+                        "properties": {
+                          "expected": {
+                            "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                            "type": "string"
+                          },
+                          "index": {
+                            "description": "The place of a property in the list of its object, from 0.",
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "key": {
+                            "description": "The key; keys may repeat within one list.",
+                            "type": "string"
+                          },
+                          "target": {
+                            "anyOf": [
+                              {
+                                "description": "The model itself.",
+                                "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                "required": ["kind"],
+                                "type": "object"
+                              },
+                              {
+                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "anyOf": [
+                                      { "enum": ["folder"], "type": "string" },
+                                      { "enum": ["concept"], "type": "string" },
+                                      { "enum": ["view"], "type": "string" }
+                                    ]
+                                  }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              }
+                            ],
+                            "description": "The object that an operation changes."
+                          },
+                          "type": { "enum": ["setProperty"], "type": "string" },
+                          "value": { "type": "string" }
+                        },
+                        "required": ["type", "target", "index", "expected"],
+                        "type": "object"
+                      },
+                      {
+                        "description": "Removes a property (Archi: RemovePropertyCommand).",
+                        "properties": {
+                          "expected": {
+                            "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                            "type": "string"
+                          },
+                          "index": {
+                            "description": "The place of a property in the list of its object, from 0.",
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "target": {
+                            "anyOf": [
+                              {
+                                "description": "The model itself.",
+                                "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                "required": ["kind"],
+                                "type": "object"
+                              },
+                              {
+                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "anyOf": [
+                                      { "enum": ["folder"], "type": "string" },
+                                      { "enum": ["concept"], "type": "string" },
+                                      { "enum": ["view"], "type": "string" }
+                                    ]
+                                  }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              }
+                            ],
+                            "description": "The object that an operation changes."
+                          },
+                          "type": { "enum": ["removeProperty"], "type": "string" }
+                        },
+                        "required": ["type", "target", "index", "expected"],
+                        "type": "object"
+                      },
+                      {
+                        "description": "Moves a property to another place in its list (Archi: MovePropertyCommand).",
+                        "properties": {
+                          "expected": {
+                            "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                            "type": "string"
+                          },
+                          "from": {
+                            "description": "The place of a property in the list of its object, from 0.",
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "target": {
+                            "anyOf": [
+                              {
+                                "description": "The model itself.",
+                                "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                "required": ["kind"],
+                                "type": "object"
+                              },
+                              {
+                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "anyOf": [
+                                      { "enum": ["folder"], "type": "string" },
+                                      { "enum": ["concept"], "type": "string" },
+                                      { "enum": ["view"], "type": "string" }
+                                    ]
+                                  }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              }
+                            ],
+                            "description": "The object that an operation changes."
+                          },
+                          "to": {
+                            "description": "The place of a property in the list of its object, from 0.",
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "type": { "enum": ["moveProperty"], "type": "string" }
+                        },
+                        "required": ["type", "target", "from", "to", "expected"],
+                        "type": "object"
+                      },
+                      {
+                        "description": "Sorts the properties by key (Archi: SortPropertiesCommand). A list in order changes nothing.",
+                        "properties": {
+                          "expected": {
+                            "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                            "type": "string"
+                          },
+                          "target": {
+                            "anyOf": [
+                              {
+                                "description": "The model itself.",
+                                "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                "required": ["kind"],
+                                "type": "object"
+                              },
+                              {
+                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "anyOf": [
+                                      { "enum": ["folder"], "type": "string" },
+                                      { "enum": ["concept"], "type": "string" },
+                                      { "enum": ["view"], "type": "string" }
+                                    ]
+                                  }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              }
+                            ],
+                            "description": "The object that an operation changes."
+                          },
+                          "type": { "enum": ["sortProperties"], "type": "string" }
+                        },
+                        "required": ["type", "target", "expected"],
+                        "type": "object"
+                      },
+                      {
+                        "description": "Replaces the properties of an object, as the inverse of a sort does.",
+                        "properties": {
+                          "expected": {
+                            "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                            "type": "string"
+                          },
+                          "properties": {
+                            "items": {
+                              "properties": {
+                                "key": { "type": "string" },
+                                "value": { "type": "string" }
+                              },
+                              "required": ["key", "value"],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "target": {
+                            "anyOf": [
+                              {
+                                "description": "The model itself.",
+                                "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                "required": ["kind"],
+                                "type": "object"
+                              },
+                              {
+                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "anyOf": [
+                                      { "enum": ["folder"], "type": "string" },
+                                      { "enum": ["concept"], "type": "string" },
+                                      { "enum": ["view"], "type": "string" }
+                                    ]
+                                  }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              }
+                            ],
+                            "description": "The object that an operation changes."
+                          },
+                          "type": { "enum": ["setProperties"], "type": "string" }
+                        },
+                        "required": ["type", "target", "properties", "expected"],
+                        "type": "object"
                       }
                     ],
                     "description": "An edit of a model (ADR-0014)."
@@ -2448,6 +2752,310 @@
                             }
                           },
                           "required": ["type", "folder", "viewType"],
+                          "type": "object"
+                        },
+                        {
+                          "description": "Adds a property to a concept, folder, view, or the model, at an index or at the end (Archi: NewPropertyCommand of UserPropertiesSection).",
+                          "properties": {
+                            "expected": {
+                              "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                              "type": "string"
+                            },
+                            "index": {
+                              "description": "Where the property goes in the list; at its end without it.",
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "key": {
+                              "description": "The key; keys may repeat within one list.",
+                              "type": "string"
+                            },
+                            "target": {
+                              "anyOf": [
+                                {
+                                  "description": "The model itself.",
+                                  "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                  "required": ["kind"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "A folder, concept, or view, by its Archi ID.",
+                                  "properties": {
+                                    "id": {
+                                      "description": "An Archi ID, unique within its model.",
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "anyOf": [
+                                        { "enum": ["folder"], "type": "string" },
+                                        { "enum": ["concept"], "type": "string" },
+                                        { "enum": ["view"], "type": "string" }
+                                      ]
+                                    }
+                                  },
+                                  "required": ["kind", "id"],
+                                  "type": "object"
+                                }
+                              ],
+                              "description": "The object that an operation changes."
+                            },
+                            "type": { "enum": ["addProperty"], "type": "string" },
+                            "value": { "type": "string" }
+                          },
+                          "required": ["type", "target", "key", "value", "expected"],
+                          "type": "object"
+                        },
+                        {
+                          "description": "Changes the key, the value, or both of a property (Archi: Set Property Name, Set Property Value).",
+                          "properties": {
+                            "expected": {
+                              "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                              "type": "string"
+                            },
+                            "index": {
+                              "description": "The place of a property in the list of its object, from 0.",
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "key": {
+                              "description": "The key; keys may repeat within one list.",
+                              "type": "string"
+                            },
+                            "target": {
+                              "anyOf": [
+                                {
+                                  "description": "The model itself.",
+                                  "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                  "required": ["kind"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "A folder, concept, or view, by its Archi ID.",
+                                  "properties": {
+                                    "id": {
+                                      "description": "An Archi ID, unique within its model.",
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "anyOf": [
+                                        { "enum": ["folder"], "type": "string" },
+                                        { "enum": ["concept"], "type": "string" },
+                                        { "enum": ["view"], "type": "string" }
+                                      ]
+                                    }
+                                  },
+                                  "required": ["kind", "id"],
+                                  "type": "object"
+                                }
+                              ],
+                              "description": "The object that an operation changes."
+                            },
+                            "type": { "enum": ["setProperty"], "type": "string" },
+                            "value": { "type": "string" }
+                          },
+                          "required": ["type", "target", "index", "expected"],
+                          "type": "object"
+                        },
+                        {
+                          "description": "Removes a property (Archi: RemovePropertyCommand).",
+                          "properties": {
+                            "expected": {
+                              "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                              "type": "string"
+                            },
+                            "index": {
+                              "description": "The place of a property in the list of its object, from 0.",
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "target": {
+                              "anyOf": [
+                                {
+                                  "description": "The model itself.",
+                                  "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                  "required": ["kind"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "A folder, concept, or view, by its Archi ID.",
+                                  "properties": {
+                                    "id": {
+                                      "description": "An Archi ID, unique within its model.",
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "anyOf": [
+                                        { "enum": ["folder"], "type": "string" },
+                                        { "enum": ["concept"], "type": "string" },
+                                        { "enum": ["view"], "type": "string" }
+                                      ]
+                                    }
+                                  },
+                                  "required": ["kind", "id"],
+                                  "type": "object"
+                                }
+                              ],
+                              "description": "The object that an operation changes."
+                            },
+                            "type": { "enum": ["removeProperty"], "type": "string" }
+                          },
+                          "required": ["type", "target", "index", "expected"],
+                          "type": "object"
+                        },
+                        {
+                          "description": "Moves a property to another place in its list (Archi: MovePropertyCommand).",
+                          "properties": {
+                            "expected": {
+                              "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                              "type": "string"
+                            },
+                            "from": {
+                              "description": "The place of a property in the list of its object, from 0.",
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "target": {
+                              "anyOf": [
+                                {
+                                  "description": "The model itself.",
+                                  "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                  "required": ["kind"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "A folder, concept, or view, by its Archi ID.",
+                                  "properties": {
+                                    "id": {
+                                      "description": "An Archi ID, unique within its model.",
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "anyOf": [
+                                        { "enum": ["folder"], "type": "string" },
+                                        { "enum": ["concept"], "type": "string" },
+                                        { "enum": ["view"], "type": "string" }
+                                      ]
+                                    }
+                                  },
+                                  "required": ["kind", "id"],
+                                  "type": "object"
+                                }
+                              ],
+                              "description": "The object that an operation changes."
+                            },
+                            "to": {
+                              "description": "The place of a property in the list of its object, from 0.",
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "type": { "enum": ["moveProperty"], "type": "string" }
+                          },
+                          "required": ["type", "target", "from", "to", "expected"],
+                          "type": "object"
+                        },
+                        {
+                          "description": "Sorts the properties by key (Archi: SortPropertiesCommand). A list in order changes nothing.",
+                          "properties": {
+                            "expected": {
+                              "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                              "type": "string"
+                            },
+                            "target": {
+                              "anyOf": [
+                                {
+                                  "description": "The model itself.",
+                                  "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                  "required": ["kind"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "A folder, concept, or view, by its Archi ID.",
+                                  "properties": {
+                                    "id": {
+                                      "description": "An Archi ID, unique within its model.",
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "anyOf": [
+                                        { "enum": ["folder"], "type": "string" },
+                                        { "enum": ["concept"], "type": "string" },
+                                        { "enum": ["view"], "type": "string" }
+                                      ]
+                                    }
+                                  },
+                                  "required": ["kind", "id"],
+                                  "type": "object"
+                                }
+                              ],
+                              "description": "The object that an operation changes."
+                            },
+                            "type": { "enum": ["sortProperties"], "type": "string" }
+                          },
+                          "required": ["type", "target", "expected"],
+                          "type": "object"
+                        },
+                        {
+                          "description": "Replaces the properties of an object, as the inverse of a sort does.",
+                          "properties": {
+                            "expected": {
+                              "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                              "type": "string"
+                            },
+                            "properties": {
+                              "items": {
+                                "properties": {
+                                  "key": { "type": "string" },
+                                  "value": { "type": "string" }
+                                },
+                                "required": ["key", "value"],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "target": {
+                              "anyOf": [
+                                {
+                                  "description": "The model itself.",
+                                  "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                  "required": ["kind"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "A folder, concept, or view, by its Archi ID.",
+                                  "properties": {
+                                    "id": {
+                                      "description": "An Archi ID, unique within its model.",
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "anyOf": [
+                                        { "enum": ["folder"], "type": "string" },
+                                        { "enum": ["concept"], "type": "string" },
+                                        { "enum": ["view"], "type": "string" }
+                                      ]
+                                    }
+                                  },
+                                  "required": ["kind", "id"],
+                                  "type": "object"
+                                }
+                              ],
+                              "description": "The object that an operation changes."
+                            },
+                            "type": { "enum": ["setProperties"], "type": "string" }
+                          },
+                          "required": ["type", "target", "properties", "expected"],
                           "type": "object"
                         }
                       ],

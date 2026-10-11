@@ -1141,6 +1141,128 @@ export interface paths {
                   /** @enum {string} */
                   type: 'createView';
                   viewType: 'ArchimateDiagramModel' | 'SketchModel';
+                }
+              | {
+                  /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                  expected: string;
+                  /** @description Where the property goes in the list; at its end without it. */
+                  index?: number;
+                  /** @description The key; keys may repeat within one list. */
+                  key: string;
+                  /** @description The object that an operation changes. */
+                  target:
+                    | {
+                        /** @enum {string} */
+                        kind: 'model';
+                      }
+                    | {
+                        /** @description An Archi ID, unique within its model. */
+                        id: string;
+                        kind: 'folder' | 'concept' | 'view';
+                      };
+                  /** @enum {string} */
+                  type: 'addProperty';
+                  value: string;
+                }
+              | {
+                  /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                  expected: string;
+                  /** @description The place of a property in the list of its object, from 0. */
+                  index: number;
+                  /** @description The key; keys may repeat within one list. */
+                  key?: string;
+                  /** @description The object that an operation changes. */
+                  target:
+                    | {
+                        /** @enum {string} */
+                        kind: 'model';
+                      }
+                    | {
+                        /** @description An Archi ID, unique within its model. */
+                        id: string;
+                        kind: 'folder' | 'concept' | 'view';
+                      };
+                  /** @enum {string} */
+                  type: 'setProperty';
+                  value?: string;
+                }
+              | {
+                  /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                  expected: string;
+                  /** @description The place of a property in the list of its object, from 0. */
+                  index: number;
+                  /** @description The object that an operation changes. */
+                  target:
+                    | {
+                        /** @enum {string} */
+                        kind: 'model';
+                      }
+                    | {
+                        /** @description An Archi ID, unique within its model. */
+                        id: string;
+                        kind: 'folder' | 'concept' | 'view';
+                      };
+                  /** @enum {string} */
+                  type: 'removeProperty';
+                }
+              | {
+                  /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                  expected: string;
+                  /** @description The place of a property in the list of its object, from 0. */
+                  from: number;
+                  /** @description The object that an operation changes. */
+                  target:
+                    | {
+                        /** @enum {string} */
+                        kind: 'model';
+                      }
+                    | {
+                        /** @description An Archi ID, unique within its model. */
+                        id: string;
+                        kind: 'folder' | 'concept' | 'view';
+                      };
+                  /** @description The place of a property in the list of its object, from 0. */
+                  to: number;
+                  /** @enum {string} */
+                  type: 'moveProperty';
+                }
+              | {
+                  /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                  expected: string;
+                  /** @description The object that an operation changes. */
+                  target:
+                    | {
+                        /** @enum {string} */
+                        kind: 'model';
+                      }
+                    | {
+                        /** @description An Archi ID, unique within its model. */
+                        id: string;
+                        kind: 'folder' | 'concept' | 'view';
+                      };
+                  /** @enum {string} */
+                  type: 'sortProperties';
+                }
+              | {
+                  /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                  expected: string;
+                  properties: {
+                    key: string;
+                    value: string;
+                  }[];
+                  /** @description The object that an operation changes. */
+                  target:
+                    | {
+                        /** @enum {string} */
+                        kind: 'model';
+                      }
+                    | {
+                        /** @description An Archi ID, unique within its model. */
+                        id: string;
+                        kind: 'folder' | 'concept' | 'view';
+                      };
+                  /** @enum {string} */
+                  type: 'setProperties';
                 };
           };
         };
@@ -1300,6 +1422,128 @@ export interface paths {
                     /** @enum {string} */
                     type: 'createView';
                     viewType: 'ArchimateDiagramModel' | 'SketchModel';
+                  }
+                | {
+                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                    expected: string;
+                    /** @description Where the property goes in the list; at its end without it. */
+                    index?: number;
+                    /** @description The key; keys may repeat within one list. */
+                    key: string;
+                    /** @description The object that an operation changes. */
+                    target:
+                      | {
+                          /** @enum {string} */
+                          kind: 'model';
+                        }
+                      | {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          kind: 'folder' | 'concept' | 'view';
+                        };
+                    /** @enum {string} */
+                    type: 'addProperty';
+                    value: string;
+                  }
+                | {
+                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                    expected: string;
+                    /** @description The place of a property in the list of its object, from 0. */
+                    index: number;
+                    /** @description The key; keys may repeat within one list. */
+                    key?: string;
+                    /** @description The object that an operation changes. */
+                    target:
+                      | {
+                          /** @enum {string} */
+                          kind: 'model';
+                        }
+                      | {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          kind: 'folder' | 'concept' | 'view';
+                        };
+                    /** @enum {string} */
+                    type: 'setProperty';
+                    value?: string;
+                  }
+                | {
+                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                    expected: string;
+                    /** @description The place of a property in the list of its object, from 0. */
+                    index: number;
+                    /** @description The object that an operation changes. */
+                    target:
+                      | {
+                          /** @enum {string} */
+                          kind: 'model';
+                        }
+                      | {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          kind: 'folder' | 'concept' | 'view';
+                        };
+                    /** @enum {string} */
+                    type: 'removeProperty';
+                  }
+                | {
+                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                    expected: string;
+                    /** @description The place of a property in the list of its object, from 0. */
+                    from: number;
+                    /** @description The object that an operation changes. */
+                    target:
+                      | {
+                          /** @enum {string} */
+                          kind: 'model';
+                        }
+                      | {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          kind: 'folder' | 'concept' | 'view';
+                        };
+                    /** @description The place of a property in the list of its object, from 0. */
+                    to: number;
+                    /** @enum {string} */
+                    type: 'moveProperty';
+                  }
+                | {
+                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                    expected: string;
+                    /** @description The object that an operation changes. */
+                    target:
+                      | {
+                          /** @enum {string} */
+                          kind: 'model';
+                        }
+                      | {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          kind: 'folder' | 'concept' | 'view';
+                        };
+                    /** @enum {string} */
+                    type: 'sortProperties';
+                  }
+                | {
+                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                    expected: string;
+                    properties: {
+                      key: string;
+                      value: string;
+                    }[];
+                    /** @description The object that an operation changes. */
+                    target:
+                      | {
+                          /** @enum {string} */
+                          kind: 'model';
+                        }
+                      | {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          kind: 'folder' | 'concept' | 'view';
+                        };
+                    /** @enum {string} */
+                    type: 'setProperties';
                   };
               /** @description The last change of a model. */
               lastChange?: {

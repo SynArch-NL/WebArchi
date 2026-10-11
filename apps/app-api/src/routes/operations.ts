@@ -34,6 +34,7 @@ export const OPERATION_ERROR_STATUS: Readonly<
   InvalidObject: 400,
   WrongFolder: 400,
   UnknownType: 400,
+  InvalidIndex: 400,
   ObjectExists: 409,
   ValidationFailed: 400,
   ConflictingChange: 409,

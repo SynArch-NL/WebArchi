@@ -6,7 +6,7 @@ import { Type, type Static } from 'typebox';
 
 import { ErrorResponse } from '../errors.ts';
 import { Violation } from './contract.ts';
-import { ArchiId, LastChange, Version } from './read-contract.ts';
+import { ArchiId, KeyValue, LastChange, Version } from './read-contract.ts';
 
 /** The kinds of object that an operation addresses by their Archi ID. */
 export const ObjectKind = Type.Union([
@@ -76,6 +76,89 @@ export const SetPurposeOperation = Type.Object(
     expected: Expected,
   },
   { description: "Changes the purpose of the model (Archi's model properties)." },
+);
+
+const PropertyIndex = Type.Integer({
+  minimum: 0,
+  description: 'The place of a property in the list of its object, from 0.',
+});
+
+const PropertyKey = Type.String({ description: 'The key; keys may repeat within one list.' });
+
+export const AddPropertyOperation = Type.Object(
+  {
+    type: Type.Literal('addProperty'),
+    target: Target,
+    index: Type.Optional(
+      Type.Integer({
+        minimum: 0,
+        description: 'Where the property goes in the list; at its end without it.',
+      }),
+    ),
+    key: PropertyKey,
+    value: Type.String(),
+    expected: Expected,
+  },
+  {
+    description:
+      'Adds a property to a concept, folder, view, or the model, at an index or at the end ' +
+      '(Archi: NewPropertyCommand of UserPropertiesSection).',
+  },
+);
+
+export const SetPropertyOperation = Type.Object(
+  {
+    type: Type.Literal('setProperty'),
+    target: Target,
+    index: PropertyIndex,
+    key: Type.Optional(PropertyKey),
+    value: Type.Optional(Type.String()),
+    expected: Expected,
+  },
+  {
+    description:
+      'Changes the key, the value, or both of a property (Archi: Set Property Name, Set ' +
+      'Property Value).',
+  },
+);
+
+export const RemovePropertyOperation = Type.Object(
+  {
+    type: Type.Literal('removeProperty'),
+    target: Target,
+    index: PropertyIndex,
+    expected: Expected,
+  },
+  { description: 'Removes a property (Archi: RemovePropertyCommand).' },
+);
+
+export const MovePropertyOperation = Type.Object(
+  {
+    type: Type.Literal('moveProperty'),
+    target: Target,
+    from: PropertyIndex,
+    to: PropertyIndex,
+    expected: Expected,
+  },
+  { description: 'Moves a property to another place in its list (Archi: MovePropertyCommand).' },
+);
+
+export const SortPropertiesOperation = Type.Object(
+  { type: Type.Literal('sortProperties'), target: Target, expected: Expected },
+  {
+    description:
+      'Sorts the properties by key (Archi: SortPropertiesCommand). A list in order changes nothing.',
+  },
+);
+
+export const SetPropertiesOperation = Type.Object(
+  {
+    type: Type.Literal('setProperties'),
+    target: Target,
+    properties: Type.Array(KeyValue),
+    expected: Expected,
+  },
+  { description: 'Replaces the properties of an object, as the inverse of a sort does.' },
 );
 
 export const DeleteOperation = Type.Object(
@@ -229,6 +312,12 @@ export const Operation = Type.Union(
     CreateElementOperation,
     CreateFolderOperation,
     CreateViewOperation,
+    AddPropertyOperation,
+    SetPropertyOperation,
+    RemovePropertyOperation,
+    MovePropertyOperation,
+    SortPropertiesOperation,
+    SetPropertiesOperation,
   ],
   { description: 'An edit of a model (ADR-0014).' },
 );
