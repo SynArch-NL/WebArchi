@@ -596,6 +596,57 @@ At the start of an iteration, the contents are refined into worksets and recorde
     - The app-api has that data; the web has only the view. So the grammar is ported to `core` (isomorphic, with Archi's tests), and the app-api renders the labels of a view and of the model tree with it.
     - The editing iterations can render in the browser with the same code when they need it.
   - **Sketch and canvas views** stay with iteration 19.
+- **Result (done 2026-10-11, fourteen worksets, commit summaries `commit-summary-iteration08-*.md`):**
+  - **Delivered:**
+    - **Export** of a view as SVG and PNG at 100% and 200%, as Archi's image export makes them.
+    - **Archi's reference images:** every view of Archisurance and the kitchen sink, from Archi 5.5's command line, and `pnpm compare:archi`, the pixel comparison with the export.
+    - **Figures:** all 61 element types in figure type 0 (the box with its icon) and figure type 1 (the element's own figure); groups, notes, junctions, groupings, view references, and image objects.
+    - **Formatting:**
+      - gradients, fonts, and the opacity of fill and line;
+      - line width and style, text alignment and position;
+      - icon colour and visibility, and derived line colours;
+      - the ghosting of what the viewpoint does not allow.
+    - **Connections:**
+      - Archi's curves and line jumps (`RoundedPolylineConnection`, ported);
+      - labels with their positions;
+      - the line styles and arrows of plain connections;
+      - Manhattan routing, rebuilt from draw2d's behaviour.
+    - **Images:** an app-api route for the images of a model; the images of objects and specializations in all positions; image objects.
+    - **Label expressions:**
+      - Archi's grammar ported to `core` with Archi's tests;
+      - rendered by the app-api in the view read model, and for folders in the model tree, the search, and "Used in Views";
+      - documentation in Markdown as text, as Archi converts it.
+    - **The properties of diagram components,** read-only: Archi's tabs Appearance, Label, Figure, and Image beside a concept's, and a group's, note's, reference's, image's, or connection's own.
+    - **The measurement of opening a view of 500 objects** in the workbench (`pnpm measure:view`).
+  - **Acceptance:**
+    - **The geometry equals the model.**
+      - The scene places every object at its bounds and routes every connection along Archi's anchors and bendpoints (the scene tests; the read smoke checks every view's components against its file).
+      - In the pixel comparison, 31 of the 32 views of the reference models lie on Archi's image without a shift. The other, the Relationships view, lies 2 pixels off, because its image is 2 pixels wider.
+      - Labels lie where Archi puts them, but they wrap where the browser measures text differently from Windows' GDI.
+    - **The pixel comparison** ([measurements/iteration08-archi-images.md](measurements/iteration08-archi-images.md)):
+      - every ArchiMate view differs from Archi's image in at most 9.47% of its drawing, with a median of 3.63% over all 32 views;
+      - the sketch view differs in 12.63%: its figures come with iteration 19;
+      - what still differs is mostly text: GDI and the browser measure and draw text differently.
+
+      **Proposed tolerance:** 10% for every ArchiMate view, the sketch view excluded until iteration 19. The user decides.
+    - **Archi's label expression tests pass,** ported to `packages/core/test/label-expressions.test.ts`.
+      - One expectation follows Archi's library instead of Archi's test: commonmark-java 0.30, which Archi ships, indents the lines that continue a list item, which Archi's test of Markdown in documentation does not expect.
+      - The conversion of Markdown is checked against that library itself (`apps/app-api/test/fixtures/markdown-text/`).
+    - **A view of 500 objects opens within the budget: not met.**
+      - The opening takes 1.9 to 5.2 s against the budget of 2 s ([measurements/iteration08-view-open.md](measurements/iteration08-view-open.md)).
+      - The browser needs 0.3 to 0.6 s of it; the rest is the read of the view, in which HealthyData's work per page of 100 subjects dominates.
+      - The way forward (a change to HealthyData, a link from components to their view in the RDF mapping, or another budget) is the user's decision.
+  - **Findings that the refinement did not foresee:**
+    - **Archi 5.5 and the source of 5.10 differ:**
+      - a connection whose bendpoint lies inside its source starts at the centre in 5.5, and at a corner in 5.10's `OrthogonalAnchor`, which WebArchi ports;
+      - legends exist in 5.10 only.
+    - **Archi's own test of documentation with Markdown** does not match the commonmark-java that Archi ships. A run of that library (`MarkdownTextOracle.java`) decided.
+    - **Reading a large view** is bound by HealthyData's search pages, not by the app-api or the browser.
+    - **The smoke stack collects the models of every run of the smoke suite.** After about three runs without a clean rebuild, the audit of the dataset after the imports takes longer than its 10 seconds (backlog).
+    - **Text:** Archi draws Segoe UI 9 with an ascent of 12 and a line of 15, which the notation now takes from a table. Bold and italic Arial come out at other widths in GDI than in the browser.
+  - **Deviations from the plan:**
+    - **Legends are deferred.** Archi 5.5 draws them as notes, and so does WebArchi; there is no reference image to check a legend against. Proposed for a later iteration, with an image from Archi 5.10.
+    - **Sketch figures** stay placeholders, with iteration 19.
 
 ### Phase C: Editing (milestone M2)
 
