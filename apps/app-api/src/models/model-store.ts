@@ -172,6 +172,12 @@ function storeError(error: unknown): ModelStoreError {
   return new ModelStoreError('StorageUnavailable', error.message);
 }
 
+/** Whether two reads of a subject hold the same triples, by their IDs. */
+function sameTriples(a: readonly StoredTriple[], b: readonly StoredTriple[]): boolean {
+  const ids = new Set(a.map((triple) => triple.id));
+  return a.length === b.length && b.every((triple) => ids.has(triple.id));
+}
+
 export function createModelStore(
   client: HealthyDataClient,
   options: ModelStoreOptions,
@@ -203,15 +209,22 @@ export function createModelStore(
     async read(modelIri, extra) {
       let stored: StoredTriple[];
       try {
-        const [own, graphs] = await Promise.all([
-          client.triplesOfSubject(modelIri),
-          client.subjectGraphsWith(RDF_TERMS.model, modelIri),
-        ]);
-        stored = own;
-        for (const graph of graphs) {
-          for (const triple of graph.triples) {
-            stored.push(triple);
+        // The model's own triples before and after its pages, as the read models check a read
+        // (ADR-0011, ADR-0014): when a write came in between, the read is repeated once.
+        let before = await client.triplesOfSubject(modelIri);
+        for (let attempt = 1; ; attempt++) {
+          const graphs = await client.subjectGraphsWith(RDF_TERMS.model, modelIri);
+          const own = await client.triplesOfSubject(modelIri);
+          stored = [...own];
+          for (const graph of graphs) {
+            for (const triple of graph.triples) {
+              stored.push(triple);
+            }
           }
+          if (sameTriples(before, own) || attempt === 2) {
+            break;
+          }
+          before = own;
         }
       } catch (error: unknown) {
         throw storeError(error);

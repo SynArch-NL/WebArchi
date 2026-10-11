@@ -44,7 +44,7 @@ Every read route of a model's content is under `/api/models/:modelId`. The IDs o
 | `GET /api/models/:modelId/tree-path/:objectId` | the folders above a folder, concept, or view, to show it in the model tree (added in iteration 7) | 1, plus one per folder level |
 | `GET /api/models/:modelId/property-keys` | the keys of the user properties, for the search filter (added in iteration 7) | 1, plus pages |
 
-"Plus pages" counts the extra pages of a result above 1000 subjects (above 100 until 2026-10-11). "Plus chunks" counts the extra searches of a large set of objects: a set is searched in chunks of 200, in parallel, because HealthyData pages one search one page at a time (measured in iteration 5, [measurements/iteration05-reads.md](../measurements/iteration05-reads.md)). At most 12 HealthyData calls of one read run at the same time: every read has its own permits, which all its calls share. A route needs one more call when a lookup finds nothing, to tell a missing model from a missing concept, folder, or view.
+"Plus pages" counts the extra pages of a result above 1000 subjects (above 100 until 2026-10-11). "Plus chunks" counts the extra searches of a large set of objects: a set is searched in chunks of 200, in parallel, because HealthyData pages one search one page at a time (measured in iteration 5, [measurements/iteration05-reads.md](../measurements/iteration05-reads.md)). At most 12 HealthyData calls of one read run at the same time: every read has its own permits, which all its calls share. A route needs one more call when a lookup finds nothing, to tell a missing model from a missing concept, folder, or view. Every route but the image makes 2 more calls for the check of a read against the model's last change (below, since iteration 9), and repeats its calls once, with one more check, when a write came in between.
 
 ### A query plan per route, without a cache
 
@@ -83,7 +83,7 @@ The app-api keeps **no cache** of models:
 - **Correctness:** other writers (the semantic installation, which replaces the demo model; HealthyData clients) change the data without the app-api noticing.
 - **Cost:** the measured cost of a call does not call for one.
 
-A read that takes several calls is not a snapshot: a write between two of its calls can mix two states. Until the editing iterations there is no such write. The first mutation contract (iteration 9) adds a check on the model's last change (ADR-0009) before and after a read.
+A read that takes several calls is not a snapshot: a write between two of its calls can mix two states. Since iteration 9 (workset 15), every read route of a model's content but the image reads the model's own triples before and after its calls. Every edit replaces the model's last change (ADR-0009, ADR-0014), the semantic installation replaces a demo model, and a delete removes a model, so equal triples, by their IDs, mean that no write came in between. When they differ, the read is repeated once, and the second answer stands. The export reads a model the same way: its own triples before and after the pages of its other resources.
 
 ### Labels and order of the model tree, as Archi has them
 

@@ -40,7 +40,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Work data-fi
 | 12 | Duplicating an element and a view, as Archi does: " (copy)", new IDs, the connections and references of a view remapped; checked against `DuplicateCommandHandlerTests` | done | `commit-summary-iteration09-duplicate.md` |
 | 13 | Models: creating an empty model with Archi's default folders and "Default View", and deleting a model; the smoke suite removes the models it imports | done | `commit-summary-iteration09-models.md` |
 | 14 | Compound operations for a selection of several objects, in one transaction with the inverse in reverse order, and the conflict of two concurrent edits as a smoke scenario | done | `commit-summary-iteration09-compound.md` |
-| 15 | The check of a read of several calls against the last change of the model (ADR-0011, ADR-0014): the read models read it before and after, and repeat once when it changed; the bounds of the route table follow | open |  |
+| 15 | The check of a read of several calls against the last change of the model (ADR-0011, ADR-0014): the read models read it before and after, and repeat once when it changed; the bounds of the route table follow | done | `commit-summary-iteration09-read-check.md` |
 | 16 | A property-based test of random operations and their inverses, and the mutation budget measured on the smoke stack, a large delete and the duplicate of a large view included | open |  |
 | 17 | Iteration close: OpenAPI contracts and round-trip checks of every operation, the full smoke suite, plan update, acceptance, pull request with GitHub review | open |  |
 
@@ -50,7 +50,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Work data-fi
 
 ## Next step
 
-Workset 15: the check of a read of several calls against the last change of the model (ADR-0011, ADR-0014): the read models read the model's last change before and after their calls, and repeat the read once when it changed. Update the bounds of the route table in ADR-0011, the call counts of the unit tests, and the bounds of the read smoke.
+Workset 16: a property-based test of random operations and their inverses (fast-check, over the operations app in memory: after every sequence and its inverses in reverse order, the stored triples of the mapping are the original ones), and the mutation budget measured on the smoke stack in a script like `measure-reads.mjs`: every operation type on Archisurance and on the largest generated model, a large delete and the duplicate of a large view included, with the opening of a view of 500 objects again, written to `docs/measurements/iteration09-mutations.md`.
 
 ## Decisions taken
 

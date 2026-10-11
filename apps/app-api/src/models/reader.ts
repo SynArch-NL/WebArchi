@@ -390,6 +390,12 @@ async function guarded<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+/** A read of a model that a write interrupted is repeated once (ADR-0014). */
+export const READ_ATTEMPTS = 2;
+
+/** The calls of the check of a read: the model's own triples before and after it. */
+export const READ_CHECK_CALLS = 2;
+
 export function createModelReader(options: ModelReaderOptions): ModelReader {
   const { client } = options;
 
@@ -416,6 +422,30 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
   const search = (patterns: readonly SubjectPattern[]) =>
     limited(() => client.subjectGraphsMatching(patterns));
   const subjectTriples = (subject: string) => limited(() => client.triplesOfSubject(subject));
+
+  /**
+   * Runs a read of several calls between two reads of the model's own triples, and once more when
+   * they differ (ADR-0011, ADR-0014). Every edit replaces the model's last change, the semantic
+   * installation replaces a demo model, and a delete removes a model: equal triples, by their
+   * IDs, before and after mean that no write came in between, so the read saw one state.
+   */
+  async function consistent<T>(modelId: string, run: () => Promise<T>): Promise<T> {
+    const model = modelIriOf(modelId);
+    const fingerprint = async () =>
+      (await subjectTriples(model))
+        .map((triple) => triple.id)
+        .sort()
+        .join(' ');
+    let before = await fingerprint();
+    for (let attempt = 1; ; attempt++) {
+      const result = await run();
+      const after = await fingerprint();
+      if (after === before || attempt === READ_ATTEMPTS) {
+        return result;
+      }
+      before = after;
+    }
+  }
   const treeClassPattern: SubjectPattern = {
     predicate: RDF_TERMS.type,
     objects: TREE_CLASSES.map((name) => iriObject(classIri(name))),
@@ -1080,748 +1110,773 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
 
   return {
     model: (modelId) =>
-      guarded(async () => {
-        const model = modelIriOf(modelId);
-        const [own, contents] = await Promise.all([
-          subjectTriples(model),
-          contentsOf([model, `${model}/metadata`]),
-        ]);
-        if (!isModel(own)) {
-          throw new ModelReadError('ModelNotFound', `No model ${modelId} is stored`);
-        }
-        // Everything but the folders: their contents are the tree's.
-        const parts = contents.filter((graph) => !hasType(graph, 'Folder'));
-        const object = triplesToObjects(toRdf([...own, ...triplesOf(parts)]), model, [model]).get(
-          model,
-        );
-        const values = object === undefined ? {} : fields(object);
-        const metadata = values.metadata as Readonly<Record<string, unknown>> | undefined;
-        const profiles: Profile[] = Array.isArray(values.profiles)
-          ? (values.profiles as Readonly<Record<string, unknown>>[]).map((profile) => ({
-              id: String(profile.id),
-              name: typeof profile.name === 'string' ? profile.name : '',
-              conceptType: typeof profile.conceptType === 'string' ? profile.conceptType : '',
-              ...(typeof profile.imagePath === 'string' && profile.imagePath !== ''
-                ? { imagePath: profile.imagePath }
-                : {}),
-            }))
-          : [];
-        const summary = summaryOf(modelId, model, own);
-        return {
-          id: summary.id,
-          iri: summary.iri,
-          name: summary.name,
-          ...(summary.source === undefined ? {} : { source: summary.source }),
-          ...(summary.importedAt === undefined ? {} : { importedAt: summary.importedAt }),
-          purpose: typeof values.purpose === 'string' ? values.purpose : '',
-          properties: keyValues(values.properties),
-          metadata: keyValues(metadata?.entries),
-          profiles,
-          version: storedVersion(model, [...own, ...triplesOf(parts)]),
-          ...lastChangeOf(own),
-        };
-      }),
+      guarded(() =>
+        consistent(modelId, async () => {
+          const model = modelIriOf(modelId);
+          const [own, contents] = await Promise.all([
+            subjectTriples(model),
+            contentsOf([model, `${model}/metadata`]),
+          ]);
+          if (!isModel(own)) {
+            throw new ModelReadError('ModelNotFound', `No model ${modelId} is stored`);
+          }
+          // Everything but the folders: their contents are the tree's.
+          const parts = contents.filter((graph) => !hasType(graph, 'Folder'));
+          const object = triplesToObjects(toRdf([...own, ...triplesOf(parts)]), model, [model]).get(
+            model,
+          );
+          const values = object === undefined ? {} : fields(object);
+          const metadata = values.metadata as Readonly<Record<string, unknown>> | undefined;
+          const profiles: Profile[] = Array.isArray(values.profiles)
+            ? (values.profiles as Readonly<Record<string, unknown>>[]).map((profile) => ({
+                id: String(profile.id),
+                name: typeof profile.name === 'string' ? profile.name : '',
+                conceptType: typeof profile.conceptType === 'string' ? profile.conceptType : '',
+                ...(typeof profile.imagePath === 'string' && profile.imagePath !== ''
+                  ? { imagePath: profile.imagePath }
+                  : {}),
+              }))
+            : [];
+          const summary = summaryOf(modelId, model, own);
+          return {
+            id: summary.id,
+            iri: summary.iri,
+            name: summary.name,
+            ...(summary.source === undefined ? {} : { source: summary.source }),
+            ...(summary.importedAt === undefined ? {} : { importedAt: summary.importedAt }),
+            purpose: typeof values.purpose === 'string' ? values.purpose : '',
+            properties: keyValues(values.properties),
+            metadata: keyValues(metadata?.entries),
+            profiles,
+            version: storedVersion(model, [...own, ...triplesOf(parts)]),
+            ...lastChangeOf(own),
+          };
+        }),
+      ),
 
     tree: (modelId) =>
-      guarded(async () => {
-        const model = modelIriOf(modelId);
-        const graphs = await search([
-          { predicate: RDF_TERMS.container, objects: [iriObject(model)] },
-          { predicate: RDF_TERMS.type, objects: [iriObject(classIri('Folder'))] },
-        ]);
-        if (graphs.length === 0) {
-          await assertModel(model, modelId);
-          return { items: [] };
-        }
-        const objects = shallow(model, graphs);
-        const contents = await contentFlags(graphs.map((graph) => graph.subject));
-        const context: NodeContext = { labels: new Map(), contents };
-        return {
-          items: sorted(
-            graphs.flatMap((graph) => {
-              const object = objects.get(graph.subject);
-              return object === undefined
-                ? []
-                : [treeNode(graph.subject, object, positionOf(graph), context)];
-            }),
-          ),
-        };
-      }),
+      guarded(() =>
+        consistent(modelId, async () => {
+          const model = modelIriOf(modelId);
+          const graphs = await search([
+            { predicate: RDF_TERMS.container, objects: [iriObject(model)] },
+            { predicate: RDF_TERMS.type, objects: [iriObject(classIri('Folder'))] },
+          ]);
+          if (graphs.length === 0) {
+            await assertModel(model, modelId);
+            return { items: [] };
+          }
+          const objects = shallow(model, graphs);
+          const contents = await contentFlags(graphs.map((graph) => graph.subject));
+          const context: NodeContext = { labels: new Map(), contents };
+          return {
+            items: sorted(
+              graphs.flatMap((graph) => {
+                const object = objects.get(graph.subject);
+                return object === undefined
+                  ? []
+                  : [treeNode(graph.subject, object, positionOf(graph), context)];
+              }),
+            ),
+          };
+        }),
+      ),
 
     folder: (modelId, folderId) =>
-      guarded(async () => {
-        const model = modelIriOf(modelId);
-        const folder = resourceIri(model, 'folder', folderId);
-        // The contents and the folder's own properties and features, in one search.
-        const [own, contained] = await Promise.all([
-          subjectTriples(folder),
-          search([
-            { predicate: RDF_TERMS.container, objects: [iriObject(folder)] },
-            {
-              predicate: RDF_TERMS.type,
-              objects: [
-                ...treeClassPattern.objects,
-                iriObject(classIri('Property')),
-                iriObject(classIri('Feature')),
-              ],
-            },
-          ]),
-        ]);
-        const isProperty = (graph: SubjectGraph) => hasType(graph, 'Property');
-        const isFeature = (graph: SubjectGraph) => hasType(graph, 'Feature');
-        const children = contained.filter((graph) => !isProperty(graph) && !isFeature(graph));
-        const properties = contained
-          .filter(isProperty)
-          .map((graph) => ({
-            key: valueOf(graph, PREDICATES.key) ?? '',
-            value: valueOf(graph, PREDICATES.value) ?? '',
-            position: positionOf(graph),
-          }))
-          .sort((a, b) => a.position - b.position)
-          .map(({ key, value }) => ({ key, value }));
-        if (own.length === 0) {
-          await assertModel(model, modelId);
-          throw new ModelReadError('FolderNotFound', `No folder ${folderId} in model ${modelId}`);
-        }
-        const folderObject = shallow(model, [{ subject: folder, triples: own }]).get(folder);
-        const objects = shallow(model, children);
-        const childLabels = new Map(
-          [...objects.values()].map((object) => [text(object, 'id'), endOf(object)]),
-        );
-        const concepts = [...objects].filter(([, object]) => {
-          const kind = kindOf(object.eClass);
-          return kind === 'element' || kind === 'relationship';
-        });
-        const lookups = new Set<string>();
-        for (const [, object] of concepts) {
-          ids(object, 'profiles').forEach((id) => lookups.add(id));
-          for (const end of [text(object, 'source'), text(object, 'target')]) {
-            if (end !== '' && !childLabels.has(end)) {
-              lookups.add(end);
+      guarded(() =>
+        consistent(modelId, async () => {
+          const model = modelIriOf(modelId);
+          const folder = resourceIri(model, 'folder', folderId);
+          // The contents and the folder's own properties and features, in one search.
+          const [own, contained] = await Promise.all([
+            subjectTriples(folder),
+            search([
+              { predicate: RDF_TERMS.container, objects: [iriObject(folder)] },
+              {
+                predicate: RDF_TERMS.type,
+                objects: [
+                  ...treeClassPattern.objects,
+                  iriObject(classIri('Property')),
+                  iriObject(classIri('Feature')),
+                ],
+              },
+            ]),
+          ]);
+          const isProperty = (graph: SubjectGraph) => hasType(graph, 'Property');
+          const isFeature = (graph: SubjectGraph) => hasType(graph, 'Feature');
+          const children = contained.filter((graph) => !isProperty(graph) && !isFeature(graph));
+          const properties = contained
+            .filter(isProperty)
+            .map((graph) => ({
+              key: valueOf(graph, PREDICATES.key) ?? '',
+              value: valueOf(graph, PREDICATES.value) ?? '',
+              position: positionOf(graph),
+            }))
+            .sort((a, b) => a.position - b.position)
+            .map(({ key, value }) => ({ key, value }));
+          if (own.length === 0) {
+            await assertModel(model, modelId);
+            throw new ModelReadError('FolderNotFound', `No folder ${folderId} in model ${modelId}`);
+          }
+          const folderObject = shallow(model, [{ subject: folder, triples: own }]).get(folder);
+          const objects = shallow(model, children);
+          const childLabels = new Map(
+            [...objects.values()].map((object) => [text(object, 'id'), endOf(object)]),
+          );
+          const concepts = [...objects].filter(([, object]) => {
+            const kind = kindOf(object.eClass);
+            return kind === 'element' || kind === 'relationship';
+          });
+          const lookups = new Set<string>();
+          for (const [, object] of concepts) {
+            ids(object, 'profiles').forEach((id) => lookups.add(id));
+            for (const end of [text(object, 'source'), text(object, 'target')]) {
+              if (end !== '' && !childLabels.has(end)) {
+                lookups.add(end);
+              }
             }
           }
-        }
-        const subfolders = children
-          .filter((graph) => objects.get(graph.subject)?.eClass === 'Folder')
-          .map((graph) => graph.subject);
-        // The label expression of this folder, or of the nearest folder above it, renders the
-        // concepts and views in it; the folders above are read beside the rest.
-        const parent = valueOf({ subject: folder, triples: own }, RDF_TERMS.container);
-        const ownExpression = expressionsAmong(contained.filter(isFeature)).get(folder);
-        const [used, references, contents, ancestors] = await Promise.all([
-          usedInViews(concepts),
-          resourcesById(model, lookups),
-          contentFlags(subfolders),
-          ownExpression === undefined && parent !== undefined && isFolderIri(model, parent)
-            ? ancestorExpressions(model, [parent])
-            : Promise.resolve(undefined),
-        ]);
-        const expression =
-          ownExpression ?? (parent === undefined ? undefined : ancestors?.nearest.get(parent));
-        const referenced = shallow(model, references);
-        const labels = new Map(childLabels);
-        const profiles = new Map<string, string>();
-        for (const object of referenced.values()) {
-          if (object.eClass === 'Profile') {
-            profiles.set(text(object, 'id'), text(object, 'name'));
-          } else {
-            labels.set(text(object, 'id'), endOf(object));
+          const subfolders = children
+            .filter((graph) => objects.get(graph.subject)?.eClass === 'Folder')
+            .map((graph) => graph.subject);
+          // The label expression of this folder, or of the nearest folder above it, renders the
+          // concepts and views in it; the folders above are read beside the rest.
+          const parent = valueOf({ subject: folder, triples: own }, RDF_TERMS.container);
+          const ownExpression = expressionsAmong(contained.filter(isFeature)).get(folder);
+          const [used, references, contents, ancestors] = await Promise.all([
+            usedInViews(concepts),
+            resourcesById(model, lookups),
+            contentFlags(subfolders),
+            ownExpression === undefined && parent !== undefined && isFolderIri(model, parent)
+              ? ancestorExpressions(model, [parent])
+              : Promise.resolve(undefined),
+          ]);
+          const expression =
+            ownExpression ?? (parent === undefined ? undefined : ancestors?.nearest.get(parent));
+          const referenced = shallow(model, references);
+          const labels = new Map(childLabels);
+          const profiles = new Map<string, string>();
+          for (const object of referenced.values()) {
+            if (object.eClass === 'Profile') {
+              profiles.set(text(object, 'id'), text(object, 'name'));
+            } else {
+              labels.set(text(object, 'id'), endOf(object));
+            }
           }
-        }
-        if (folderObject === undefined) {
-          throw new ModelReadError('FolderNotFound', `No folder ${folderId} in model ${modelId}`);
-        }
-        const targets = new Map(
-          [...objects].filter(([, object]) => kindOf(object.eClass) !== 'folder'),
-        );
-        const rendered =
-          expression === undefined
-            ? undefined
-            : await folderRenderedTexts(
-                model,
-                targets,
-                () => expression,
-                new Map([[folder, folderObject]]),
-                (iri) => (targets.has(iri) ? folder : undefined),
-                [...referenced.values()].filter((object) => object.eClass === 'Profile'),
-              );
-        const context: NodeContext = {
-          labels,
-          profiles,
-          used,
-          contents,
-          ...(rendered === undefined ? {} : { rendered }),
-        };
-        return {
-          folder: treeNode(folder, folderObject, 0, {
-            labels: new Map(),
-            contents: new Map([[folder, children.length > 0]]),
-          }).node,
-          documentation: text(folderObject, 'documentation'),
-          properties,
-          version: storedVersion(folder, [...own, ...triplesOf(contained)]),
-          items: sorted(
-            children.flatMap((graph) => {
-              const object = objects.get(graph.subject);
-              return object === undefined
-                ? []
-                : [treeNode(graph.subject, object, positionOf(graph), context)];
-            }),
-          ),
-        };
-      }),
+          if (folderObject === undefined) {
+            throw new ModelReadError('FolderNotFound', `No folder ${folderId} in model ${modelId}`);
+          }
+          const targets = new Map(
+            [...objects].filter(([, object]) => kindOf(object.eClass) !== 'folder'),
+          );
+          const rendered =
+            expression === undefined
+              ? undefined
+              : await folderRenderedTexts(
+                  model,
+                  targets,
+                  () => expression,
+                  new Map([[folder, folderObject]]),
+                  (iri) => (targets.has(iri) ? folder : undefined),
+                  [...referenced.values()].filter((object) => object.eClass === 'Profile'),
+                );
+          const context: NodeContext = {
+            labels,
+            profiles,
+            used,
+            contents,
+            ...(rendered === undefined ? {} : { rendered }),
+          };
+          return {
+            folder: treeNode(folder, folderObject, 0, {
+              labels: new Map(),
+              contents: new Map([[folder, children.length > 0]]),
+            }).node,
+            documentation: text(folderObject, 'documentation'),
+            properties,
+            version: storedVersion(folder, [...own, ...triplesOf(contained)]),
+            items: sorted(
+              children.flatMap((graph) => {
+                const object = objects.get(graph.subject);
+                return object === undefined
+                  ? []
+                  : [treeNode(graph.subject, object, positionOf(graph), context)];
+              }),
+            ),
+          };
+        }),
+      ),
 
     concept: (modelId, conceptId) =>
-      guarded(async () => {
-        const model = modelIriOf(modelId);
-        const concept = resourceIri(model, 'concept', conceptId);
-        const [own, contents] = await Promise.all([subjectTriples(concept), contentsOf([concept])]);
-        if (own.length === 0) {
-          await assertModel(model, modelId);
-          throw new ModelReadError(
-            'ConceptNotFound',
-            `No concept ${conceptId} in model ${modelId}`,
-          );
-        }
-        const object = triplesToObjects(toRdf([...own, ...triplesOf(contents)]), model, [
-          concept,
-        ]).get(concept);
-        if (object === undefined) {
-          throw new ModelReadError(
-            'ConceptNotFound',
-            `No concept ${conceptId} in model ${modelId}`,
-          );
-        }
-        const source = text(object, 'source');
-        const target = text(object, 'target');
-        const profileIds = ids(object, 'profiles');
-        const referenced = shallow(
-          model,
-          await resourcesById(
-            model,
-            [source, target, ...profileIds].filter((id) => id !== ''),
-          ),
-        );
-        const byId = new Map([...referenced.values()].map((item) => [text(item, 'id'), item]));
-        const container = own.find((triple) => triple.predicate === RDF_TERMS.container)?.object;
-        const values = fields(object);
-        const kind = kindOf(object.eClass);
-        const ref = (id: string) => {
-          const end = byId.get(id);
-          if (end === undefined) {
-            throw missingEnd(id);
+      guarded(() =>
+        consistent(modelId, async () => {
+          const model = modelIriOf(modelId);
+          const concept = resourceIri(model, 'concept', conceptId);
+          const [own, contents] = await Promise.all([
+            subjectTriples(concept),
+            contentsOf([concept]),
+          ]);
+          if (own.length === 0) {
+            await assertModel(model, modelId);
+            throw new ModelReadError(
+              'ConceptNotFound',
+              `No concept ${conceptId} in model ${modelId}`,
+            );
           }
-          return conceptRef(end);
-        };
-        const sourceRef = source === '' ? undefined : ref(source);
-        const targetRef = target === '' ? undefined : ref(target);
-        return {
-          id: conceptId,
-          kind: kind === 'relationship' ? 'relationship' : 'element',
-          type: object.eClass,
-          name: text(object, 'name'),
-          label: treeLabel(object.eClass, text(object, 'name')),
-          documentation: text(object, 'documentation'),
-          folderId: container === undefined ? '' : (archiIdOf(model, container) ?? ''),
-          properties: keyValues(values.properties),
-          specializations: profileIds.map((id) => {
-            const profile = byId.get(id);
-            return { id, name: profile === undefined ? '' : text(profile, 'name') };
-          }),
-          ...(sourceRef === undefined ? {} : { source: sourceRef }),
-          ...(targetRef === undefined ? {} : { target: targetRef }),
-          ...notationFields(object),
-          ...(object.eClass === 'InfluenceRelationship'
-            ? { strength: text(object, 'strength') }
-            : {}),
-          version: storedVersion(concept, [...own, ...triplesOf(contents)]),
-        };
-      }),
+          const object = triplesToObjects(toRdf([...own, ...triplesOf(contents)]), model, [
+            concept,
+          ]).get(concept);
+          if (object === undefined) {
+            throw new ModelReadError(
+              'ConceptNotFound',
+              `No concept ${conceptId} in model ${modelId}`,
+            );
+          }
+          const source = text(object, 'source');
+          const target = text(object, 'target');
+          const profileIds = ids(object, 'profiles');
+          const referenced = shallow(
+            model,
+            await resourcesById(
+              model,
+              [source, target, ...profileIds].filter((id) => id !== ''),
+            ),
+          );
+          const byId = new Map([...referenced.values()].map((item) => [text(item, 'id'), item]));
+          const container = own.find((triple) => triple.predicate === RDF_TERMS.container)?.object;
+          const values = fields(object);
+          const kind = kindOf(object.eClass);
+          const ref = (id: string) => {
+            const end = byId.get(id);
+            if (end === undefined) {
+              throw missingEnd(id);
+            }
+            return conceptRef(end);
+          };
+          const sourceRef = source === '' ? undefined : ref(source);
+          const targetRef = target === '' ? undefined : ref(target);
+          return {
+            id: conceptId,
+            kind: kind === 'relationship' ? 'relationship' : 'element',
+            type: object.eClass,
+            name: text(object, 'name'),
+            label: treeLabel(object.eClass, text(object, 'name')),
+            documentation: text(object, 'documentation'),
+            folderId: container === undefined ? '' : (archiIdOf(model, container) ?? ''),
+            properties: keyValues(values.properties),
+            specializations: profileIds.map((id) => {
+              const profile = byId.get(id);
+              return { id, name: profile === undefined ? '' : text(profile, 'name') };
+            }),
+            ...(sourceRef === undefined ? {} : { source: sourceRef }),
+            ...(targetRef === undefined ? {} : { target: targetRef }),
+            ...notationFields(object),
+            ...(object.eClass === 'InfluenceRelationship'
+              ? { strength: text(object, 'strength') }
+              : {}),
+            version: storedVersion(concept, [...own, ...triplesOf(contents)]),
+          };
+        }),
+      ),
 
     relations: (modelId, conceptId) =>
-      guarded(async () => {
-        const model = modelIriOf(modelId);
-        const concept = resourceIri(model, 'concept', conceptId);
-        const [asSource, asTarget] = await Promise.all([
-          search([{ predicate: PREDICATES.source, objects: [iriObject(concept)] }]),
-          search([{ predicate: PREDICATES.target, objects: [iriObject(concept)] }]),
-        ]);
-        const graphs = [
-          ...new Map([...asSource, ...asTarget].map((graph) => [graph.subject, graph])).values(),
-        ];
-        if (graphs.length === 0) {
-          if ((await subjectTriples(concept)).length === 0) {
-            await assertModel(model, modelId);
-            throw new ModelReadError(
-              'ConceptNotFound',
-              `No concept ${conceptId} in model ${modelId}`,
-            );
+      guarded(() =>
+        consistent(modelId, async () => {
+          const model = modelIriOf(modelId);
+          const concept = resourceIri(model, 'concept', conceptId);
+          const [asSource, asTarget] = await Promise.all([
+            search([{ predicate: PREDICATES.source, objects: [iriObject(concept)] }]),
+            search([{ predicate: PREDICATES.target, objects: [iriObject(concept)] }]),
+          ]);
+          const graphs = [
+            ...new Map([...asSource, ...asTarget].map((graph) => [graph.subject, graph])).values(),
+          ];
+          if (graphs.length === 0) {
+            if ((await subjectTriples(concept)).length === 0) {
+              await assertModel(model, modelId);
+              throw new ModelReadError(
+                'ConceptNotFound',
+                `No concept ${conceptId} in model ${modelId}`,
+              );
+            }
+            return { items: [] };
           }
-          return { items: [] };
-        }
-        const relationships = shallow(model, graphs);
-        const ends = new Set<string>([conceptId]);
-        for (const object of relationships.values()) {
-          ends.add(text(object, 'source'));
-          ends.add(text(object, 'target'));
-        }
-        const known = new Map(
-          [...relationships.values()].map((object) => [text(object, 'id'), object]),
-        );
-        const missing = [...ends].filter((id) => id !== '' && !known.has(id));
-        const [endGraphs, used] = await Promise.all([
-          resourcesById(model, missing),
-          usedInViews([...relationships]),
-        ]);
-        for (const object of shallow(model, endGraphs).values()) {
-          known.set(text(object, 'id'), object);
-        }
-        const ref = (id: string): ConceptRef => {
-          const object = known.get(id);
-          if (object === undefined) {
-            throw missingEnd(id);
+          const relationships = shallow(model, graphs);
+          const ends = new Set<string>([conceptId]);
+          for (const object of relationships.values()) {
+            ends.add(text(object, 'source'));
+            ends.add(text(object, 'target'));
           }
-          return conceptRef(object);
-        };
-        const items: Relation[] = [...relationships].map(([iri, object]) => {
-          const source = ref(text(object, 'source'));
-          const target = ref(text(object, 'target'));
-          const relationship = conceptRef(object);
-          return {
-            relationship: {
-              ...relationship,
-              text: relationshipTreeText(relationship.label, source.label, target.label),
-              usedInViews: used.has(iri),
-            },
-            source,
-            target,
-            direction: source.id === conceptId ? 'outgoing' : 'incoming',
+          const known = new Map(
+            [...relationships.values()].map((object) => [text(object, 'id'), object]),
+          );
+          const missing = [...ends].filter((id) => id !== '' && !known.has(id));
+          const [endGraphs, used] = await Promise.all([
+            resourcesById(model, missing),
+            usedInViews([...relationships]),
+          ]);
+          for (const object of shallow(model, endGraphs).values()) {
+            known.set(text(object, 'id'), object);
+          }
+          const ref = (id: string): ConceptRef => {
+            const object = known.get(id);
+            if (object === undefined) {
+              throw missingEnd(id);
+            }
+            return conceptRef(object);
           };
-        });
-        items.sort(
-          (a, b) =>
-            compareLabels(a.relationship.text, b.relationship.text) ||
-            a.relationship.id.localeCompare(b.relationship.id),
-        );
-        return { items };
-      }),
+          const items: Relation[] = [...relationships].map(([iri, object]) => {
+            const source = ref(text(object, 'source'));
+            const target = ref(text(object, 'target'));
+            const relationship = conceptRef(object);
+            return {
+              relationship: {
+                ...relationship,
+                text: relationshipTreeText(relationship.label, source.label, target.label),
+                usedInViews: used.has(iri),
+              },
+              source,
+              target,
+              direction: source.id === conceptId ? 'outgoing' : 'incoming',
+            };
+          });
+          items.sort(
+            (a, b) =>
+              compareLabels(a.relationship.text, b.relationship.text) ||
+              a.relationship.id.localeCompare(b.relationship.id),
+          );
+          return { items };
+        }),
+      ),
 
     conceptViews: (modelId, conceptId) =>
-      guarded(async () => {
-        const model = modelIriOf(modelId);
-        const concept = resourceIri(model, 'concept', conceptId);
-        const [asElement, asRelationship] = await Promise.all([
-          search([{ predicate: PREDICATES.element, objects: [iriObject(concept)] }]),
-          search([{ predicate: PREDICATES.relationship, objects: [iriObject(concept)] }]),
-        ]);
-        let pending = [...asElement, ...asRelationship];
-        if (pending.length === 0) {
-          if ((await subjectTriples(concept)).length === 0) {
-            await assertModel(model, modelId);
-            throw new ModelReadError(
-              'ConceptNotFound',
-              `No concept ${conceptId} in model ${modelId}`,
-            );
-          }
-          return { items: [] };
-        }
-        // Up through the containers of the components, one search per level, to their views.
-        const viewPrefix = `${model}/view/`;
-        const views = new Set<string>();
-        const visited = new Set<string>();
-        while (pending.length > 0) {
-          const containers = new Set<string>();
-          for (const graph of pending) {
-            visited.add(graph.subject);
-            const container = valueOf(graph, RDF_TERMS.container);
-            if (container === undefined) {
-              continue;
+      guarded(() =>
+        consistent(modelId, async () => {
+          const model = modelIriOf(modelId);
+          const concept = resourceIri(model, 'concept', conceptId);
+          const [asElement, asRelationship] = await Promise.all([
+            search([{ predicate: PREDICATES.element, objects: [iriObject(concept)] }]),
+            search([{ predicate: PREDICATES.relationship, objects: [iriObject(concept)] }]),
+          ]);
+          let pending = [...asElement, ...asRelationship];
+          if (pending.length === 0) {
+            if ((await subjectTriples(concept)).length === 0) {
+              await assertModel(model, modelId);
+              throw new ModelReadError(
+                'ConceptNotFound',
+                `No concept ${conceptId} in model ${modelId}`,
+              );
             }
-            if (container.startsWith(viewPrefix)) {
-              views.add(container);
-            } else if (!visited.has(container)) {
-              containers.add(container);
-            }
+            return { items: [] };
           }
-          const next = [...containers].flatMap((iri) => {
+          // Up through the containers of the components, one search per level, to their views.
+          const viewPrefix = `${model}/view/`;
+          const views = new Set<string>();
+          const visited = new Set<string>();
+          while (pending.length > 0) {
+            const containers = new Set<string>();
+            for (const graph of pending) {
+              visited.add(graph.subject);
+              const container = valueOf(graph, RDF_TERMS.container);
+              if (container === undefined) {
+                continue;
+              }
+              if (container.startsWith(viewPrefix)) {
+                views.add(container);
+              } else if (!visited.has(container)) {
+                containers.add(container);
+              }
+            }
+            const next = [...containers].flatMap((iri) => {
+              const id = archiIdOf(model, iri);
+              return id === undefined ? [] : [id];
+            });
+            pending = next.length === 0 ? [] : await resourcesById(model, next);
+          }
+          const viewIds = [...views].flatMap((iri) => {
             const id = archiIdOf(model, iri);
             return id === undefined ? [] : [id];
           });
-          pending = next.length === 0 ? [] : await resourcesById(model, next);
-        }
-        const viewIds = [...views].flatMap((iri) => {
-          const id = archiIdOf(model, iri);
-          return id === undefined ? [] : [id];
-        });
-        const viewGraphs = await resourcesById(model, viewIds);
-        const objects = shallow(model, viewGraphs);
-        // A view below a folder with a label expression shows its rendered text, as Archi's
-        // table of the views that use a concept does (`UsedInViewsSection`).
-        const folderOfView = new Map(
-          viewGraphs.flatMap((graph) => {
-            const folder = valueOf(graph, RDF_TERMS.container);
-            return folder !== undefined && isFolderIri(model, folder)
-              ? [[graph.subject, folder] as const]
-              : [];
-          }),
-        );
-        const ancestors = await ancestorExpressions(model, [...new Set(folderOfView.values())]);
-        const rendered = [...ancestors.nearest.values()].some((value) => value !== undefined)
-          ? await folderRenderedTexts(
-              model,
-              objects,
-              (iri) => {
-                const folder = folderOfView.get(iri);
-                return folder === undefined ? undefined : ancestors.nearest.get(folder);
-              },
-              shallow(model, [...ancestors.graphs.values()]),
-              (iri) => folderOfView.get(iri),
-              (await profilesOf(model)).values(),
-            )
-          : new Map<string, string>();
-        const items = [...objects].map(([iri, object]) => {
-          const ref = viewRef(object);
-          const text = rendered.get(iri);
-          return text === undefined ? ref : { ...ref, label: text };
-        });
-        items.sort((a, b) => compareLabels(a.label, b.label) || a.id.localeCompare(b.id));
-        return { items };
-      }),
+          const viewGraphs = await resourcesById(model, viewIds);
+          const objects = shallow(model, viewGraphs);
+          // A view below a folder with a label expression shows its rendered text, as Archi's
+          // table of the views that use a concept does (`UsedInViewsSection`).
+          const folderOfView = new Map(
+            viewGraphs.flatMap((graph) => {
+              const folder = valueOf(graph, RDF_TERMS.container);
+              return folder !== undefined && isFolderIri(model, folder)
+                ? [[graph.subject, folder] as const]
+                : [];
+            }),
+          );
+          const ancestors = await ancestorExpressions(model, [...new Set(folderOfView.values())]);
+          const rendered = [...ancestors.nearest.values()].some((value) => value !== undefined)
+            ? await folderRenderedTexts(
+                model,
+                objects,
+                (iri) => {
+                  const folder = folderOfView.get(iri);
+                  return folder === undefined ? undefined : ancestors.nearest.get(folder);
+                },
+                shallow(model, [...ancestors.graphs.values()]),
+                (iri) => folderOfView.get(iri),
+                (await profilesOf(model)).values(),
+              )
+            : new Map<string, string>();
+          const items = [...objects].map(([iri, object]) => {
+            const ref = viewRef(object);
+            const text = rendered.get(iri);
+            return text === undefined ? ref : { ...ref, label: text };
+          });
+          items.sort((a, b) => compareLabels(a.label, b.label) || a.id.localeCompare(b.id));
+          return { items };
+        }),
+      ),
 
     view: (modelId, viewId) =>
-      guarded(async () => {
-        const model = modelIriOf(modelId);
-        const view = resourceIri(model, 'view', viewId);
-        const [own, first, profiles] = await Promise.all([
-          subjectTriples(view),
-          contentsOf([view]),
-          profilesOf(model),
-        ]);
-        if (own.length === 0) {
-          await assertModel(model, modelId);
-          throw new ModelReadError('ViewNotFound', `No view ${viewId} in model ${modelId}`);
-        }
-        // Down through the contained resources, one search per level. Resources without an Archi
-        // ID (bendpoints, properties, features) contain nothing, so they end the descent.
-        const graphs = [...first];
-        let level = first;
-        for (;;) {
-          const containers = level
-            .map((graph) => graph.subject)
-            .filter((subject) => archiIdOf(model, subject) !== undefined);
-          if (containers.length === 0) {
-            break;
+      guarded(() =>
+        consistent(modelId, async () => {
+          const model = modelIriOf(modelId);
+          const view = resourceIri(model, 'view', viewId);
+          const [own, first, profiles] = await Promise.all([
+            subjectTriples(view),
+            contentsOf([view]),
+            profilesOf(model),
+          ]);
+          if (own.length === 0) {
+            await assertModel(model, modelId);
+            throw new ModelReadError('ViewNotFound', `No view ${viewId} in model ${modelId}`);
           }
-          level = await contentsOf(containers);
-          graphs.push(...level);
-        }
-        const object = triplesToObjects(toRdf([...own, ...triplesOf(graphs)]), model, [view]).get(
-          view,
-        );
-        if (object === undefined) {
-          throw new ModelReadError('ViewNotFound', `No view ${viewId} in model ${modelId}`);
-        }
-        const referenced = new Set<string>();
-        for (const graph of graphs) {
-          for (const predicate of [PREDICATES.element, PREDICATES.relationship]) {
-            const target = valueOf(graph, predicate);
-            const id = target === undefined ? undefined : archiIdOf(model, target);
+          // Down through the contained resources, one search per level. Resources without an Archi
+          // ID (bendpoints, properties, features) contain nothing, so they end the descent.
+          const graphs = [...first];
+          let level = first;
+          for (;;) {
+            const containers = level
+              .map((graph) => graph.subject)
+              .filter((subject) => archiIdOf(model, subject) !== undefined);
+            if (containers.length === 0) {
+              break;
+            }
+            level = await contentsOf(containers);
+            graphs.push(...level);
+          }
+          const object = triplesToObjects(toRdf([...own, ...triplesOf(graphs)]), model, [view]).get(
+            view,
+          );
+          if (object === undefined) {
+            throw new ModelReadError('ViewNotFound', `No view ${viewId} in model ${modelId}`);
+          }
+          const referenced = new Set<string>();
+          for (const graph of graphs) {
+            for (const predicate of [PREDICATES.element, PREDICATES.relationship]) {
+              const target = valueOf(graph, predicate);
+              const id = target === undefined ? undefined : archiIdOf(model, target);
+              if (id !== undefined) {
+                referenced.add(id);
+              }
+            }
+            const viewTarget = valueOf(graph, predicateOf('DiagramModelReference.referencedModel'));
+            const id = viewTarget === undefined ? undefined : archiIdOf(model, viewTarget);
             if (id !== undefined) {
               referenced.add(id);
             }
           }
-          const viewTarget = valueOf(graph, predicateOf('DiagramModelReference.referencedModel'));
-          const id = viewTarget === undefined ? undefined : archiIdOf(model, viewTarget);
-          if (id !== undefined) {
-            referenced.add(id);
+          const referenceGraphs = await resourcesById(model, referenced);
+          const references = shallow(model, referenceGraphs);
+          const labels = await viewLabels(model, own, object, referenceGraphs, profiles);
+          const names = profileNames(profiles);
+          // The image of each specialization that has one, for the figures that show it.
+          const images = new Map(
+            [...profiles.values()]
+              .filter((profile) => text(profile, 'imagePath') !== '')
+              .map((profile) => [text(profile, 'id'), text(profile, 'imagePath')]),
+          );
+          const concepts: ViewConcept[] = [];
+          const views: ViewRef[] = [];
+          for (const item of references.values()) {
+            if (kindOf(item.eClass) === 'view') {
+              views.push(viewRef(item));
+            } else {
+              const [primary] = ids(item, 'profiles');
+              const image = primary === undefined ? undefined : images.get(primary);
+              concepts.push({
+                ...conceptRef(item, names),
+                ...notationFields(item),
+                ...(image === undefined ? {} : { specializationImage: image }),
+              });
+            }
           }
-        }
-        const referenceGraphs = await resourcesById(model, referenced);
-        const references = shallow(model, referenceGraphs);
-        const labels = await viewLabels(model, own, object, referenceGraphs, profiles);
-        const names = profileNames(profiles);
-        // The image of each specialization that has one, for the figures that show it.
-        const images = new Map(
-          [...profiles.values()]
-            .filter((profile) => text(profile, 'imagePath') !== '')
-            .map((profile) => [text(profile, 'id'), text(profile, 'imagePath')]),
-        );
-        const concepts: ViewConcept[] = [];
-        const views: ViewRef[] = [];
-        for (const item of references.values()) {
-          if (kindOf(item.eClass) === 'view') {
-            views.push(viewRef(item));
-          } else {
-            const [primary] = ids(item, 'profiles');
-            const image = primary === undefined ? undefined : images.get(primary);
-            concepts.push({
-              ...conceptRef(item, names),
-              ...notationFields(item),
-              ...(image === undefined ? {} : { specializationImage: image }),
-            });
-          }
-        }
-        concepts.sort((a, b) => a.id.localeCompare(b.id));
-        views.sort((a, b) => a.id.localeCompare(b.id));
-        return {
-          view: fields(object),
-          concepts,
-          views,
-          labels,
-          version: storedVersion(view, [...own, ...triplesOf(first)]),
-        };
-      }),
+          concepts.sort((a, b) => a.id.localeCompare(b.id));
+          views.sort((a, b) => a.id.localeCompare(b.id));
+          return {
+            view: fields(object),
+            concepts,
+            views,
+            labels,
+            version: storedVersion(view, [...own, ...triplesOf(first)]),
+          };
+        }),
+      ),
 
     search: (modelId, criteria) =>
-      guarded(async () => {
-        const model = modelIriOf(modelId);
+      guarded(() => {
+        // Criteria that are refused cost no call.
         const filter = filterOf(criteria);
-        const types = filter.types;
-        const groups: string[][] = [];
-        if (types.size > 0) {
-          groups.push([...types]);
-        } else {
-          const categorised = new Set<string>();
-          for (const category of ELEMENT_CATEGORIES) {
-            groups.push([...category.elementTypes]);
-            category.elementTypes.forEach((type) => categorised.add(type));
-          }
-          const others = ELEMENT_TYPES.filter((type) => !categorised.has(type));
-          if (others.length > 0) {
-            groups.push([...others]);
-          }
-          // Most concepts of a large model are relationships: one group per type.
-          groups.push(...RELATIONSHIP_TYPES.map((type) => [type]));
-        }
-        if (types.size === 0 || filter.views) {
-          groups.push(VIEW_CLASSES);
-        }
-        groups.push(['Folder']);
-        const byType = (classes: readonly string[]) =>
-          search([
-            { predicate: RDF_TERMS.model, objects: [iriObject(model)] },
-            {
-              predicate: RDF_TERMS.type,
-              objects: classes.map((name) => iriObject(classIri(name))),
-            },
-          ]);
-        const [groupGraphs, profiles, propertyGraphs] = await Promise.all([
-          Promise.all(groups.map(byType)),
-          profilesOf(model),
-          filter.properties ? byType(['Property']) : Promise.resolve([] as SubjectGraph[]),
-        ]);
-        const graphs = groupGraphs.flat();
-        if (graphs.length === 0) {
-          await assertModel(model, modelId);
-          return { matches: [], total: 0, folders: [] };
-        }
-        const objects = shallow(model, graphs);
-        const graphBySubject = new Map(graphs.map((graph) => [graph.subject, graph]));
-        const propertiesOf = new Map<string, { key: string; value: string; position: number }[]>();
-        for (const graph of propertyGraphs) {
-          const owner = valueOf(graph, RDF_TERMS.container);
-          if (owner === undefined || !objects.has(owner)) {
-            continue;
-          }
-          const list = propertiesOf.get(owner) ?? [];
-          list.push({
-            key: valueOf(graph, PREDICATES.key) ?? '',
-            value: valueOf(graph, PREDICATES.value) ?? '',
-            position: positionOf(graph),
-          });
-          propertiesOf.set(owner, list);
-        }
-        for (const list of propertiesOf.values()) {
-          list.sort((a, b) => a.position - b.position);
-        }
-        const matched = [...objects].filter(([iri, object]) =>
-          filter.matches(object, propertiesOf.get(iri) ?? []),
-        );
-
-        // The folders above each match, from the top-level folder down.
-        const folderOf = (iri: string): string | undefined => {
-          const graph = graphBySubject.get(iri);
-          const container = graph === undefined ? undefined : valueOf(graph, RDF_TERMS.container);
-          return container !== undefined && objects.get(container)?.eClass === 'Folder'
-            ? container
-            : undefined;
-        };
-        const pathOf = (iri: string): string[] => {
-          const path: string[] = [];
-          for (let folder = folderOf(iri); folder !== undefined; folder = folderOf(folder)) {
-            if (path.includes(folder)) {
-              break;
-            }
-            path.unshift(folder);
-          }
-          return path;
-        };
-
-        const labels = new Map(
-          [...objects.values()].map((object) => [text(object, 'id'), endOf(object)]),
-        );
-        const missingEnds = new Set<string>();
-        for (const [, object] of matched) {
-          for (const end of [text(object, 'source'), text(object, 'target')]) {
-            if (end !== '' && !labels.has(end)) {
-              missingEnds.add(end);
-            }
-          }
-        }
-        const concepts = matched.filter(([, object]) => {
-          const kind = kindOf(object.eClass);
-          return kind === 'element' || kind === 'relationship';
-        });
-        const [ends, used] = await Promise.all([
-          resourcesById(model, missingEnds),
-          usedInViews(concepts),
-        ]);
-        for (const object of shallow(model, ends).values()) {
-          labels.set(text(object, 'id'), endOf(object));
-        }
-        // The label expressions of the folders render the concepts and views below them.
-        const folderIris = [...objects]
-          .filter(([, object]) => object.eClass === 'Folder')
-          .map(([iri]) => iri);
-        const expressions = expressionsAmong(await featuresOf(folderIris));
-        const nearestExpression = (iri: string): string | undefined => {
-          const visited = new Set<string>();
-          for (let folder = folderOf(iri); folder !== undefined; folder = folderOf(folder)) {
-            if (visited.has(folder)) {
-              return undefined;
-            }
-            visited.add(folder);
-            if (expressions.has(folder)) {
-              return expressions.get(folder);
-            }
-          }
-          return undefined;
-        };
-        const rendered =
-          expressions.size === 0
-            ? undefined
-            : await folderRenderedTexts(
-                model,
-                new Map(matched.filter(([, object]) => object.eClass !== 'Folder')),
-                nearestExpression,
-                new Map(
-                  folderIris.flatMap((iri) => {
-                    const folder = objects.get(iri);
-                    return folder === undefined ? [] : [[iri, folder] as const];
-                  }),
-                ),
-                folderOf,
-                profiles.values(),
-                filter.properties ? propertyGraphs : undefined,
-              );
-        const context: NodeContext = {
-          labels,
-          profiles: profileNames(profiles),
-          used,
-          ...(rendered === undefined ? {} : { rendered }),
-        };
-
-        // The filtered tree: every folder and every match under its folder, each folder's
-        // contents in the order of the model tree. The matches and folders are answered in the
-        // order of that tree, depth first, as the tree shows them from the top down.
-        const matchedIris = new Set(matched.map(([iri]) => iri));
-        const nodes = new Map<string, ReturnType<typeof treeNode>>();
-        for (const [iri, object] of objects) {
-          if (object.eClass === 'Folder' || matchedIris.has(iri)) {
-            const graph = graphBySubject.get(iri) ?? { subject: iri, triples: [] };
-            nodes.set(iri, treeNode(iri, object, positionOf(graph), context));
-          }
-        }
-        const nodeOf = (iri: string) => {
-          const node = nodes.get(iri);
-          if (node === undefined) {
-            throw new Error(`No tree node for ${iri}`);
-          }
-          return node;
-        };
-        const contents = new Map<string | undefined, string[]>();
-        for (const iri of nodes.keys()) {
-          const parent = folderOf(iri);
-          const list = contents.get(parent);
-          if (list === undefined) {
-            contents.set(parent, [iri]);
+        return consistent(modelId, async () => {
+          const model = modelIriOf(modelId);
+          const types = filter.types;
+          const groups: string[][] = [];
+          if (types.size > 0) {
+            groups.push([...types]);
           } else {
-            list.push(iri);
+            const categorised = new Set<string>();
+            for (const category of ELEMENT_CATEGORIES) {
+              groups.push([...category.elementTypes]);
+              category.elementTypes.forEach((type) => categorised.add(type));
+            }
+            const others = ELEMENT_TYPES.filter((type) => !categorised.has(type));
+            if (others.length > 0) {
+              groups.push([...others]);
+            }
+            // Most concepts of a large model are relationships: one group per type.
+            groups.push(...RELATIONSHIP_TYPES.map((type) => [type]));
           }
-        }
-        const order: string[] = [];
-        const visited = new Set<string>();
-        const visit = (parent: string | undefined) => {
-          const children = (contents.get(parent) ?? [])
-            .filter((iri) => !visited.has(iri))
-            .sort((a, b) => {
-              const [nodeA, nodeB] = [nodeOf(a), nodeOf(b)];
-              return (
-                compareTreeNodes(nodeA.key, nodeB.key) ||
-                (nodeA.node.id < nodeB.node.id ? -1 : nodeA.node.id > nodeB.node.id ? 1 : 0)
-              );
+          if (types.size === 0 || filter.views) {
+            groups.push(VIEW_CLASSES);
+          }
+          groups.push(['Folder']);
+          const byType = (classes: readonly string[]) =>
+            search([
+              { predicate: RDF_TERMS.model, objects: [iriObject(model)] },
+              {
+                predicate: RDF_TERMS.type,
+                objects: classes.map((name) => iriObject(classIri(name))),
+              },
+            ]);
+          const [groupGraphs, profiles, propertyGraphs] = await Promise.all([
+            Promise.all(groups.map(byType)),
+            profilesOf(model),
+            filter.properties ? byType(['Property']) : Promise.resolve([] as SubjectGraph[]),
+          ]);
+          const graphs = groupGraphs.flat();
+          if (graphs.length === 0) {
+            await assertModel(model, modelId);
+            return { matches: [], total: 0, folders: [] };
+          }
+          const objects = shallow(model, graphs);
+          const graphBySubject = new Map(graphs.map((graph) => [graph.subject, graph]));
+          const propertiesOf = new Map<
+            string,
+            { key: string; value: string; position: number }[]
+          >();
+          for (const graph of propertyGraphs) {
+            const owner = valueOf(graph, RDF_TERMS.container);
+            if (owner === undefined || !objects.has(owner)) {
+              continue;
+            }
+            const list = propertiesOf.get(owner) ?? [];
+            list.push({
+              key: valueOf(graph, PREDICATES.key) ?? '',
+              value: valueOf(graph, PREDICATES.value) ?? '',
+              position: positionOf(graph),
             });
-          for (const iri of children) {
-            visited.add(iri);
-            order.push(iri);
-            visit(iri);
+            propertiesOf.set(owner, list);
           }
-        };
-        visit(undefined);
+          for (const list of propertiesOf.values()) {
+            list.sort((a, b) => a.position - b.position);
+          }
+          const matched = [...objects].filter(([iri, object]) =>
+            filter.matches(object, propertiesOf.get(iri) ?? []),
+          );
 
-        const ordered = order.filter((iri) => matchedIris.has(iri));
-        // At most the limit, the first in this order. The folders of the tree that shows them:
-        // those above the matches answered and those among them, or every folder.
-        const answered = ordered.slice(0, criteria.limit ?? DEFAULT_SEARCH_LIMIT);
-        const shown = new Set([...answered, ...answered.flatMap((iri) => pathOf(iri))]);
-        const withPath = (iri: string) => ({
-          ...nodeOf(iri).node,
-          path: pathOf(iri).map((folder) => archiIdOf(model, folder) ?? ''),
+          // The folders above each match, from the top-level folder down.
+          const folderOf = (iri: string): string | undefined => {
+            const graph = graphBySubject.get(iri);
+            const container = graph === undefined ? undefined : valueOf(graph, RDF_TERMS.container);
+            return container !== undefined && objects.get(container)?.eClass === 'Folder'
+              ? container
+              : undefined;
+          };
+          const pathOf = (iri: string): string[] => {
+            const path: string[] = [];
+            for (let folder = folderOf(iri); folder !== undefined; folder = folderOf(folder)) {
+              if (path.includes(folder)) {
+                break;
+              }
+              path.unshift(folder);
+            }
+            return path;
+          };
+
+          const labels = new Map(
+            [...objects.values()].map((object) => [text(object, 'id'), endOf(object)]),
+          );
+          const missingEnds = new Set<string>();
+          for (const [, object] of matched) {
+            for (const end of [text(object, 'source'), text(object, 'target')]) {
+              if (end !== '' && !labels.has(end)) {
+                missingEnds.add(end);
+              }
+            }
+          }
+          const concepts = matched.filter(([, object]) => {
+            const kind = kindOf(object.eClass);
+            return kind === 'element' || kind === 'relationship';
+          });
+          const [ends, used] = await Promise.all([
+            resourcesById(model, missingEnds),
+            usedInViews(concepts),
+          ]);
+          for (const object of shallow(model, ends).values()) {
+            labels.set(text(object, 'id'), endOf(object));
+          }
+          // The label expressions of the folders render the concepts and views below them.
+          const folderIris = [...objects]
+            .filter(([, object]) => object.eClass === 'Folder')
+            .map(([iri]) => iri);
+          const expressions = expressionsAmong(await featuresOf(folderIris));
+          const nearestExpression = (iri: string): string | undefined => {
+            const visited = new Set<string>();
+            for (let folder = folderOf(iri); folder !== undefined; folder = folderOf(folder)) {
+              if (visited.has(folder)) {
+                return undefined;
+              }
+              visited.add(folder);
+              if (expressions.has(folder)) {
+                return expressions.get(folder);
+              }
+            }
+            return undefined;
+          };
+          const rendered =
+            expressions.size === 0
+              ? undefined
+              : await folderRenderedTexts(
+                  model,
+                  new Map(matched.filter(([, object]) => object.eClass !== 'Folder')),
+                  nearestExpression,
+                  new Map(
+                    folderIris.flatMap((iri) => {
+                      const folder = objects.get(iri);
+                      return folder === undefined ? [] : [[iri, folder] as const];
+                    }),
+                  ),
+                  folderOf,
+                  profiles.values(),
+                  filter.properties ? propertyGraphs : undefined,
+                );
+          const context: NodeContext = {
+            labels,
+            profiles: profileNames(profiles),
+            used,
+            ...(rendered === undefined ? {} : { rendered }),
+          };
+
+          // The filtered tree: every folder and every match under its folder, each folder's
+          // contents in the order of the model tree. The matches and folders are answered in the
+          // order of that tree, depth first, as the tree shows them from the top down.
+          const matchedIris = new Set(matched.map(([iri]) => iri));
+          const nodes = new Map<string, ReturnType<typeof treeNode>>();
+          for (const [iri, object] of objects) {
+            if (object.eClass === 'Folder' || matchedIris.has(iri)) {
+              const graph = graphBySubject.get(iri) ?? { subject: iri, triples: [] };
+              nodes.set(iri, treeNode(iri, object, positionOf(graph), context));
+            }
+          }
+          const nodeOf = (iri: string) => {
+            const node = nodes.get(iri);
+            if (node === undefined) {
+              throw new Error(`No tree node for ${iri}`);
+            }
+            return node;
+          };
+          const contents = new Map<string | undefined, string[]>();
+          for (const iri of nodes.keys()) {
+            const parent = folderOf(iri);
+            const list = contents.get(parent);
+            if (list === undefined) {
+              contents.set(parent, [iri]);
+            } else {
+              list.push(iri);
+            }
+          }
+          const order: string[] = [];
+          const visited = new Set<string>();
+          const visit = (parent: string | undefined) => {
+            const children = (contents.get(parent) ?? [])
+              .filter((iri) => !visited.has(iri))
+              .sort((a, b) => {
+                const [nodeA, nodeB] = [nodeOf(a), nodeOf(b)];
+                return (
+                  compareTreeNodes(nodeA.key, nodeB.key) ||
+                  (nodeA.node.id < nodeB.node.id ? -1 : nodeA.node.id > nodeB.node.id ? 1 : 0)
+                );
+              });
+            for (const iri of children) {
+              visited.add(iri);
+              order.push(iri);
+              visit(iri);
+            }
+          };
+          visit(undefined);
+
+          const ordered = order.filter((iri) => matchedIris.has(iri));
+          // At most the limit, the first in this order. The folders of the tree that shows them:
+          // those above the matches answered and those among them, or every folder.
+          const answered = ordered.slice(0, criteria.limit ?? DEFAULT_SEARCH_LIMIT);
+          const shown = new Set([...answered, ...answered.flatMap((iri) => pathOf(iri))]);
+          const withPath = (iri: string) => ({
+            ...nodeOf(iri).node,
+            path: pathOf(iri).map((folder) => archiIdOf(model, folder) ?? ''),
+          });
+          return {
+            matches: answered.map(withPath),
+            total: ordered.length,
+            folders: order
+              .filter(
+                (iri) =>
+                  objects.get(iri)?.eClass === 'Folder' && (filter.allFolders || shown.has(iri)),
+              )
+              .map(withPath),
+          };
         });
-        return {
-          matches: answered.map(withPath),
-          total: ordered.length,
-          folders: order
-            .filter(
-              (iri) =>
-                objects.get(iri)?.eClass === 'Folder' && (filter.allFolders || shown.has(iri)),
-            )
-            .map(withPath),
-        };
       }),
 
     treePath: (modelId, objectId) =>
-      guarded(async () => {
-        const model = modelIriOf(modelId);
-        const graphs = await resourcesById(model, [objectId]);
-        const objects = shallow(model, graphs);
-        const graph = graphs.find((each) => {
-          const object = objects.get(each.subject);
-          return object !== undefined && TREE_CLASSES.includes(object.eClass);
-        });
-        const object = graph === undefined ? undefined : objects.get(graph.subject);
-        if (graph === undefined || object === undefined) {
-          await assertModel(model, modelId);
-          throw new ModelReadError(
-            'ObjectNotFound',
-            `No folder, concept, or view ${objectId} in model ${modelId}`,
-          );
-        }
-        // Up through the folders above it, one read per level, to the model.
-        const path: string[] = [];
-        let container = valueOf(graph, RDF_TERMS.container);
-        while (container !== undefined && container !== model && !path.includes(container)) {
-          path.unshift(container);
-          container = (await subjectTriples(container)).find(
-            (triple) => triple.predicate === RDF_TERMS.container,
-          )?.object;
-        }
-        return {
-          id: objectId,
-          kind: kindOf(object.eClass),
-          path: path.map((folder) => archiIdOf(model, folder) ?? ''),
-        };
-      }),
+      guarded(() =>
+        consistent(modelId, async () => {
+          const model = modelIriOf(modelId);
+          const graphs = await resourcesById(model, [objectId]);
+          const objects = shallow(model, graphs);
+          const graph = graphs.find((each) => {
+            const object = objects.get(each.subject);
+            return object !== undefined && TREE_CLASSES.includes(object.eClass);
+          });
+          const object = graph === undefined ? undefined : objects.get(graph.subject);
+          if (graph === undefined || object === undefined) {
+            await assertModel(model, modelId);
+            throw new ModelReadError(
+              'ObjectNotFound',
+              `No folder, concept, or view ${objectId} in model ${modelId}`,
+            );
+          }
+          // Up through the folders above it, one read per level, to the model.
+          const path: string[] = [];
+          let container = valueOf(graph, RDF_TERMS.container);
+          while (container !== undefined && container !== model && !path.includes(container)) {
+            path.unshift(container);
+            container = (await subjectTriples(container)).find(
+              (triple) => triple.predicate === RDF_TERMS.container,
+            )?.object;
+          }
+          return {
+            id: objectId,
+            kind: kindOf(object.eClass),
+            path: path.map((folder) => archiIdOf(model, folder) ?? ''),
+          };
+        }),
+      ),
 
     image: (modelId, path) =>
       guarded(async () => {
@@ -1849,26 +1904,28 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
       }),
 
     propertyKeys: (modelId) =>
-      guarded(async () => {
-        const model = modelIriOf(modelId);
-        const graphs = await search([
-          { predicate: RDF_TERMS.model, objects: [iriObject(model)] },
-          { predicate: RDF_TERMS.type, objects: [iriObject(classIri('Property'))] },
-        ]);
-        if (graphs.length === 0) {
-          await assertModel(model, modelId);
-        }
-        // As Archi's SearchWidget lists them: each key once, when it is more than white space,
-        // sorted ignoring case.
-        const keys = new Set<string>();
-        for (const graph of graphs) {
-          const key = valueOf(graph, PREDICATES.key);
-          if (key !== undefined && javaTrim(key) !== '') {
-            keys.add(key);
+      guarded(() =>
+        consistent(modelId, async () => {
+          const model = modelIriOf(modelId);
+          const graphs = await search([
+            { predicate: RDF_TERMS.model, objects: [iriObject(model)] },
+            { predicate: RDF_TERMS.type, objects: [iriObject(classIri('Property'))] },
+          ]);
+          if (graphs.length === 0) {
+            await assertModel(model, modelId);
           }
-        }
-        return { keys: [...keys].sort(compareIgnoringCase) };
-      }),
+          // As Archi's SearchWidget lists them: each key once, when it is more than white space,
+          // sorted ignoring case.
+          const keys = new Set<string>();
+          for (const graph of graphs) {
+            const key = valueOf(graph, PREDICATES.key);
+            if (key !== undefined && javaTrim(key) !== '') {
+              keys.add(key);
+            }
+          }
+          return { keys: [...keys].sort(compareIgnoringCase) };
+        }),
+      ),
   };
 }
 
