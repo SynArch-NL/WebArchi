@@ -13,7 +13,10 @@ import {
   createHealthyDataApi,
   describeError,
   send,
+  toViolations,
+  type HealthyDataViolation,
   type SubjectGraphResponse,
+  type TransactionResult,
   type TripleResponse,
   type ValidationCapabilities,
 } from '@webarchi/healthydata-client';
@@ -34,6 +37,8 @@ export interface HealthyDataProbe {
 
 /** A stored triple with the raw values of its terms (IRIs and literal values as strings). */
 export interface StoredTriple {
+  /** HealthyData's ID of the triple, by which a transaction deletes it. */
+  readonly id: string;
   readonly subject: string;
   readonly predicate: string;
   readonly object: string;
@@ -77,11 +82,37 @@ export interface SubjectPattern {
 
 export interface SearchOptions {
   /**
-   * Read only the first page, of at most this many subjects (1–100), such as to learn whether
-   * any subject matches. Without it, every page of 100 subjects is read.
+   * Read only the first page, of at most this many subjects (1 to `MAX_PAGE_SIZE`), such as to
+   * learn whether any subject matches. Without it, every page of `MAX_PAGE_SIZE` subjects is read.
    */
   readonly firstPage?: number;
 }
+
+/** A change of one transaction: the triples to delete, by ID, and the triples to insert. */
+export interface TripleChange {
+  readonly deleteTripleIds: readonly string[];
+  readonly insert: readonly TripleInput[];
+}
+
+/** What a dry run of a change found, without writing it. */
+export interface DryRun {
+  /** The hash of the subject graphs that the change touches, which the commit sends back. */
+  readonly stateHash: string;
+  /** Whether the dataset after the change conforms to the shapes. */
+  readonly valid: boolean;
+  readonly violations: readonly HealthyDataViolation[];
+  readonly deletedCount: number;
+  readonly insertedCount: number;
+}
+
+/** What a commit of a change wrote. */
+export interface Commit {
+  readonly deletedCount: number;
+  readonly insertedCount: number;
+}
+
+/** The reason code of the error for a write without the mutation token. */
+export const MUTATION_TOKEN_MISSING = 'MutationTokenMissing';
 
 export interface InsertOptions {
   /** Time allowed for the write, which includes the SHACL validation of the whole dataset. */
@@ -114,6 +145,17 @@ export interface HealthyDataClient {
    * resulting dataset once and commits every triple or none. Resolves to the number written.
    */
   insertAll(items: readonly TripleInput[], options?: InsertOptions): Promise<number>;
+  /**
+   * Validates a change without writing it (`POST /triples/transaction` with `dryRun`), and
+   * answers the hash of the subject graphs it touches. Needs the mutation token.
+   */
+  dryRun(change: TripleChange): Promise<DryRun>;
+  /**
+   * Writes a change in one transaction, if the subject graphs it touches still have the hash of
+   * its dry run; otherwise HealthyData answers 409, as it does for a triple to delete that is gone.
+   * Needs the mutation token.
+   */
+  commit(change: TripleChange, stateHash: string): Promise<Commit>;
 }
 
 const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
@@ -122,6 +164,7 @@ const PAYLOAD_TOO_LARGE = 413;
 
 function toStoredTriple(triple: TripleResponse): StoredTriple {
   return {
+    id: triple.tripleId,
     subject: String(triple.subject.rawValue),
     predicate: String(triple.predicate.rawValue),
     object: String(triple.object.rawValue),
@@ -131,6 +174,13 @@ function toStoredTriple(triple: TripleResponse): StoredTriple {
 export interface HealthyDataClientOptions {
   readonly baseUrl: URL;
   readonly timeoutMs: number;
+  /** Time allowed for a dry run or a commit, which validate with SHACL. */
+  readonly writeTimeoutMs?: number;
+  /**
+   * HealthyData's `TRIPLE_MUTATION_TOKEN`, from the server configuration only (`AGENTS.md`).
+   * Without it, dry runs and commits fail with {@link MUTATION_TOKEN_MISSING}.
+   */
+  readonly mutationToken?: string;
   readonly fetch?: typeof globalThis.fetch;
   readonly now?: () => number;
 }
@@ -171,6 +221,33 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
       );
       return { ...page, items: page.items.map(toStoredTriple) };
     });
+  }
+
+  function transaction(change: TripleChange, dryRun: boolean, stateHash?: string) {
+    const token = options.mutationToken;
+    if (token === undefined || token === '') {
+      return Promise.reject(
+        new HealthyDataError(
+          'HealthyData POST /triples/transaction: the app-api has no mutation token',
+          { code: MUTATION_TOKEN_MISSING },
+        ),
+      );
+    }
+    return send<TransactionResult>(
+      'POST /triples/transaction',
+      (signal) =>
+        api.POST('/triples/transaction', {
+          params: { header: { 'x-triple-mutation-token': token } },
+          body: {
+            deleteTripleIds: [...change.deleteTripleIds],
+            insert: [...change.insert],
+            dryRun,
+            ...(stateHash === undefined ? {} : { expectedStateHash: stateHash }),
+          },
+          signal,
+        }),
+      options.writeTimeoutMs ?? options.timeoutMs,
+    );
   }
 
   function subjectGraphsWith(predicate: string, objectIri: string): Promise<SubjectGraph[]> {
@@ -282,6 +359,22 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
         insertOptions.timeoutMs ?? options.timeoutMs,
       );
       return result.succeeded;
+    },
+
+    async dryRun(change) {
+      const result = await transaction(change, true);
+      return {
+        stateHash: result.expectedStateHash,
+        valid: result.validation.valid,
+        violations: toViolations(result.validation.errors),
+        deletedCount: result.deletedCount,
+        insertedCount: result.insertedCount,
+      };
+    },
+
+    async commit(change, stateHash) {
+      const result = await transaction(change, false, stateHash);
+      return { deletedCount: result.deletedCount, insertedCount: result.insertedCount };
     },
   };
 }

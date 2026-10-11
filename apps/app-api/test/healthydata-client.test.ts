@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { createHealthyDataClient, type TripleInput } from '../src/healthydata/client.ts';
+import {
+  MUTATION_TOKEN_MISSING,
+  createHealthyDataClient,
+  type TripleInput,
+} from '../src/healthydata/client.ts';
+import { memoryHealthyData, type MemoryHealthyData } from './memory-healthydata.ts';
 
 function fakeClock(...timestamps: number[]): () => number {
   let index = 0;
@@ -92,7 +97,8 @@ function calledBody(call: Parameters<typeof fetch> | undefined): Promise<unknown
 }
 
 describe('reading triples', () => {
-  const triple = (subject: string, object: string) => ({
+  const triple = (id: string, subject: string, object: string) => ({
+    tripleId: id,
     subject: { rawValue: subject },
     predicate: { rawValue: 'https://example.org/p' },
     object: { rawValue: object },
@@ -103,8 +109,8 @@ describe('reading triples', () => {
       const url = new URL(input instanceof Request ? input.url : input);
       const page =
         url.searchParams.get('cursor') === null
-          ? { items: [triple('https://example.org/a', 'one')], nextCursor: '42' }
-          : { items: [triple('https://example.org/b', 'two')] };
+          ? { items: [triple('7', 'https://example.org/a', 'one')], nextCursor: '42' }
+          : { items: [triple('8', 'https://example.org/b', 'two')] };
       return Promise.resolve(new Response(JSON.stringify(page), { status: 200 }));
     });
     const client = createHealthyDataClient({
@@ -114,8 +120,18 @@ describe('reading triples', () => {
     });
 
     await expect(client.triplesWithPredicate('https://example.org/p')).resolves.toEqual([
-      { subject: 'https://example.org/a', predicate: 'https://example.org/p', object: 'one' },
-      { subject: 'https://example.org/b', predicate: 'https://example.org/p', object: 'two' },
+      {
+        id: '7',
+        subject: 'https://example.org/a',
+        predicate: 'https://example.org/p',
+        object: 'one',
+      },
+      {
+        id: '8',
+        subject: 'https://example.org/b',
+        predicate: 'https://example.org/p',
+        object: 'two',
+      },
     ]);
     const first = calledUrl(fetchStub.mock.calls[0]);
     expect(first.pathname).toBe('/triples');
@@ -134,7 +150,7 @@ describe('reading triples', () => {
             items: [
               {
                 subject: { rawValue: 'https://example.org/a' },
-                triples: [triple('https://example.org/a', 'one')],
+                triples: [triple('7', 'https://example.org/a', 'one')],
               },
             ],
           }),
@@ -153,7 +169,12 @@ describe('reading triples', () => {
       {
         subject: 'https://example.org/a',
         triples: [
-          { subject: 'https://example.org/a', predicate: 'https://example.org/p', object: 'one' },
+          {
+            id: '7',
+            subject: 'https://example.org/a',
+            predicate: 'https://example.org/p',
+            object: 'one',
+          },
         ],
       },
     ]);
@@ -318,5 +339,141 @@ describe('writing triples', () => {
       ],
       includeMetadata: false,
     });
+  });
+});
+
+describe('changing triples (ADR-0014)', () => {
+  const S = 'https://example.org/s';
+  const NAME = 'http://www.w3.org/2000/01/rdf-schema#label';
+  const XSD_STRING = 'http://www.w3.org/2001/XMLSchema#string';
+  const named = (value: string) => ({
+    subject: S,
+    predicate: NAME,
+    object: { termType: 'literal' as const, value, datatype: XSD_STRING },
+  });
+  const nameInput = (value: string): TripleInput => ({
+    subject: { termType: 'iri', value: S },
+    predicate: { termType: 'iri', value: NAME },
+    object: { termType: 'literal', value, datatype: 'xsd:string' },
+  });
+  const clientOf = (memory: MemoryHealthyData, mutationToken?: string) =>
+    createHealthyDataClient({
+      baseUrl: new URL('http://healthydata.test:3000'),
+      timeoutMs: 1000,
+      fetch: memory.fetch,
+      ...(mutationToken === undefined ? {} : { mutationToken }),
+    });
+
+  it('reads triples with the IDs that a transaction deletes them by', async () => {
+    const client = clientOf(memoryHealthyData([named('old')]));
+    expect(await client.triplesOfSubject(S)).toEqual([
+      { id: '1', subject: S, predicate: NAME, object: 'old' },
+    ]);
+  });
+
+  it('validates a change in a dry run, and commits it with the hash of the dry run', async () => {
+    const memory = memoryHealthyData([named('old')], { mutationToken: 'token' });
+    const client = clientOf(memory, 'token');
+    const change = { deleteTripleIds: ['1'], insert: [nameInput('new')] };
+
+    const dryRun = await client.dryRun(change);
+    expect(dryRun).toMatchObject({
+      valid: true,
+      violations: [],
+      deletedCount: 1,
+      insertedCount: 1,
+    });
+    expect(dryRun.stateHash).toMatch(/^[0-9a-f]{64}$/);
+    expect(await client.triplesOfSubject(S)).toMatchObject([{ object: 'old' }]);
+
+    expect(await client.commit(change, dryRun.stateHash)).toEqual({
+      deletedCount: 1,
+      insertedCount: 1,
+    });
+    expect(await client.triplesOfSubject(S)).toEqual([
+      { id: '2', subject: S, predicate: NAME, object: 'new' },
+    ]);
+  });
+
+  it('sends the mutation token as a header and the hash only with the commit', async () => {
+    const memory = memoryHealthyData([named('old')], { mutationToken: 'token' });
+    const seen: Request[] = [];
+    const client = createHealthyDataClient({
+      baseUrl: new URL('http://healthydata.test:3000'),
+      timeoutMs: 1000,
+      mutationToken: 'token',
+      fetch: (input, init) => {
+        const request = input instanceof Request ? input : new Request(input, init);
+        seen.push(request.clone());
+        return memory.fetch(request);
+      },
+    });
+    const change = { deleteTripleIds: ['1'], insert: [nameInput('new')] };
+    await client.commit(change, (await client.dryRun(change)).stateHash);
+
+    expect(seen.map((request) => request.headers.get('x-triple-mutation-token'))).toEqual([
+      'token',
+      'token',
+    ]);
+    const [dryRunBody, commitBody] = await Promise.all(
+      seen.map((request) => request.json() as Promise<Record<string, unknown>>),
+    );
+    expect(dryRunBody).toMatchObject({ dryRun: true, deleteTripleIds: ['1'] });
+    expect(dryRunBody).not.toHaveProperty('expectedStateHash');
+    expect(commitBody).toMatchObject({ dryRun: false });
+    expect(commitBody?.expectedStateHash).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('reports the violations of a dry run that breaks the shapes', async () => {
+    const memory = memoryHealthyData([named('old')], {
+      mutationToken: 'token',
+      validate: () => [{ message: 'Less than 1 values', focusNode: S }],
+    });
+    const dryRun = await clientOf(memory, 'token').dryRun({ deleteTripleIds: ['1'], insert: [] });
+    expect(dryRun).toMatchObject({
+      valid: false,
+      violations: [{ message: 'Less than 1 values', focusNode: S }],
+    });
+  });
+
+  it('answers 409 when the touched subject graphs changed after the dry run', async () => {
+    const memory: MemoryHealthyData = memoryHealthyData([named('old')], {
+      mutationToken: 'token',
+      afterDryRun: () => {
+        memory.insert([named('concurrent')]);
+      },
+    });
+    const client = clientOf(memory, 'token');
+    const change = { deleteTripleIds: ['1'], insert: [nameInput('new')] };
+    const { stateHash } = await client.dryRun(change);
+    await expect(client.commit(change, stateHash)).rejects.toMatchObject({ status: 409 });
+    expect(await client.triplesOfSubject(S)).toHaveLength(2);
+  });
+
+  it('answers 409 for a triple to delete that is gone', async () => {
+    const memory = memoryHealthyData([named('old')], { mutationToken: 'token' });
+    await expect(
+      clientOf(memory, 'token').dryRun({ deleteTripleIds: ['7'], insert: [] }),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('does not call HealthyData for a change without the mutation token', async () => {
+    const memory = memoryHealthyData([named('old')], { mutationToken: 'token' });
+    const change = { deleteTripleIds: ['1'], insert: [] };
+    await expect(clientOf(memory).dryRun(change)).rejects.toMatchObject({
+      name: 'HealthyDataError',
+      code: MUTATION_TOKEN_MISSING,
+    });
+    await expect(clientOf(memory).commit(change, 'hash')).rejects.toMatchObject({
+      code: MUTATION_TOKEN_MISSING,
+    });
+    expect(memory.calls()).toBe(0);
+  });
+
+  it('answers 403 for a wrong mutation token', async () => {
+    const memory = memoryHealthyData([named('old')], { mutationToken: 'token' });
+    await expect(
+      clientOf(memory, 'other').dryRun({ deleteTripleIds: ['1'], insert: [] }),
+    ).rejects.toMatchObject({ status: 403 });
   });
 });

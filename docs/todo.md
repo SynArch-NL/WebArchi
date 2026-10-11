@@ -8,7 +8,7 @@ Last updated: 2026-10-11
 
 - **Iteration:** 9, model edits API (phase C, milestone M2) ([development-plan.md](development-plan.md))
 - **Branch:** `iteration09`, from `main` at `cc93d35` (2026-10-11, asked for by the user)
-- **HealthyData:** `main` `1faecc6`, with pages of up to 1000 items, incremental validation, and a worker heap of 2048 MB in both stacks
+- **HealthyData:** `main` `a323979`, with pages of up to 1000 items, incremental validation, and a worker heap of 2048 MB in both stacks
 - **Preview:** install profile `demo` (Archisurance), since 2026-10-10 at the user's request
 
 Iteration 8 is merged through pull request [#11](https://github.com/SynArch-NL/WebArchi/pull/11) (`41540dc`), and HealthyData's pages of 1000 through [#12](https://github.com/SynArch-NL/WebArchi/pull/12) (`cc93d35`). Their worksets are described in the development plan and in `commit-summaries/commit-summary-iteration08-*.md` and `commit-summary-healthydata-page-size*.md`.
@@ -26,8 +26,8 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Work data-fi
 
 | # | Workset | Status | Commit summary |
 | --- | --- | --- | --- |
-| 1 | Refine iteration 9 into worksets: the Archi commands and their tests, the write path to HealthyData, the agreements and ADRs that apply, and the decisions of the user | in progress | `commit-summary-iteration09-refinement.md` |
-| 2 | The write path and ADR-0014: the mutation token in the app-api, a transaction with dry run in its HealthyData client, reads with triple IDs, the error mapping (400, 404, 409, 503, 507), and the transaction in the test fake of HealthyData; ADR-0014 records the operations API | open |  |
+| 1 | Refine iteration 9 into worksets: the Archi commands and their tests, the write path to HealthyData, the agreements and ADRs that apply, and the decisions of the user | done | `commit-summary-iteration09-refinement.md` |
+| 2 | The write path and ADR-0014: the mutation token in the app-api, a transaction with dry run in its HealthyData client, reads with triple IDs, the error mapping (400, 404, 409, 503, 507), and the transaction in the test fake of HealthyData; ADR-0014 records the operations API | done | `commit-summary-iteration09-write-path.md` |
 | 3 | Partial mapping in `model-rdf`: a set of objects to triples, with references outside the set, and the difference with the stored triples as the deletes and inserts of a transaction; new positions and property indexes; values back to their default | open |  |
 | 4 | The operations route with the first operations: `POST /api/models/:modelId/operations` with a dry run, a version per object in the read models, the last change of the model, the check of a read against it, and renaming and documenting concepts, folders, views, and the model; the inverse operation, 409, and smoke steps | open |  |
 | 5 | The demo model is installed only when it is missing, as the user decided; the installer, the smoke steps, the stack scripts, `AGENTS.md`, and `docs/testing.md` follow | open |  |
@@ -48,7 +48,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Work data-fi
 
 ## Next step
 
-Workset 2: the write path to HealthyData in the app-api (token, transaction with dry run, triple IDs, error mapping, the test fake) and ADR-0014 for the operations API.
+Workset 3: partial mapping in `model-rdf`: a set of objects to triples with references outside the set, and the difference with the stored triples as the deletes and inserts of one transaction.
 
 ## Decisions taken
 
@@ -66,7 +66,7 @@ Workset 2: the write path to HealthyData in the app-api (token, transaction with
 | G | The interface is English, with the i18n structure of iteration 7 (2026-10-11) | [ADR-0013](adr/0013-ui-language.md) |
 | — | The pixel tolerance of the views: 10% of a view's drawing, the sketch view left out until iteration 19 (2026-10-11) | [measurements/iteration08-archi-images.md](measurements/iteration08-archi-images.md) |
 | — | Legends deferred to a later iteration, with an image from Archi 5.10; the start of a connection whose bendpoint lies inside its source follows Archi 5.10 (2026-10-11) | development plan, result of iteration 8 |
-| — | Iteration 9: the demo model is installed only when it is missing; elements are duplicated and models created and deleted too; a conflict concerns the same object; the last change (who, when, which operation) is recorded per model (2026-10-11) | development plan, refinement of iteration 9 |
+| — | Iteration 9: the demo model is installed only when it is missing; elements are duplicated and models created and deleted too; a conflict concerns the same object; the last change (who, when, which operation) is recorded per model (2026-10-11) | development plan, refinement of iteration 9; [ADR-0014](adr/0014-operations-api.md) |
 | — | A view of 500 objects opens within 2 s: met with HealthyData's pages of up to 1000 subjects (HealthyData#25, approved by the user), accepted by the user on 2026-10-11 | [measurements/iteration08-view-open.md](measurements/iteration08-view-open.md) |
 
 ## Backlog

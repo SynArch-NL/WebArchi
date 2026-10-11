@@ -17,6 +17,7 @@ Every architecture decision gets its own file `NNNN-<topic>.md` in this folder. 
 | [0011](0011-read-models-over-healthydata.md) | Read models over HealthyData: routes under the model, a bounded query plan per route without a cache, and the model tree as Archi orders and labels it | Accepted |
 | [0012](0012-diagram-engine.md) | The diagram engine: an own SVG engine on the notation package (decision C) | Accepted |
 | [0013](0013-ui-language.md) | The language of the user interface: English, with an i18n structure (decision G) | Accepted |
+| [0014](0014-operations-api.md) | The operations API: one route, versions per object, the last change per model, and undo by inverse operations | Accepted |
 
 The decisions that are still open are in [development-agreements.md](../development-agreements.md) §12.
 

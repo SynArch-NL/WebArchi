@@ -120,6 +120,8 @@ services:
       WEBARCHI_APP_API_PORT: 3200
       HEALTHYDATA_API_BASE_URL: http://healthydata-api:3000
       HEALTHYDATA_BODY_LIMIT_BYTES: 67108864
+      # Edits change and delete triples through HealthyData's transaction (ADR-0014).
+      HEALTHYDATA_MUTATION_TOKEN: ${WEBARCHI_MUTATION_TOKEN:?start via pnpm stack:preview:update}
       WEBARCHI_REVISION: ${WEBARCHI_REVISION:-unknown}
     ports:
       - '127.0.0.1:3200:3200'

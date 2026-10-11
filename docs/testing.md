@@ -267,7 +267,10 @@ By default the app-api uses the HealthyData of the smoke stack (3011), never the
 The app-api only reads variables with their own names:
 
 - `WEBARCHI_APP_API_HOST`, `WEBARCHI_APP_API_PORT`, and `WEBARCHI_APP_API_LOG_LEVEL`;
-- `HEALTHYDATA_API_BASE_URL` and `HEALTHYDATA_TIMEOUT_MS`;
+- `HEALTHYDATA_API_BASE_URL` and `HEALTHYDATA_TIMEOUT_MS` (a read, 5 s by default);
+- `HEALTHYDATA_WRITE_TIMEOUT_MS` (an import or a change, with its validation; 120 s by default) and `HEALTHYDATA_BODY_LIMIT_BYTES`;
+- `HEALTHYDATA_MUTATION_TOKEN`, HealthyData's mutation token, which edits need (ADR-0014). It has no default: without it, reads work and operations answer `WritesDisabled`. The stacks set it for their app-api. For `pnpm dev`, give it in the environment when the development app-api should write to the smoke stack;
+- `WEBARCHI_SEMANTIC_BASE_IRI`, `WEBARCHI_IMPORT_MAX_BYTES`, and `WEBARCHI_DATASET_TRIPLE_BUDGET`;
 - `WEBARCHI_REVISION`.
 
 It deliberately ignores generic names such as `PORT` or `LOG_LEVEL`. Dev runners set those for other processes, and `pnpm --parallel` passes them on to every app.

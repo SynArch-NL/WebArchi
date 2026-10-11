@@ -140,7 +140,8 @@ export function describeError(error: unknown): string {
   return String(error);
 }
 
-function toViolations(errors: unknown): HealthyDataViolation[] {
+/** The SHACL violations in HealthyData's `errors`, of a refused write or of a dry run. */
+export function toViolations(errors: unknown): HealthyDataViolation[] {
   if (!Array.isArray(errors)) {
     return [];
   }

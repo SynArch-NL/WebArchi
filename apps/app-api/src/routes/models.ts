@@ -53,6 +53,10 @@ export const IMPORT_ERROR_STATUS: Readonly<
   DatasetFull: 507,
   ValidationTimeout: 503,
   StorageUnavailable: 503,
+  // An import writes in one batch, which needs no mutation token and touches no stored triples, so
+  // neither occurs; should one, HealthyData cannot do the write.
+  ConflictingChange: 503,
+  WritesDisabled: 503,
 };
 
 const CATALOG_ERROR_STATUS: Readonly<Record<ModelCatalogErrorCode, 404 | 500 | 503>> = {

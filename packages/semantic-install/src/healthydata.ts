@@ -8,6 +8,7 @@ import {
   allPages,
   createHealthyDataApi,
   send,
+  toViolations,
   type HealthyDataApi,
   type SubjectGraphResponse,
   type TransactionResult,
@@ -264,6 +265,7 @@ export class HealthyDataClient {
     if (!dryRun.validation.valid) {
       throw new HealthyDataError('The replacement does not conform to the shapes', {
         status: 400,
+        violations: toViolations(dryRun.validation.errors),
         body: dryRun,
       });
     }

@@ -42,6 +42,31 @@ describe('HealthyDataClient of the installation', () => {
     await expect(clientAnswering(200, 'OK').capabilities()).rejects.toThrow('without JSON');
   });
 
+  it('reports the violations of a replacement that the shapes refuse', async () => {
+    const violation = { message: 'Less than 1 values', focusNode: 'https://example.org/s' };
+    const client = new HealthyDataClient('http://healthydata.test', {
+      mutationToken: 'token',
+      fetch: () =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify({
+              dryRun: true,
+              expectedStateHash: 'a'.repeat(64),
+              deletedCount: 0,
+              insertedCount: 0,
+              validation: { valid: false, errors: [violation] },
+            }),
+            { status: 200 },
+          ),
+        ),
+    });
+    await expect(client.replace([], [])).rejects.toMatchObject({
+      name: 'HealthyDataError',
+      status: 400,
+      violations: [violation],
+    });
+  });
+
   it('refuses triples without their RDF term type', async () => {
     const body = JSON.stringify({
       items: [

@@ -13,6 +13,12 @@ export interface AppConfig {
   readonly healthyDataWriteTimeoutMs: number;
   /** The request body limit of HealthyData (its `HTTP_BODY_LIMIT_BYTES`). */
   readonly healthyDataBodyLimitBytes: number;
+  /**
+   * HealthyData's mutation token (`TRIPLE_MUTATION_TOKEN`), which edits need to change and delete
+   * triples (ADR-0014). Server configuration only, never in web code or in Git (`AGENTS.md`).
+   * Without it, reads work and operations answer `WritesDisabled`.
+   */
+  readonly healthyDataMutationToken: string | undefined;
   /** The base of instance IRIs (`SEMANTIC_BASE_IRI`, ADR-0005), ending with a slash. */
   readonly semanticBaseIri: string;
   /** The largest `.archimate` file that an import accepts, in bytes. */
@@ -105,6 +111,9 @@ export function loadConfig(env: Environment = process.env): AppConfig {
       10_000_000,
     ),
     revision: nonEmpty(env.WEBARCHI_REVISION) ?? DEFAULTS.revision,
+    // The same name as the installer's; no default, so that development writes only when a token
+    // is given on purpose.
+    healthyDataMutationToken: nonEmpty(env.HEALTHYDATA_MUTATION_TOKEN),
   };
 }
 

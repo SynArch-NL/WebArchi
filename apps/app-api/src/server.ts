@@ -14,6 +14,10 @@ const config = loadConfig();
 const healthyData = createHealthyDataClient({
   baseUrl: config.healthyDataBaseUrl,
   timeoutMs: config.healthyDataTimeoutMs,
+  writeTimeoutMs: config.healthyDataWriteTimeoutMs,
+  ...(config.healthyDataMutationToken === undefined
+    ? {}
+    : { mutationToken: config.healthyDataMutationToken }),
 });
 const metamodel = createMetamodelService(() => loadInstalledMetamodel(healthyData), {
   onLoaded: (installed, durationMs) => {

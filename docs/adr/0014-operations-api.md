@@ -1,0 +1,115 @@
+# 0014. The operations API: one route, versions per object, the last change per model, and undo by inverse operations
+
+- Status: Accepted (by the user on 2026-10-11: the granularity of conflicts, the last change per model, the demo model, and the scope of iteration 9; the shape of the route follows from them)
+- Date: 2026-10-11
+- Decides: the model edits API of iteration 9 (development plan, phase C)
+- Builds on:
+  - [ADR-0003](0003-relationship-rules-as-data.md) (rules enforced in the app-api);
+  - [ADR-0007](0007-rdf-mapping-of-models.md) (the mapping);
+  - [ADR-0009](0009-current-state-with-provenance.md) (the current state with its last change);
+  - [ADR-0010](0010-models-per-dataset.md) (models per dataset);
+  - [ADR-0011](0011-read-models-over-healthydata.md) (the read models).
+
+## Context
+
+Iteration 9 makes every edit at model level a process action: atomic, validated, with provenance and conflict detection, and with the data for its undo. Iteration 10 builds the editing GUI on it, with a command stack and selections of several objects.
+
+What HealthyData offers (`POST /triples/transaction`, `main` `1faecc6`):
+
+- **Atomic changes:** deletes by triple ID and inserts in one transaction, validated by SHACL before the commit.
+- **A dry run** that writes nothing and answers a hash of the touched subject graphs: every triple whose subject the change deletes from or inserts to.
+- **The commit** sends that hash back.
+  - A stale hash, or a triple to delete that is gone, gives 409.
+  - The hash protects the time between the dry run and the commit, which are both the app-api's. It does not cover the references to a touched subject from other subjects.
+- **All validated writes run one at a time,** under one lock.
+
+The app-api has no write path yet. Its read models answer nothing a client could send back as the state it saw.
+
+## Options
+
+For the route:
+
+1. **Resource routes per kind of object:**
+   - `POST /api/models/:modelId/concepts`, `PATCH …/concepts/:id`, `DELETE …/concepts/:id`;
+   - the same for folders, views, and properties.
+2. **One route for operations,** with a closed set of operation types, each with its own schema.
+
+For conflicts, which the user decided:
+
+1. **Per object:** an edit conflicts only with a change of an object it changes.
+2. **Per model:** every change of the model conflicts with every edit that read it before.
+
+## Decision
+
+**One route for operations, option 2:**
+
+- **The request:** `POST /api/models/:modelId/operations` with `{ operation, dryRun? }`.
+  - `operation` is one of a closed union discriminated by `type`. Every type has its own schema in the OpenAPI contract and names the Archi command it follows.
+  - The type `compound` holds several operations, applied as one transaction, all or nothing. It serves a selection of several objects, as Archi's `CompoundCommand` does.
+- **A dry run** (`dryRun: true`):
+  - it computes what the operation would change, for a delete its impact;
+  - HealthyData's dry run validates the result;
+  - nothing is written;
+  - it is a POST because it computes (`AGENTS.md`).
+- **The answer:**
+  - the new versions of the objects the operation changed;
+  - its inverse operation;
+  - the last change of the model.
+- **Why one route rather than resource routes:**
+  - an undo is just another operation;
+  - a selection of several objects is one transaction;
+  - the command stack of iteration 10 handles one shape.
+
+**Versions per object, option 1 (the user, 2026-10-11):**
+
+- **Every read model of a concept, folder, view, and the model answers a `version`.**
+  - It is an opaque string: the hash of the HealthyData triple IDs of the object's own subject and of the resources it owns, such as its properties and features.
+  - HealthyData never changes a triple in place: a change deletes it and inserts a new one with a new ID. So the version changes with every change of the object.
+- **An operation names the versions it expects** (`expected`) of the objects it changes. If one differs from the stored version, the answer is 409 `ConflictingChange`, with each object, the version expected, and the current one.
+- **An object that an operation only reads, or appends to, is not versioned by the client,** such as the folder that receives a new element. A concurrent change of it is no conflict for the user.
+
+**The last change per model (the user, 2026-10-11):**
+
+- **Three predicates on the model resource:**
+  - `mdl:lastChangedBy`: the actor, `<base>actor/local` until decision H;
+  - `mdl:lastChangedAt`: an `xsd:dateTime`;
+  - `mdl:lastOperation`: the operation type.
+
+  The same transaction as the edit replaces them, as ADR-0009 decided, without history. They are generated with the `mdl:` vocabulary.
+- **Every edit touches the model resource,** so two edits of one model that commit at the same moment collide in HealthyData's hash. The app-api then reads again and repeats the operation, up to three times, and checks the client's versions each time.
+  - Only a conflict on the client's own versions reaches the client.
+  - The repetition also keeps positions unique when two edits append to one folder.
+- **A read model of several calls** reads the model's last change before and after. When it changed in between, the read is repeated once (ADR-0011).
+
+**Undo by inverse operations:**
+
+- **The answer carries the inverse.** Applied after the operation, the inverse restores the state before it, and it expects the versions the operation produced.
+- **Created objects take the Archi ID that the client gives** (`createArchiId` in `core`).
+  - A redo therefore creates the same object again, as Archi's commands keep their instance.
+  - An ID already in use is 409 `ObjectExists`.
+- **The inverse of a delete restores the deleted objects,** at their containers and positions. Its form is decided with the delete (iteration 9, workset 11).
+
+**Errors** (development agreements §7), in the app-api's error shape:
+
+| Status | When | Codes |
+| --- | --- | --- |
+| 400 | an operation breaks a rule that the app-api checks | a reason code per rule, such as `InvalidRelationship`, `WrongFolder`, or `IntoOwnSubtree` |
+| 400 | the shapes refuse the result, with HealthyData's violations: a defect, or a change through another client | `ValidationFailed` |
+| 404 | the model or an object does not exist | `ModelNotFound`, `ObjectNotFound` |
+| 409 | a changed version | `ConflictingChange` |
+| 409 | an Archi ID in use | `ObjectExists` |
+| 503 | no mutation token, or HealthyData refused it | `WritesDisabled` |
+| 503 | the validation did not finish in time | `ValidationTimeout` |
+| 503 | HealthyData failed otherwise | `StorageUnavailable` |
+| 507 | the dataset is full | `DatasetFull` |
+
+**The mutation token:** the app-api reads `HEALTHYDATA_MUTATION_TOKEN` from its server configuration, under the same name as the installer. Without it, reads work and operations answer 503 `WritesDisabled`.
+
+**The demo model is installed only when it is missing** (the user, 2026-10-11), so edits to it are kept. Switching the install profile to `empty` and back to `demo` restores it.
+
+## Consequences
+
+- **The command stack of iteration 10** keeps one entry per operation, with the inverse from the answer. Undo and redo are new operations, as ADR-0009 and the development agreements foresee.
+- **Edits of one model commit one after another.** HealthyData already runs all validated writes one at a time, so this costs nothing but a repetition when two edits collide.
+- **The read models gain a `version` per object, and one call** for the check of the last change.
+- **The web gets the operations from the generated app-api client.** It sends operations and never triples (`AGENTS.md`).
