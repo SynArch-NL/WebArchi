@@ -120,7 +120,7 @@ The one-off service `semantic-install` runs `node packages/semantic-install/src/
 | `webarchi-preview` | `empty` until another is chosen | `pnpm stack:preview:update -- --profile demo` or `-- --profile empty`. The preview keeps the chosen variant in `.cache/preview-install-profile`, so a plain `pnpm stack:preview:update` installs it again. |
 | `webarchi-smoke` | always `demo` | The smoke suite relies on the demo model; `--profile empty` is refused. |
 
-The demo model is part of the installation, not user data: under `demo`, every update restores it to the file, so changes to it do not survive an update. A model that is to keep its changes is imported; imported models are never part of a profile.
+The demo model belongs to the installation (its fixed ID `demo-archisurance`), but its content is kept as stored: under `demo`, an installation adds it from its file only when it is missing, and keeps a stored one as it is, edits included (decided by the user on 2026-10-11, ADR-0014). Switching to `empty` removes it, and switching back to `demo` installs it again from its file. A stored demo model is therefore not migrated by an installation: when a new mapping needs other triples, it is migrated as an imported model would be, as an explicit step. Imported models are never part of a profile.
 
 The same command checks or installs against any HealthyData from the host. Pass the profile of that stack: under another profile, the check reports the demo model as stale, and an installation with the token removes it.
 

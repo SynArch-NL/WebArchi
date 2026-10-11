@@ -30,7 +30,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Work data-fi
 | 2 | The write path and ADR-0014: the mutation token in the app-api, a transaction with dry run in its HealthyData client, reads with triple IDs, the error mapping (400, 404, 409, 503, 507), and the transaction in the test fake of HealthyData; ADR-0014 records the operations API | done | `commit-summary-iteration09-write-path.md` |
 | 3 | Partial mapping in `model-rdf`: a set of objects to triples, with references outside the set, and the difference with the stored triples as the deletes and inserts of a transaction; new positions and property indexes; values back to their default | done | `commit-summary-iteration09-partial-mapping.md` |
 | 4 | The operations route with the first operations: `POST /api/models/:modelId/operations` with a dry run, a version per object in the read models, the last change of the model, the check of a read against it, and renaming and documenting concepts, folders, views, and the model; the inverse operation, 409, and smoke steps | done | `commit-summary-iteration09-operations-route.md` |
-| 5 | The demo model is installed only when it is missing, as the user decided; the installer, the smoke steps, the stack scripts, `AGENTS.md`, and `docs/testing.md` follow | open |  |
+| 5 | The demo model is installed only when it is missing, as the user decided; the installer, the smoke steps, the stack scripts, `AGENTS.md`, and `docs/testing.md` follow | done | `commit-summary-iteration09-demo-model.md` |
 | 6 | Creating: an element in a folder of its layer, a folder, an ArchiMate view, and a sketch view, with Archi's default names, an Archi ID from the client for a stable redo, and the position at the end | open |  |
 | 7 | Properties of concepts, folders, views, and the model: add at an index or at the end, change key and value, delete, move, and sort by key | open |  |
 | 8 | Moving concepts, views, and folders to a folder within the same top-level folder, never into their own subtree, and sorting a folder | open |  |
@@ -48,7 +48,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Work data-fi
 
 ## Next step
 
-Workset 5: the demo model is installed only when it is missing, as the user decided; the installer, the smoke steps, the stack scripts, `AGENTS.md`, and `docs/testing.md` follow.
+Workset 6: creating an element in a folder of its layer, a folder, an ArchiMate view, and a sketch view, with Archi's default names, an Archi ID from the client for a stable redo, and the position at the end.
 
 ## Decisions taken
 
