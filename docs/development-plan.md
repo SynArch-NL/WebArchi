@@ -572,6 +572,82 @@ At the start of an iteration, the contents are refined into worksets and recorde
 - **Depends on:** 6, 7.
 - **Size:** XL; split per figure group and per formatting aspect.
 - **Milestone M1:** WebArchi can be used as a viewer and sharing environment for Archi models.
+- **Refinement (2026-10-10):** fourteen worksets in `docs/todo.md`. What shapes them:
+  - **What iterations 6 and 7 left:**
+    - the notation draws the figures of the three spike views, groups, notes, and junctions; the other element types are marked placeholders;
+    - the connection decorations, hidden nested connections, and Archi's geometry and anchors are done;
+    - the workbench already zooms, pans, shows the outline, and links the selection, so the navigation of this iteration is done;
+    - still open: the properties of diagram components, the label expressions of folders in the tree, and the measurement of opening a view.
+  - **The Archi sources:**
+    - figures: `diagram/figures/**`, 52 element figures with their icons and the delegates (`Rectangle`, `RoundedRectangle`, `Ellipse`, `Process`, `Service`, `Cylinder`, `Parallelogram`, `Box`);
+    - the other objects: `diagram/figures/diagram/` (`DiagramModelReferenceFigure`, `DiagramImageFigure`, `LegendFigure`, `LegendGraphics`);
+    - connections: `diagram/figures/connections/` with `RoundedPolylineConnection`, whose curves and line jumps are on by default (`USE_LINE_CURVES`, `USE_LINE_JUMPS`) and which is Archi's own code (MIT);
+    - the ghosting by viewpoint: `AbstractArchimateElementEditPart.refreshFigure` (`VIEWPOINTS_GHOST_DIAGRAM_ELEMENTS`, on by default), drawn by `AbstractDiagramModelObjectFigure` at an alpha of at most 100;
+    - label expressions: `ui/textrender/**` (12 renderers) with their tests in `com.archimatetool.editor.tests` (`ui/textrender/*Tests`), and `TextRenderer.getFormatExpressionFromAncestorFolder` for folders in the tree;
+    - images: `DiagramUtils.createImage` and `HTMLReportExporter` (a margin of 10 at scale 1).
+  - **Manhattan routing is draw2d's** (EPL-2.0): it is rebuilt from its behaviour and measured against Archi's images, without its code (archi-analysis §4.13).
+  - **The reference images come from Archi's command line:**
+    - Archi 5.5.0 is installed on the development machine, and its command line already made the fixtures of iteration 3;
+    - `--html.createReport` draws every view of a model as a PNG image, so the user's exports by hand are no longer needed;
+    - Archi 5.5 has no legends yet (they are in the source of 5.10), so legends are checked against the source, not against images.
+  - **The pixel comparison runs through the export:** the export of a view as PNG (workset 2) is compared with Archi's image of the same view, after every workset that changes the drawing. The tolerance is proposed with the first measurement and agreed with the user at the close.
+  - **Label expressions are rendered by the app-api.**
+    - Archi's renderers reach beyond the view: the model, the folders of the concept and the view, parent objects, connections, and the model relations of a concept (`$serving:target`).
+    - The app-api has that data; the web has only the view. So the grammar is ported to `core` (isomorphic, with Archi's tests), and the app-api renders the labels of a view and of the model tree with it.
+    - The editing iterations can render in the browser with the same code when they need it.
+  - **Sketch and canvas views** stay with iteration 19.
+- **Result (done 2026-10-11, fourteen worksets, commit summaries `commit-summary-iteration08-*.md`):**
+  - **Delivered:**
+    - **Export** of a view as SVG and PNG at 100% and 200%, as Archi's image export makes them.
+    - **Archi's reference images:** every view of Archisurance and the kitchen sink, from Archi 5.5's command line, and `pnpm compare:archi`, the pixel comparison with the export.
+    - **Figures:** all 61 element types in figure type 0 (the box with its icon) and figure type 1 (the element's own figure); groups, notes, junctions, groupings, view references, and image objects.
+    - **Formatting:**
+      - gradients, fonts, and the opacity of fill and line;
+      - line width and style, text alignment and position;
+      - icon colour and visibility, and derived line colours;
+      - the ghosting of what the viewpoint does not allow.
+    - **Connections:**
+      - Archi's curves and line jumps (`RoundedPolylineConnection`, ported);
+      - labels with their positions;
+      - the line styles and arrows of plain connections;
+      - Manhattan routing, rebuilt from draw2d's behaviour.
+    - **Images:** an app-api route for the images of a model; the images of objects and specializations in all positions; image objects.
+    - **Label expressions:**
+      - Archi's grammar ported to `core` with Archi's tests;
+      - rendered by the app-api in the view read model, and for folders in the model tree, the search, and "Used in Views";
+      - documentation in Markdown as text, as Archi converts it.
+    - **The properties of diagram components,** read-only: Archi's tabs Appearance, Label, Figure, and Image beside a concept's, and a group's, note's, reference's, image's, or connection's own.
+    - **The measurement of opening a view of 500 objects** in the workbench (`pnpm measure:view`).
+  - **Acceptance:**
+    - **The geometry equals the model.**
+      - The scene places every object at its bounds and routes every connection along Archi's anchors and bendpoints (the scene tests; the read smoke checks every view's components against its file).
+      - In the pixel comparison, 31 of the 32 views of the reference models lie on Archi's image without a shift. The other, the Relationships view, lies 2 pixels off, because its image is 2 pixels wider.
+      - Labels lie where Archi puts them, but they wrap where the browser measures text differently from Windows' GDI.
+    - **The pixel comparison** ([measurements/iteration08-archi-images.md](measurements/iteration08-archi-images.md)):
+      - every ArchiMate view differs from Archi's image in at most 9.47% of its drawing, with a median of 3.63% over all 32 views;
+      - the sketch view differs in 12.63%: its figures come with iteration 19;
+      - what still differs is mostly text: GDI and the browser measure and draw text differently.
+
+      **The tolerance** is 10% for every ArchiMate view, the sketch view left out until iteration 19, as the user agreed on 2026-10-11: what matters are Archi's functions, and a slight visual difference is no problem. Every view is within it.
+    - **Archi's label expression tests pass,** ported to `packages/core/test/label-expressions.test.ts`.
+      - One expectation follows Archi's library instead of Archi's test: commonmark-java 0.30, which Archi ships, indents the lines that continue a list item, which Archi's test of Markdown in documentation does not expect.
+      - The conversion of Markdown is checked against that library itself (`apps/app-api/test/fixtures/markdown-text/`).
+    - **A view of 500 objects opens within the budget: not met.**
+      - The opening takes 1.9 to 5.2 s against the budget of 2 s ([measurements/iteration08-view-open.md](measurements/iteration08-view-open.md)).
+      - The browser needs 0.3 to 0.6 s of it; the rest is the read of the view, in which HealthyData's work per page of 100 subjects dominates.
+      - The way forward (a change to HealthyData, a link from components to their view in the RDF mapping, or another budget) is the user's decision.
+  - **Findings that the refinement did not foresee:**
+    - **Archi 5.5 and the source of 5.10 differ:**
+      - a connection whose bendpoint lies inside its source starts at the centre in 5.5, and at a corner in 5.10's `OrthogonalAnchor`, which WebArchi ports;
+      - legends exist in 5.10 only.
+    - **Archi's own test of documentation with Markdown** does not match the commonmark-java that Archi ships. A run of that library (`MarkdownTextOracle.java`) decided.
+    - **Reading a large view** is bound by HealthyData's search pages, not by the app-api or the browser.
+    - **The smoke stack collects the models of every run of the smoke suite.** After about three runs without a clean rebuild, the audit of the dataset after the imports takes longer than its 10 seconds (backlog).
+    - **Text:** Archi draws Segoe UI 9 with an ascent of 12 and a line of 15, which the notation now takes from a table. Bold and italic Arial come out at other widths in GDI than in the browser.
+  - **Deviations from the plan:**
+    - **Legends are deferred,** as the user agreed on 2026-10-11. Archi 5.5 draws them as notes, and so does WebArchi; there is no reference image to check a legend against. They come in a later iteration, with an image from Archi 5.10 (backlog).
+    - **The start of a connection whose bendpoint lies inside its source** follows the source of Archi 5.10 (`OrthogonalAnchor`, a corner), not Archi 5.5's image (the centre), as the user agreed on 2026-10-11.
+    - **Sketch figures** stay placeholders, with iteration 19.
 
 ### Phase C: Editing (milestone M2)
 
@@ -790,7 +866,7 @@ At the start of an iteration, the contents are refined into worksets and recorde
 | R | Who makes the kitchen sink reference model in Archi desktop | **Decided** 2026-10-06 | Hybrid: written by the agent as an `.archimate` file, opened, checked, and saved again by the user in Archi 5.x desktop |
 | A, B, E | Diagram storage, state or history, models per dataset | **Decided** 2026-10-09 at the end of iteration 4; E is revisited before the editing iterations (from iteration 9) | [Measurements](measurements/iteration04-storage.md); [ADR-0008](adr/0008-diagram-storage.md), [ADR-0009](adr/0009-current-state-with-provenance.md), [ADR-0010](adr/0010-models-per-dataset.md) |
 | C | Diagram engine | End of iteration 6 | Prototypes |
-| G | UI language | Start of iteration 7 | |
+| G | UI language | **Decided** 2026-10-11 | [ADR-0013](adr/0013-ui-language.md): English, with an i18n structure |
 | F | Product name | Before any publication outside the own organisation, at the latest M1 | |
 | K | Image storage | Start of iteration 15 | Measurements from iteration 4 |
 | S | Sketch and Canvas | Start of iteration 19 | Usage need |

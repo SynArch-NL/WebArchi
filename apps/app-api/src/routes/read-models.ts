@@ -5,12 +5,15 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import type { AppInstance } from '../app-instance.ts';
 import { ErrorResponse, errorBody } from '../errors.ts';
+import { imageContentType } from '../models/image-types.ts';
 import {
   ConceptDetails,
   ConceptParams,
   ConceptViewsResponse,
   FolderParams,
   FolderResponse,
+  ImageQuery,
+  ImageResponse,
   ModelDetails,
   ModelParams,
   RelationsResponse,
@@ -40,6 +43,7 @@ export const READ_ERROR_STATUS: Readonly<Record<ModelReadErrorCode, 400 | 404 | 
   FolderNotFound: 404,
   ConceptNotFound: 404,
   ViewNotFound: 404,
+  ImageNotFound: 404,
   ObjectNotFound: 404,
   InvalidSearch: 400,
   StoredModelInvalid: 500,
@@ -224,6 +228,46 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     },
     (request, reply) =>
       answer(request, reply, () => reader.view(request.params.modelId, request.params.viewId)),
+  );
+
+  app.get(
+    '/api/models/:modelId/image',
+    {
+      schema: {
+        summary: 'An image of a model',
+        description:
+          'The bytes of an image that the model holds (ADR-0007), by its path, for the figures ' +
+          'and specializations that show it. The bytes at a path never change: a model ID is new ' +
+          'for every import, and Archi gives every new image a path of its own. The demo model ' +
+          'keeps its ID across installations, but its file holds no images.',
+        tags: ['views'],
+        params: ModelParams,
+        querystring: ImageQuery,
+        produces: ['image/*', 'application/octet-stream'],
+        response: { 200: ImageResponse, ...ERRORS },
+      },
+    },
+    async (request, reply) => {
+      const image = await answer(request, reply, () =>
+        reader.image(request.params.modelId, request.query.path),
+      );
+      if (image === undefined) {
+        return reply;
+      }
+      return (
+        reply
+          .code(200)
+          .header('content-type', imageContentType(image.path, image.bytes))
+          .header('cache-control', 'private, max-age=31536000, immutable')
+          // An SVG image is the model's content, not the app's: opened on its own it runs nothing.
+          .header(
+            'content-security-policy',
+            "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+          )
+          .header('x-content-type-options', 'nosniff')
+          .send(Buffer.from(image.bytes.buffer, image.bytes.byteOffset, image.bytes.byteLength))
+      );
+    },
   );
 
   app.get(

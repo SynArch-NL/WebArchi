@@ -213,3 +213,17 @@
   padding: 4px 0;
   color: var(--color-error);
 }
+
+/* A colour as Archi's colour buttons show it: a swatch beside its value. */
+.colour {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.swatch {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--color-border);
+}

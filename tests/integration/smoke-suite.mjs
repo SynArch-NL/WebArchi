@@ -233,6 +233,7 @@ await step('app-api publishes its OpenAPI contract', async () => {
     '/api/models/{modelId}/concepts/{conceptId}/relations',
     '/api/models/{modelId}/concepts/{conceptId}/views',
     '/api/models/{modelId}/views/{viewId}',
+    '/api/models/{modelId}/image',
     '/api/models/{modelId}/search',
   ]) {
     assert(path in (json.paths ?? {}), `OpenAPI lacks ${path}`);
@@ -502,14 +503,14 @@ await readSmoke({
     {
       label: 'the demo model',
       id: DEMO_MODEL_ID,
-      model: loadArchimateFile(readFileSync(MODEL_FILES.archisurance.path)).model,
+      ...loadArchimateFile(readFileSync(MODEL_FILES.archisurance.path)),
     },
     ...(imported.has('kitchenSink')
       ? [
           {
             label: 'the imported kitchen sink',
             id: imported.get('kitchenSink').id,
-            model: loadArchimateFile(readFileSync(MODEL_FILES.kitchenSink.path)).model,
+            ...loadArchimateFile(readFileSync(MODEL_FILES.kitchenSink.path)),
           },
         ]
       : []),
@@ -554,6 +555,28 @@ await step("web serves Archi's icons of the model tree", async () => {
 await step('web proxies /api to the app-api', async () => {
   const { json } = await getJson(`${WEB_URL}/api/health`);
   assert(json.service === 'webarchi-app-api', 'proxied response is not from the app-api');
+});
+
+// The views load the images of a model through the web's own origin.
+await step('web proxies an image of a model with its type and headers', async () => {
+  const model = imported.get('kitchenSink');
+  assert(model !== undefined, 'the kitchen sink was not imported');
+  const [path, bytes] = [
+    ...loadArchimateFile(readFileSync(MODEL_FILES.kitchenSink.path)).images,
+  ][0];
+  const response = await fetch(
+    `${WEB_URL}/api/models/${model.id}/image?path=${encodeURIComponent(path)}`,
+    { signal: AbortSignal.timeout(READ_BUDGET_MS) },
+  );
+  assert(response.ok, `${path} answered HTTP ${response.status}`);
+  assert(response.headers.get('content-type') === 'image/png', `${path} is not served as PNG`);
+  assert(
+    (response.headers.get('content-security-policy') ?? '').includes('sandbox'),
+    `${path} is served without its sandbox`,
+  );
+  const body = new Uint8Array(await response.arrayBuffer());
+  assert(Buffer.compare(body, bytes) === 0, `${path} differs from its file`);
+  return `${path}, ${body.length} bytes`;
 });
 
 // nginx refuses a body above 1 MiB by default; an import must reach the app-api, which refuses

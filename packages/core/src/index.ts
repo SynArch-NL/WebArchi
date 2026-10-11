@@ -12,3 +12,4 @@ export * from './relationship-rules.ts';
 export * from './relationships-matrix.ts';
 export * from './viewpoints.ts';
 export * from './tree.ts';
+export * from './label-expressions.ts';

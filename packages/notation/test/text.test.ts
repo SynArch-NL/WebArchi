@@ -125,6 +125,20 @@ describe('the place of a label', () => {
   });
 });
 
+describe('disabled text', () => {
+  it('is engraved: a white copy a pixel down and right, under the text', () => {
+    const lines = [{ text: 'Customer', anchor: 'middle' as const, at: { x: 60, y: 16 } }];
+    const label = drawLabel(lines, DEFAULT_FONT, '#a0a0a0', true);
+    expect(
+      label.children?.map((text) => [text.attributes.x, text.attributes.y, text.attributes.fill]),
+    ).toEqual([
+      [61, 17, '#ffffff'],
+      [60, 16, undefined],
+    ]);
+    expect(drawLabel(lines, DEFAULT_FONT, '#000000').children).toHaveLength(1);
+  });
+});
+
 describe('measuring with a canvas', () => {
   it('sets the CSS font of the Archi font before each measurement', () => {
     const fonts: string[] = [];
@@ -136,12 +150,29 @@ describe('measuring with a canvas', () => {
       },
     };
     const measure = canvasMeasure(context);
+    const arial = { family: 'Arial', size: 9, bold: false, italic: false };
     expect(measure.width('abc', DEFAULT_FONT)).toBe(21);
-    expect(measure.lineHeight(DEFAULT_FONT)).toBe(15);
-    expect(measure.ascent?.(DEFAULT_FONT)).toBe(12);
+    expect(measure.lineHeight(arial)).toBe(15);
+    expect(measure.ascent?.(arial)).toBe(12);
     expect(fonts[0]).toBe('12px "Segoe UI", sans-serif');
     expect(cssFont({ family: 'Arial', size: 9, bold: true, italic: true })).toBe(
       'italic bold 12px Arial, sans-serif',
     );
+  });
+
+  it("uses Archi's line metrics for its default font, Segoe UI at 9 points", () => {
+    // The browser gives Segoe UI an ascent of 13 and a descent of 3; Windows gives Archi 12 and 3.
+    const measure = canvasMeasure({
+      font: '',
+      measureText: (text: string) => ({
+        width: text.length * 7,
+        fontBoundingBoxAscent: 13,
+        fontBoundingBoxDescent: 3,
+      }),
+    });
+    expect(measure.lineHeight(DEFAULT_FONT)).toBe(15);
+    expect(measure.ascent?.(DEFAULT_FONT)).toBe(12);
+    expect(measure.lineHeight({ ...DEFAULT_FONT, bold: true })).toBe(15);
+    expect(measure.lineHeight({ ...DEFAULT_FONT, size: 10 })).toBe(16);
   });
 });

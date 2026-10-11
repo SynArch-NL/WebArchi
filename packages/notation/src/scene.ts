@@ -6,6 +6,11 @@
 //   com.archimatetool.editor/…/model/DiagramModelUtils.java      shouldBeHiddenConnection, with
 //     Archi's default preferences (nested connections on, all eleven relationship types hidden)
 //   com.archimatetool.editor/…/diagram/figures/AbstractContainerFigure.java   getDefaultSize
+//   com.archimatetool.editor/…/diagram/figures/IconicDelegate.java   getImagePath: an element's
+//     object shows the image of its specialization unless its image source is its own
+//   com.archimatetool.editor/…/diagram/figures/diagram/DiagramImageFigure.java   getDefaultSize
+//   com.archimatetool.model/…/impl/DiagramModelReference.java   getName: a view reference has
+//     the name of the view it refers to
 //
 // Rebuilt from the behaviour of draw2d and GEF (EPL-2.0), without their code:
 //   - a width or height of -1 takes the preferred size of the figure (draw2d's XYLayout);
@@ -20,6 +25,8 @@
 // changes only its position. Every position is in integers, as in Archi, so that the drawing is
 // the same as drawing at the bounds themselves.
 
+import { getViewpoint, isAllowedConcept, type ConceptType } from '@webarchi/core';
+
 import {
   connectionPoints,
   ellipseAnchor,
@@ -28,7 +35,11 @@ import {
   type Anchor,
 } from './anchors.ts';
 import { defaultLineColour } from './colours.ts';
-import { connectionStyle, type ConnectionStyle } from './connections.ts';
+import { IMAGE_POSITION_TOP_RIGHT, ghost, type FigureImage } from './figure-parts.ts';
+import { layoutConnectionLabel, type ConnectionLabel } from './connection-labels.ts';
+import { connectionStyle, lineConnectionStyle, type ConnectionStyle } from './connections.ts';
+import { connectionLine } from './curves.ts';
+import { manhattanPoints } from './manhattan.ts';
 import {
   defaultSize,
   drawFigure,
@@ -38,7 +49,14 @@ import {
   type StyledObject,
 } from './figures.ts';
 import { bendpointsBetween, centre, type Bendpoint, type Bounds, type Point } from './geometry.ts';
-import { layoutLabel, type LabelLine, type TextMeasure } from './text.ts';
+import {
+  DEFAULT_FONT,
+  TEXT_ALIGNMENT_CENTER,
+  layoutLabel,
+  parseFont,
+  type LabelLine,
+  type TextMeasure,
+} from './text.ts';
 
 /** A diagram object of a view, as the core model holds it (the parts the scene reads). */
 export interface ViewNode extends StyledObject {
@@ -58,6 +76,12 @@ export interface ViewNode extends StyledObject {
   readonly borderType?: number;
   /** The text of a note. */
   readonly content?: string;
+  /** Where an image shows (`IIconic`): 0 to 8 from the top left to the bottom right, 9 to fill. */
+  readonly imagePosition?: number;
+  /** The border colour of an image object. */
+  readonly borderColor?: string;
+  /** The view that a view reference refers to. */
+  readonly referencedModel?: string;
 }
 
 /** A connection of a view, as the core model holds it. */
@@ -71,12 +95,24 @@ export interface ViewConnection {
   readonly bendpoints?: readonly Bendpoint[];
   readonly lineColor?: string;
   readonly lineWidth?: number;
+  /** Of a plain connection: the bits of its line style and arrows. */
+  readonly type?: number;
+  readonly font?: string;
+  readonly fontColor?: string;
+  /** Where its label goes: 0 at the source, 1 in the middle, 2 at the target. */
+  readonly textPosition?: number;
+  readonly textAlignment?: number;
   readonly sourceConnections?: readonly ViewConnection[];
   readonly features?: readonly { readonly name: string; readonly value: string }[];
 }
 
 export interface ViewInput {
   readonly id: string;
+  readonly eClass?: string;
+  /** The viewpoint of an ArchiMate view; what it does not allow is drawn faded. */
+  readonly viewpoint?: string;
+  /** The router of its connections: 2 Manhattan, otherwise along the bendpoints. */
+  readonly connectionRouterType?: number;
   readonly children?: readonly ViewNode[];
 }
 
@@ -88,6 +124,45 @@ export interface SceneConcept {
   readonly accessType?: string;
   readonly directed?: boolean;
   readonly junctionType?: string;
+  /** The image of its primary specialization: a path in the model's images. */
+  readonly specializationImage?: string;
+}
+
+/** An image of the model, loaded: where the drawing finds it, and its natural size. */
+export interface SceneImage {
+  readonly href: string;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** A view that a view reference refers to. */
+export interface SceneView {
+  /** ArchimateDiagramModel, SketchModel, or CanvasModel. */
+  readonly type: string;
+  readonly name: string;
+}
+
+/** What a scene draws besides the view and its concepts. */
+export interface SceneResources {
+  /** The images of the model that loaded, by their path; one that is missing is not drawn. */
+  readonly images?: ReadonlyMap<string, SceneImage>;
+  /** The views that the view's references refer to, by ID. */
+  readonly views?: ReadonlyMap<string, SceneView>;
+  /**
+   * The text of every component with a label expression, rendered, by component ID: it replaces
+   * the name or content that the component shows otherwise.
+   */
+  readonly labels?: ReadonlyMap<string, string>;
+}
+
+/** What the objects of a scene are built from. */
+interface ObjectContext {
+  readonly concepts: ReadonlyMap<string, SceneConcept>;
+  readonly images: ReadonlyMap<string, SceneImage>;
+  readonly views: ReadonlyMap<string, SceneView>;
+  readonly labels: ReadonlyMap<string, string>;
+  readonly measure: TextMeasure;
+  readonly allowed: (type: string) => boolean;
 }
 
 export interface SceneObject {
@@ -117,6 +192,10 @@ export interface SceneConnection {
   readonly bendpoints: readonly Bendpoint[];
   /** The route: the two ends and the absolute bendpoints between them. */
   readonly points: readonly Point[];
+  /** The line drawn along the route, with Archi's curves and jumps (`connectionLine`). */
+  readonly line: readonly Point[];
+  /** The label, laid out; it is placed along the route when drawn. */
+  readonly label?: ConnectionLabel;
   readonly style: ConnectionStyle;
   readonly lineColour: string;
   readonly lineWidth: number;
@@ -127,6 +206,8 @@ export interface SceneConnection {
 
 export interface Scene {
   readonly viewId: string;
+  /** How the connections are routed: along their bendpoints, or Manhattan. */
+  readonly router: Router;
   /** In paint order. */
   readonly objects: readonly SceneObject[];
   /** In paint order, above all objects. */
@@ -142,19 +223,58 @@ const ACCESS_TYPES: Readonly<Record<string, number>> = {
   readWrite: 3,
 };
 
-/** The size of a container that grows to its children: 10 beyond the furthest child. */
-function sizeOf(
-  node: ViewNode,
+/**
+ * The path of the image that an object shows (`IconicDelegate.getImagePath`): for an element's
+ * object, the image of its specialization unless its image source (`imageSource`) is its own;
+ * otherwise its own image.
+ */
+export function imagePathOf(node: ViewNode, concept: SceneConcept | undefined): string | undefined {
+  if (node.eClass === 'DiagramModelArchimateObject') {
+    const source = node.features?.find((feature) => feature.name === 'imageSource')?.value;
+    if (source !== '1') {
+      return concept?.specializationImage;
+    }
+  }
+  return node.imagePath === undefined || node.imagePath === '' ? undefined : node.imagePath;
+}
+
+/** The paths of the images that the objects of a view show, each once, to load them. */
+export function viewImagePaths(
+  view: ViewInput,
   concepts: ReadonlyMap<string, SceneConcept>,
-): { width: number; height: number } {
+): string[] {
+  const paths = new Set<string>();
+  const visit = (nodes: readonly ViewNode[] | undefined) => {
+    for (const node of nodes ?? []) {
+      const path = imagePathOf(node, conceptOf(node.archimateElement, concepts));
+      if (path !== undefined) {
+        paths.add(path);
+      }
+      visit(node.children);
+    }
+  };
+  visit(view.children);
+  return [...paths];
+}
+
+/** The size of a container that grows to its children: 10 beyond the furthest child. */
+function sizeOf(node: ViewNode, context: ObjectContext): { width: number; height: number } {
   const bounds = node.bounds ?? { x: 0, y: 0, width: -1, height: -1 };
   if (bounds.width >= 0 && bounds.height >= 0) {
     return { width: bounds.width, height: bounds.height };
   }
-  const elementClass = conceptOf(node.archimateElement, concepts)?.type;
-  let preferred = defaultSize(node.eClass, elementClass, node.type ?? 0);
+  const elementClass = conceptOf(node.archimateElement, context.concepts)?.type;
+  // An image object is as large as its image (DiagramImageFigure.getDefaultSize).
+  const image =
+    node.eClass === 'DiagramModelImage' && node.imagePath !== undefined
+      ? context.images.get(node.imagePath)
+      : undefined;
+  let preferred =
+    image === undefined
+      ? defaultSize(node.eClass, elementClass, node.type ?? 0)
+      : { width: image.width, height: image.height };
   for (const child of node.children ?? []) {
-    const size = sizeOf(child, concepts);
+    const size = sizeOf(child, context);
     const x = child.bounds?.x ?? 0;
     const y = child.bounds?.y ?? 0;
     preferred = {
@@ -175,24 +295,37 @@ function conceptOf(id: string | undefined, concepts: ReadonlyMap<string, SceneCo
 function sceneObject(
   node: ViewNode,
   parent: SceneObject | undefined,
-  concepts: ReadonlyMap<string, SceneConcept>,
-  measure: TextMeasure,
+  context: ObjectContext,
 ): SceneObject {
+  const { concepts, measure, allowed } = context;
   const concept = conceptOf(node.archimateElement, concepts);
-  const size = sizeOf(node, concepts);
+  const size = sizeOf(node, context);
   const bounds = {
     x: (node.bounds?.x ?? 0) + (parent?.bounds.x ?? 0),
     y: (node.bounds?.y ?? 0) + (parent?.bounds.y ?? 0),
     ...size,
   };
-  const style = resolveStyle(node, concept?.type);
-  // The name of an element's object is the name of its element.
+  const path = imagePathOf(node, concept);
+  const loaded = path === undefined ? undefined : context.images.get(path);
+  const image: FigureImage | undefined =
+    loaded === undefined
+      ? undefined
+      : { ...loaded, position: node.imagePosition ?? IMAGE_POSITION_TOP_RIGHT };
+  const own = resolveStyle(node, concept?.type, image !== undefined);
+  const style = concept === undefined || allowed(concept.type) ? own : ghost(own);
+  const referenced =
+    node.referencedModel === undefined ? undefined : context.views.get(node.referencedModel);
+  // The name of an element's object is the name of its element; a view reference shows the name
+  // of its view; a label expression replaces either.
   const text =
-    node.eClass === 'DiagramModelNote'
+    context.labels.get(node.id) ??
+    (node.eClass === 'DiagramModelNote'
       ? (node.content ?? '')
       : node.eClass === 'DiagramModelArchimateObject'
         ? (concept?.name ?? node.name ?? '')
-        : (node.name ?? '');
+        : node.eClass === 'DiagramModelReference'
+          ? (referenced?.name ?? '')
+          : (node.name ?? ''));
   const figure = drawFigure(
     {
       objectClass: node.eClass,
@@ -203,6 +336,11 @@ function sceneObject(
       text,
       ...(node.borderType === undefined ? {} : { borderType: node.borderType }),
       ...(concept?.junctionType === undefined ? {} : { junctionType: concept.junctionType }),
+      ...(image === undefined ? {} : { image }),
+      ...(referenced === undefined ? {} : { referencedClass: referenced.type }),
+      ...(node.borderColor === undefined || node.borderColor === ''
+        ? {}
+        : { borderColour: node.borderColor }),
     },
     measure,
   );
@@ -226,6 +364,8 @@ function sceneConnection(
   owner: string,
   concepts: ReadonlyMap<string, SceneConcept>,
   hideJunctionArrows: ReadonlySet<string>,
+  measure: TextMeasure,
+  labels: ReadonlyMap<string, string>,
 ): SceneConnection {
   const relationship = conceptOf(connection.archimateRelationship, concepts);
   const sourceId = connection.source ?? owner;
@@ -234,7 +374,9 @@ function sceneConnection(
     relationship?.accessType === undefined ? undefined : ACCESS_TYPES[relationship.accessType];
   const style =
     relationship === undefined
-      ? {}
+      ? connection.eClass === 'DiagramModelConnection'
+        ? lineConnectionStyle(connection.type ?? 0)
+        : {}
       : connectionStyle(
           {
             eClass: relationship.type,
@@ -248,8 +390,32 @@ function sceneConnection(
     connection.lineColor !== undefined && connection.lineColor.trim() !== ''
       ? connection.lineColor
       : defaultLineColour(connection.eClass);
-  const nameVisible =
-    connection.features?.find((feature) => feature.name === 'nameVisible')?.value !== 'false';
+  const feature = (name: string) =>
+    connection.features?.find((candidate) => candidate.name === name)?.value;
+  const nameVisible = feature('nameVisible') !== 'false';
+  // A label expression replaces the name, when the name shows (AbstractDiagramConnectionFigure).
+  const text = nameVisible
+    ? (labels.get(connection.id) ?? (relationship?.name ?? connection.name ?? '').trim())
+    : '';
+  const relative = Number(feature('textRelativePosition'));
+  const label = layoutConnectionLabel(
+    text,
+    {
+      font:
+        connection.font === undefined || connection.font.trim() === ''
+          ? DEFAULT_FONT
+          : parseFont(connection.font),
+      colour:
+        connection.fontColor === undefined || connection.fontColor.trim() === ''
+          ? '#000000'
+          : connection.fontColor,
+      ghosted: false,
+      position: connection.textPosition ?? 1,
+      relative: Number.isInteger(relative) ? relative : 2,
+      alignment: connection.textAlignment ?? TEXT_ALIGNMENT_CENTER,
+    },
+    measure,
+  );
   return {
     id: connection.id,
     eClass: connection.eClass,
@@ -260,10 +426,12 @@ function sceneConnection(
       : { relationshipId: connection.archimateRelationship, relationshipClass: relationship.type }),
     bendpoints: connection.bendpoints ?? [],
     points: [],
+    line: [],
+    ...(label === undefined ? {} : { label }),
     style,
     lineColour,
     lineWidth: connection.lineWidth ?? 1,
-    text: nameVisible ? (relationship?.name ?? connection.name ?? '') : '',
+    text,
     hidden: false,
   };
 }
@@ -290,6 +458,7 @@ export function routeConnections(
   objects: readonly SceneObject[],
   connections: readonly SceneConnection[],
   only?: ReadonlySet<string>,
+  router: Router = 'bendpoint',
 ): SceneConnection[] {
   const objectsById = new Map(objects.map((object) => [object.id, object]));
   const routed = new Map<string, readonly Point[]>();
@@ -334,6 +503,19 @@ export function routeConnections(
       routed.set(connection.id, []);
       return;
     }
+    const sourceObject = objectsById.get(connection.sourceId);
+    const targetObject = objectsById.get(connection.targetId);
+    if (router === 'manhattan' && sourceObject !== undefined && targetObject !== undefined) {
+      // Manhattan routes leave out the bendpoints; their ends aim at each other's reference.
+      const [start, end] = connectionPoints(source, target, []);
+      if (start !== undefined && end !== undefined) {
+        routed.set(
+          connection.id,
+          manhattanPoints(sourceObject.bounds, start, targetObject.bounds, end),
+        );
+        return;
+      }
+    }
     const bendpoints = bendpointsBetween(from, to, connection.bendpoints);
     routed.set(connection.id, connectionPoints(source, target, bendpoints));
   };
@@ -366,6 +548,32 @@ export function routeConnections(
       ? connection
       : { ...connection, points: routed.get(connection.id) ?? [] },
   );
+}
+
+/**
+ * The lines that the connections draw along their routes, with curves and with jumps over the
+ * other connections the view draws. A connection whose line stays the same stays the same object.
+ */
+export function drawnLines(connections: readonly SceneConnection[]): SceneConnection[] {
+  const drawn = connections.filter(
+    (connection) => !connection.hidden && connection.points.length >= 2,
+  );
+  return connections.map((connection) => {
+    if (connection.hidden || connection.points.length < 2) {
+      return connection.line.length === 0 ? connection : { ...connection, line: [] };
+    }
+    const line = connectionLine(
+      connection.points,
+      drawn.filter((other) => other !== connection).map((other) => other.points),
+    );
+    const unchanged =
+      line.length === connection.line.length &&
+      line.every((point, index) => {
+        const before = connection.line[index];
+        return before?.x === point.x && before.y === point.y;
+      });
+    return unchanged ? connection : { ...connection, line };
+  });
 }
 
 /** Whether Archi hides a connection because one end is nested in the other (`shouldBeHiddenConnection`). */
@@ -406,11 +614,65 @@ function hiddenConnections(
   return hidden;
 }
 
+/** The grey of a disabled draw2d shape (ColorConstants.buttonDarker), which a faded connection takes. */
+const GHOSTED_LINE = '#a0a0a0';
+
+/**
+ * The ArchiMate connections that the viewpoint does not allow: their relationship type, or an end
+ * that is not allowed, recursively for ends that are connections themselves.
+ */
+function ghostedConnections(
+  objects: readonly SceneObject[],
+  connections: readonly SceneConnection[],
+  allowed: (type: string) => boolean,
+): Set<string> {
+  const objectsById = new Map(objects.map((object) => [object.id, object]));
+  const byId = new Map(connections.map((connection) => [connection.id, connection]));
+  const result = new Map<string, boolean>();
+  const isAllowed = (id: string): boolean => {
+    const object = objectsById.get(id);
+    if (object !== undefined) {
+      return object.elementClass === undefined || allowed(object.elementClass);
+    }
+    const connection = byId.get(id);
+    if (connection?.relationshipClass === undefined) {
+      return true;
+    }
+    const known = result.get(id);
+    if (known !== undefined) {
+      return known;
+    }
+    result.set(id, true);
+    const value =
+      allowed(connection.relationshipClass) &&
+      isAllowed(connection.sourceId) &&
+      isAllowed(connection.targetId);
+    result.set(id, value);
+    return value;
+  };
+  return new Set(
+    connections
+      .filter(
+        (connection) => connection.relationshipClass !== undefined && !isAllowed(connection.id),
+      )
+      .map((connection) => connection.id),
+  );
+}
+
+/** How a view routes its connections (`connectionRouterType` of ArchimateDiagramModel). */
+export type Router = 'bendpoint' | 'manhattan';
+
+/** The router of a view: Manhattan for 2; the others, including the shortest path router that Archi no longer offers, along the bendpoints. */
+export function routerOf(view: ViewInput): Router {
+  return view.connectionRouterType === 2 ? 'manhattan' : 'bendpoint';
+}
+
 /** The scene of a view, with the concepts it shows. */
 export function buildScene(
   view: ViewInput,
   concepts: ReadonlyMap<string, SceneConcept>,
   measure: TextMeasure,
+  resources: SceneResources = {},
 ): Scene {
   const objects: SceneObject[] = [];
   const viewConnections: (readonly [ViewConnection, string])[] = [];
@@ -421,9 +683,25 @@ export function buildScene(
       collect(connection.sourceConnections, connection.id);
     }
   };
+  // Archi ghosts what the viewpoint of an ArchiMate view does not allow
+  // (VIEWPOINTS_GHOST_DIAGRAM_ELEMENTS, on by default; ViewpointManager.isAllowedDiagramModelComponent).
+  const viewpoint =
+    view.eClass === undefined || view.eClass === 'ArchimateDiagramModel'
+      ? getViewpoint(view.viewpoint)
+      : undefined;
+  const allowed = (type: string) =>
+    viewpoint === undefined || isAllowedConcept(viewpoint, type as ConceptType);
+  const context: ObjectContext = {
+    concepts,
+    images: resources.images ?? new Map(),
+    views: resources.views ?? new Map(),
+    labels: resources.labels ?? new Map(),
+    measure,
+    allowed,
+  };
   const visit = (nodes: readonly ViewNode[] | undefined, parent: SceneObject | undefined) => {
     for (const node of nodes ?? []) {
-      const object = sceneObject(node, parent, concepts, measure);
+      const object = sceneObject(node, parent, context);
       objects.push(object);
       const hidesArrows = node.features?.some(
         (feature) => feature.name === 'hideJunctionArrows' && feature.value === 'true',
@@ -437,15 +715,33 @@ export function buildScene(
   };
   visit(view.children, undefined);
   const unrouted = viewConnections.map(([connection, owner]) =>
-    sceneConnection(connection, owner, concepts, hideJunctionArrows),
+    sceneConnection(connection, owner, concepts, hideJunctionArrows, measure, context.labels),
   );
   const hidden = hiddenConnections(objects, unrouted);
-  const connections = routeConnections(
-    objects,
-    unrouted.map((connection) => ({ ...connection, hidden: hidden.has(connection.id) })),
+  const ghosted = ghostedConnections(objects, unrouted, allowed);
+  const router = routerOf(view);
+  const connections = drawnLines(
+    routeConnections(
+      objects,
+      unrouted.map((connection) =>
+        ghosted.has(connection.id)
+          ? {
+              ...connection,
+              hidden: hidden.has(connection.id),
+              lineColour: GHOSTED_LINE,
+              ...(connection.label === undefined
+                ? {}
+                : { label: { ...connection.label, colour: GHOSTED_LINE, ghosted: true } }),
+            }
+          : { ...connection, hidden: hidden.has(connection.id) },
+      ),
+      undefined,
+      router,
+    ),
   );
   return {
     viewId: view.id,
+    router,
     objects,
     connections,
     placeholders: objects.filter((object) => object.figure.fidelity === 'placeholder').length,
@@ -486,7 +782,7 @@ export function moveObject(scene: Scene, id: string, dx: number, dy: number): Sc
   return {
     ...scene,
     objects,
-    connections: routeConnections(objects, scene.connections, affected),
+    connections: drawnLines(routeConnections(objects, scene.connections, affected, scene.router)),
   };
 }
 
@@ -496,14 +792,16 @@ export function moveObject(scene: Scene, id: string, dx: number, dy: number): Sc
  */
 export function addConnection(
   scene: Scene,
-  connection: Omit<SceneConnection, 'points' | 'hidden'>,
+  connection: Omit<SceneConnection, 'points' | 'line' | 'hidden'>,
 ): Scene {
-  const added = { ...connection, points: [], hidden: false };
+  const added = { ...connection, points: [], line: [], hidden: false };
   const hidden = hiddenConnections(scene.objects, [...scene.connections, added]).has(connection.id);
   const connections = [...scene.connections, { ...added, hidden }];
   return {
     ...scene,
-    connections: routeConnections(scene.objects, connections, new Set([connection.id])),
+    connections: drawnLines(
+      routeConnections(scene.objects, connections, new Set([connection.id]), scene.router),
+    ),
   };
 }
 

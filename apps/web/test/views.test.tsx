@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { IMAGE_LOAD_LIMIT_MS, imageUrl, viewImagesQuery } from '../src/api/queries.ts';
+import { imageFileName } from '../src/workbench/views/exportView.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import { renderWithProviders, useFixtureServer } from './render.tsx';
@@ -52,11 +54,27 @@ const heading = () =>
   [...document.querySelectorAll('h2')].find((each) => each.closest('article') === null)
     ?.textContent;
 
+/** The tabs of the properties panel. */
+const propertyTabs = () =>
+  [...document.querySelectorAll('[id^="properties-tab-"]')].map((tab) => tab.textContent);
+
+function openPropertyTab(tab: string) {
+  const button = document.getElementById(`properties-tab-${tab}`);
+  if (button === null) {
+    throw new Error(`No properties tab ${tab}`);
+  }
+  fireEvent.click(button);
+}
+
 async function openLayeredView() {
   renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />);
-  await waitFor(() => {
-    expect(row('Layered View')).toBeTruthy();
-  });
+  // The first render loads the workbench and its tree, slower under the load of the full check.
+  await waitFor(
+    () => {
+      expect(row('Layered View')).toBeTruthy();
+    },
+    { timeout: 5000 },
+  );
   // A double click in a browser clicks first, which selects.
   fireEvent.click(row('Layered View'));
   fireEvent.doubleClick(row('Layered View'));
@@ -119,6 +137,50 @@ describe('views in the editor area', () => {
       expect(heading()).toBe('Layered View');
     });
     expect(layer(3)).toHaveLength(0);
+  });
+
+  it("shows a figure's own appearance, label, figure, and image beside its concept", async () => {
+    await openLayeredView();
+    pressOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    expect(propertyTabs()).toEqual([
+      'Main',
+      'Properties',
+      'Analysis',
+      'Appearance',
+      'Label',
+      'Figure',
+      'Image',
+    ]);
+    openPropertyTab('appearance');
+    const value = (label: string) => screen.getByLabelText<HTMLInputElement>(label).value;
+    expect(value('Line Width:')).toBe('Normal');
+    expect(value('Line Colour:')).toBe('Derived from fill colour');
+    expect(value('Text Position:')).toBe('Top');
+    openPropertyTab('figure');
+    expect(value('Figure Type:')).toBe('The box with an icon');
+    openPropertyTab('image');
+    expect(value('Image:')).toBe('(none)');
+    expect(value('Show Icon:')).toBe('If no image defined');
+  });
+
+  it('shows a group with its own name, properties, appearance, and label', async () => {
+    await openLayeredView();
+    pressOn('External Business Services');
+    await waitFor(() => {
+      expect(heading()).toBe('External Business Services');
+    });
+    expect(propertyTabs()).toEqual(['Main', 'Properties', 'Appearance', 'Label', 'Image']);
+    const value = (label: string) => screen.getByLabelText<HTMLInputElement>(label).value;
+    openPropertyTab('main');
+    expect(value('Name:')).toBe('External Business Services');
+    openPropertyTab('appearance');
+    expect(value('Border:')).toBe('Tabbed');
+    expect(value('Text Alignment:')).toBe('Left');
+    // The tree has no row for a group: it keeps its selection.
+    expect(row('Layered View').getAttribute('aria-selected')).toBe('true');
   });
 
   it('links the tree and the view with "Link to Editor"', async () => {
@@ -253,6 +315,106 @@ describe('views in the editor area', () => {
     fireEvent.mouseDown(welcome);
     fireEvent.click(welcome);
     expect(await screen.findByText('The outline shows the view in the editor area.')).toBeTruthy();
+  });
+
+  it('exports the view as an SVG image named after it', async () => {
+    const blobs: Blob[] = [];
+    const created = vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+      blobs.push(blob as Blob);
+      return 'blob:view';
+    });
+    const saved: string[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      saved.push(this.download);
+    });
+    try {
+      await openLayeredView();
+      fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+      const menu = screen.getByRole('group', { name: 'Export View As Image' });
+      expect(
+        within(menu)
+          .getAllByRole('button')
+          .map((button) => button.textContent),
+      ).toEqual(['SVG image', 'PNG image (100%)', 'PNG image (200%)']);
+      fireEvent.click(within(menu).getByRole('button', { name: 'SVG image' }));
+      await waitFor(() => {
+        expect(saved).toEqual(['Layered View.svg']);
+      });
+      expect(screen.queryByRole('group', { name: 'Export View As Image' })).toBeNull();
+      const text = (await blobs[0]?.text()) ?? '';
+      expect(
+        text.startsWith(
+          '<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg"',
+        ),
+      ).toBe(true);
+      expect(text).toContain('>Client<');
+      expect(blobs[0]?.type).toBe('image/svg+xml');
+    } finally {
+      created.mockRestore();
+      click.mockRestore();
+    }
+  });
+
+  it('loads the images of a view for their natural size, and leaves out those that do not load', async () => {
+    class LoadingImage {
+      src = '';
+      naturalWidth = 0;
+      naturalHeight = 0;
+      decode(): Promise<void> {
+        if (this.src.includes('broken')) {
+          return Promise.reject(new Error('not an image'));
+        }
+        this.naturalWidth = 16;
+        this.naturalHeight = 8;
+        return Promise.resolve();
+      }
+    }
+    vi.stubGlobal('Image', LoadingImage);
+    try {
+      const query = viewImagesQuery('m 1', ['images/a.png', 'images/broken.png']);
+      const load = query.queryFn as unknown as () => Promise<ReadonlyMap<string, unknown>>;
+      expect([...(await load())]).toEqual([
+        [
+          'images/a.png',
+          { href: '/api/models/m%201/image?path=images%2Fa.png', width: 16, height: 8 },
+        ],
+      ]);
+      expect(imageUrl('m 1', 'images/a.png')).toBe('/api/models/m%201/image?path=images%2Fa.png');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('draws the view without an image that does not load in time', async () => {
+    class StalledImage {
+      src = '';
+      naturalWidth = 16;
+      naturalHeight = 8;
+      decode(): Promise<void> {
+        // A request that never settles.
+        return new Promise(() => undefined);
+      }
+    }
+    vi.stubGlobal('Image', StalledImage);
+    vi.useFakeTimers();
+    try {
+      const query = viewImagesQuery('m', ['images/slow.png']);
+      const load = query.queryFn as unknown as () => Promise<ReadonlyMap<string, unknown>>;
+      const loaded = load();
+      await vi.advanceTimersByTimeAsync(IMAGE_LOAD_LIMIT_MS);
+      expect([...(await loaded)]).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('names an image after the view, without what file systems refuse', () => {
+    expect(imageFileName('Layered View', 'png')).toBe('Layered View.png');
+    expect(imageFileName('a/b\\c:d*e?f"g<h>i|j', 'svg')).toBe('a_b_c_d_e_f_g_h_i_j.svg');
+    expect(imageFileName('  ', 'svg')).toBe('view.svg');
   });
 
   it('reopens the views of this model with the layout, not those of another model', async () => {

@@ -7,5 +7,5 @@
     "rewriteRelativeImportExtensions": true,
     "noEmit": true
   },
-  "include": ["*.ts", "specs"]
+  "include": ["*.ts", "specs", "compare", "measure"]
 }

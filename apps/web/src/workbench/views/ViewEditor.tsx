@@ -2,25 +2,36 @@
 // (`@webarchi/diagram` on the scene of `@webarchi/notation`). Rebuilt after Archi's diagram editor
 // (archi-master/com.archimatetool.editor/src/com/archimatetool/editor/diagram/):
 // - it opens at 100%, and zooms in steps, to 100%, or to fit;
-// - a press selects an object or connection; the properties show its concept, or the view for
-//   the background and for what has no concept (the properties of diagram components follow);
+// - a press selects an object or connection; the properties show its concept with the figure's
+//   own appearance, label, figure, and image, the component itself when it has no concept, or the
+//   view for the background;
 // - with "Link to Editor" on (TreeSelectionSynchroniser, off by default as `LINK_VIEW`), the
 //   selection shows in the model tree, a selection in the tree selects the concept's figures here,
 //   and activating the view selects it in the tree;
 // - the active view is the workbench's, for the viewpoint filter of the tree and the outline,
 //   until another view becomes active or this one is out of sight;
 // - opened from "Used in Views", also when it is open already, it selects the concept
-//   (EditorManager.openDiagramEditor and `selectObjects` of UsedInViewsSection).
+//   (EditorManager.openDiagramEditor and `selectObjects` of UsedInViewsSection);
+// - the toolbar exports the view as an image (`ExportMenu`);
+// - the images that the view shows load before it is drawn, and a view reference shows the name
+//   of its view;
+// - a component with a label expression shows the text that the app-api rendered for it;
+// - building the scene and drawing it are timed in the browser's performance timeline
+//   (`webarchi:scene`, `webarchi:draw`), for the measurement of opening a view (pnpm measure:view).
 
 import { useQuery } from '@tanstack/react-query';
+import { defaultName } from '@webarchi/core';
 import type { ViewContent } from '@webarchi/app-api-client';
 import { mountDiagram, type Diagram, type DiagramTarget } from '@webarchi/diagram';
 import {
   APPROXIMATE_MEASURE,
   buildScene,
   canvasMeasure,
+  viewImagePaths,
   type Scene,
   type SceneConcept,
+  type SceneImage,
+  type SceneView,
   type TextMeasure,
   type ViewInput,
 } from '@webarchi/notation';
@@ -28,10 +39,11 @@ import type { DockviewPanelApi, IDockviewPanelProps } from 'dockview-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { viewQuery } from '../../api/queries.ts';
+import { viewImagesQuery, viewQuery } from '../../api/queries.ts';
 import { useRevealInTree } from '../properties/sections.tsx';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import type { ActiveDiagram } from '../diagrams.ts';
+import { ExportMenu } from './ExportMenu.tsx';
 import styles from './ViewEditor.module.css';
 
 /** The zoom levels of the editor's steps. */
@@ -48,6 +60,22 @@ function textMeasure(): TextMeasure {
 }
 
 type ViewConcept = ViewContent['concepts'][number];
+
+/**
+ * A step of opening a view, timed in the browser's performance timeline (User Timing). Only the
+ * latest timing of each step is kept, so that the timeline does not grow over a session.
+ */
+function timed<T>(name: string, step: () => T): T {
+  const start = performance.now();
+  try {
+    return step();
+  } finally {
+    performance.clearMeasures(name);
+    performance.measure(name, { start, end: performance.now() });
+  }
+}
+
+const NO_IMAGES: ReadonlyMap<string, SceneImage> = new Map();
 
 const textOf = (object: Record<string, unknown>, key: string): string => {
   const value = object[key];
@@ -98,6 +126,7 @@ function ViewEditor({
   /** The concept selected in this view, so that its own selection does not come back to it. */
   const selectedHere = useRef<string | undefined>(undefined);
   const [scale, setScale] = useState(1);
+  const [exportFailure, setExportFailure] = useState<string | undefined>(undefined);
   // The callbacks of the engine see the latest workbench through this.
   const latest = useRef({ workbench, revealInTree });
   latest.current = { workbench, revealInTree };
@@ -107,16 +136,41 @@ function ViewEditor({
     () => new Map<string, ViewConcept>(content.data?.concepts.map((each) => [each.id, each])),
     [content.data],
   );
-  const scene = useMemo(
+  const views = useMemo(
+    () =>
+      new Map<string, SceneView>(
+        content.data?.views.map((each) => [each.id, { type: each.type, name: each.name }]),
+      ),
+    [content.data],
+  );
+  const imagePaths = useMemo(
     () =>
       content.data === undefined
-        ? undefined
-        : buildScene(
+        ? []
+        : viewImagePaths(
             content.data.view as unknown as ViewInput,
             concepts as ReadonlyMap<string, SceneConcept>,
-            textMeasure(),
           ),
     [content.data, concepts],
+  );
+  const loadedImages = useQuery({
+    ...viewImagesQuery(modelId, imagePaths),
+    enabled: imagePaths.length > 0,
+  });
+  const images = imagePaths.length === 0 ? NO_IMAGES : loadedImages.data;
+  const scene = useMemo(
+    () =>
+      content.data === undefined || images === undefined
+        ? undefined
+        : timed('webarchi:scene', () =>
+            buildScene(
+              content.data.view as unknown as ViewInput,
+              concepts as ReadonlyMap<string, SceneConcept>,
+              textMeasure(),
+              { images, views, labels: new Map(Object.entries(content.data.labels)) },
+            ),
+          ),
+    [content.data, concepts, images, views],
   );
   const viewSelection = useMemo<Selected | undefined>(
     () =>
@@ -154,37 +208,58 @@ function ViewEditor({
       }
       const { workbench: now, revealInTree: showInTree } = latest.current;
       const figure = current.scene();
-      const conceptId =
+      const object =
         target?.kind === 'object'
-          ? figure.objects.find((object) => object.id === target.id)?.elementId
-          : target?.kind === 'connection'
-            ? figure.connections.find((connection) => connection.id === target.id)?.relationshipId
-            : undefined;
+          ? figure.objects.find((each) => each.id === target.id)
+          : undefined;
+      const connection =
+        target?.kind === 'connection'
+          ? figure.connections.find((each) => each.id === target.id)
+          : undefined;
+      const pressed = object ?? connection;
+      const conceptId = object?.elementId ?? connection?.relationshipId;
       const concept = conceptId === undefined ? undefined : concepts.get(conceptId);
       current.select(target === undefined ? [] : [target.id]);
+      const component = pressed === undefined ? undefined : { viewId, id: pressed.id };
       const chosen: Selected | undefined =
-        concept === undefined
-          ? viewSelection
-          : { id: concept.id, kind: concept.kind, type: concept.type, label: concept.label };
+        concept !== undefined
+          ? {
+              id: concept.id,
+              kind: concept.kind,
+              type: concept.type,
+              label: concept.label,
+              ...(component === undefined ? {} : { component }),
+            }
+          : pressed !== undefined && component !== undefined
+            ? {
+                id: pressed.id,
+                kind: 'component',
+                type: pressed.eClass,
+                label: pressed.text.trim() === '' ? defaultName(pressed.eClass) : pressed.text,
+                component,
+              }
+            : viewSelection;
       if (chosen === undefined) {
         return;
       }
       selectedHere.current = chosen.id;
       now.select(chosen);
-      if (now.linked) {
+      if (now.linked && chosen.kind !== 'component') {
         void showInTree(chosen.id).catch(() => undefined);
       }
     };
-    const mounted = mountDiagram(element, scene, {
-      readOnly: true,
-      onSelect,
-      onViewport: (viewport) => {
-        setScale(viewport.k);
-        if (latest.current.workbench.diagrams.active()?.viewId === viewId) {
-          latest.current.workbench.diagrams.changed();
-        }
-      },
-    });
+    const mounted = timed('webarchi:draw', () =>
+      mountDiagram(element, scene, {
+        readOnly: true,
+        onSelect,
+        onViewport: (viewport) => {
+          setScale(viewport.k);
+          if (latest.current.workbench.diagrams.active()?.viewId === viewId) {
+            latest.current.workbench.diagrams.changed();
+          }
+        },
+      }),
+    );
     diagram.current = mounted;
     return () => {
       mounted.destroy();
@@ -348,7 +423,17 @@ function ViewEditor({
         >
           {t('views.fit')}
         </button>
+        <ExportMenu
+          scene={() => diagram.current?.scene()}
+          viewName={viewSelection?.label ?? viewId}
+          onFailure={setExportFailure}
+        />
       </div>
+      {exportFailure === undefined ? null : (
+        <p role="alert" className={styles.message}>
+          {t('views.exportFailed', { message: exportFailure })}
+        </p>
+      )}
       {content.isError ? (
         <p role="alert" className={styles.message}>
           {t('views.failed', { message: content.error.message })}

@@ -206,12 +206,13 @@ PostgreSQL does not follow automatically: a PostgreSQL major upgrade requires an
 | round trip | the export of the kitchen sink imports again, and its export is byte for byte the first |
 | refusal | the Archi 5.5 edge cases are refused with `400` `ModelCheckFailed` and the checker report |
 | unknown model | an export of an unknown ID answers `404` `ModelNotFound` |
-| read smoke | `tests/integration/read-smoke.mjs`, on the demo model and on the imported kitchen sink, each against the in-memory model of its file (ADR-0011):<br>- the tree and every folder: its nodes, their order, labels, relationship texts, `usedInViews`, `hasChildren`, and specializations;<br>- every concept, with its relations, whether a view shows each relation, and the views that use it;<br>- the tree path of every folder, concept, and view;<br>- every view: its components, bounds, connections, and bendpoints, and the concepts it shows;<br>- a search on names, with the folder path of every match, and the matches and folders in the order of the model tree;<br>- a regular expression, with every folder;<br>- the property keys, against every property in the file.<br>The HealthyData calls in `Server-Timing` stay within the bounds of ADR-0011, and every read within 10 seconds. |
+| read smoke | `tests/integration/read-smoke.mjs`, on the demo model and on the imported kitchen sink, each against the in-memory model of its file (ADR-0011):<br>- the tree and every folder: its nodes, their order, labels, relationship texts, the texts of folders' label expressions, `usedInViews`, `hasChildren`, and specializations;<br>- every concept, with its relations, whether a view shows each relation, and the views that use it with their labels;<br>- the tree path of every folder, concept, and view;<br>- every view: its components, bounds, connections, and bendpoints, the concepts it shows with the images of their specializations, and the labels of its components with a label expression;<br>- every image, byte for byte as in the file, in at most one call, and `404` `ImageNotFound` for a missing one;<br>- a search on names, with the folder path of every match, and the matches and folders in the order of the model tree;<br>- a regular expression, with every folder;<br>- the property keys, against every property in the file.<br>The HealthyData calls in `Server-Timing` stay within the bounds of ADR-0011, and every read within 10 seconds. |
 | reading writes nothing | a dataset fingerprint before and after the read smoke: the number of triples, the highest triple ID, and a SHA-256 of all triple IDs, paged through `GET /triples` |
 | web | the application shell is served |
 | web workbench | the main script names the chunk of the workbench, and it is served |
 | web icons | Archi's icons of the model tree are served as PNG, with their @2x images |
 | proxy | `GET /api/health` through the web container reaches the app-api |
+| proxy image | an image of the kitchen sink through the web container: its bytes, its media type, and its sandbox |
 | proxy body limit | an import body of 2 MiB through the web container reaches the app-api, which refuses it with `400` `InvalidFile` (nginx allows up to 32 MiB and 180 s for `/api/`, above the app-api's import limit and write timeout) |
 
 The smoke stack installs the profile `demo` (`WEBARCHI_INSTALL_PROFILE` in `infra/docker/docker-compose.test.yml`); the preview installs the variant chosen for it (see "Install variants"). The model steps write: the smoke stack keeps the imported models, which its data may hold (`AGENTS.md`), and the suite also passes on a stack that has them. A run before a merge starts from a clean stack (`pnpm stack:test:down` and `pnpm stack:test:up`). An import has 30 seconds, including HealthyData's validation of the dataset; every read request has a hard limit of 10 seconds. The result is written to `test-results/smoke/stack-smoke.json`. Set other base URLs with `WEBARCHI_SMOKE_WEB_URL`, `WEBARCHI_SMOKE_APP_API_URL`, and `WEBARCHI_SMOKE_HEALTHYDATA_URL`.
@@ -291,7 +292,7 @@ The GUI tests in `tests/gui` (the workspace package `@webarchi/gui-tests`) drive
 - the tree: Archi's folders and order, the icons, the keyboard, and the hints;
 - the search: text, a type filter, regular expressions and their refusal, and closing it;
 - the properties: the model's purpose, the tab kept across selections, the analysis, and a relation shown in the tree;
-- views: opening, selecting, panning that keeps the selection and a click on the background, "Link to Editor", "Used in Views", the outline, and the viewpoint grey in the tree;
+- views: opening, selecting, panning that keeps the selection and a click on the background, "Link to Editor", "Used in Views", the outline, the viewpoint grey in the tree, and the export as SVG and PNG;
 - the visual check above.
 
 Before the tests, a global setup checks that the web answers and that the demo model is stored. The tests import models, as the smoke suite does, so they run against the smoke stack only.
@@ -301,6 +302,30 @@ pnpm stack:test:up && pnpm test:gui
 ```
 
 Playwright's Chromium is installed once with `pnpm --filter @webarchi/gui-tests exec playwright install chromium`. `WEBARCHI_CHROMIUM` names another Chromium instead, such as one already in Playwright's browser cache. The report lands in `test-results/gui-report/`, with traces and screenshots of failures in `test-results/gui/`.
+
+## Pixel comparison with Archi
+
+`pnpm compare:archi` (`tests/gui/compare/archi-images.spec.ts`) compares every view of Archisurance and the kitchen sink, as the workbench exports it as PNG, with the image that Archi 5.5 drew of it (`tests/gui/fixtures/archi-5.5/`, made with Archi's command line; see its README). It opens each view by its link (`#/models/<model>/views/<view>`), imports the kitchen sink into the smoke stack when it is missing, and writes `test-results/archi-images/report.md` with the share of the drawing that differs per view, and an image of the differences per view.
+
+```bash
+pnpm stack:test:up && pnpm compare:archi
+```
+
+The comparison is meaningful on Windows with Segoe UI, the font that Archi draws views with, so it runs on the development machine and not in CI. It fails a view above the tolerance that the user agreed on: 10% of its drawing, the sketch view left out until iteration 19. `WEBARCHI_PIXEL_TOLERANCE` sets another tolerance for a run. Run it after every change to figures, connections, text, or formatting, and keep the result in [measurements/iteration08-archi-images.md](measurements/iteration08-archi-images.md).
+
+## Opening a view of 500 objects
+
+`pnpm measure:view` (`tests/gui/measure/view-open.spec.ts`) measures how long the workbench takes to open a view of 500 objects and 599 connections, against the budget of the development agreements §9.
+
+- It generates the model, imports it into the smoke stack once, as `view-of-500-objects.archimate`, and opens the view in five fresh pages.
+- It writes the medians of the opening, the read, the scene, and the drawing to `test-results/measurements/view-open.json`.
+- It fails when the median of the opening is above the budget.
+
+```bash
+pnpm stack:test:up && pnpm measure:view
+```
+
+It runs in a real browser on the development machine, not in CI. Keep the result in [measurements/iteration08-view-open.md](measurements/iteration08-view-open.md).
 
 ## CI
 

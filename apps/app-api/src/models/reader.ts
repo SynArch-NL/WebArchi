@@ -9,6 +9,8 @@
  *   com.archimatetool.editor/…/views/tree/search/SearchWidget.java the property keys to filter on
  *   ArchimateModelUtils.getAllRelationshipsForConcept               "Model Relations"
  *   DiagramModelUtils.findReferencedDiagramsForArchimateConcept     "Used in Views"
+ * The labels of a view's components with a label expression are rendered with the port of Archi's
+ * text renderers in core (`label-expressions.ts`), on what their expressions reach.
  */
 
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -24,18 +26,28 @@ import {
   compareLabels,
   compareTreeNodes,
   isSubtypeOf,
+  LABEL_EXPRESSION,
+  labelExpressionOf,
+  normaliseLineBreaks,
   relationshipTreeText,
+  renderLabel,
+  renderLabelExpression,
+  supportsLabelExpression,
   sortTreeNodes,
   treeLabel,
+  type LabelContext,
   type ModelObject,
 } from '@webarchi/core';
 import {
   ModelRdfError,
   archiIdOf,
+  fromHex,
+  imageIri,
   isModelId,
   modelIri,
   resourceIri,
   storedObject,
+  svgBytes,
   triplesToObjects,
   type RdfTriple,
 } from '@webarchi/model-rdf';
@@ -50,6 +62,7 @@ import {
   type SubjectPattern,
 } from '../healthydata/client.ts';
 import { summaryOf } from './catalog.ts';
+import { markdownText } from './markdown-text.ts';
 import type {
   ConceptDetails,
   ConceptRef,
@@ -78,6 +91,8 @@ export type ModelReadErrorCode =
   | 'FolderNotFound'
   | 'ConceptNotFound'
   | 'ViewNotFound'
+  /** No image with the path in the model. */
+  | 'ImageNotFound'
   /** No folder, concept, or view with the ID. */
   | 'ObjectNotFound'
   /** A search without any criterion, or with an unknown concept type. */
@@ -95,6 +110,12 @@ export class ModelReadError extends Error {
     super(message);
     this.code = code;
   }
+}
+
+/** An image of a model: its path in the archive and its bytes, as the import stored them. */
+export interface StoredImage {
+  readonly path: string;
+  readonly bytes: Uint8Array;
 }
 
 /** The criteria of the search, as Archi's `SearchFilter` has them. */
@@ -126,6 +147,8 @@ export interface ModelReader {
   relations(modelId: string, conceptId: string): Promise<RelationsResponse>;
   conceptViews(modelId: string, conceptId: string): Promise<ConceptViewsResponse>;
   view(modelId: string, viewId: string): Promise<ViewContent>;
+  /** An image of the model, by its path in the archive (ADR-0007). */
+  image(modelId: string, path: string): Promise<StoredImage>;
   search(modelId: string, criteria: SearchCriteria): Promise<SearchResponse>;
   /** The keys of the user properties in the model, to filter the search on. */
   propertyKeys(modelId: string): Promise<PropertyKeysResponse>;
@@ -138,6 +161,9 @@ export interface ModelReaderOptions {
   /** The base of instance IRIs (`SEMANTIC_BASE_IRI`). */
   readonly baseIri: string;
 }
+
+/** The longest text that the model tree shows from a label expression. */
+const MAX_RENDERED_TEXT = 256;
 
 /** Above this many subfolders, a folder's contents do not say whether each subfolder has any. */
 const MAX_CONTENT_PROBES = 100;
@@ -203,6 +229,17 @@ const VIEW_CLASSES = ['ArchimateDiagramModel', 'SketchModel'];
  */
 const TREE_CLASSES = ['Folder', ...ELEMENT_TYPES, ...RELATIONSHIP_TYPES, ...VIEW_CLASSES];
 
+/** What label expressions, and the values that they show, reach beyond the object they render. */
+function reachesOf(texts: readonly string[]) {
+  const all = texts.join('\n');
+  return {
+    properties: /\{(?:property:|properties)/.test(all),
+    model: all.includes('$model{'),
+    folders: all.includes('$mfolder{') || all.includes('$vfolder{'),
+    relations: /:(?:source|target)\{/.test(all),
+  };
+}
+
 function predicateOf(feature: string): string {
   const mapping = RDF_FEATURES[feature];
   if (mapping?.kind === 'literal' || mapping?.kind === 'reference' || mapping?.kind === 'value') {
@@ -219,6 +256,8 @@ const PREDICATES = {
   relationship: predicateOf('DiagramModelArchimateConnection.archimateRelationship'),
   key: predicateOf('Property.key'),
   value: predicateOf('Property.value'),
+  featureName: predicateOf('Feature.name'),
+  featureValue: predicateOf('Feature.value'),
 };
 
 function classIri(className: string): string {
@@ -489,6 +528,11 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
   });
 
   interface NodeContext {
+    /**
+     * The text of concepts and views below a folder with a label expression, rendered, by IRI
+     * (`getAncestorFolderRenderText`): it replaces their text and orders them.
+     */
+    readonly rendered?: ReadonlyMap<string, string>;
     /** The resources that relationships end at, by Archi ID. */
     readonly labels: ReadonlyMap<string, End>;
     readonly profiles?: ReadonlyMap<string, string>;
@@ -521,6 +565,9 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             target: endAt(context, text(object, 'target')),
           }
         : undefined;
+    // The model tree shows a rendered text that is not empty, of at most 256 characters.
+    const rendered = context.rendered?.get(iri)?.slice(0, MAX_RENDERED_TEXT);
+    const shown = rendered === undefined || rendered === '' ? undefined : rendered;
     const node: TreeNode = {
       id,
       kind,
@@ -528,9 +575,10 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
       name,
       label,
       text:
-        ends === undefined
+        shown ??
+        (ends === undefined
           ? label
-          : relationshipTreeText(label, ends.source.label, ends.target.label),
+          : relationshipTreeText(label, ends.source.label, ends.target.label)),
       ...(folderType === undefined ? {} : { folderType }),
       ...(specialization === undefined ? {} : { specialization }),
       ...((kind === 'element' || kind === 'relationship') && context.used !== undefined
@@ -549,7 +597,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
       key: {
         isFolder: kind === 'folder',
         isUserFolder: folderType === 'user',
-        label,
+        label: shown ?? label,
         position,
       },
     };
@@ -598,6 +646,420 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
       { predicate: RDF_TERMS.type, objects: [iriObject(classIri('Profile'))] },
     ]);
     return shallow(model, graphs);
+  }
+
+  /** The properties of the given resources, in one search per chunk. */
+  const propertiesOf = (containers: readonly string[]) =>
+    searchByObjects(
+      [{ predicate: RDF_TERMS.type, objects: [iriObject(classIri('Property'))] }],
+      RDF_TERMS.container,
+      containers.map(iriObject),
+    );
+
+  /** Resources decoded with their properties, by IRI. */
+  function withProperties(
+    model: string,
+    graphs: readonly SubjectGraph[],
+    properties: readonly SubjectGraph[],
+  ): Map<string, ModelObject> {
+    return triplesToObjects(
+      toRdf([...triplesOf(graphs), ...triplesOf(properties)]),
+      model,
+      graphs.map((graph) => graph.subject),
+    );
+  }
+
+  /** Whether an IRI is that of a folder of the model. */
+  const isFolderIri = (model: string, iri: string) => iri.startsWith(`${model}/folder/`);
+
+  /**
+   * The label expression of each folder that has one, from its features: the first feature named
+   * `labelExpression` (`getFormatExpression`), also when it is empty.
+   */
+  function expressionsAmong(features: readonly SubjectGraph[]): Map<string, string> {
+    const expressions = new Map<string, string>();
+    for (const graph of [...features].sort((a, b) => positionOf(a) - positionOf(b))) {
+      const owner = valueOf(graph, RDF_TERMS.container);
+      if (
+        owner !== undefined &&
+        !expressions.has(owner) &&
+        valueOf(graph, PREDICATES.featureName) === LABEL_EXPRESSION
+      ) {
+        expressions.set(owner, valueOf(graph, PREDICATES.featureValue) ?? '');
+      }
+    }
+    return expressions;
+  }
+
+  /** The features of the given resources, in one search per chunk. */
+  const featuresOf = (containers: readonly string[]) =>
+    searchByObjects(
+      [{ predicate: RDF_TERMS.type, objects: [iriObject(classIri('Feature'))] }],
+      RDF_TERMS.container,
+      containers.map(iriObject),
+    );
+
+  /**
+   * The label expression of the nearest folder at or above each given folder
+   * (`getFormatExpressionFromAncestorFolder` from what the folder contains): up one level at a
+   * time, two searches per level, and not above a folder that has one.
+   */
+  async function ancestorExpressions(
+    model: string,
+    folders: readonly string[],
+  ): Promise<{
+    readonly nearest: Map<string, string | undefined>;
+    readonly graphs: ReadonlyMap<string, SubjectGraph>;
+  }> {
+    const read = new Map<string, SubjectGraph>();
+    const parents = new Map<string, string | undefined>();
+    const expressions = new Map<string, string>();
+    const seen = new Set<string>();
+    let level = [...new Set(folders)];
+    while (level.length > 0) {
+      level.forEach((folder) => seen.add(folder));
+      const [graphs, features] = await Promise.all([
+        resourcesById(
+          model,
+          level.flatMap((folder) => archiIdOf(model, folder) ?? []),
+        ),
+        featuresOf(level),
+      ]);
+      for (const [folder, expression] of expressionsAmong(features)) {
+        expressions.set(folder, expression);
+      }
+      const next = new Set<string>();
+      for (const graph of graphs) {
+        read.set(graph.subject, graph);
+        const parent = valueOf(graph, RDF_TERMS.container);
+        parents.set(graph.subject, parent);
+        if (
+          parent !== undefined &&
+          isFolderIri(model, parent) &&
+          !seen.has(parent) &&
+          !expressions.has(graph.subject)
+        ) {
+          next.add(parent);
+        }
+      }
+      level = [...next];
+    }
+    const nearest = (folder: string): string | undefined => {
+      const visited = new Set<string>();
+      for (let current: string | undefined = folder; current !== undefined;) {
+        if (visited.has(current)) {
+          return undefined;
+        }
+        visited.add(current);
+        if (expressions.has(current)) {
+          return expressions.get(current);
+        }
+        current = parents.get(current);
+      }
+      return undefined;
+    };
+    return {
+      nearest: new Map(folders.map((folder) => [folder, nearest(folder)])),
+      graphs: read,
+    };
+  }
+
+  /** Objects with the properties among `propertyGraphs` that they contain, in order. */
+  function attachProperties(
+    objects: ReadonlyMap<string, ModelObject>,
+    propertyGraphs: readonly SubjectGraph[],
+  ): Map<string, ModelObject> {
+    const byOwner = new Map<string, SubjectGraph[]>();
+    for (const graph of propertyGraphs) {
+      const owner = valueOf(graph, RDF_TERMS.container);
+      if (owner !== undefined) {
+        const list = byOwner.get(owner);
+        if (list === undefined) {
+          byOwner.set(owner, [graph]);
+        } else {
+          list.push(graph);
+        }
+      }
+    }
+    return new Map(
+      [...objects].map(([iri, object]) => {
+        const graphs = byOwner.get(iri);
+        return [
+          iri,
+          graphs === undefined
+            ? object
+            : ({
+                ...object,
+                properties: [...graphs]
+                  .sort((a, b) => positionOf(a) - positionOf(b))
+                  .map((graph) => ({
+                    eClass: 'Property',
+                    key: valueOf(graph, PREDICATES.key) ?? '',
+                    value: valueOf(graph, PREDICATES.value) ?? '',
+                  })),
+              } as ModelObject),
+        ];
+      }),
+    );
+  }
+
+  /**
+   * The text of concepts and views with the label expression of a folder above them, rendered as
+   * the model tree renders it (`TreeModelViewer.getAncestorFolderRenderText`), with its line
+   * breaks as spaces, by IRI; nothing for those without an expression. Reads what the expressions
+   * name: the properties of the objects and their folders, and the model.
+   */
+  async function folderRenderedTexts(
+    model: string,
+    targets: ReadonlyMap<string, ModelObject>,
+    expressionOf: (iri: string) => string | undefined,
+    folders: ReadonlyMap<string, ModelObject>,
+    folderOf: (iri: string) => string | undefined,
+    others: Iterable<ModelObject>,
+    /** The properties of the model, when the caller read them all already. */
+    knownProperties?: readonly SubjectGraph[],
+  ): Promise<Map<string, string>> {
+    const pending = [...targets].flatMap(([iri, object]) => {
+      const expression = expressionOf(iri);
+      return expression === undefined ? [] : [{ iri, object, expression }];
+    });
+    if (pending.length === 0) {
+      return new Map();
+    }
+    // Only the folders above the objects with an expression take part.
+    const above = new Set<string>();
+    for (const { iri } of pending) {
+      for (let folder = folderOf(iri); folder !== undefined && !above.has(folder);) {
+        above.add(folder);
+        folder = folderOf(folder);
+      }
+    }
+    const used = new Map([...folders].filter(([iri]) => above.has(iri)));
+    const expressions = pending.map((item) => item.expression);
+    const first = reachesOf(expressions);
+    const propertyGraphs = !first.properties
+      ? []
+      : (knownProperties ??
+        (await propertiesOf([...pending.map((item) => item.iri), ...used.keys()])));
+    const objects = attachProperties(
+      new Map(pending.map((item) => [item.iri, item.object])),
+      propertyGraphs,
+    );
+    const folderObjects = attachProperties(used, propertyGraphs);
+    const values = [...objects.values(), ...folderObjects.values()].flatMap((object) =>
+      keyValues(fields(object).properties).map((property) => property.value),
+    );
+    const needs = reachesOf([...expressions, ...values]);
+    const [modelTriples, modelProperties] = needs.model
+      ? await Promise.all([
+          subjectTriples(model),
+          !needs.properties
+            ? Promise.resolve([])
+            : knownProperties === undefined
+              ? propertiesOf([model])
+              : Promise.resolve(knownProperties),
+        ])
+      : [[], []];
+    const modelObject =
+      modelTriples.length > 0
+        ? attachProperties(
+            shallow(model, [{ subject: model, triples: modelTriples }]),
+            modelProperties,
+          ).get(model)
+        : undefined;
+    const byId = new Map<string, ModelObject>();
+    const iriOf = new Map<string, string>();
+    for (const [iri, object] of [...objects, ...folderObjects]) {
+      byId.set(text(object, 'id'), object);
+      iriOf.set(text(object, 'id'), iri);
+    }
+    for (const object of others) {
+      byId.set(text(object, 'id'), object);
+    }
+    const context: LabelContext = {
+      ...(modelObject === undefined ? {} : { model: modelObject }),
+      byId: (id) => byId.get(id),
+      parentOf: (object) => {
+        const iri = iriOf.get(text(object, 'id'));
+        const folder = iri === undefined ? undefined : folderOf(iri);
+        return folder === undefined ? undefined : folderObjects.get(folder);
+      },
+      relationships: () => [],
+    };
+    const texts = new Map<string, string>();
+    for (const { iri, object, expression } of pending) {
+      const rendered = renderLabelExpression(objects.get(iri) ?? object, expression, context, '', {
+        documentationText: markdownText,
+      });
+      texts.set(iri, normaliseLineBreaks(rendered));
+    }
+    return texts;
+  }
+
+  /**
+   * The text of every component of a view with a label expression (Archi's `TextRenderer`), by
+   * component ID. A view without label expressions costs no further call. Otherwise what the
+   * expressions reach is read: the properties of its concepts, the model, the folders of its
+   * concepts and of the view, and the relationships of its concepts with their other ends, each
+   * only when an expression, or a property value that it shows, names it.
+   */
+  async function viewLabels(
+    model: string,
+    viewTriples: readonly StoredTriple[],
+    view: ModelObject,
+    referenceGraphs: readonly SubjectGraph[],
+    profiles: ReadonlyMap<string, ModelObject>,
+  ): Promise<Record<string, string>> {
+    // The components of the view, and the object that contains each (`eContainer`).
+    const components = new Map<string, ModelObject>();
+    const parents = new Map<string, ModelObject>();
+    const visit = (container: ModelObject) => {
+      for (const name of ['children', 'sourceConnections']) {
+        const list = fields(container)[name];
+        for (const child of Array.isArray(list) ? (list as ModelObject[]) : []) {
+          components.set(text(child, 'id'), child);
+          parents.set(text(child, 'id'), container);
+          visit(child);
+        }
+      }
+    };
+    visit(view);
+    const expressions = [...components.values()].flatMap((component) => {
+      const expression = labelExpressionOf(component);
+      return expression === undefined || expression === '' ? [] : [expression];
+    });
+    if (expressions.length === 0) {
+      return {};
+    }
+
+    const byId = new Map<string, ModelObject>([[text(view, 'id'), view], ...components]);
+    for (const profile of profiles.values()) {
+      byId.set(text(profile, 'id'), profile);
+    }
+    const referencedObjects = shallow(model, referenceGraphs);
+    const isView = (graph: SubjectGraph) =>
+      kindOf(referencedObjects.get(graph.subject)?.eClass ?? '') === 'view';
+    const conceptGraphs = referenceGraphs.filter((graph) => !isView(graph));
+    const viewGraphs = referenceGraphs.filter(isView);
+    const containerOf = (graph: SubjectGraph) => valueOf(graph, RDF_TERMS.container);
+
+    // What the expressions reach, and what property values that they show reach in turn.
+    const first = reachesOf(expressions);
+    const conceptProperties = first.properties
+      ? await propertiesOf(conceptGraphs.map((graph) => graph.subject))
+      : [];
+    const concepts = withProperties(model, conceptGraphs, conceptProperties);
+    const propertyValues = [...concepts.values(), ...components.values(), view].flatMap((object) =>
+      keyValues(fields(object).properties).map((property) => property.value),
+    );
+    const needs = reachesOf([...expressions, ...propertyValues]);
+
+    // The model, the folders, and the relationships with their other ends, in parallel.
+    const viewFolder = viewTriples.find(
+      (triple) => triple.predicate === RDF_TERMS.container,
+    )?.object;
+    const folderIris = needs.folders
+      ? [
+          ...new Set(
+            [...conceptGraphs.map(containerOf), viewFolder].filter(
+              (iri): iri is string => iri !== undefined,
+            ),
+          ),
+        ]
+      : [];
+    const conceptIris = conceptGraphs.map((graph) => graph.subject);
+    const [modelTriples, modelProperties, folderGraphs, relationGraphs] = await Promise.all([
+      needs.model ? subjectTriples(model) : Promise.resolve([]),
+      needs.model && needs.properties ? propertiesOf([model]) : Promise.resolve([]),
+      folderIris.length > 0
+        ? resourcesById(
+            model,
+            folderIris.flatMap((iri) => archiIdOf(model, iri) ?? []),
+          )
+        : Promise.resolve([]),
+      needs.relations
+        ? Promise.all([
+            searchByObjects([], PREDICATES.source, conceptIris.map(iriObject)),
+            searchByObjects([], PREDICATES.target, conceptIris.map(iriObject)),
+          ]).then((found) => found.flat())
+        : Promise.resolve([]),
+    ]);
+    const relationships = shallow(model, relationGraphs);
+    // The other ends of those relationships that the view does not show.
+    const missing = [...relationships.values()].flatMap((relationship) =>
+      [text(relationship, 'source'), text(relationship, 'target')].filter(
+        (id) => !concepts.has(resourceIri(model, 'concept', id)),
+      ),
+    );
+    const endGraphs = missing.length > 0 ? await resourcesById(model, missing) : [];
+    const [folderProperties, endProperties] = await Promise.all([
+      needs.properties && folderGraphs.length > 0
+        ? propertiesOf(folderGraphs.map((graph) => graph.subject))
+        : Promise.resolve([]),
+      needs.properties && endGraphs.length > 0
+        ? propertiesOf(endGraphs.map((graph) => graph.subject))
+        : Promise.resolve([]),
+    ]);
+    const folders = withProperties(model, folderGraphs, folderProperties);
+    const ends = withProperties(model, endGraphs, endProperties);
+    const modelObject =
+      modelTriples.length > 0
+        ? triplesToObjects(
+            toRdf([...modelTriples, ...triplesOf(modelProperties)]),
+            model,
+            [model],
+            { withContents: true },
+          ).get(model)
+        : undefined;
+
+    // Objects by Archi ID, and the folder of each concept and of the view.
+    const graphOf = new Map(
+      [...referenceGraphs, ...endGraphs].map((graph) => [graph.subject, graph] as const),
+    );
+    const folderOf = new Map<string, ModelObject>();
+    for (const [iri, object] of [
+      ...concepts,
+      ...ends,
+      ...shallow(model, viewGraphs),
+      ...relationships,
+      ...folders,
+    ]) {
+      byId.set(text(object, 'id'), object);
+      const graph = graphOf.get(iri);
+      const folder = graph === undefined ? undefined : folders.get(containerOf(graph) ?? '');
+      if (folder !== undefined) {
+        folderOf.set(text(object, 'id'), folder);
+      }
+    }
+    const viewFolderObject = viewFolder === undefined ? undefined : folders.get(viewFolder);
+    if (viewFolderObject !== undefined) {
+      folderOf.set(text(view, 'id'), viewFolderObject);
+    }
+    const ordered = [...relationships.values()].sort((a, b) =>
+      text(a, 'id').localeCompare(text(b, 'id')),
+    );
+    const context: LabelContext = {
+      ...(modelObject === undefined ? {} : { model: modelObject }),
+      byId: (id) => byId.get(id),
+      parentOf: (object) => {
+        const id = text(object, 'id');
+        return parents.get(id) ?? folderOf.get(id);
+      },
+      relationships: (concept, end) =>
+        ordered.filter((relationship) => text(relationship, end) === text(concept, 'id')),
+    };
+    const labels: Record<string, string> = {};
+    for (const [id, component] of components) {
+      const expression = labelExpressionOf(component);
+      if (
+        expression !== undefined &&
+        expression !== '' &&
+        supportsLabelExpression(component, context)
+      ) {
+        labels[id] = renderLabel(component, context, '', { documentationText: markdownText });
+      }
+    }
+    return labels;
   }
 
   const profileNames = (profiles: ReadonlyMap<string, ModelObject>) =>
@@ -675,19 +1137,24 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
       guarded(async () => {
         const model = modelIriOf(modelId);
         const folder = resourceIri(model, 'folder', folderId);
-        // The contents and the folder's own properties, in one search.
+        // The contents and the folder's own properties and features, in one search.
         const [own, contained] = await Promise.all([
           subjectTriples(folder),
           search([
             { predicate: RDF_TERMS.container, objects: [iriObject(folder)] },
             {
               predicate: RDF_TERMS.type,
-              objects: [...treeClassPattern.objects, iriObject(classIri('Property'))],
+              objects: [
+                ...treeClassPattern.objects,
+                iriObject(classIri('Property')),
+                iriObject(classIri('Feature')),
+              ],
             },
           ]),
         ]);
         const isProperty = (graph: SubjectGraph) => hasType(graph, 'Property');
-        const children = contained.filter((graph) => !isProperty(graph));
+        const isFeature = (graph: SubjectGraph) => hasType(graph, 'Feature');
+        const children = contained.filter((graph) => !isProperty(graph) && !isFeature(graph));
         const properties = contained
           .filter(isProperty)
           .map((graph) => ({
@@ -722,11 +1189,20 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         const subfolders = children
           .filter((graph) => objects.get(graph.subject)?.eClass === 'Folder')
           .map((graph) => graph.subject);
-        const [used, references, contents] = await Promise.all([
+        // The label expression of this folder, or of the nearest folder above it, renders the
+        // concepts and views in it; the folders above are read beside the rest.
+        const parent = valueOf({ subject: folder, triples: own }, RDF_TERMS.container);
+        const ownExpression = expressionsAmong(contained.filter(isFeature)).get(folder);
+        const [used, references, contents, ancestors] = await Promise.all([
           usedInViews(concepts),
           resourcesById(model, lookups),
           contentFlags(subfolders),
+          ownExpression === undefined && parent !== undefined && isFolderIri(model, parent)
+            ? ancestorExpressions(model, [parent])
+            : Promise.resolve(undefined),
         ]);
+        const expression =
+          ownExpression ?? (parent === undefined ? undefined : ancestors?.nearest.get(parent));
         const referenced = shallow(model, references);
         const labels = new Map(childLabels);
         const profiles = new Map<string, string>();
@@ -737,10 +1213,30 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             labels.set(text(object, 'id'), endOf(object));
           }
         }
-        const context: NodeContext = { labels, profiles, used, contents };
         if (folderObject === undefined) {
           throw new ModelReadError('FolderNotFound', `No folder ${folderId} in model ${modelId}`);
         }
+        const targets = new Map(
+          [...objects].filter(([, object]) => kindOf(object.eClass) !== 'folder'),
+        );
+        const rendered =
+          expression === undefined
+            ? undefined
+            : await folderRenderedTexts(
+                model,
+                targets,
+                () => expression,
+                new Map([[folder, folderObject]]),
+                (iri) => (targets.has(iri) ? folder : undefined),
+                [...referenced.values()].filter((object) => object.eClass === 'Profile'),
+              );
+        const context: NodeContext = {
+          labels,
+          profiles,
+          used,
+          contents,
+          ...(rendered === undefined ? {} : { rendered }),
+        };
         return {
           folder: treeNode(folder, folderObject, 0, {
             labels: new Map(),
@@ -940,8 +1436,37 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           const id = archiIdOf(model, iri);
           return id === undefined ? [] : [id];
         });
-        const objects = shallow(model, await resourcesById(model, viewIds));
-        const items = [...objects.values()].map(viewRef);
+        const viewGraphs = await resourcesById(model, viewIds);
+        const objects = shallow(model, viewGraphs);
+        // A view below a folder with a label expression shows its rendered text, as Archi's
+        // table of the views that use a concept does (`UsedInViewsSection`).
+        const folderOfView = new Map(
+          viewGraphs.flatMap((graph) => {
+            const folder = valueOf(graph, RDF_TERMS.container);
+            return folder !== undefined && isFolderIri(model, folder)
+              ? [[graph.subject, folder] as const]
+              : [];
+          }),
+        );
+        const ancestors = await ancestorExpressions(model, [...new Set(folderOfView.values())]);
+        const rendered = [...ancestors.nearest.values()].some((value) => value !== undefined)
+          ? await folderRenderedTexts(
+              model,
+              objects,
+              (iri) => {
+                const folder = folderOfView.get(iri);
+                return folder === undefined ? undefined : ancestors.nearest.get(folder);
+              },
+              shallow(model, [...ancestors.graphs.values()]),
+              (iri) => folderOfView.get(iri),
+              (await profilesOf(model)).values(),
+            )
+          : new Map<string, string>();
+        const items = [...objects].map(([iri, object]) => {
+          const ref = viewRef(object);
+          const text = rendered.get(iri);
+          return text === undefined ? ref : { ...ref, label: text };
+        });
         items.sort((a, b) => compareLabels(a.label, b.label) || a.id.localeCompare(b.id));
         return { items };
       }),
@@ -994,20 +1519,34 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             referenced.add(id);
           }
         }
-        const references = shallow(model, await resourcesById(model, referenced));
+        const referenceGraphs = await resourcesById(model, referenced);
+        const references = shallow(model, referenceGraphs);
+        const labels = await viewLabels(model, own, object, referenceGraphs, profiles);
         const names = profileNames(profiles);
+        // The image of each specialization that has one, for the figures that show it.
+        const images = new Map(
+          [...profiles.values()]
+            .filter((profile) => text(profile, 'imagePath') !== '')
+            .map((profile) => [text(profile, 'id'), text(profile, 'imagePath')]),
+        );
         const concepts: ViewConcept[] = [];
         const views: ViewRef[] = [];
         for (const item of references.values()) {
           if (kindOf(item.eClass) === 'view') {
             views.push(viewRef(item));
           } else {
-            concepts.push({ ...conceptRef(item, names), ...notationFields(item) });
+            const [primary] = ids(item, 'profiles');
+            const image = primary === undefined ? undefined : images.get(primary);
+            concepts.push({
+              ...conceptRef(item, names),
+              ...notationFields(item),
+              ...(image === undefined ? {} : { specializationImage: image }),
+            });
           }
         }
         concepts.sort((a, b) => a.id.localeCompare(b.id));
         views.sort((a, b) => a.id.localeCompare(b.id));
-        return { view: fields(object), concepts, views };
+        return { view: fields(object), concepts, views, labels };
       }),
 
     search: (modelId, criteria) =>
@@ -1117,7 +1656,47 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         for (const object of shallow(model, ends).values()) {
           labels.set(text(object, 'id'), endOf(object));
         }
-        const context: NodeContext = { labels, profiles: profileNames(profiles), used };
+        // The label expressions of the folders render the concepts and views below them.
+        const folderIris = [...objects]
+          .filter(([, object]) => object.eClass === 'Folder')
+          .map(([iri]) => iri);
+        const expressions = expressionsAmong(await featuresOf(folderIris));
+        const nearestExpression = (iri: string): string | undefined => {
+          const visited = new Set<string>();
+          for (let folder = folderOf(iri); folder !== undefined; folder = folderOf(folder)) {
+            if (visited.has(folder)) {
+              return undefined;
+            }
+            visited.add(folder);
+            if (expressions.has(folder)) {
+              return expressions.get(folder);
+            }
+          }
+          return undefined;
+        };
+        const rendered =
+          expressions.size === 0
+            ? undefined
+            : await folderRenderedTexts(
+                model,
+                new Map(matched.filter(([, object]) => object.eClass !== 'Folder')),
+                nearestExpression,
+                new Map(
+                  folderIris.flatMap((iri) => {
+                    const folder = objects.get(iri);
+                    return folder === undefined ? [] : [[iri, folder] as const];
+                  }),
+                ),
+                folderOf,
+                profiles.values(),
+                filter.properties ? propertyGraphs : undefined,
+              );
+        const context: NodeContext = {
+          labels,
+          profiles: profileNames(profiles),
+          used,
+          ...(rendered === undefined ? {} : { rendered }),
+        };
 
         // The filtered tree: every folder and every match under its folder, each folder's
         // contents in the order of the model tree. The matches and folders are answered in the
@@ -1219,6 +1798,31 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           kind: kindOf(object.eClass),
           path: path.map((folder) => archiIdOf(model, folder) ?? ''),
         };
+      }),
+
+    image: (modelId, path) =>
+      guarded(async () => {
+        const model = modelIriOf(modelId);
+        const triples = await subjectTriples(imageIri(model, path));
+        const isImage = triples.some(
+          (triple) => triple.predicate === RDF_TERMS.type && triple.object === RDF_TERMS.imageClass,
+        );
+        if (!isImage) {
+          await assertModel(model, modelId);
+          throw new ModelReadError('ImageNotFound', `No image ${path} in model ${modelId}`);
+        }
+        // Stored as its bytes in hexadecimal, or as its SVG source (to-triples.ts of model-rdf).
+        const data = triples.find((triple) => triple.predicate === RDF_TERMS.imageData)?.object;
+        const source = triples.find((triple) => triple.predicate === RDF_TERMS.imageSvg)?.object;
+        const bytes =
+          data !== undefined ? fromHex(data) : source !== undefined ? svgBytes(source) : undefined;
+        if (bytes === undefined) {
+          throw new ModelReadError(
+            'StoredModelInvalid',
+            `The stored image ${path} of model ${modelId} has no readable bytes`,
+          );
+        }
+        return { path, bytes };
       }),
 
     propertyKeys: (modelId) =>

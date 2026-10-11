@@ -311,14 +311,22 @@ export const DEFAULT_NAMES: Readonly<Record<ConceptType, string>> = {
 };
 
 /**
- * Archi's default name of a folder and of each kind of view (`<Class>UIProvider_0` in the
- * messages.properties of their UI providers), shown for one without a name.
+ * Archi's default name of a folder, of each kind of view, and of the diagram components without
+ * a concept (`<Provider>UIProvider_0` in the messages.properties of their UI providers), shown
+ * for one without a name and by the label expression `${type}`.
  */
 export const TOOL_DEFAULT_NAMES = {
   Folder: 'Folder',
   ArchimateDiagramModel: 'View',
   SketchModel: 'Sketch',
   CanvasModel: 'Canvas',
+  DiagramModelNote: 'Note',
+  DiagramModelGroup: 'Group',
+  DiagramModelConnection: 'Connection',
+  DiagramModelImage: 'Image',
+  DiagramModelReference: 'View Reference',
+  SketchModelActor: 'Actor',
+  SketchModelSticky: 'Sticky',
 } as const;
 
 /**

@@ -222,6 +222,10 @@ Further:
     - it cannot enforce it for the dataset as a whole, because HealthyData does not report how many triples it stores. The dataset is bounded by HealthyData's limit of 250,000 triples, which full validations fit with the heap of 2048 MB;
     - changing the budget again, or enforcing it for the whole dataset (a count in HealthyData, or `SHACL_MAX_DATA_TRIPLES` set to the budget), is the user's decision;
   - a view opens within 2 s (`GET /api/models/:modelId/views/:viewId`). Measured in iteration 5 ([measurements/iteration05-reads.md](measurements/iteration05-reads.md)): at most 0.1 s for a view of Archisurance, and 0.3 s for a view of 85 components in a model of 197,051 triples;
+  - **a view of 500 objects opens in the workbench within 2 s**, from its link until it is drawn (iteration 8, `pnpm measure:view`). **Not met yet.** Measured in iteration 8 ([measurements/iteration08-view-open.md](measurements/iteration08-view-open.md)): 1.9 to 5.2 s.
+    - Of that, the browser's scene and drawing take 0.3 to 0.6 s.
+    - The rest is the view's read, in which HealthyData's work per page of 100 subjects (about 0.2 s) dominates, with about twelve pages one after another.
+    - What would meet it lies with HealthyData (a larger or faster page), so the budget and the way to it are the user's decision at the close of iteration 8;
   - **the read models of ADR-0011**, calibrated in iteration 5 on the same report:
     - a concept, its relations, and the views that use it take at most 0.2 s each, at every model size within the capacity budget. Measured: at most 52 ms;
     - a folder of the model tree takes at most 0.5 s for a model of Archisurance size, and 2 s in a model at the capacity budget. Measured: at most 0.12 s and 1.2 s;
@@ -319,7 +323,7 @@ When each decision is taken, and on what basis, is described in [development-pla
 | D | Enforcing relationship rules | rules as data, enforced in the app-api; or as SHACL shapes | **Decided:** rules as data in OneDB, enforced in the app-api, see [ADR-0003](adr/0003-relationship-rules-as-data.md). |
 | E | Models per dataset | several models in one HealthyData dataset; or one instance per model | **Decided (iteration 4):** several models per dataset within a capacity budget (120,000 triples, raised by the user to 200,000 on 2026-10-09). The revisit before the editing iterations is done: with HealthyData's incremental validation, option 1 stays. See [ADR-0010](adr/0010-models-per-dataset.md). |
 | F | Product name | "WebArchi" contains the registered trademark "Archi" | Before publication, choose a name that does not suggest endorsement by Archi, or ask for permission. Internally, "WebArchi" is fine as a working name. |
-| G | UI language | English (like Archi) with i18n, or Dutch | **Proposed (iteration 7):** English as the base with an i18n structure, as built in iteration 7; Archi's texts stay English as generated data. See [ADR-0013](adr/0013-ui-language.md); the user decides. |
+| G | UI language | English (like Archi) with i18n, or Dutch | **Decided (2026-10-11):** the interface is English, with the i18n structure built in iteration 7; Archi's texts stay English as generated data. See [ADR-0013](adr/0013-ui-language.md). |
 | H | Authentication and multiple users | single-user first, or RBAC right away | Single-user first with an actor ID for provenance; RBAC as a later slice. Optimistic concurrency from the start. |
 | I | Location of commit summaries | `docs/commit-summary-*.md` or `docs/commit-summaries/` | **Decided:** `docs/commit-summaries/`, see [ADR-0004](adr/0004-commit-summaries-folder.md). |
 | J | Archi source | zip copy in `archi-master/`, or a git submodule at an upstream commit | **Decided:** submodule at `fbfa447`, see [ADR-0001](adr/0001-archi-source-as-submodule.md). |

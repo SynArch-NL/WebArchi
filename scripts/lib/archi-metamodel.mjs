@@ -69,8 +69,24 @@ const RELATIONSHIP_ROOT = 'ArchimateRelationship';
 const CONNECTOR_GROUP = 'Connector';
 const RELATIONS_GROUP = 'Relations';
 const EXTENDED_METADATA = 'http:///org/eclipse/emf/ecore/util/ExtendedMetaData';
-/** The classes outside the concepts with a default name: folders and the kinds of view. */
-const TOOL_NAMED_CLASSES = ['Folder', 'ArchimateDiagramModel', 'SketchModel', 'CanvasModel'];
+/**
+ * The classes outside the concepts with a default name, by the UI provider that names them
+ * (`providerFor` of each provider): folders, the kinds of view, and the diagram components that
+ * have no concept.
+ */
+const TOOL_NAMED_CLASSES = {
+  Folder: 'Folder',
+  ArchimateDiagramModel: 'ArchimateDiagramModel',
+  SketchModel: 'SketchModel',
+  CanvasModel: 'CanvasModel',
+  DiagramModelNote: 'Note',
+  DiagramModelGroup: 'Group',
+  DiagramModelConnection: 'LineConnection',
+  DiagramModelImage: 'DiagramImage',
+  DiagramModelReference: 'DiagramModelReference',
+  SketchModelActor: 'SketchActor',
+  SketchModelSticky: 'SketchSticky',
+};
 
 // ---------------------------------------------------------------------------------------------
 // archimate.ecore
@@ -678,7 +694,7 @@ function applyJavaDefaults(classes, javaDefaults, enumsByName) {
  * @property {MetamodelClass[]} classes
  * @property {EcoreEnum[]} enums
  * @property {{ type: string, name: string }[]} defaultNames Archi's default name per concept type
- * @property {{ type: string, name: string }[]} toolDefaultNames Archi's default name of a folder and of each kind of view
+ * @property {{ type: string, name: string }[]} toolDefaultNames Archi's default name of a folder, of each kind of view, and of the diagram components without a concept
  * @property {{ name: string, value: number }[]} accessTypes the values of AccessRelationship.accessType
  * @property {{ name: string, value: string }[]} junctionTypes the values of Junction.type
  * @property {{ name: string, value: number, label: string }[]} folderTypes the folder types with their labels
@@ -947,8 +963,8 @@ export function buildMetamodel(sources) {
   });
 
   // Default names of folders and views, as their UI providers name them (`<Class>UIProvider_0`).
-  const toolDefaultNames = TOOL_NAMED_CLASSES.map((type) => {
-    const name = sources.toolNames.get(`${type}UIProvider_0`);
+  const toolDefaultNames = Object.entries(TOOL_NAMED_CLASSES).map(([type, provider]) => {
+    const name = sources.toolNames.get(`${provider}UIProvider_0`);
     if (!name) {
       throw new Error(`messages.properties: no default name for ${type}`);
     }

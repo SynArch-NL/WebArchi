@@ -6172,6 +6172,7 @@ export const views: Readonly<Record<string, ViewContent>> = {
       },
     ],
     views: [],
+    labels: {},
   },
 };
 

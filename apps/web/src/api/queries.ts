@@ -9,6 +9,7 @@ import {
   type ImportResponse,
 } from '@webarchi/app-api-client';
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { SceneImage } from '@webarchi/notation';
 
 export const api = createAppApi();
 
@@ -26,6 +27,8 @@ export const queryKeys = {
   conceptViews: (modelId: string, conceptId: string) =>
     ['models', modelId, 'concepts', conceptId, 'views'] as const,
   view: (modelId: string, viewId: string) => ['models', modelId, 'views', viewId] as const,
+  images: (modelId: string, paths: readonly string[]) =>
+    ['models', modelId, 'images', ...paths] as const,
   treePath: (modelId: string, objectId: string) =>
     ['models', modelId, 'tree-path', objectId] as const,
 };
@@ -135,6 +138,60 @@ export const viewQuery = (modelId: string, viewId: string) =>
           signal,
         }),
       ),
+  });
+
+/** Where the browser finds an image of a model. */
+export function imageUrl(modelId: string, path: string): string {
+  return `/api/models/${encodeURIComponent(modelId)}/image?path=${encodeURIComponent(path)}`;
+}
+
+/** How long an image may take to load before the view is drawn without it: a read's hard limit. */
+export const IMAGE_LOAD_LIMIT_MS = 10_000;
+
+/**
+ * An image loaded for its natural size, or nothing when it does not load in time: Archi draws no
+ * image it cannot read either, and one slow image should not keep the whole view from drawing.
+ */
+async function loadImage(href: string): Promise<SceneImage | undefined> {
+  const image = new Image();
+  image.src = href;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      image.decode(),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error(`The image ${href} did not load in time`));
+        }, IMAGE_LOAD_LIMIT_MS);
+      }),
+    ]);
+  } catch {
+    // Stop a load that is still under way.
+    image.src = '';
+    return undefined;
+  } finally {
+    clearTimeout(timer);
+  }
+  const { naturalWidth: width, naturalHeight: height } = image;
+  return width > 0 && height > 0 ? { href, width, height } : undefined;
+}
+
+/**
+ * The images that a view shows, by their path, loaded before it is drawn: an image object takes
+ * the size of its image, and the bytes at a path never change.
+ */
+export const viewImagesQuery = (modelId: string, paths: readonly string[]) =>
+  queryOptions({
+    queryKey: queryKeys.images(modelId, paths),
+    queryFn: async () => {
+      const loaded = await Promise.all(
+        paths.map(async (path) => [path, await loadImage(imageUrl(modelId, path))] as const),
+      );
+      return new Map(
+        loaded.flatMap(([path, image]) => (image === undefined ? [] : [[path, image] as const])),
+      );
+    },
+    staleTime: Number.POSITIVE_INFINITY,
   });
 
 /** Where a folder, concept, or view is in the model tree. */

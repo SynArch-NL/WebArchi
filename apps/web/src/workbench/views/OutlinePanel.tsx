@@ -5,14 +5,7 @@
 // notation's drawing of the scene.
 
 import { toModel } from '@webarchi/diagram';
-import {
-  drawObject,
-  drawSceneConnection,
-  sceneExtent,
-  svgMarkup,
-  type Point,
-  type Scene,
-} from '@webarchi/notation';
+import { drawScene, sceneExtent, svgMarkup, type Point } from '@webarchi/notation';
 import { useMemo, useRef, useSyncExternalStore, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -21,30 +14,16 @@ import styles from './OutlinePanel.module.css';
 
 const MARGIN = 10;
 
-/** The drawing of a scene as SVG markup, made by the notation's own drawing functions. */
-function sceneMarkup(scene: Scene): string {
-  const objects = scene.objects.map(
-    (object) =>
-      `<g transform="translate(${String(object.bounds.x)} ${String(object.bounds.y)})">${drawObject(
-        object,
-      )
-        .map(svgMarkup)
-        .join('')}</g>`,
-  );
-  const connections = scene.connections.flatMap((connection) => {
-    const drawing = drawSceneConnection(connection);
-    return drawing === undefined ? [] : [svgMarkup(drawing)];
-  });
-  return [...objects, ...connections].join('');
-}
-
 export function OutlinePanel() {
   const { t } = useTranslation();
   const { diagrams } = useWorkbench();
   useSyncExternalStore(diagrams.subscribe, diagrams.version);
   const active = diagrams.active();
   const scene = active?.scene();
-  const markup = useMemo(() => (scene === undefined ? '' : sceneMarkup(scene)), [scene]);
+  const markup = useMemo(
+    () => (scene === undefined ? '' : drawScene(scene).map(svgMarkup).join('')),
+    [scene],
+  );
   const svg = useRef<SVGSVGElement>(null);
   const dragging = useRef(false);
 

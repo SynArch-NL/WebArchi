@@ -5,8 +5,11 @@
 // - a folder: name and documentation (FolderSection); its properties;
 // - a concept: name, documentation, specialization, and what its type adds (access type,
 //   directed, strength, junction type); its properties; "Model Relations" and "Used in Views";
-// - a view: name, documentation, and an ArchiMate view's viewpoint; its properties.
-// Read-only in iteration 7. The tab stays when the selection changes, if the new one has it.
+// - a view: name, documentation, and an ArchiMate view's viewpoint; its properties;
+// - a diagram component selected in a view: the tabs Appearance, Label, Figure, and Image of its
+//   own (componentSections.tsx), beside those of its concept, or with its own Main and Properties
+//   when it has no concept (iteration 8).
+// Read-only. The tab stays when the selection changes, if the new one has it.
 
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { DEFAULT_NAMES, getViewpoint } from '@webarchi/core';
@@ -22,7 +25,8 @@ import {
   viewQuery,
 } from '../../api/queries.ts';
 import { ClassIcon } from '../../icons.tsx';
-import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
+import { useWorkbench, type Selected, type SelectedComponent } from '../WorkbenchContext.tsx';
+import { componentTabs, findComponent } from './componentSections.tsx';
 import styles from './PropertiesPanel.module.css';
 import {
   Documentation,
@@ -33,7 +37,10 @@ import {
   UsedInViews,
 } from './sections.tsx';
 
-type Tab = 'main' | 'properties' | 'analysis';
+/** The tabs in the order of Archi's property sheet. */
+const TABS = ['main', 'properties', 'analysis', 'appearance', 'label', 'figure', 'image'] as const;
+
+type Tab = (typeof TABS)[number];
 
 /** What the panel shows of a selection: its title and the content of each of its tabs. */
 interface Sheet {
@@ -60,6 +67,8 @@ export function PropertiesPanel() {
       return <ConceptProperties {...props} />;
     case 'view':
       return <ViewProperties {...props} />;
+    case 'component':
+      return <ComponentProperties {...props} />;
   }
 }
 
@@ -82,10 +91,8 @@ function SheetView({ selected, tab, setTab, result }: SheetProps & { result: She
     );
   }
   const { sheet } = result;
-  const tabs = (['main', 'properties', 'analysis'] as const).filter(
-    (each) => sheet.tabs[each] !== undefined,
-  );
-  const shown = tabs.includes(tab) ? tab : 'main';
+  const tabs = TABS.filter((each) => sheet.tabs[each] !== undefined);
+  const shown = tabs.includes(tab) ? tab : (tabs[0] ?? 'main');
   return (
     <div className={styles.panel}>
       <div className={styles.title}>
@@ -172,7 +179,53 @@ function FolderProperties(props: SheetProps) {
 }
 
 function ConceptProperties(props: SheetProps) {
-  return <SheetView {...props} result={useConceptSheet(props.selected.id)} />;
+  const concept = useConceptSheet(props.selected.id);
+  const component = useComponentSheet(props.selected);
+  // A concept's figure selected in a view adds the tabs of the figure itself.
+  const result: SheetResult =
+    props.selected.component === undefined || concept.status !== 'success'
+      ? concept
+      : component.status !== 'success'
+        ? component
+        : {
+            status: 'success',
+            sheet: {
+              title: concept.sheet.title,
+              tabs: {
+                ...concept.sheet.tabs,
+                appearance: component.sheet.tabs.appearance,
+                label: component.sheet.tabs.label,
+                figure: component.sheet.tabs.figure,
+                image: component.sheet.tabs.image,
+              },
+            },
+          };
+  return <SheetView {...props} result={result} />;
+}
+
+function ComponentProperties(props: SheetProps) {
+  return <SheetView {...props} result={useComponentSheet(props.selected)} />;
+}
+
+/** The sheet of the diagram component of a selection, from the content of its view. */
+function useComponentSheet(selected: Selected): SheetResult {
+  const { t } = useTranslation();
+  const { modelId } = useWorkbench();
+  const selection: SelectedComponent | undefined = selected.component;
+  const content = useQuery({
+    ...viewQuery(modelId, selection?.viewId ?? ''),
+    enabled: selection !== undefined,
+  });
+  if (selection === undefined) {
+    return { status: 'pending' };
+  }
+  return settled([content], (data) => {
+    const component = findComponent(data.view, selection.id);
+    return {
+      title: selected.label,
+      tabs: component === undefined ? {} : componentTabs(component, data, t),
+    };
+  });
 }
 
 function ViewProperties(props: SheetProps) {

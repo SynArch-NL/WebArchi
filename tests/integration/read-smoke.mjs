@@ -6,11 +6,20 @@
 import { createHash } from 'node:crypto';
 
 import {
+  ancestorFolderExpression,
+  indexModel,
   isSubtypeOf,
+  labelContext,
+  labelExpressionOf,
+  normaliseLineBreaks,
   relationshipTreeText,
+  renderLabel,
+  renderLabelExpression,
   sortTreeNodes,
+  supportsLabelExpression,
   treeLabel,
 } from '../../packages/core/src/index.ts';
+import { markdownText } from '../../apps/app-api/src/models/markdown-text.ts';
 
 /** HealthyData calls that a read reports through Server-Timing. */
 export function reportedCalls(response) {
@@ -126,7 +135,40 @@ function indexOf(model) {
     visitFolder(folder);
   });
   const profiles = new Map(list(model, 'profiles').map((profile) => [profile.id, profile]));
-  return { byId, parent, position, viewsOf, depthOf, profiles };
+  // The text of concepts and views below a folder with a label expression, line breaks as
+  // spaces (TreeModelViewer.getAncestorFolderRenderText), by ID.
+  const context = labelContext(indexModel(model));
+  const rendered = new Map();
+  for (const object of byId.values()) {
+    const expression =
+      kindOf(object.eClass) === 'folder' ? undefined : ancestorFolderExpression(object, context);
+    if (expression !== undefined) {
+      rendered.set(
+        object.id,
+        normaliseLineBreaks(
+          renderLabelExpression(object, expression, context, '', {
+            documentationText: markdownText,
+          }),
+        ),
+      );
+    }
+  }
+  return { byId, parent, position, viewsOf, depthOf, profiles, rendered };
+}
+
+/** The number of folders above an object. */
+function foldersAbove(id, index) {
+  let count = 0;
+  for (let parent = index.parent.get(id); parent !== undefined; parent = index.parent.get(parent)) {
+    count += 1;
+  }
+  return count;
+}
+
+/** The text that the model tree shows rendered for an object: not empty, at most 256 characters. */
+function treeText(object, index) {
+  const text = index.rendered.get(object.id);
+  return text === undefined || text === '' ? undefined : text.slice(0, 256);
 }
 
 const labelOf = (object) => treeLabel(object?.eClass ?? '', str(object, 'name'));
@@ -142,13 +184,14 @@ function expectedNode(object, index) {
     name: str(object, 'name'),
     label,
     text:
-      kind === 'relationship'
+      treeText(object, index) ??
+      (kind === 'relationship'
         ? relationshipTreeText(
             label,
             labelOf(index.byId.get(str(object, 'source'))),
             labelOf(index.byId.get(str(object, 'target'))),
           )
-        : label,
+        : label),
     ...(kind === 'folder' ? { folderType: str(object, 'type') } : {}),
     ...(primary === undefined
       ? {}
@@ -175,7 +218,7 @@ function expectedContents(folder, index) {
       node: expectedNode(object, index),
       isFolder: object.eClass === 'Folder',
       isUserFolder: object.eClass === 'Folder' && str(object, 'type') === 'user',
-      label: labelOf(object),
+      label: treeText(object, index) ?? labelOf(object),
       position: index.position.get(object.id) ?? 0,
     })),
   ).map((item) => item.node);
@@ -236,8 +279,42 @@ function viewShape(view) {
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
- * Registers the steps of the read smoke. `models` holds, per model, its ID in the app-api and the
- * in-memory model of the file it came from.
+ * The labels of the components of every view with a label expression, as the renderers of core
+ * render them on the whole model, by view ID.
+ */
+function expectedLabels(model) {
+  const index = indexModel(model);
+  const context = labelContext(index);
+  const byView = new Map();
+  for (const object of index.byId.values()) {
+    const expression = labelExpressionOf(object);
+    if (!expression || !supportsLabelExpression(object, context)) {
+      continue;
+    }
+    let view = index.parentId.get(object.id);
+    while (view !== undefined && kindOf(index.byId.get(view)?.eClass) !== 'view') {
+      view = index.parentId.get(view);
+    }
+    if (view !== undefined) {
+      const labels = byView.get(view) ?? {};
+      labels[object.id] = renderLabel(object, context, '', { documentationText: markdownText });
+      byView.set(view, labels);
+    }
+  }
+  return byView;
+}
+
+/** The image of the primary specialization of a concept, as its file has it. */
+function specializationImageOf(concept, model) {
+  const [primary] = list(concept, 'profiles');
+  const profile = list(model, 'profiles').find((candidate) => candidate.id === primary);
+  const image = str(profile, 'imagePath');
+  return image === '' ? undefined : image;
+}
+
+/**
+ * Registers the steps of the read smoke. `models` holds, per model, its ID in the app-api, the
+ * in-memory model of the file it came from, and the images of that file.
  */
 export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readBudgetMs, models }) {
   async function read(path) {
@@ -259,7 +336,7 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
     return `${before.count} triples, highest ID ${before.highest}`;
   });
 
-  for (const { label, id, model } of models) {
+  for (const { label, id, model, images } of models) {
     const index = indexOf(model);
     const concepts = [...index.byId.values()].filter((object) =>
       ['element', 'relationship'].includes(kindOf(object.eClass)),
@@ -299,7 +376,9 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
           `folder ${folder.name} differs in its documentation or properties`,
         );
         const pages = Math.floor(expected.length / 100);
-        const bound = 5 + list(folder, 'folders').length + 3 * pages;
+        // Plus two per folder above it, for the label expressions of folders.
+        const bound =
+          5 + list(folder, 'folders').length + 3 * pages + 2 * foldersAbove(folder.id, index);
         assert(calls <= bound, `folder ${folder.name} took ${calls} calls, more than ${bound}`);
         maxCalls = Math.max(maxCalls, calls);
       });
@@ -371,6 +450,13 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
           same(actualViews, expectedViews),
           `the views of ${concept.id} differ: ${JSON.stringify(actualViews)}`,
         );
+        for (const item of used.json.items) {
+          const view = index.byId.get(item.id);
+          assert(
+            item.label === (index.rendered.get(item.id) ?? labelOf(view)),
+            `the view ${item.id} that uses ${concept.id} has the label ${item.label}`,
+          );
+        }
         for (const item of relations.json.items) {
           assert(
             item.relationship.usedInViews === index.viewsOf.has(item.relationship.id),
@@ -381,7 +467,15 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
           relations.calls <= 4,
           `the relations of ${concept.id} took ${relations.calls} calls`,
         );
-        assert(used.calls <= 3 + deepest, `the views of ${concept.id} took ${used.calls} calls`);
+        // Plus two per level of the folders of the views, for their label expressions.
+        const folderLevels = Math.max(
+          0,
+          ...[...(index.viewsOf.get(concept.id) ?? [])].map((view) => foldersAbove(view, index)),
+        );
+        assert(
+          used.calls <= 3 + deepest + 2 * folderLevels,
+          `the views of ${concept.id} took ${used.calls} calls`,
+        );
         maxRelations = Math.max(maxRelations, relations.calls);
         maxViews = Math.max(maxViews, used.calls);
       });
@@ -414,6 +508,7 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
     await step(`every view of ${label} reads as in its file`, async () => {
       let slowest = 0;
       let maxCalls = 0;
+      const labels = expectedLabels(model);
       await mapLimit(views, 4, async (view) => {
         const { json, calls, durationMs } = await read(
           `/api/models/${id}/views/${encodeURIComponent(view.id)}`,
@@ -433,6 +528,10 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
           `view ${view.name} lacks concepts it shows`,
         );
         for (const item of json.concepts) {
+          assert(
+            item.specializationImage === specializationImageOf(index.byId.get(item.id), model),
+            `view ${view.name} gives ${item.id} another specialization image than its file`,
+          );
           const { accessType, directed, junctionType } = item;
           const actual = Object.fromEntries(
             Object.entries({ accessType, directed, junctionType }).filter(
@@ -444,13 +543,45 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
             `view ${view.name} gives ${item.id} other figure attributes than its file`,
           );
         }
-        // Four, plus one per further level: two levels per nesting of diagram objects at most.
-        const bound = 4 + 2 * (index.depthOf.get(view.id) ?? 0);
+        const expected = labels.get(view.id) ?? {};
+        assert(
+          same(json.labels, expected),
+          `view ${view.name} renders other labels than its file: ${JSON.stringify(json.labels)}`,
+        );
+        // Four, plus one per further level: two levels per nesting of diagram objects at most;
+        // label expressions may reach eight more.
+        const bound =
+          4 + 2 * (index.depthOf.get(view.id) ?? 0) + (Object.keys(expected).length > 0 ? 8 : 0);
         assert(calls <= bound, `view ${view.name} took ${calls} calls, more than ${bound}`);
         slowest = Math.max(slowest, durationMs);
         maxCalls = Math.max(maxCalls, calls);
       });
       return `${views.length} views, at most ${maxCalls} calls, slowest ${Math.round(slowest)} ms`;
+    });
+
+    await step(`the images of ${label} read as in its file`, async () => {
+      let maxCalls = 0;
+      for (const [path, bytes] of images) {
+        const url = `${appApiUrl}/api/models/${id}/image?path=${encodeURIComponent(path)}`;
+        const response = await fetch(url, { signal: AbortSignal.timeout(readBudgetMs) });
+        assert(response.ok, `image ${path} answered HTTP ${response.status}`);
+        const type = response.headers.get('content-type') ?? '';
+        assert(type.startsWith('image/'), `image ${path} is served as ${type}`);
+        const body = new Uint8Array(await response.arrayBuffer());
+        assert(Buffer.compare(body, bytes) === 0, `image ${path} differs from its file`);
+        const calls = reportedCalls(response);
+        assert(calls <= 1, `image ${path} took ${calls} calls`);
+        maxCalls = Math.max(maxCalls, calls);
+      }
+      const missing = await fetch(`${appApiUrl}/api/models/${id}/image?path=images%2Fnone.png`, {
+        signal: AbortSignal.timeout(readBudgetMs),
+      });
+      assert(missing.status === 404, `a missing image answered HTTP ${missing.status}`);
+      assert(
+        (await missing.json()).code === 'ImageNotFound',
+        'a missing image is not ImageNotFound',
+      );
+      return `${images.size} images, at most ${maxCalls} call each`;
     });
 
     await step(`the search of ${label} finds names as Archi does`, async () => {

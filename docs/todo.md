@@ -2,51 +2,48 @@
 
 The single source for the current state of work. Updated at the start and end of every workset (see `AGENTS.md`). To resume after an interruption: read this file, check `git status`, and continue with the next step.
 
-Last updated: 2026-10-10
+Last updated: 2026-10-11
 
 ## Current
 
-- **Iteration:** 7, workbench, model tree, and properties (read-only) ([development-plan.md](development-plan.md))
-- **Branch:** `iteration07`, from `main` at `432f48c` (2026-10-10, asked for by the user)
+- **Iteration:** 8, complete view rendering (milestone M1) ([development-plan.md](development-plan.md))
+- **Branch:** `iteration08`, from `main` at `49aab0b` (2026-10-10, asked for by the user)
 - **HealthyData:** `main` `a896b3c`, with incremental validation and a worker heap of 2048 MB in both stacks
 - **Preview:** install profile `demo` (Archisurance), since 2026-10-10 at the user's request
 
-Iteration 6 is merged through pull request [#9](https://github.com/SynArch-NL/WebArchi/pull/9) (`432f48c`); decision C is taken ([ADR-0012](adr/0012-diagram-engine.md)). Its worksets are described in the development plan and in `commit-summaries/commit-summary-iteration06-*.md`.
+Iteration 7 is merged through pull request [#10](https://github.com/SynArch-NL/WebArchi/pull/10) (`49aab0b`). Its worksets are described in the development plan and in `commit-summaries/commit-summary-iteration07-*.md`.
 
-## Worksets of iteration 7
+## Worksets of iteration 8
 
-All commit summaries are in [commit-summaries/](commit-summaries/). Every screen part follows the GUI slice protocol (development agreements §11): screen intent, information architecture, contract matrix, app-api slice, mock/fixture slice, GUI slice, and validation.
+All commit summaries are in [commit-summaries/](commit-summaries/). The figures, connections, and formatting are measured against Archi's own images of every view (workset 3) after each workset. Screen parts follow the GUI slice protocol (development agreements §11).
 
 | # | Workset | Status | Commit summary |
 | --- | --- | --- | --- |
-| 1 | Refine iteration 7 into worksets: the screen intents, the contract matrix, the Archi sources, and the libraries of technology choices §4 | done | `commit-summary-iteration07-refinement.md` |
-| 2 | Remove JointJS from the web app (ADR-0012): the spike page keeps the own engine, and `pnpm measure:engines` measures it alone | done | `commit-summary-iteration07-remove-jointjs.md` |
-| 3 | The contracts of the workbench: the app-api client generated from the app-api's OpenAPI (types, a contract check, and MSW fixtures in the same shape); the folder's documentation and properties; the end types of a relationship in the tree (for the viewpoint filter); and a limit with a count on the search (backlog) | done | `commit-summary-iteration07-contracts.md` |
-| 4 | The workbench shell: dockable panels (model tree, editor area with tabs, properties, outline, hints) with `dockview`; the model library as the start screen, with import (upload) and export (download) of `.archimate`; TanStack Query; an i18n structure with English (decision G, proposed) | done | `commit-summary-iteration07-workbench-shell.md` |
-| 5 | The model tree: Archi's folders and order, icons per concept type (generated from Archi's icons), italics for concepts that no view shows, lazy folders, virtualisation, keyboard, and selection that drives the properties and hints | done | `commit-summary-iteration07-model-tree.md` |
-| 6 | The tree filters: Archi's search filter (name, documentation, properties, specializations, element and relationship types, views) and the viewpoint filter, which greys what the viewpoint of the active view does not allow | done | `commit-summary-iteration07-tree-filters.md` |
-| 7 | The properties panel: the tabs Main (name, documentation as Markdown), Properties (user properties), and Analysis (model relations and "used in views", both clickable) for the model, folders, concepts, and views | done | `commit-summary-iteration07-properties.md` |
-| 8 | Views in the editor area: a view opens read-only in a tab, drawn by the own engine, with pan and zoom and selection linked to the tree and the properties; the outline panel shows the active view | done | `commit-summary-iteration07-views.md` |
-| 9 | The hints panel: Archi's hint pages generated into an asset (a generator in `scripts/`, MIT notice), shown for the selected concept type | done | `commit-summary-iteration07-hints.md` |
-| 10 | GUI tests: Playwright on desktop against the smoke stack (tree, search, properties, a view, hints, import and export), the visual check, a smoke step for the workbench, and Playwright in CI | done | `commit-summary-iteration07-gui-tests.md` |
-| 11 | Iteration close: plan update, acceptance, ADR-0013 for decision G, full smoke suite, pull request with GitHub review | done | `commit-summary-iteration07-close.md` |
-| R | The fixes of the 11 findings of the review of pull request [#10](https://github.com/SynArch-NL/WebArchi/pull/10), each with a regression test | done | `commit-summary-iteration07-review-fixes.md` |
+| 1 | Refine iteration 8 into worksets: the Archi sources, what iterations 6 and 7 left, the reference images, and the place of the label expressions | done | `commit-summary-iteration08-refinement.md` |
+| 2 | Export of a view as SVG and PNG from its toolbar, as Archi's image export makes them (margin, scale), drawn from the scene | done | `commit-summary-iteration08-export.md` |
+| 3 | Archi's reference images: every view of Archisurance and the kitchen sink as PNG from Archi 5.5's command line (`--html.createReport`), a frozen fixture; the pixel comparison with the export, its report, and a proposed tolerance | done | `commit-summary-iteration08-reference-images.md` |
+| 4 | Figure type 0 of every element type: the icons of all 52 element figures and the box of each type | done | `commit-summary-iteration08-figure-type-0.md` |
+| 5 | Figure type 1, part 1: the own shapes of the business, application, technology, and physical elements | done | `commit-summary-iteration08-figure-type-1-core.md` |
+| 6 | Figure type 1, part 2: the own shapes of the strategy, motivation, and implementation and migration elements, location, and grouping | done | `commit-summary-iteration08-figure-type-1-other.md` |
+| 7 | Formatting: gradients, fonts, transparency of fill and line, line width, text position and alignment, icon colour and visibility, derived line colours, and the dimming of what the viewpoint does not allow | done | `commit-summary-iteration08-formatting.md` |
+| 8 | Connections: Archi's curves and line jumps (`RoundedPolylineConnection`), connection labels, the line style and arrows of plain connections, junction arrows, and the checks of association directions and access types | done | `commit-summary-iteration08-connections.md` |
+| 9 | Manhattan routing, rebuilt from draw2d's behaviour, for views with `connectionRouterType` Manhattan | done | `commit-summary-iteration08-manhattan.md` |
+| 10 | Images, view references, and legends: an app-api route for the images of a model, image objects, images in elements and from specializations, the figure of a view reference, and Archi's legend (deferred, see "Waiting for the user") | done | `commit-summary-iteration08-images.md` |
+| 11 | Label expressions: Archi's text renderers ported to `core` with their tests; the app-api renders them in the view read model and in the model tree (the expressions of folders) | done | `commit-summary-iteration08-label-expressions.md`, `commit-summary-iteration08-folder-labels.md` |
+| 12 | The properties of diagram components selected in a view: groups, notes, view references, and images, read-only | done | `commit-summary-iteration08-component-properties.md` |
+| 13 | A view with 500 objects opens within its budget: the measurement in the workbench, and the budget in the development agreements | done: measured; the budget is not met | `commit-summary-iteration08-view-budget.md` |
+| 14 | Iteration close: GUI tests, plan update, acceptance, full smoke suite, pull request with GitHub review | in progress: closed, pull request next | `commit-summary-iteration08-close.md` |
 
-**The reference model** is Archisurance (the demo model): the acceptance asks that tree and properties show it completely and that search results equal Archi's for the same searches.
+**The reference models** are Archisurance and the kitchen sink: the acceptance asks for all their views that the geometry equals the model, that the pixels match Archi's images within the agreed tolerance, and that Archi's label expression tests pass.
 
 ## Waiting for the user
 
-- **Reference exports from Archi** (the user will make them, 2026-10-10; iteration 8 needs them for its pixel comparison). For the comparison of the drawing with Archi's own pixels (archi-analysis §4.3). In Archi 5.x:
-  1. open `archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate`;
-  2. open the views Layered View (`4056`), Business Function View (`3722`), and Actor Cooperation View (`4165`), and export each with *File > Export > View As Image…* (or right-click on the canvas), format *SVG Image*, at 100%;
-  3. place the files in `packages/notation/test/fixtures/archi-exports/` as `layered-view.svg`, `business-function-view.svg`, and `actor-cooperation-view.svg`.
-- **Decision G:** the UI language. [ADR-0013](adr/0013-ui-language.md) proposes English with the i18n structure, as built in iteration 7. Accept it, or choose Dutch or both.
-- **The pull request of iteration 7** ([#10](https://github.com/SynArch-NL/WebArchi/pull/10), `iteration07` to `main`): reviewed on GitHub, and all 11 findings are fixed (`commit-summary-iteration07-review-fixes.md`). Merge it after green CI, or ask for the merge.
-- **The GUI tests in CI:** their first run in CI is in this pull request.
+- **The reference exports are no longer needed.** Workset 3 makes Archi's images of every view with Archi's command line, as the development plan foresees (iteration 8, "Reference images"). SVG exports made by hand are still welcome as an extra check of the geometry, in `packages/notation/test/fixtures/archi-exports/`.
+- **Opening a view of 500 objects** (workset 13) takes 1.9 to 5.2 s against the budget of 2 s ([measurements/iteration08-view-open.md](measurements/iteration08-view-open.md)). The browser needs 0.3 to 0.6 s of it; the rest is HealthyData's work per page of 100 subjects. To decide at the close: a change to HealthyData (a larger or faster page, with approval), a link from components to their view in the RDF mapping, or another budget.
 
 ## Next step
 
-Iteration 7 is complete; waiting for the user (see above). After the merge, iteration 8 (complete view rendering, milestone M1) starts with its refinement into worksets: read its section in the development plan and what iteration 7 left it.
+Pull request [#11](https://github.com/SynArch-NL/WebArchi/pull/11) is reviewed, its fixes are pushed, and its CI is watched with Auto-fix, as the user asked (2026-10-11). Merge it when the CI is green and the user asks for it. The budget of a view of 500 objects waits for the user (above).
 
 ## Decisions taken
 
@@ -61,10 +58,15 @@ Iteration 7 is complete; waiting for the user (see above). After the merge, iter
 | K | Images in OneDB, at most 2 MiB each: SVG images as their SVG source (`xsd:string`), other images as `xsd:hexBinary`; new images preferably SVG (revised by the user on 2026-10-09) | [ADR-0007](adr/0007-rdf-mapping-of-models.md) |
 | R | Hybrid kitchen sink model: written by the agent, opened, checked, and saved again by the user in Archi 5.x desktop | development plan §5, iteration 3 |
 | I | Commit summaries in `docs/commit-summaries/` | [ADR-0004](adr/0004-commit-summaries-folder.md) |
+| G | The interface is English, with the i18n structure of iteration 7 (2026-10-11) | [ADR-0013](adr/0013-ui-language.md) |
+| — | The pixel tolerance of the views: 10% of a view's drawing, the sketch view left out until iteration 19 (2026-10-11) | [measurements/iteration08-archi-images.md](measurements/iteration08-archi-images.md) |
+| — | Legends deferred to a later iteration, with an image from Archi 5.10; the start of a connection whose bendpoint lies inside its source follows Archi 5.10 (2026-10-11) | development plan, result of iteration 8 |
 
 ## Backlog
 
 Known follow-up work from earlier commit summaries, not yet scheduled in an iteration:
+
+- **Legends** (`LegendFigure`, `LegendGraphics`, the Legend tab of the properties): a note with a `legend` feature drawn as Archi 5.10 draws it, checked against an image from Archi 5.10 (deferred in iteration 8, `commit-summary-iteration08-images.md`).
 
 - Branch protection for `main` in GitHub (pull request required, CI green).
 - Switch to Node 26 LTS once it is available; Node 25+ no longer ships corepack (ADR-0002).
@@ -73,6 +75,5 @@ Known follow-up work from earlier commit summaries, not yet scheduled in an iter
 - Check the licence terms of the Open Group XSDs before redistribution (iteration 17).
 - The `xsd:string` bug of rdf-validation 0.1.1 is reported upstream (2026-10-09, with the user's approval): issue [rdf-ext/rdf-validation#17](https://github.com/rdf-ext/rdf-validation/issues/17) and pull request [rdf-ext/rdf-validation#18](https://github.com/rdf-ext/rdf-validation/pull/18), from the fork `SynArch-NL/rdf-validation`. Follow them; return to `sh:datatype xsd:string` once a fixed release reaches shacl-engine and HealthyData (`commit-summary-iteration04-string-shapes.md`, analysis in `commit-summary-iteration04-rdf-validation-analysis.md`).
 - Before the editing iterations (iteration 9): under the install variant `demo`, every update restores the demo model to the file, so edits to it would not survive an update. Decide then whether the demo model is installed only when it is missing, or stays a fixture (`commit-summary-iteration04-followup-review-fixes.md`).
-- Iteration 8: apply the label expressions of folders to the text and order of the model tree (`getAncestorFolderRenderText` of Archi's `TreeModelViewer`), with the port of the label expressions (`commit-summary-iteration07-model-tree.md`).
-- Iteration 8: measure opening a view in the workbench for its budget of 500 objects; the spike page and `pnpm measure:engines` of iteration 6 left in workset 8 of iteration 7 (`commit-summary-iteration07-views.md`).
+- The smoke stack collects the models of every run of the smoke suite (about fourteen); after about three runs without a clean rebuild the audit of the dataset after the imports takes longer than its 10 seconds. Remove the imported models at the end of the suite, or measure the audit against the size of the dataset (`commit-summary-iteration08-component-properties.md`).
 - HealthyData accepts inserts through `POST /triples` and `POST /triples/batch` without the mutation token; only `POST /triples/transaction` requires it. The stacks listen on `127.0.0.1` only; production hosting (iteration 22) has to close this, generically in HealthyData or in the network.

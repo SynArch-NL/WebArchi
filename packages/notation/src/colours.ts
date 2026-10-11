@@ -110,7 +110,8 @@ const FILL_COLOURS: ReadonlyMap<string, string> = new Map([
   ['Junction', BLACK],
   ['DiagramModelGroup', '#d2d7d7'],
   ['DiagramModelNote', WHITE],
-  ['DiagramModelReference', WHITE],
+  // DiagramModelReferenceUIProvider.defaultColor
+  ['DiagramModelReference', '#dcebeb'],
   ['DiagramModelImage', WHITE],
 ]);
 

@@ -98,9 +98,64 @@ describe('the scene of a view', () => {
     expect(result.objects.find((object) => object.id === 'n')?.text).toBe('A note');
   });
 
+  it('shows the rendered label of a component instead of its name or content', () => {
+    const view: ViewInput = {
+      id: 'v',
+      children: [
+        element('a', 'actor', at(0, 0, 120, 55), {
+          sourceConnections: [
+            {
+              eClass: 'DiagramModelArchimateConnection',
+              id: 'c',
+              source: 'a',
+              target: 'r',
+              archimateRelationship: 'serves',
+            },
+            {
+              eClass: 'DiagramModelArchimateConnection',
+              id: 'hidden',
+              source: 'a',
+              target: 'r',
+              archimateRelationship: 'serves',
+              features: [{ name: 'nameVisible', value: 'false' }],
+            },
+          ],
+        }),
+        element('r', 'role', at(200, 0, 120, 55)),
+        { eClass: 'DiagramModelNote', id: 'n', content: 'Content', bounds: at(0, 100, 185, 80) },
+      ],
+    };
+    const labels = new Map([
+      ['a', 'Customer: Customer'],
+      ['n', 'Rendered note'],
+      ['c', 'serves (Serving relation)'],
+      ['hidden', 'not shown'],
+    ]);
+    const result = buildScene(view, CONCEPTS, APPROXIMATE_MEASURE, { labels });
+    const texts = new Map(result.objects.map((object) => [object.id, object.text]));
+    expect(texts).toEqual(
+      new Map([
+        ['a', 'Customer: Customer'],
+        ['r', 'Insurant'],
+        ['n', 'Rendered note'],
+      ]),
+    );
+    // A connection whose name is hidden shows no label, rendered or not.
+    expect(result.connections.map((connection) => [connection.id, connection.text])).toEqual([
+      ['c', 'serves (Serving relation)'],
+      ['hidden', ''],
+    ]);
+  });
+
   it('counts the objects the notation draws as placeholders', () => {
     expect(
-      scene({ id: 'v', children: [element('x', 'goal', at(0, 0, 120, 55))] }).placeholders,
+      scene({
+        id: 'v',
+        children: [
+          element('x', 'goal', at(0, 0, 120, 55), { type: 1 }),
+          { eClass: 'SketchModelSticky', id: 's', bounds: at(200, 0, 120, 55) },
+        ],
+      }).placeholders,
     ).toBe(1);
   });
 
@@ -439,6 +494,58 @@ function onBorder(
     Math.abs(y - bottom) <= 1
   );
 }
+
+describe('the ghosting of what the viewpoint does not allow', () => {
+  const view = (eClass: string, viewpoint?: string): ViewInput => ({
+    id: 'v',
+    eClass,
+    ...(viewpoint === undefined ? {} : { viewpoint }),
+    children: [
+      element('a', 'actor', at(0, 0, 120, 55), {
+        sourceConnections: [
+          {
+            eClass: 'DiagramModelArchimateConnection',
+            id: 'c',
+            source: 'a',
+            target: 'p',
+            archimateRelationship: 'assigned',
+          },
+        ],
+      }),
+      element('p', 'process', at(300, 0, 120, 55)),
+    ],
+  });
+  const CONCEPTS_WITH_ASSIGNMENT: ReadonlyMap<string, SceneConcept> = new Map([
+    ...CONCEPTS,
+    ['assigned', { type: 'AssignmentRelationship', name: '' }],
+  ]);
+  const build = (input: ViewInput) =>
+    buildScene(input, CONCEPTS_WITH_ASSIGNMENT, APPROXIMATE_MEASURE);
+
+  it('fades the elements and connections the organization viewpoint does not allow', () => {
+    // The organization viewpoint allows actors, not processes.
+    const scene = build(view('ArchimateDiagramModel', 'organization'));
+    const [actor, process] = scene.objects;
+    expect(actor?.style.ghosted).toBe(false);
+    expect(process?.style).toMatchObject({
+      ghosted: true,
+      alpha: 100,
+      lineAlpha: 100,
+      iconColour: '#c0c0c0',
+      fontColour: '#a0a0a0',
+    });
+    // The connection ends on the process, so it fades too.
+    expect(scene.connections[0]?.lineColour).toBe('#a0a0a0');
+  });
+
+  it('fades nothing without a viewpoint, or in a sketch', () => {
+    for (const input of [view('ArchimateDiagramModel'), view('SketchModel', 'organization')]) {
+      const scene = build(input);
+      expect(scene.objects.every((object) => !object.style.ghosted)).toBe(true);
+      expect(scene.connections[0]?.lineColour).not.toBe('#a0a0a0');
+    }
+  });
+});
 
 describe('the three views of the spike, within 1 px of the model', () => {
   const { model } = loadArchimateFile(new Uint8Array(readFileSync(ARCHISURANCE)));
