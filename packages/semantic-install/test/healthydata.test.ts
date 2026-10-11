@@ -90,7 +90,8 @@ describe('HealthyDataClient of the installation', () => {
         : { termType: 'iri' },
     );
     const request = await sent;
-    expect(request).toMatchObject({ includeMetadata: false });
+    // The largest page that HealthyData serves, so that fewer pages follow one another.
+    expect(request).toMatchObject({ includeMetadata: false, limit: 1000 });
     expect(triples.map(({ key, objectIri }) => ({ key, objectIri }))).toEqual([
       {
         key: '<https://example.org/rule> <https://example.org/target> <https://example.org/Actor>',

@@ -251,7 +251,7 @@
         "properties": {
           "cursor": { "type": "string" },
           "includeMetadata": { "default": false, "type": "boolean" },
-          "limit": { "default": 50, "maximum": 100, "minimum": 1, "type": "number" },
+          "limit": { "default": 50, "maximum": 1000, "minimum": 1, "type": "number" },
           "patterns": {
             "items": { "$ref": "#/components/schemas/SubjectGraphPatternDto" },
             "type": "array"
@@ -579,7 +579,7 @@
             "in": "query",
             "name": "limit",
             "required": false,
-            "schema": { "default": 50, "maximum": 100, "minimum": 1, "type": "number" }
+            "schema": { "default": 50, "maximum": 1000, "minimum": 1, "type": "number" }
           },
           {
             "in": "query",

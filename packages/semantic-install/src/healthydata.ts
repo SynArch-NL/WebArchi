@@ -18,7 +18,11 @@ import { datatypeToken } from './triples.ts';
 
 export { HealthyDataError } from '@webarchi/healthydata-client';
 
-const PAGE_SIZE = 100;
+/**
+ * The largest page that HealthyData serves (`TRIPLE_MAX_LIMIT`, since `main` `1faecc6`), as the
+ * app-api reads it, so that fewer pages follow one another.
+ */
+const PAGE_SIZE = 1000;
 const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
 
 /** A term in HealthyData's structured RDF input form. */

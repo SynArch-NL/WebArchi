@@ -121,6 +121,8 @@ describe('reading triples', () => {
     expect(first.pathname).toBe('/triples');
     expect(first.searchParams.get('predicateValue')).toBe('https://example.org/p');
     expect(first.searchParams.get('includeMetadata')).toBe('false');
+    // The largest page that HealthyData serves, so that fewer pages follow one another.
+    expect(first.searchParams.get('limit')).toBe('1000');
     expect(calledUrl(fetchStub.mock.calls[1]).searchParams.get('cursor')).toBe('42');
   });
 
@@ -160,6 +162,7 @@ describe('reading triples', () => {
     expect(calledRequest(call).method).toBe('POST');
     expect(await calledBody(call)).toMatchObject({
       patterns: [{ objects: [{ termType: 'iri', value: 'https://example.org/Type' }] }],
+      limit: 1000,
     });
   });
 

@@ -115,7 +115,12 @@ export interface HealthyDataClient {
   insertAll(items: readonly TripleInput[], options?: InsertOptions): Promise<number>;
 }
 
-const PAGE_SIZE = 100;
+/**
+ * The largest page that HealthyData serves (`TRIPLE_MAX_LIMIT`, since `main` `1faecc6`), so that
+ * fewer pages follow one another in a large read, such as the view of 500 objects of
+ * docs/measurements/iteration08-view-open.md.
+ */
+const PAGE_SIZE = 1000;
 const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
 /** The status that HealthyData answers for a request body above its limit. */
 const PAYLOAD_TOO_LARGE = 413;
