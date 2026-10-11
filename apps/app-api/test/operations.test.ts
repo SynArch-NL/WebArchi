@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 
 import { loadArchimateFile } from '@webarchi/archimate-io';
-import { visitModel, type ModelObject } from '@webarchi/core';
+import { relationshipsMatrix, visitModel, type ModelObject } from '@webarchi/core';
 import { modelIri, modelToTriples } from '@webarchi/model-rdf';
 import { describe, expect, it } from 'vitest';
 
@@ -98,7 +98,13 @@ async function setUp(
     models: { importFile: () => Promise.reject(new Error('unused')) },
     catalog: createModelCatalog({ client, store, baseIri: BASE_IRI }),
     reader: createModelReader({ client, baseIri: BASE_IRI }),
-    editor: createModelEditor({ client, store, baseIri: BASE_IRI, now: () => NOW }),
+    editor: createModelEditor({
+      client,
+      store,
+      baseIri: BASE_IRI,
+      now: () => NOW,
+      rules: () => Promise.resolve(relationshipsMatrix),
+    }),
   });
   return { app, healthyData };
 }

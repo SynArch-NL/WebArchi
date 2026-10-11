@@ -2,7 +2,7 @@
 // (ADR-0014): models stored as the import stores them, a real client, store, reader, catalog, and
 // editor, and helpers to operate and to read versions.
 
-import type { ArchimateModel } from '@webarchi/core';
+import { relationshipsMatrix, type ArchimateModel, type RelationshipsMatrix } from '@webarchi/core';
 import { modelToTriples } from '@webarchi/model-rdf';
 
 import type { AppInstance } from '../src/app-instance.ts';
@@ -35,9 +35,11 @@ export async function operationsApp(
     /** The app-api's mutation token; HealthyData's by default, none with `null`. */
     readonly token?: string | null;
     readonly now?: () => Date;
+    /** The installed relationship rules; core's generated matrix by default. */
+    readonly rules?: () => Promise<RelationshipsMatrix>;
   } & Omit<MemoryHealthyDataOptions, 'mutationToken'> = {},
 ): Promise<OperationsApp> {
-  const { token: tokenOption, now, ...memoryOptions } = options;
+  const { token: tokenOption, now, rules, ...memoryOptions } = options;
   const healthyData = memoryHealthyData(
     models.flatMap(([modelId, model]) => modelToTriples(model, { baseIri: BASE_IRI, modelId })),
     { ...memoryOptions, mutationToken: TOKEN },
@@ -65,6 +67,7 @@ export async function operationsApp(
       client,
       store,
       baseIri: BASE_IRI,
+      rules: rules ?? (() => Promise.resolve(relationshipsMatrix)),
       ...(now === undefined ? {} : { now }),
     }),
   });

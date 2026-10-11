@@ -11,6 +11,9 @@
  * Archi sources (Archi's own code, MIT): `RenameCommandHandler` (what can be renamed: no top-level
  * folder), `EObjectFeatureCommand` (an unchanged value is no change), the Main tab of the properties
  * (`AbstractECorePropertySection`: name and documentation), and `ArchimateModelSection` (purpose).
+ * Relationships: `ArchimateModelUtils.isValidRelationship` (ported in `core`),
+ * `ArchimateModel.getDefaultFolderForObject`, and the sections `AccessRelationshipSection`,
+ * `AssociationRelationshipSection`, `InfluenceRelationshipSection`, and `JunctionTypeSection`.
  */
 
 import {
@@ -18,12 +21,20 @@ import {
   RDF_FEATURES,
   RDF_TERMS,
   createArchiId,
+  createRelationshipGraph,
   defaultFolderType,
   defaultName,
+  getValidRelationships,
   isSubtypeOf,
+  isValidRelationship,
   visitModel,
+  type ConceptRef,
+  type ConceptType,
   type ModelObject,
   type RdfClassMapping,
+  type RelationshipRef,
+  type RelationshipType,
+  type RelationshipsMatrix,
 } from '@webarchi/core';
 import {
   ModelRdfError,
@@ -67,6 +78,7 @@ import type {
   Conflict,
   CreateElementOperation,
   CreateFolderOperation,
+  CreateRelationshipOperation,
   CreateViewOperation,
   DeleteOperation,
   MoveOperation,
@@ -100,6 +112,12 @@ export type OperationErrorCode =
   | 'InvalidIndex'
   /** A folder that would move into itself or into a folder below it. */
   | 'IntoOwnSubtree'
+  /** A relationship that the installed relationship rules do not allow. */
+  | 'InvalidRelationship'
+  /** An attribute that the class of the object does not have, such as the strength of a serving. */
+  | 'NotApplicable'
+  /** The relationship rules are not loaded from OneDB yet. */
+  | 'MetamodelUnavailable'
   /** The stored model is not one Archi would save, such as a folder outside the top folders. */
   | 'StoredModelInvalid'
   | ModelStoreErrorCode;
@@ -139,6 +157,8 @@ export interface ModelEditorOptions {
   readonly baseIri: string;
   /** The time of a change; the clock by default. */
   readonly now?: () => Date;
+  /** The relationship rules installed in OneDB (ADR-0003), from the metamodel. */
+  readonly rules: () => Promise<RelationshipsMatrix>;
 }
 
 const CLASS_BY_IRI: ReadonlyMap<string, RdfClassMapping> = new Map(
@@ -199,6 +219,7 @@ type TextOperation = Exclude<
   | CreateElementOperation
   | CreateFolderOperation
   | CreateViewOperation
+  | CreateRelationshipOperation
   | MoveOperation
 >;
 
@@ -239,7 +260,20 @@ function assertIndex(index: number, size: number, what: string): void {
 }
 
 /** The operations that create an object at the end of a folder. */
-type CreateOperation = CreateElementOperation | CreateFolderOperation | CreateViewOperation;
+type CreateOperation =
+  | CreateElementOperation
+  | CreateFolderOperation
+  | CreateViewOperation
+  | CreateRelationshipOperation;
+
+/** The access types of the operations and the read model, by their stored value. */
+const ACCESS_VALUES = { write: 0, read: 1, access: 2, readWrite: 3 } as const;
+type AccessName = keyof typeof ACCESS_VALUES;
+
+const predicateOf = (feature: string): string =>
+  (RDF_FEATURES[feature] as { readonly predicate: string }).predicate;
+const RELATIONSHIP_SOURCE = predicateOf('ArchimateRelationship.source');
+const RELATIONSHIP_TARGET = predicateOf('ArchimateRelationship.target');
 
 /** The names of new objects in Archi's model tree (TreeModelViewActionFactory, messages). */
 const NEW_NAMES: Readonly<Record<string, string>> = {
@@ -430,7 +464,75 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       const value = values[name];
       return typeof value === 'string' ? value : '';
     };
+    const requireClass = (eClass: string, attribute: string) => {
+      if (object.eClass !== eClass) {
+        throw new OperationError(
+          'NotApplicable',
+          `${describe(targetOf(operation))} is a ${object.eClass}, which has no ${attribute}`,
+        );
+      }
+    };
     switch (operation.type) {
+      case 'setAccessType': {
+        requireClass('AccessRelationship', 'access type');
+        const stored = typeof values.accessType === 'number' ? values.accessType : 0;
+        const previous =
+          (Object.keys(ACCESS_VALUES) as AccessName[]).find(
+            (name) => ACCESS_VALUES[name] === stored,
+          ) ?? 'write';
+        return {
+          changed: { ...object, accessType: ACCESS_VALUES[operation.accessType] } as ModelObject,
+          inverse: (version) => ({
+            type: 'setAccessType',
+            target: operation.target,
+            accessType: previous,
+            expected: version,
+          }),
+        };
+      }
+      case 'setDirected': {
+        requireClass('AssociationRelationship', 'direction');
+        const previous = values.directed === true;
+        return {
+          changed: { ...object, directed: operation.directed } as ModelObject,
+          inverse: (version) => ({
+            type: 'setDirected',
+            target: operation.target,
+            directed: previous,
+            expected: version,
+          }),
+        };
+      }
+      case 'setStrength': {
+        requireClass('InfluenceRelationship', 'strength');
+        assertXmlText(operation.strength, 'strength');
+        const previous = old('strength');
+        return {
+          changed: { ...object, strength: operation.strength } as ModelObject,
+          inverse: (version) => ({
+            type: 'setStrength',
+            target: operation.target,
+            strength: previous,
+            expected: version,
+          }),
+        };
+      }
+      case 'setJunctionType': {
+        requireClass('Junction', 'junction type');
+        const previous = values.type === 'or' ? 'or' : 'and';
+        return {
+          changed: {
+            ...object,
+            type: operation.junctionType === 'or' ? 'or' : '',
+          } as ModelObject,
+          inverse: (version) => ({
+            type: 'setJunctionType',
+            target: operation.target,
+            junctionType: previous,
+            expected: version,
+          }),
+        };
+      }
       case 'rename': {
         assertXmlText(operation.name, 'name');
         if (object.eClass === 'Folder' && values.type !== undefined && values.type !== 'user') {
@@ -861,7 +963,152 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     );
   }
 
-  /** Creates an element, a folder, or a view at the end of a folder. */
+  /** The relationship rules installed in OneDB. */
+  async function rules(): Promise<RelationshipsMatrix> {
+    try {
+      return await options.rules();
+    } catch (error) {
+      throw new OperationError(
+        'MetamodelUnavailable',
+        `The relationship rules are not loaded: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
+  /** The Archi ID of a top-level folder of the model, by its folder type. */
+  async function topFolderId(model: string, modelId: string, type: string): Promise<string> {
+    const value = [...FOLDER_TYPES].find(([, name]) => name === type)?.[0] ?? '';
+    const [found] = await read(() =>
+      client.subjectGraphsMatching([
+        { predicate: RDF_TERMS.container, objects: [{ termType: 'iri', value: model }] },
+        { predicate: FOLDER_TYPE, objects: [{ termType: 'iri', value }] },
+      ]),
+    );
+    const ref = found === undefined ? undefined : refOf(model, found.subject);
+    if (ref?.kind === 'folder') {
+      return ref.id;
+    }
+    const modelOwn = await read(() => client.triplesOfSubject(model));
+    if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
+      throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
+    }
+    throw new OperationError('StoredModelInvalid', `The model has no ${type} folder`);
+  }
+
+  /**
+   * Checks a new relationship against the installed rules, as Archi's isValidRelationship does
+   * (ported in core): with the relationships at both ends, for the junction rules and
+   * hasDirectRelationship.
+   */
+  async function checkRelationship(
+    model: string,
+    type: RelationshipType,
+    sourceId: string,
+    targetId: string,
+  ): Promise<void> {
+    const ends = [sourceId, targetId].map((id) => resourceIri(model, 'concept', id));
+    const endObjects = ends.map((value) => ({ termType: 'iri' as const, value }));
+    const [sourceOwn, targetOwn, outgoing, incoming, matrix] = await Promise.all([
+      read(() => client.triplesOfSubject(ends[0] ?? '')),
+      read(() => client.triplesOfSubject(ends[1] ?? '')),
+      read(() =>
+        client.subjectGraphsMatching([{ predicate: RELATIONSHIP_SOURCE, objects: endObjects }]),
+      ),
+      read(() =>
+        client.subjectGraphsMatching([{ predicate: RELATIONSHIP_TARGET, objects: endObjects }]),
+      ),
+      rules(),
+    ]);
+    const conceptOf = (id: string, own: readonly StoredTriple[]): ConceptRef => {
+      const found = classOf(own);
+      if (found?.[1].iriKind !== 'concept') {
+        throw new OperationError('ObjectNotFound', `The model has no concept ${id}`);
+      }
+      return { id, type: found[0] as ConceptType };
+    };
+    const source = conceptOf(sourceId, sourceOwn);
+    const target = conceptOf(targetId, targetOwn);
+    // The relationships at both ends, and the types of the concepts at their other ends.
+    const relationships = new Map(
+      [...outgoing, ...incoming].map((graph) => [graph.subject, graph.triples]),
+    );
+    const types = new Map<string, ConceptType>([
+      [ends[0] ?? '', source.type],
+      [ends[1] ?? '', target.type],
+    ]);
+    const endOf = (triples: readonly StoredTriple[], predicate: string) =>
+      triples.find((triple) => triple.predicate === predicate)?.object;
+    const others = new Set<string>();
+    for (const triples of relationships.values()) {
+      for (const end of [
+        endOf(triples, RELATIONSHIP_SOURCE),
+        endOf(triples, RELATIONSHIP_TARGET),
+      ]) {
+        if (end !== undefined && !types.has(end)) {
+          others.add(end);
+        }
+      }
+    }
+    for (const chunk of chunked([...others])) {
+      const graphs = await read(() =>
+        client.subjectGraphsMatching([
+          { predicate: RDF_TERMS.model, objects: [{ termType: 'iri', value: model }] },
+          {
+            predicate: ARCHI_ID,
+            objects: chunk.map((subject) => ({
+              termType: 'literal' as const,
+              value: refOf(model, subject)?.id ?? '',
+              datatype: 'xsd:string',
+            })),
+          },
+        ]),
+      );
+      for (const graph of graphs) {
+        const found = classOf(graph.triples);
+        if (found !== undefined) {
+          types.set(graph.subject, found[0] as ConceptType);
+        }
+      }
+    }
+    const refs = [...relationships].flatMap(([subject, triples]): RelationshipRef[] => {
+      const relationship = classOf(triples)?.[0];
+      const ref = refOf(model, subject);
+      const [from, to] = [endOf(triples, RELATIONSHIP_SOURCE), endOf(triples, RELATIONSHIP_TARGET)];
+      const fromType = from === undefined ? undefined : types.get(from);
+      const toType = to === undefined ? undefined : types.get(to);
+      const fromId = from === undefined ? undefined : refOf(model, from)?.id;
+      const toId = to === undefined ? undefined : refOf(model, to)?.id;
+      if (
+        relationship === undefined ||
+        ref === undefined ||
+        fromType === undefined ||
+        toType === undefined ||
+        fromId === undefined ||
+        toId === undefined
+      ) {
+        return [];
+      }
+      return [
+        {
+          id: ref.id,
+          type: relationship as RelationshipType,
+          source: { id: fromId, type: fromType },
+          target: { id: toId, type: toType },
+        },
+      ];
+    });
+    const graph = createRelationshipGraph(refs);
+    if (!isValidRelationship(graph, source, target, type, matrix)) {
+      const valid = getValidRelationships(graph, source, target, matrix);
+      throw new OperationError(
+        'InvalidRelationship',
+        `A ${type} from ${source.type} ${sourceId} to ${target.type} ${targetId} is not allowed; ` +
+          `allowed: ${valid.length === 0 ? 'none' : valid.join(', ')}`,
+      );
+    }
+  }
+
+  /** Creates an element, a relationship, a folder, or a view at the end of a folder. */
   async function buildCreate(
     model: string,
     modelId: string,
@@ -871,11 +1118,13 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     const className =
       operation.type === 'createElement'
         ? operation.elementType
-        : operation.type === 'createFolder'
-          ? 'Folder'
-          : operation.viewType;
+        : operation.type === 'createRelationship'
+          ? operation.relationshipType
+          : operation.type === 'createFolder'
+            ? 'Folder'
+            : operation.viewType;
     const kind =
-      operation.type === 'createElement'
+      operation.type === 'createElement' || operation.type === 'createRelationship'
         ? 'concept'
         : operation.type === 'createFolder'
           ? 'folder'
@@ -886,11 +1135,27 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     ) {
       throw new OperationError('UnknownType', `${className} is no type of element`);
     }
+    if (
+      operation.type === 'createRelationship' &&
+      (!CONCEPT_CLASSES.has(className) || !isSubtypeOf(className, 'ArchimateRelationship'))
+    ) {
+      throw new OperationError('UnknownType', `${className} is no type of relationship`);
+    }
     const id = operation.id ?? createArchiId();
-    const name = operation.name ?? NEW_NAMES[className] ?? defaultName(className);
+    // Archi gives a new relationship no name (CreateDiagramArchimateConnectionWithDialogCommand).
+    const name =
+      operation.name ??
+      (operation.type === 'createRelationship'
+        ? ''
+        : (NEW_NAMES[className] ?? defaultName(className)));
     assertXmlText(id, 'ID');
     assertXmlText(name, 'name');
-    const folderId = operation.type === 'createFolder' ? operation.parent : operation.folder;
+    const folderId =
+      operation.type === 'createFolder'
+        ? operation.parent
+        : operation.type === 'createRelationship'
+          ? (operation.folder ?? (await topFolderId(model, modelId, 'relations')))
+          : operation.folder;
     const [folder, modelOwn, existing, siblings] = await Promise.all([
       folderOf(model, folderId),
       read(() => client.triplesOfSubject(model)),
@@ -927,6 +1192,14 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         `A ${className} belongs in the ${expectedType} folder, not in the ${folder.topType} folder`,
       );
     }
+    if (operation.type === 'createRelationship') {
+      await checkRelationship(
+        model,
+        className as RelationshipType,
+        operation.source,
+        operation.target,
+      );
+    }
     const list = listOf(className);
     const positions = siblings.flatMap((graph) => {
       const sibling = classOf(graph.triples)?.[0];
@@ -935,7 +1208,14 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         ? [Number(position.object)]
         : [];
     });
-    const object = { eClass: className, id, name } as unknown as ModelObject;
+    const object = {
+      eClass: className,
+      id,
+      name,
+      ...(operation.type === 'createRelationship'
+        ? { source: operation.source, target: operation.target }
+        : {}),
+    } as unknown as ModelObject;
     const next = objectsToTriples(
       [
         {
@@ -1131,6 +1411,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       case 'restore':
         return buildRestore(model, modelId, operation, at);
       case 'createElement':
+      case 'createRelationship':
       case 'createFolder':
       case 'createView':
         return buildCreate(model, modelId, operation, at);

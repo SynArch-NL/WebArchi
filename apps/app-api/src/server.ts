@@ -47,7 +47,12 @@ const models = createModelImporter({
 });
 const catalog = createModelCatalog({ client: healthyData, store, baseIri: config.semanticBaseIri });
 const reader = createModelReader({ client: healthyData, baseIri: config.semanticBaseIri });
-const editor = createModelEditor({ client: healthyData, store, baseIri: config.semanticBaseIri });
+const editor = createModelEditor({
+  client: healthyData,
+  store,
+  baseIri: config.semanticBaseIri,
+  rules: async () => (await metamodel.get()).matrix,
+});
 const app = await buildApp({ config, healthyData, metamodel, models, catalog, reader, editor });
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {

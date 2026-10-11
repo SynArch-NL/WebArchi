@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 
 import { loadArchimateFile } from '@webarchi/archimate-io';
-import { RDF_FEATURES, RDF_TERMS } from '@webarchi/core';
+import { RDF_FEATURES, RDF_TERMS, relationshipsMatrix } from '@webarchi/core';
 import { modelIri, modelToTriples, resourceIri, type RdfTriple } from '@webarchi/model-rdf';
 import { describe, expect, it } from 'vitest';
 
@@ -105,7 +105,12 @@ async function setUp(): Promise<Setup> {
     models: { importFile: () => Promise.reject(new Error('unused')) },
     catalog: createModelCatalog({ client, store, baseIri: BASE_IRI }),
     reader: createModelReader({ client, baseIri: BASE_IRI }),
-    editor: createModelEditor({ client, store, baseIri: BASE_IRI }),
+    editor: createModelEditor({
+      client,
+      store,
+      baseIri: BASE_IRI,
+      rules: () => Promise.resolve(relationshipsMatrix),
+    }),
   });
   return { app, healthyData };
 }

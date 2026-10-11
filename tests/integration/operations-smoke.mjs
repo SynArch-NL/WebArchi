@@ -300,4 +300,64 @@ export async function operationsSmoke({
       return `move ${Math.round(durationMs)} ms`;
     },
   );
+
+  await step(
+    'app-api creates a relationship under the installed rules, edits it, and undoes both',
+    async () => {
+      const [role] = find('BusinessRole');
+      assert(role !== undefined, 'the model has no business role');
+      const refused = await operate({
+        type: 'createRelationship',
+        relationshipType: 'CompositionRelationship',
+        source: actor.id,
+        target: role.id,
+      });
+      assert(
+        refused.response.status === 400 && refused.json.code === 'InvalidRelationship',
+        `a composition from an actor to a role answered HTTP ${refused.response.status}`,
+      );
+      const { response, json, durationMs } = await operate({
+        type: 'createRelationship',
+        relationshipType: 'AssociationRelationship',
+        source: actor.id,
+        target: role.id,
+      });
+      assert(
+        response.status === 200,
+        `the create answered HTTP ${response.status}: ${json.code ?? ''}`,
+      );
+      const target = json.versions[0]?.target;
+      const url = `${base}/concepts/${encodeURIComponent(target.id)}`;
+      const created = await readJson(url);
+      assert(
+        created.source?.id === actor.id && created.target?.id === role.id,
+        'the relationship has other ends',
+      );
+      const directed = await operate({
+        type: 'setDirected',
+        target,
+        directed: true,
+        expected: created.version,
+      });
+      assert(
+        directed.response.status === 200,
+        `the edit answered HTTP ${directed.response.status}`,
+      );
+      assert((await readJson(url)).directed === true, 'the association is not directed');
+      const undone = await operate(directed.json.inverse);
+      assert(undone.response.status === 200, `the undo answered HTTP ${undone.response.status}`);
+      assert(
+        (await readJson(url)).version === created.version,
+        'the undo did not give the version back',
+      );
+      const removed = await operate(json.inverse);
+      assert(
+        removed.response.status === 200,
+        `the delete answered HTTP ${removed.response.status}`,
+      );
+      const gone = await fetch(url, { signal: AbortSignal.timeout(writeBudgetMs) });
+      assert(gone.status === 404, `the deleted relationship answered HTTP ${gone.status}`);
+      return `create ${Math.round(durationMs)} ms`;
+    },
+  );
 }

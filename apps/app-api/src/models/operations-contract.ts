@@ -22,6 +22,12 @@ export const ObjectTarget = Type.Object(
 );
 export type ObjectTarget = Static<typeof ObjectTarget>;
 
+export const ConceptTarget = Type.Object(
+  { kind: Type.Literal('concept'), id: ArchiId },
+  { description: 'A concept, by its Archi ID.' },
+);
+export type ConceptTarget = Static<typeof ConceptTarget>;
+
 export const ModelTarget = Type.Object(
   { kind: Type.Literal('model') },
   { description: 'The model itself.' },
@@ -332,6 +338,95 @@ export const CreateViewOperation = Type.Object(
   },
 );
 
+export const CreateRelationshipOperation = Type.Object(
+  {
+    type: Type.Literal('createRelationship'),
+    relationshipType: Type.String({
+      description: 'The class of the relationship, such as ServingRelationship.',
+    }),
+    source: ArchiId,
+    target: ArchiId,
+    folder: Type.Optional(ArchiId),
+    id: NewId,
+    name: Type.Optional(
+      Type.String({ description: 'The name; none without it, as Archi gives a new relationship.' }),
+    ),
+  },
+  {
+    description:
+      'Creates a relationship from a source to a target concept of the model, at the end of the ' +
+      'Relations folder or of the given folder below it (ArchimateModel.getDefaultFolderForObject). ' +
+      'The installed relationship rules decide (ArchimateModelUtils.isValidRelationship): the ' +
+      'relationships matrix; at a junction, the concepts on its other side and one type of ' +
+      'relationship; and never between a relationship and a concept it connects already ' +
+      '(hasDirectRelationship). Otherwise the answer is 400 InvalidRelationship. Several ' +
+      'relationships of one type between the same concepts are allowed.',
+  },
+);
+
+export const SetAccessTypeOperation = Type.Object(
+  {
+    type: Type.Literal('setAccessType'),
+    target: ConceptTarget,
+    accessType: Type.Union(
+      [
+        Type.Literal('write'),
+        Type.Literal('read'),
+        Type.Literal('access'),
+        Type.Literal('readWrite'),
+      ],
+      { description: "As the read model gives it: access is Archi's unspecified access." },
+    ),
+    expected: Expected,
+  },
+  {
+    description:
+      'Changes the access type of an access relationship (Archi: AccessRelationshipSection). ' +
+      'Write, the default, is stored as absent.',
+  },
+);
+
+export const SetDirectedOperation = Type.Object(
+  {
+    type: Type.Literal('setDirected'),
+    target: ConceptTarget,
+    directed: Type.Boolean(),
+    expected: Expected,
+  },
+  {
+    description:
+      'Changes whether an association relationship is directed (Archi: ' +
+      'AssociationRelationshipSection). Undirected, the default, is stored as absent.',
+  },
+);
+
+export const SetStrengthOperation = Type.Object(
+  {
+    type: Type.Literal('setStrength'),
+    target: ConceptTarget,
+    strength: Type.String({ description: 'The strength, such as + or ++; empty removes it.' }),
+    expected: Expected,
+  },
+  {
+    description:
+      'Changes the strength of an influence relationship (Archi: InfluenceRelationshipSection).',
+  },
+);
+
+export const SetJunctionTypeOperation = Type.Object(
+  {
+    type: Type.Literal('setJunctionType'),
+    target: ConceptTarget,
+    junctionType: Type.Union([Type.Literal('and'), Type.Literal('or')]),
+    expected: Expected,
+  },
+  {
+    description:
+      'Changes the type of a junction (Archi: JunctionTypeSection). And, the default, is stored ' +
+      'as absent; the relationships at the junction stay as they are.',
+  },
+);
+
 export const Operation = Type.Union(
   [
     RenameOperation,
@@ -342,6 +437,11 @@ export const Operation = Type.Union(
     CreateElementOperation,
     CreateFolderOperation,
     CreateViewOperation,
+    CreateRelationshipOperation,
+    SetAccessTypeOperation,
+    SetDirectedOperation,
+    SetStrengthOperation,
+    SetJunctionTypeOperation,
     AddPropertyOperation,
     SetPropertyOperation,
     RemovePropertyOperation,
@@ -422,6 +522,7 @@ export type RestoreOperation = Static<typeof RestoreOperation>;
 export type CreateElementOperation = Static<typeof CreateElementOperation>;
 export type CreateFolderOperation = Static<typeof CreateFolderOperation>;
 export type CreateViewOperation = Static<typeof CreateViewOperation>;
+export type CreateRelationshipOperation = Static<typeof CreateRelationshipOperation>;
 export type MoveOperation = Static<typeof MoveOperation>;
 
 export const Conflict = Type.Object({

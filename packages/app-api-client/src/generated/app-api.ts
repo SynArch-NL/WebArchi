@@ -1143,6 +1143,80 @@ export interface paths {
                   viewType: 'ArchimateDiagramModel' | 'SketchModel';
                 }
               | {
+                  /** @description An Archi ID, unique within its model. */
+                  folder?: string;
+                  /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                  id?: string;
+                  /** @description The name; none without it, as Archi gives a new relationship. */
+                  name?: string;
+                  /** @description The class of the relationship, such as ServingRelationship. */
+                  relationshipType: string;
+                  /** @description An Archi ID, unique within its model. */
+                  source: string;
+                  /** @description An Archi ID, unique within its model. */
+                  target: string;
+                  /** @enum {string} */
+                  type: 'createRelationship';
+                }
+              | {
+                  /** @description As the read model gives it: access is Archi's unspecified access. */
+                  accessType: 'write' | 'read' | 'access' | 'readWrite';
+                  /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                  expected: string;
+                  /** @description A concept, by its Archi ID. */
+                  target: {
+                    /** @description An Archi ID, unique within its model. */
+                    id: string;
+                    /** @enum {string} */
+                    kind: 'concept';
+                  };
+                  /** @enum {string} */
+                  type: 'setAccessType';
+                }
+              | {
+                  directed: boolean;
+                  /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                  expected: string;
+                  /** @description A concept, by its Archi ID. */
+                  target: {
+                    /** @description An Archi ID, unique within its model. */
+                    id: string;
+                    /** @enum {string} */
+                    kind: 'concept';
+                  };
+                  /** @enum {string} */
+                  type: 'setDirected';
+                }
+              | {
+                  /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                  expected: string;
+                  /** @description The strength, such as + or ++; empty removes it. */
+                  strength: string;
+                  /** @description A concept, by its Archi ID. */
+                  target: {
+                    /** @description An Archi ID, unique within its model. */
+                    id: string;
+                    /** @enum {string} */
+                    kind: 'concept';
+                  };
+                  /** @enum {string} */
+                  type: 'setStrength';
+                }
+              | {
+                  /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                  expected: string;
+                  junctionType: 'and' | 'or';
+                  /** @description A concept, by its Archi ID. */
+                  target: {
+                    /** @description An Archi ID, unique within its model. */
+                    id: string;
+                    /** @enum {string} */
+                    kind: 'concept';
+                  };
+                  /** @enum {string} */
+                  type: 'setJunctionType';
+                }
+              | {
                   /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
                   expected: string;
                   /** @description Where the property goes in the list; at its end without it. */
@@ -1441,6 +1515,80 @@ export interface paths {
                     /** @enum {string} */
                     type: 'createView';
                     viewType: 'ArchimateDiagramModel' | 'SketchModel';
+                  }
+                | {
+                    /** @description An Archi ID, unique within its model. */
+                    folder?: string;
+                    /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                    id?: string;
+                    /** @description The name; none without it, as Archi gives a new relationship. */
+                    name?: string;
+                    /** @description The class of the relationship, such as ServingRelationship. */
+                    relationshipType: string;
+                    /** @description An Archi ID, unique within its model. */
+                    source: string;
+                    /** @description An Archi ID, unique within its model. */
+                    target: string;
+                    /** @enum {string} */
+                    type: 'createRelationship';
+                  }
+                | {
+                    /** @description As the read model gives it: access is Archi's unspecified access. */
+                    accessType: 'write' | 'read' | 'access' | 'readWrite';
+                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                    expected: string;
+                    /** @description A concept, by its Archi ID. */
+                    target: {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      /** @enum {string} */
+                      kind: 'concept';
+                    };
+                    /** @enum {string} */
+                    type: 'setAccessType';
+                  }
+                | {
+                    directed: boolean;
+                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                    expected: string;
+                    /** @description A concept, by its Archi ID. */
+                    target: {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      /** @enum {string} */
+                      kind: 'concept';
+                    };
+                    /** @enum {string} */
+                    type: 'setDirected';
+                  }
+                | {
+                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                    expected: string;
+                    /** @description The strength, such as + or ++; empty removes it. */
+                    strength: string;
+                    /** @description A concept, by its Archi ID. */
+                    target: {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      /** @enum {string} */
+                      kind: 'concept';
+                    };
+                    /** @enum {string} */
+                    type: 'setStrength';
+                  }
+                | {
+                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                    expected: string;
+                    junctionType: 'and' | 'or';
+                    /** @description A concept, by its Archi ID. */
+                    target: {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      /** @enum {string} */
+                      kind: 'concept';
+                    };
+                    /** @enum {string} */
+                    type: 'setJunctionType';
                   }
                 | {
                     /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */

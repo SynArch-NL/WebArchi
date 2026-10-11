@@ -35,7 +35,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Work data-fi
 | 7 | Creating: an element in a folder of its layer, a folder, an ArchiMate view, and a sketch view, with Archi's default names, an Archi ID from the client for a stable redo, and the position at the end | done | `commit-summary-iteration09-create.md` |
 | 8 | Properties of concepts, folders, views, and the model: add at an index or at the end, change key and value, delete, move, and sort by key | done | `commit-summary-iteration09-properties.md` |
 | 9 | Moving concepts, views, and folders to a folder within the same top-level folder, never into their own subtree; sorting a folder is dropped, because Archi never offers its `SortFolderAction` and its tree sorts the display itself | done | `commit-summary-iteration09-moves.md` |
-| 10 | Relationships: creating one under the installed rules, the junction rules against the stored relationships, and `hasDirectRelationship`; changing access type, direction, strength, and junction type, with the defaults stored as absent | open |  |
+| 10 | Relationships: creating one under the installed rules, the junction rules against the stored relationships, and `hasDirectRelationship`; changing access type, direction, strength, and junction type, with the defaults stored as absent | done | `commit-summary-iteration09-relationships.md` |
 | 11 | Specializations: assigning an existing profile of the same concept type, or none | open |  |
 | 12 | Duplicating an element and a view, as Archi does: " (copy)", new IDs, the connections and references of a view remapped; checked against `DuplicateCommandHandlerTests` | open |  |
 | 13 | Models: creating an empty model with Archi's default folders and "Default View", and deleting a model; the smoke suite removes the models it imports | open |  |
@@ -48,7 +48,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Work data-fi
 
 ## Next step
 
-Workset 10: relationships. Creating one under the installed relationship rules, the junction rules against the stored relationships, and `hasDirectRelationship`; changing access type, direction, strength, and junction type, with the defaults stored as absent. Study `CreateDiagramArchimateConnectionWithDialogCommand`, `ArchimateModelUtils.isValidRelationship`, the junction checks, and the relationship property sections first.
+Workset 11: specializations. Assigning an existing profile of exactly the type of a concept, or none, as `SetProfileCommand` and the specialization combo of the properties do (at most one profile; the image of a profile is not part of it). Managing profiles stays in iteration 15.
 
 ## Decisions taken
 
