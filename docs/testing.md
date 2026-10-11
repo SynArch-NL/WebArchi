@@ -311,7 +311,7 @@ Playwright's Chromium is installed once with `pnpm --filter @webarchi/gui-tests 
 pnpm stack:test:up && pnpm compare:archi
 ```
 
-The comparison is meaningful on Windows with Segoe UI, the font that Archi draws views with, so it runs on the development machine and not in CI. It fails no view until the tolerance is agreed; then `WEBARCHI_PIXEL_TOLERANCE` sets it. Run it after every change to figures, connections, text, or formatting, and keep the result in [measurements/iteration08-archi-images.md](measurements/iteration08-archi-images.md).
+The comparison is meaningful on Windows with Segoe UI, the font that Archi draws views with, so it runs on the development machine and not in CI. It fails a view above the tolerance that the user agreed on: 10% of its drawing, the sketch view left out until iteration 19. `WEBARCHI_PIXEL_TOLERANCE` sets another tolerance for a run. Run it after every change to figures, connections, text, or formatting, and keep the result in [measurements/iteration08-archi-images.md](measurements/iteration08-archi-images.md).
 
 ## Opening a view of 500 objects
 

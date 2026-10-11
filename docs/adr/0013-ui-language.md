@@ -1,7 +1,7 @@
 # 0013. The language of the user interface: English, with an i18n structure
 
-- Status: Proposed
-- Date: 2026-10-10 (proposed at the close of iteration 7; the user decides)
+- Status: Accepted
+- Date: 2026-10-10 (proposed at the close of iteration 7); accepted by the user on 2026-10-11, at the close of iteration 8
 - Decides: decision G, the UI language ([development-agreements.md](../development-agreements.md) §12)
 - Builds on: [development-plan.md](../development-plan.md), iteration 7
 
@@ -38,7 +38,7 @@ What applies:
 
 **C. Both from now on.** An English and a Dutch catalogue, a language choice per user, and translated type names and hints.
 
-## Decision (proposed)
+## Decision
 
 **Option A: English, with the i18n structure.**
 

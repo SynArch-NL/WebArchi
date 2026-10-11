@@ -38,15 +38,12 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The figures,
 
 ## Waiting for the user
 
-- **Decision G:** the UI language. [ADR-0013](adr/0013-ui-language.md) proposes English with the i18n structure, as built in iteration 7. Accept it, or choose Dutch or both.
 - **The reference exports are no longer needed.** Workset 3 makes Archi's images of every view with Archi's command line, as the development plan foresees (iteration 8, "Reference images"). SVG exports made by hand are still welcome as an extra check of the geometry, in `packages/notation/test/fixtures/archi-exports/`.
-- **The pixel tolerance** of the acceptance: proposed at 10% for every ArchiMate view, the sketch view excluded until iteration 19 (development plan, result of iteration 8). At most 9.47% differs now, with a median of 3.63%.
 - **Opening a view of 500 objects** (workset 13) takes 1.9 to 5.2 s against the budget of 2 s ([measurements/iteration08-view-open.md](measurements/iteration08-view-open.md)). The browser needs 0.3 to 0.6 s of it; the rest is HealthyData's work per page of 100 subjects. To decide at the close: a change to HealthyData (a larger or faster page, with approval), a link from components to their view in the RDF mapping, or another budget.
-- **Legends** (workset 10) are deferred: Archi 5.10 draws a note with a `legend` feature as a legend, but Archi 5.5, which made the reference images, draws it as a note, as WebArchi does now. A legend needs filled variants of all icons and drawings of the relationships, without a reference image to check them. Proposed at the close: schedule it in a later iteration, with an image from Archi 5.10.
 
 ## Next step
 
-Pull request [#11](https://github.com/SynArch-NL/WebArchi/pull/11) is open, reviewed (eight findings), and its fixes are in `commit-summary-iteration08-review-fixes.md`. Wait for green CI, then check in with the user on the questions above and the merge.
+Pull request [#11](https://github.com/SynArch-NL/WebArchi/pull/11) is reviewed, its fixes are pushed, and its CI is watched with Auto-fix, as the user asked (2026-10-11). Merge it when the CI is green and the user asks for it. The budget of a view of 500 objects waits for the user (above).
 
 ## Decisions taken
 
@@ -61,10 +58,15 @@ Pull request [#11](https://github.com/SynArch-NL/WebArchi/pull/11) is open, revi
 | K | Images in OneDB, at most 2 MiB each: SVG images as their SVG source (`xsd:string`), other images as `xsd:hexBinary`; new images preferably SVG (revised by the user on 2026-10-09) | [ADR-0007](adr/0007-rdf-mapping-of-models.md) |
 | R | Hybrid kitchen sink model: written by the agent, opened, checked, and saved again by the user in Archi 5.x desktop | development plan §5, iteration 3 |
 | I | Commit summaries in `docs/commit-summaries/` | [ADR-0004](adr/0004-commit-summaries-folder.md) |
+| G | The interface is English, with the i18n structure of iteration 7 (2026-10-11) | [ADR-0013](adr/0013-ui-language.md) |
+| — | The pixel tolerance of the views: 10% of a view's drawing, the sketch view left out until iteration 19 (2026-10-11) | [measurements/iteration08-archi-images.md](measurements/iteration08-archi-images.md) |
+| — | Legends deferred to a later iteration, with an image from Archi 5.10; the start of a connection whose bendpoint lies inside its source follows Archi 5.10 (2026-10-11) | development plan, result of iteration 8 |
 
 ## Backlog
 
 Known follow-up work from earlier commit summaries, not yet scheduled in an iteration:
+
+- **Legends** (`LegendFigure`, `LegendGraphics`, the Legend tab of the properties): a note with a `legend` feature drawn as Archi 5.10 draws it, checked against an image from Archi 5.10 (deferred in iteration 8, `commit-summary-iteration08-images.md`).
 
 - Branch protection for `main` in GitHub (pull request required, CI green).
 - Switch to Node 26 LTS once it is available; Node 25+ no longer ships corepack (ADR-0002).

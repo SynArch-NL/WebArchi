@@ -628,7 +628,7 @@ At the start of an iteration, the contents are refined into worksets and recorde
       - the sketch view differs in 12.63%: its figures come with iteration 19;
       - what still differs is mostly text: GDI and the browser measure and draw text differently.
 
-      **Proposed tolerance:** 10% for every ArchiMate view, the sketch view excluded until iteration 19. The user decides.
+      **The tolerance** is 10% for every ArchiMate view, the sketch view left out until iteration 19, as the user agreed on 2026-10-11: what matters are Archi's functions, and a slight visual difference is no problem. Every view is within it.
     - **Archi's label expression tests pass,** ported to `packages/core/test/label-expressions.test.ts`.
       - One expectation follows Archi's library instead of Archi's test: commonmark-java 0.30, which Archi ships, indents the lines that continue a list item, which Archi's test of Markdown in documentation does not expect.
       - The conversion of Markdown is checked against that library itself (`apps/app-api/test/fixtures/markdown-text/`).
@@ -645,7 +645,8 @@ At the start of an iteration, the contents are refined into worksets and recorde
     - **The smoke stack collects the models of every run of the smoke suite.** After about three runs without a clean rebuild, the audit of the dataset after the imports takes longer than its 10 seconds (backlog).
     - **Text:** Archi draws Segoe UI 9 with an ascent of 12 and a line of 15, which the notation now takes from a table. Bold and italic Arial come out at other widths in GDI than in the browser.
   - **Deviations from the plan:**
-    - **Legends are deferred.** Archi 5.5 draws them as notes, and so does WebArchi; there is no reference image to check a legend against. Proposed for a later iteration, with an image from Archi 5.10.
+    - **Legends are deferred,** as the user agreed on 2026-10-11. Archi 5.5 draws them as notes, and so does WebArchi; there is no reference image to check a legend against. They come in a later iteration, with an image from Archi 5.10 (backlog).
+    - **The start of a connection whose bendpoint lies inside its source** follows the source of Archi 5.10 (`OrthogonalAnchor`, a corner), not Archi 5.5's image (the centre), as the user agreed on 2026-10-11.
     - **Sketch figures** stay placeholders, with iteration 19.
 
 ### Phase C: Editing (milestone M2)
@@ -865,7 +866,7 @@ At the start of an iteration, the contents are refined into worksets and recorde
 | R | Who makes the kitchen sink reference model in Archi desktop | **Decided** 2026-10-06 | Hybrid: written by the agent as an `.archimate` file, opened, checked, and saved again by the user in Archi 5.x desktop |
 | A, B, E | Diagram storage, state or history, models per dataset | **Decided** 2026-10-09 at the end of iteration 4; E is revisited before the editing iterations (from iteration 9) | [Measurements](measurements/iteration04-storage.md); [ADR-0008](adr/0008-diagram-storage.md), [ADR-0009](adr/0009-current-state-with-provenance.md), [ADR-0010](adr/0010-models-per-dataset.md) |
 | C | Diagram engine | End of iteration 6 | Prototypes |
-| G | UI language | Start of iteration 7 | |
+| G | UI language | **Decided** 2026-10-11 | [ADR-0013](adr/0013-ui-language.md): English, with an i18n structure |
 | F | Product name | Before any publication outside the own organisation, at the latest M1 | |
 | K | Image storage | Start of iteration 15 | Measurements from iteration 4 |
 | S | Sketch and Canvas | Start of iteration 19 | Usage need |

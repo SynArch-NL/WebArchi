@@ -16,7 +16,7 @@ Every architecture decision gets its own file `NNNN-<topic>.md` in this folder. 
 | [0010](0010-models-per-dataset.md) | Several models per dataset, within a capacity budget (decision E) | Accepted |
 | [0011](0011-read-models-over-healthydata.md) | Read models over HealthyData: routes under the model, a bounded query plan per route without a cache, and the model tree as Archi orders and labels it | Accepted |
 | [0012](0012-diagram-engine.md) | The diagram engine: an own SVG engine on the notation package (decision C) | Accepted |
-| [0013](0013-ui-language.md) | The language of the user interface: English, with an i18n structure (decision G) | Proposed |
+| [0013](0013-ui-language.md) | The language of the user interface: English, with an i18n structure (decision G) | Accepted |
 
 The decisions that are still open are in [development-agreements.md](../development-agreements.md) §12.
 

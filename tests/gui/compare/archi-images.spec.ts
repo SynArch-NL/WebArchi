@@ -1,7 +1,9 @@
 // The pixel comparison with Archi: every view of Archisurance and the kitchen sink, exported as PNG
 // at 100% by the workbench, against the image that Archi 5.5 made of it (fixtures/archi-5.5). It
-// writes a report with the share of differing pixels per view and an image of the differences;
-// it fails only for a view above the tolerance, once one is agreed (WEBARCHI_PIXEL_TOLERANCE).
+// writes a report with the share of differing pixels per view and an image of the differences,
+// and fails for a view above the tolerance that the user agreed on 2026-10-11: 10% of its drawing.
+// The sketch view is left out of the tolerance until its figures come (iteration 19).
+// WEBARCHI_PIXEL_TOLERANCE sets another tolerance for a run.
 //
 //   pnpm stack:test:up && pnpm compare:archi
 //
@@ -22,11 +24,14 @@ const KITCHEN_SINK = new URL(
 );
 const KITCHEN_SINK_FILE = 'kitchen-sink.saved.archimate';
 
-/** The share of differing pixels above which a view fails, once agreed; none fails before. */
+/** The share of differing pixels above which a view fails (agreed with the user, 2026-10-11). */
 const TOLERANCE =
   process.env.WEBARCHI_PIXEL_TOLERANCE === undefined
-    ? undefined
+    ? 0.1
     : Number(process.env.WEBARCHI_PIXEL_TOLERANCE);
+
+/** The views that the tolerance leaves out: a sketch, whose figures come with iteration 19. */
+const WITHOUT_TOLERANCE: ReadonlySet<string> = new Set(['id-view-sketch']);
 
 interface Comparison {
   readonly model: string;
@@ -258,7 +263,7 @@ for (const reference of REFERENCES) {
         writeFileSync(new URL(`${view}.ours.png`, out), ours.bytes);
         writeFileSync(new URL(`${view}.diff.png`, out), Buffer.from(result.diffPng, 'base64'));
         writeFileSync(new URL(`${view}.json`, out), JSON.stringify(comparison, null, 2));
-        if (TOLERANCE !== undefined) {
+        if (!WITHOUT_TOLERANCE.has(view)) {
           expect(comparison.share, `${reference.model} ${ours.name}`).toBeLessThanOrEqual(
             TOLERANCE,
           );

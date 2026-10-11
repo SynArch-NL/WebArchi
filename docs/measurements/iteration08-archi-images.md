@@ -15,7 +15,7 @@ Every view of the two reference models, as the workbench exports it as PNG at 10
 
 ## The tolerance
 
-To be agreed with the user at the close of the iteration, on the last measurement. Until then the comparison reports and fails no view. Once agreed, `WEBARCHI_PIXEL_TOLERANCE` (a share, for example `0.05`) makes it fail every view above it.
+**10% of a view's drawing**, agreed with the user at the close of the iteration (2026-10-11): what matters is that WebArchi has Archi's functions, and a slight visual difference is no problem. The comparison fails every view above it. The sketch view is left out until its figures come with iteration 19. `WEBARCHI_PIXEL_TOLERANCE` (a share, for example `0.05`) sets another tolerance for a run.
 
 ## Measurements
 
