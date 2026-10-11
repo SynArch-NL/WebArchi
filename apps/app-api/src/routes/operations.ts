@@ -14,6 +14,8 @@ import { ModelParams } from '../models/read-contract.ts';
 
 export interface OperationRouteDependencies {
   readonly editor: ModelEditor;
+  /** The largest request body: a restore carries every object that a delete took along. */
+  readonly bodyLimit: number;
 }
 
 /**
@@ -29,6 +31,8 @@ export const OPERATION_ERROR_STATUS: Readonly<
   ObjectNotFound: 404,
   FixedFolder: 400,
   InvalidText: 400,
+  InvalidObject: 400,
+  ObjectExists: 409,
   ValidationFailed: 400,
   ConflictingChange: 409,
   ModelAboveCapacity: 413,
@@ -44,6 +48,7 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
   app.post(
     '/api/models/:modelId/operations',
     {
+      bodyLimit: deps.bodyLimit,
       schema: {
         summary: 'Edit a model',
         description:

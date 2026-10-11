@@ -79,7 +79,7 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     importMaxBytes: deps.config.importMaxBytes,
   });
   registerReadModelRoutes(app, { reader: deps.reader });
-  registerOperationRoutes(app, { editor: deps.editor });
+  registerOperationRoutes(app, { editor: deps.editor, bodyLimit: deps.config.importMaxBytes });
 
   // Every error answers in the error shape of the app-api, which is HealthyData's (§7).
   app.setErrorHandler((error: FastifyError, request, reply) => {

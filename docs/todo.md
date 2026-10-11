@@ -15,7 +15,7 @@ Iteration 8 is merged through pull request [#11](https://github.com/SynArch-NL/W
 
 ## Worksets of iteration 9
 
-All commit summaries are in [commit-summaries/](commit-summaries/). Work data-first: the operations and their contracts in the app-api, with tests and smoke tests; the editing GUI follows in iteration 10. Every operation gets an OpenAPI contract, its 400/404/409 paths, a smoke step, and a round-trip check (the export after the edit is valid). Smoke steps edit models they import themselves, never the demo model.
+All commit summaries are in [commit-summaries/](commit-summaries/). Work data-first: the operations and their contracts in the app-api, with tests and smoke tests; the editing GUI follows in iteration 10. Every operation gets an OpenAPI contract, its 400/404/409 paths, a smoke step, and a round-trip check (the export after the edit is valid). Deleting comes before creating (workset 6, changed on 2026-10-11): the inverse of a create is a delete. Smoke steps edit models they import themselves, never the demo model.
 
 **The user's decisions at the start (2026-10-11):**
 
@@ -31,12 +31,12 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Work data-fi
 | 3 | Partial mapping in `model-rdf`: a set of objects to triples, with references outside the set, and the difference with the stored triples as the deletes and inserts of a transaction; new positions and property indexes; values back to their default | done | `commit-summary-iteration09-partial-mapping.md` |
 | 4 | The operations route with the first operations: `POST /api/models/:modelId/operations` with a dry run, a version per object in the read models, the last change of the model, the check of a read against it, and renaming and documenting concepts, folders, views, and the model; the inverse operation, 409, and smoke steps | done | `commit-summary-iteration09-operations-route.md` |
 | 5 | The demo model is installed only when it is missing, as the user decided; the installer, the smoke steps, the stack scripts, `AGENTS.md`, and `docs/testing.md` follow | done | `commit-summary-iteration09-demo-model.md` |
-| 6 | Creating: an element in a folder of its layer, a folder, an ArchiMate view, and a sketch view, with Archi's default names, an Archi ID from the client for a stable redo, and the position at the end | open |  |
-| 7 | Properties of concepts, folders, views, and the model: add at an index or at the end, change key and value, delete, move, and sort by key | open |  |
-| 8 | Moving concepts, views, and folders to a folder within the same top-level folder, never into their own subtree, and sorting a folder | open |  |
-| 9 | Relationships: creating one under the installed rules, the junction rules against the stored relationships, and `hasDirectRelationship`; changing access type, direction, strength, and junction type, with the defaults stored as absent | open |  |
-| 10 | Specializations: assigning an existing profile of the same concept type, or none | open |  |
-| 11 | Deleting from the model with its impact: the dry run of the impact (relationships, diagram components and their nested children and connections in every view, references to deleted views, folder contents), the delete, and the restore as its inverse; checked against `DeleteCommandHandlerTests` and its model | open |  |
+| 6 | Deleting from the model with its impact: the dry run of the impact (relationships, diagram components and their nested children and connections in every view, references to deleted views, folder contents), the delete, and the restore as its inverse; checked against `DeleteCommandHandlerTests` and its model | done | `commit-summary-iteration09-delete.md` |
+| 7 | Creating: an element in a folder of its layer, a folder, an ArchiMate view, and a sketch view, with Archi's default names, an Archi ID from the client for a stable redo, and the position at the end | open |  |
+| 8 | Properties of concepts, folders, views, and the model: add at an index or at the end, change key and value, delete, move, and sort by key | open |  |
+| 9 | Moving concepts, views, and folders to a folder within the same top-level folder, never into their own subtree, and sorting a folder | open |  |
+| 10 | Relationships: creating one under the installed rules, the junction rules against the stored relationships, and `hasDirectRelationship`; changing access type, direction, strength, and junction type, with the defaults stored as absent | open |  |
+| 11 | Specializations: assigning an existing profile of the same concept type, or none | open |  |
 | 12 | Duplicating an element and a view, as Archi does: " (copy)", new IDs, the connections and references of a view remapped; checked against `DuplicateCommandHandlerTests` | open |  |
 | 13 | Models: creating an empty model with Archi's default folders and "Default View", and deleting a model; the smoke suite removes the models it imports | open |  |
 | 14 | Compound operations for a selection of several objects, the check of a read of several calls against the last change of the model (ADR-0011, ADR-0014), the conflict of two concurrent edits as a smoke scenario, a property-based test of random operations and their inverses, and the mutation budget measured, a large delete included | open |  |
@@ -48,7 +48,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Work data-fi
 
 ## Next step
 
-Workset 6: creating an element in a folder of its layer, a folder, an ArchiMate view, and a sketch view, with Archi's default names, an Archi ID from the client for a stable redo, and the position at the end.
+Workset 7: creating an element in a folder of its layer, a folder, an ArchiMate view, and a sketch view, with Archi's default names, an Archi ID from the client for a stable redo, the position at the end, and a delete as the inverse.
 
 ## Decisions taken
 

@@ -163,4 +163,57 @@ export async function operationsSmoke({
       `the export has the purpose ${file.purpose}`,
     );
   });
+
+  await step('a dry run of a delete reports what it takes along, and writes nothing', async () => {
+    const current = await concept();
+    const { response, json } = await operate(
+      { type: 'delete', targets: [{ target: actorTarget, expected: current.version }] },
+      true,
+    );
+    assert(
+      response.status === 200,
+      `the dry run answered HTTP ${response.status}: ${json.code ?? ''}`,
+    );
+    assert(json.valid === true, `the dry run found ${JSON.stringify(json.violations)}`);
+    assert(
+      json.impact?.concepts.some((item) => item.id === actor.id),
+      'the impact lacks the concept',
+    );
+    assert((await concept()).version === current.version, 'the dry run deleted');
+    return `${json.impact.concepts.length} concepts, ${json.impact.components.length} diagram components`;
+  });
+
+  await step(
+    'app-api deletes a concept with what shows it, and the restore brings it back',
+    async () => {
+      const current = await concept();
+      const deleted = await operate({
+        type: 'delete',
+        targets: [{ target: actorTarget, expected: current.version }],
+      });
+      assert(
+        deleted.response.status === 200,
+        `the delete answered HTTP ${deleted.response.status}: ${deleted.json.code ?? ''}`,
+      );
+      const gone = await fetch(`${base}/concepts/${encodeURIComponent(actor.id)}`, {
+        signal: AbortSignal.timeout(writeBudgetMs),
+      });
+      assert(gone.status === 404, `the deleted concept answered HTTP ${gone.status}`);
+      const exported = await fetch(`${base}/export`, {
+        signal: AbortSignal.timeout(writeBudgetMs),
+      });
+      assert(exported.ok, `the export after the delete answered HTTP ${exported.status}`);
+      const restored = await operate(deleted.json.inverse);
+      assert(
+        restored.response.status === 200,
+        `the restore answered HTTP ${restored.response.status}: ${restored.json.code ?? ''}`,
+      );
+      const back = await concept();
+      assert(
+        back.version === current.version,
+        'the restore did not give the concept back as it was',
+      );
+      return `delete ${Math.round(deleted.durationMs)} ms, restore ${Math.round(restored.durationMs)} ms`;
+    },
+  );
 }

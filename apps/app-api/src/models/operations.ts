@@ -13,8 +13,16 @@
  * (`AbstractECorePropertySection`: name and documentation), and `ArchimateModelSection` (purpose).
  */
 
-import { RDF_CLASSES, RDF_TERMS, type ModelObject, type RdfClassMapping } from '@webarchi/core';
 import {
+  RDF_CLASSES,
+  RDF_FEATURES,
+  RDF_TERMS,
+  visitModel,
+  type ModelObject,
+  type RdfClassMapping,
+} from '@webarchi/core';
+import {
+  ModelRdfError,
   XSD_DATE_TIME,
   XSD_STRING,
   iri,
@@ -33,8 +41,18 @@ import type {
   HealthyDataClient,
   HealthyDataViolation,
   StoredTriple,
+  SubjectGraph,
   TripleChange,
 } from '../healthydata/client.ts';
+import {
+  classOf,
+  gatherDeletion,
+  impactOf,
+  listOf,
+  refOf,
+  restorableOf,
+  type DeleteImpact,
+} from './deletion.ts';
 import {
   ModelStoreError,
   toTripleInput,
@@ -43,13 +61,15 @@ import {
 } from './model-store.ts';
 import type {
   Conflict,
+  DeleteOperation,
   Operation,
   OperationRequest,
   OperationResult,
+  RestoreOperation,
   Target,
 } from './operations-contract.ts';
 import type { LastChange } from './read-contract.ts';
-import { belongsTo, objectVersion, storedRdf } from './versions.ts';
+import { belongsTo, objectVersion, storedRdf, storedVersion } from './versions.ts';
 
 export type OperationErrorCode =
   /** No model with the ID is stored. */
@@ -60,6 +80,10 @@ export type OperationErrorCode =
   | 'FixedFolder'
   /** The text holds characters that an .archimate file (XML 1.0) cannot hold. */
   | 'InvalidText'
+  /** A restored object is not one that the model can hold. */
+  | 'InvalidObject'
+  /** An object to restore or create is stored already. */
+  | 'ObjectExists'
   | ModelStoreErrorCode;
 
 export class OperationError extends Error {
@@ -111,6 +135,14 @@ const OWNED_CLASSES = Object.values(RDF_CLASSES as Readonly<Record<string, RdfCl
   .filter((mapping) => mapping.iriKind === undefined)
   .map((mapping) => mapping.iri);
 
+const ARCHI_ID = (() => {
+  const mapping = RDF_FEATURES['Identifier.id'];
+  if (mapping === undefined || !('predicate' in mapping)) {
+    throw new Error('The RDF mapping stores no Archi ID');
+  }
+  return mapping.predicate;
+})();
+
 const LAST_CHANGE = [
   RDF_TERMS.lastChangedBy,
   RDF_TERMS.lastChangedAt,
@@ -141,8 +173,41 @@ function assertXmlText(text: string, what: string): void {
   }
 }
 
-function targetOf(operation: Operation): Target {
+/** The operations that change a text feature of one object. */
+type TextOperation = Exclude<Operation, DeleteOperation | RestoreOperation>;
+
+function targetOf(operation: TextOperation): Target {
   return operation.type === 'setPurpose' ? { kind: 'model' } : operation.target;
+}
+
+const FOLDER_TYPE = (() => {
+  const mapping = RDF_FEATURES['Folder.type'];
+  if (mapping === undefined || !('predicate' in mapping)) {
+    throw new Error('The RDF mapping stores no folder type');
+  }
+  return mapping.predicate;
+})();
+
+/** The IDs of an object and of everything it contains. */
+function idsIn(object: ModelObject): string[] {
+  const ids: string[] = [];
+  visitModel(object, (item) => {
+    const { id } = item as { readonly id?: unknown };
+    if (typeof id === 'string') {
+      ids.push(id);
+    }
+  });
+  return ids;
+}
+
+const CHUNK = 200;
+
+function chunked<T>(items: readonly T[]): T[][] {
+  const chunks: T[][] = [];
+  for (let start = 0; start < items.length; start += CHUNK) {
+    chunks.push(items.slice(start, start + CHUNK));
+  }
+  return chunks;
 }
 
 function describe(target: Target): string {
@@ -167,6 +232,8 @@ interface Built {
   readonly change: TripleChange | undefined;
   readonly versions: OperationResult['versions'];
   readonly inverse: Operation;
+  /** What a delete takes along. */
+  readonly impact?: DeleteImpact;
 }
 
 export function createModelEditor(options: ModelEditorOptions): ModelEditor {
@@ -269,7 +336,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
   /** The object with a text feature changed, with the inverse that sets it back. */
   function changeText(
     object: ModelObject,
-    operation: Operation,
+    operation: TextOperation,
   ): { readonly changed: ModelObject; readonly inverse: (version: string) => Operation } {
     const values = object as unknown as Readonly<Record<string, unknown>>;
     const old = (name: string) => {
@@ -320,10 +387,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     }
   }
 
-  async function build(
+  async function buildText(
     model: string,
     modelId: string,
-    operation: Operation,
+    operation: TextOperation,
     at: string,
   ): Promise<Built> {
     const target = targetOf(operation);
@@ -375,6 +442,217 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     };
   }
 
+  /** Deletes the targets with everything they take along (deletion.ts). */
+  async function buildDelete(
+    model: string,
+    operation: DeleteOperation,
+    at: string,
+  ): Promise<Built> {
+    const { targets } = operation;
+    const [owns, modelOwn] = await read(() =>
+      Promise.all([
+        Promise.all(targets.map(({ target }) => client.triplesOfSubject(subjectOf(model, target)))),
+        client.triplesOfSubject(model),
+      ]),
+    );
+    if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
+      throw new OperationError('ModelNotFound', 'No such model is stored');
+    }
+    const roots: SubjectGraph[] = targets.map(({ target }, index) => {
+      const own = owns[index] ?? [];
+      if (classOf(own)?.[1].iriKind !== target.kind) {
+        throw new OperationError('ObjectNotFound', `The model has no ${describe(target)}`);
+      }
+      // Archi deletes user folders only (DeleteCommandHandler.canDelete); a top-level folder has
+      // its folder type stored, a user folder none.
+      if (target.kind === 'folder' && own.some((triple) => triple.predicate === FOLDER_TYPE)) {
+        throw new OperationError('FixedFolder', `The top-level ${describe(target)} stays`);
+      }
+      return { subject: subjectOf(model, target), triples: own };
+    });
+    const deletion = await read(() => gatherDeletion(client, model, roots));
+    const deleted = [...deletion.values()].flat();
+    const conflicts: Conflict[] = [];
+    for (const { target, expected } of targets) {
+      const version = storedVersion(subjectOf(model, target), deleted);
+      if (version !== expected) {
+        conflicts.push({ target, expected, version });
+      }
+    }
+    if (conflicts.length > 0) {
+      throw new OperationError(
+        'ConflictingChange',
+        'An object to delete has changed since it was read',
+        {
+          conflicts,
+        },
+      );
+    }
+    const restorable = restorableOf(model, deletion);
+    const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+    return {
+      change: {
+        deleteTripleIds: [...new Set(deleted.map((triple) => triple.id)), ...last.deleteIds],
+        insert: last.insert.map(toTripleInput),
+      },
+      versions: [],
+      inverse: {
+        type: 'restore',
+        targets: targets.map(({ target }) => target),
+        objects: restorable.objects.map(({ container, position, object }) => ({
+          container,
+          ...(position === undefined ? {} : { position }),
+          object: object as unknown as Record<string, unknown>,
+        })) as RestoreOperation['objects'],
+        targetPositions: restorable.targetPositions,
+      },
+      impact: impactOf(model, deletion),
+    };
+  }
+
+  /** Restores what a delete deleted: the inverse of a delete. */
+  async function buildRestore(
+    model: string,
+    modelId: string,
+    operation: RestoreOperation,
+    at: string,
+  ): Promise<Built> {
+    const objects = operation.objects.map((item) => ({
+      ...item,
+      object: item.object as unknown as ModelObject,
+    }));
+    const ids = objects.flatMap((item) => idsIn(item.object));
+    const restored = new Set(ids);
+    const containers = [
+      ...new Map(
+        objects.map((item) => [
+          resourceIri(model, item.container.kind, item.container.id),
+          item.container,
+        ]),
+      ),
+    ];
+    const outside = containers.filter(([, ref]) => !restored.has(ref.id));
+    const [modelOwn, existing, containerGraphs, siblings] = await read(() =>
+      Promise.all([
+        client.triplesOfSubject(model),
+        Promise.all(
+          chunked([...restored]).map((chunk) =>
+            client.subjectGraphsMatching([
+              { predicate: RDF_TERMS.model, objects: [{ termType: 'iri', value: model }] },
+              {
+                predicate: ARCHI_ID,
+                objects: chunk.map((value) => ({
+                  termType: 'literal' as const,
+                  value,
+                  datatype: 'xsd:string',
+                })),
+              },
+            ]),
+          ),
+        ),
+        Promise.all(outside.map(([subject]) => client.triplesOfSubject(subject))),
+        outside.length === 0
+          ? Promise.resolve([])
+          : client.subjectGraphsMatching([
+              {
+                predicate: RDF_TERMS.container,
+                objects: outside.map(([subject]) => ({ termType: 'iri' as const, value: subject })),
+              },
+            ]),
+      ]),
+    );
+    if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
+      throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
+    }
+    const stored = existing.flat();
+    if (stored.length > 0) {
+      const found = stored.flatMap((graph) => {
+        const ref = refOf(model, graph.subject);
+        return ref === undefined ? [] : [ref.id];
+      });
+      throw new OperationError(
+        'ObjectExists',
+        `The model has ${found.join(', ')} already, which the restore would add`,
+      );
+    }
+    outside.forEach(([subject, ref], index) => {
+      if (classOf(containerGraphs[index] ?? [])?.[1].iriKind !== ref.kind) {
+        throw new OperationError(
+          'ConflictingChange',
+          `The ${ref.kind} ${ref.id} that held a deleted object is gone; ${subject} cannot take it back`,
+        );
+      }
+    });
+    // An object goes back to its place, or to the end of its list when another object took it.
+    const taken = new Map<string, Set<number>>();
+    const listKey = (container: string, className: string) => `${container} ${listOf(className)}`;
+    for (const graph of siblings) {
+      const container = graph.triples.find((triple) => triple.predicate === RDF_TERMS.container);
+      const position = graph.triples.find((triple) => triple.predicate === RDF_TERMS.position);
+      const className = classOf(graph.triples)?.[0];
+      if (container !== undefined && position !== undefined && className !== undefined) {
+        const key = listKey(container.object, className);
+        taken.set(key, (taken.get(key) ?? new Set()).add(Number(position.object)));
+      }
+    }
+    const placed = objects.map(({ container, position, object }) => {
+      const containerIri = resourceIri(model, container.kind, container.id);
+      const key = listKey(containerIri, object.eClass);
+      const used = taken.get(key) ?? new Set<number>();
+      const place =
+        position !== undefined && !used.has(position)
+          ? position
+          : used.size === 0
+            ? 0
+            : Math.max(...used) + 1;
+      taken.set(key, used.add(place));
+      return { object, container: containerIri, position: place };
+    });
+    let next: RdfTriple[];
+    try {
+      next = objectsToTriples(placed, {
+        baseIri: options.baseIri,
+        modelId,
+        targetPositions: new Map(Object.entries(operation.targetPositions)),
+      });
+    } catch (error: unknown) {
+      if (error instanceof ModelRdfError) {
+        throw new OperationError('InvalidObject', error.message);
+      }
+      throw error;
+    }
+    const versions = operation.targets.map((target) => ({
+      target,
+      version: objectVersion(subjectOf(model, target), next),
+    }));
+    const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+    return {
+      change: {
+        deleteTripleIds: last.deleteIds,
+        insert: [...next, ...last.insert].map(toTripleInput),
+      },
+      versions,
+      inverse: {
+        type: 'delete',
+        targets: versions.map(({ target, version }) => ({
+          target,
+          expected: version,
+        })),
+      },
+    };
+  }
+
+  function build(model: string, modelId: string, operation: Operation, at: string) {
+    switch (operation.type) {
+      case 'delete':
+        return buildDelete(model, operation, at);
+      case 'restore':
+        return buildRestore(model, modelId, operation, at);
+      default:
+        return buildText(model, modelId, operation, at);
+    }
+  }
+
   function storeFailure(error: unknown): unknown {
     return error instanceof ModelStoreError
       ? new OperationError(error.code, error.message, { violations: error.violations })
@@ -404,6 +682,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           violations: [...check.violations],
           versions: first.versions,
           inverse: first.inverse,
+          ...(first.impact === undefined ? {} : { impact: first.impact }),
         };
       }
       if (first.change === undefined) {
@@ -434,6 +713,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         violations: [],
         versions: latest.versions,
         inverse: latest.inverse,
+        ...(latest.impact === undefined ? {} : { impact: latest.impact }),
         ...(latest.change === undefined
           ? {}
           : { lastChange: { by: actor, at, operation: operation.type } }),

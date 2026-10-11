@@ -1861,6 +1861,128 @@
                         },
                         "required": ["type", "purpose", "expected"],
                         "type": "object"
+                      },
+                      {
+                        "description": "Deletes concepts, views, and user folders from the model, as Archi deletes from its model tree (DeleteCommandHandler): with everything a folder contains, every relationship attached to a deleted concept (also to a deleted relationship), every diagram component that shows a deleted concept in any view with what is nested in or attached to it, and every view reference to a deleted view. Top-level folders stay. A dry run reports the impact without deleting.",
+                        "properties": {
+                          "targets": {
+                            "description": "The concepts, views, and user folders to delete, with their versions as read.",
+                            "items": {
+                              "properties": {
+                                "expected": {
+                                  "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                  "type": "string"
+                                },
+                                "target": {
+                                  "description": "A folder, concept, or view, by its Archi ID.",
+                                  "properties": {
+                                    "id": {
+                                      "description": "An Archi ID, unique within its model.",
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "anyOf": [
+                                        { "enum": ["folder"], "type": "string" },
+                                        { "enum": ["concept"], "type": "string" },
+                                        { "enum": ["view"], "type": "string" }
+                                      ]
+                                    }
+                                  },
+                                  "required": ["kind", "id"],
+                                  "type": "object"
+                                }
+                              },
+                              "required": ["target", "expected"],
+                              "type": "object"
+                            },
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "type": { "enum": ["delete"], "type": "string" }
+                        },
+                        "required": ["type", "targets"],
+                        "type": "object"
+                      },
+                      {
+                        "description": "Restores what a delete deleted, as its inverse: the objects at their containers and places, with everything they contain. Answers 409 ObjectExists when an object is stored already, and 409 ConflictingChange when its container is gone.",
+                        "properties": {
+                          "objects": {
+                            "items": {
+                              "properties": {
+                                "container": {
+                                  "description": "The folder, view, or diagram component that holds a restored object.",
+                                  "properties": {
+                                    "id": {
+                                      "description": "An Archi ID, unique within its model.",
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "anyOf": [
+                                        { "enum": ["folder"], "type": "string" },
+                                        { "enum": ["view"], "type": "string" },
+                                        { "enum": ["component"], "type": "string" }
+                                      ]
+                                    }
+                                  },
+                                  "required": ["kind", "id"],
+                                  "type": "object"
+                                },
+                                "object": {
+                                  "additionalProperties": true,
+                                  "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                  "properties": { "eClass": { "type": "string" } },
+                                  "required": ["eClass"],
+                                  "type": "object"
+                                },
+                                "position": {
+                                  "description": "Its place in the list of its container; when another object has taken it, it goes to the end.",
+                                  "minimum": 0,
+                                  "type": "integer"
+                                }
+                              },
+                              "required": ["container", "object"],
+                              "type": "object"
+                            },
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "targetPositions": {
+                            "additionalProperties": { "minimum": 0, "type": "integer" },
+                            "description": "The places of the restored connections among the connections that end at their target, by Archi ID.",
+                            "type": "object"
+                          },
+                          "targets": {
+                            "description": "What the delete deleted on purpose: the inverse of the restore deletes it again.",
+                            "items": {
+                              "description": "A folder, concept, or view, by its Archi ID.",
+                              "properties": {
+                                "id": {
+                                  "description": "An Archi ID, unique within its model.",
+                                  "maxLength": 200,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "anyOf": [
+                                    { "enum": ["folder"], "type": "string" },
+                                    { "enum": ["concept"], "type": "string" },
+                                    { "enum": ["view"], "type": "string" }
+                                  ]
+                                }
+                              },
+                              "required": ["kind", "id"],
+                              "type": "object"
+                            },
+                            "type": "array"
+                          },
+                          "type": { "enum": ["restore"], "type": "string" }
+                        },
+                        "required": ["type", "targets", "objects", "targetPositions"],
+                        "type": "object"
                       }
                     ],
                     "description": "An edit of a model (ADR-0014)."
@@ -1885,6 +2007,62 @@
                       "type": "boolean"
                     },
                     "dryRun": { "type": "boolean" },
+                    "impact": {
+                      "description": "What a delete takes along.",
+                      "properties": {
+                        "components": {
+                          "description": "The diagram components in views that stay, which go with the delete. Archi warns when a selection is shown in views.",
+                          "items": {
+                            "properties": {
+                              "id": { "type": "string" },
+                              "type": { "type": "string" }
+                            },
+                            "required": ["id", "type"],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "concepts": {
+                          "description": "The deleted elements and relationships, the selected ones included.",
+                          "items": {
+                            "properties": {
+                              "id": { "type": "string" },
+                              "name": { "type": "string" },
+                              "type": { "type": "string" }
+                            },
+                            "required": ["id", "type", "name"],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "folders": {
+                          "items": {
+                            "properties": {
+                              "id": { "type": "string" },
+                              "name": { "type": "string" },
+                              "type": { "type": "string" }
+                            },
+                            "required": ["id", "type", "name"],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        },
+                        "views": {
+                          "items": {
+                            "properties": {
+                              "id": { "type": "string" },
+                              "name": { "type": "string" },
+                              "type": { "type": "string" }
+                            },
+                            "required": ["id", "type", "name"],
+                            "type": "object"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": ["concepts", "views", "folders", "components"],
+                      "type": "object"
+                    },
                     "inverse": {
                       "anyOf": [
                         {
@@ -1984,6 +2162,128 @@
                             "type": { "enum": ["setPurpose"], "type": "string" }
                           },
                           "required": ["type", "purpose", "expected"],
+                          "type": "object"
+                        },
+                        {
+                          "description": "Deletes concepts, views, and user folders from the model, as Archi deletes from its model tree (DeleteCommandHandler): with everything a folder contains, every relationship attached to a deleted concept (also to a deleted relationship), every diagram component that shows a deleted concept in any view with what is nested in or attached to it, and every view reference to a deleted view. Top-level folders stay. A dry run reports the impact without deleting.",
+                          "properties": {
+                            "targets": {
+                              "description": "The concepts, views, and user folders to delete, with their versions as read.",
+                              "items": {
+                                "properties": {
+                                  "expected": {
+                                    "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                    "type": "string"
+                                  },
+                                  "target": {
+                                    "description": "A folder, concept, or view, by its Archi ID.",
+                                    "properties": {
+                                      "id": {
+                                        "description": "An Archi ID, unique within its model.",
+                                        "maxLength": 200,
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "anyOf": [
+                                          { "enum": ["folder"], "type": "string" },
+                                          { "enum": ["concept"], "type": "string" },
+                                          { "enum": ["view"], "type": "string" }
+                                        ]
+                                      }
+                                    },
+                                    "required": ["kind", "id"],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": ["target", "expected"],
+                                "type": "object"
+                              },
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "type": { "enum": ["delete"], "type": "string" }
+                          },
+                          "required": ["type", "targets"],
+                          "type": "object"
+                        },
+                        {
+                          "description": "Restores what a delete deleted, as its inverse: the objects at their containers and places, with everything they contain. Answers 409 ObjectExists when an object is stored already, and 409 ConflictingChange when its container is gone.",
+                          "properties": {
+                            "objects": {
+                              "items": {
+                                "properties": {
+                                  "container": {
+                                    "description": "The folder, view, or diagram component that holds a restored object.",
+                                    "properties": {
+                                      "id": {
+                                        "description": "An Archi ID, unique within its model.",
+                                        "maxLength": 200,
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "anyOf": [
+                                          { "enum": ["folder"], "type": "string" },
+                                          { "enum": ["view"], "type": "string" },
+                                          { "enum": ["component"], "type": "string" }
+                                        ]
+                                      }
+                                    },
+                                    "required": ["kind", "id"],
+                                    "type": "object"
+                                  },
+                                  "object": {
+                                    "additionalProperties": true,
+                                    "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                    "properties": { "eClass": { "type": "string" } },
+                                    "required": ["eClass"],
+                                    "type": "object"
+                                  },
+                                  "position": {
+                                    "description": "Its place in the list of its container; when another object has taken it, it goes to the end.",
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  }
+                                },
+                                "required": ["container", "object"],
+                                "type": "object"
+                              },
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "targetPositions": {
+                              "additionalProperties": { "minimum": 0, "type": "integer" },
+                              "description": "The places of the restored connections among the connections that end at their target, by Archi ID.",
+                              "type": "object"
+                            },
+                            "targets": {
+                              "description": "What the delete deleted on purpose: the inverse of the restore deletes it again.",
+                              "items": {
+                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "anyOf": [
+                                      { "enum": ["folder"], "type": "string" },
+                                      { "enum": ["concept"], "type": "string" },
+                                      { "enum": ["view"], "type": "string" }
+                                    ]
+                                  }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              },
+                              "type": "array"
+                            },
+                            "type": { "enum": ["restore"], "type": "string" }
+                          },
+                          "required": ["type", "targets", "objects", "targetPositions"],
                           "type": "object"
                         }
                       ],

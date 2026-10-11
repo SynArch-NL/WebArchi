@@ -1063,6 +1063,51 @@ export interface paths {
                   purpose: string;
                   /** @enum {string} */
                   type: 'setPurpose';
+                }
+              | {
+                  /** @description The concepts, views, and user folders to delete, with their versions as read. */
+                  targets: {
+                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                    expected: string;
+                    /** @description A folder, concept, or view, by its Archi ID. */
+                    target: {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view';
+                    };
+                  }[];
+                  /** @enum {string} */
+                  type: 'delete';
+                }
+              | {
+                  objects: {
+                    /** @description The folder, view, or diagram component that holds a restored object. */
+                    container: {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      kind: 'folder' | 'view' | 'component';
+                    };
+                    /** @description An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. */
+                    object: {
+                      eClass: string;
+                    } & {
+                      [key: string]: unknown;
+                    };
+                    /** @description Its place in the list of its container; when another object has taken it, it goes to the end. */
+                    position?: number;
+                  }[];
+                  /** @description The places of the restored connections among the connections that end at their target, by Archi ID. */
+                  targetPositions: {
+                    [key: string]: number;
+                  };
+                  /** @description What the delete deleted on purpose: the inverse of the restore deletes it again. */
+                  targets: {
+                    /** @description An Archi ID, unique within its model. */
+                    id: string;
+                    kind: 'folder' | 'concept' | 'view';
+                  }[];
+                  /** @enum {string} */
+                  type: 'restore';
                 };
           };
         };
@@ -1078,6 +1123,30 @@ export interface paths {
               /** @description Whether the operation changes anything; an operation that does not is not written. */
               changed: boolean;
               dryRun: boolean;
+              /** @description What a delete takes along. */
+              impact?: {
+                /** @description The diagram components in views that stay, which go with the delete. Archi warns when a selection is shown in views. */
+                components: {
+                  id: string;
+                  type: string;
+                }[];
+                /** @description The deleted elements and relationships, the selected ones included. */
+                concepts: {
+                  id: string;
+                  name: string;
+                  type: string;
+                }[];
+                folders: {
+                  id: string;
+                  name: string;
+                  type: string;
+                }[];
+                views: {
+                  id: string;
+                  name: string;
+                  type: string;
+                }[];
+              };
               /** @description An edit of a model (ADR-0014). */
               inverse:
                 | {
@@ -1120,6 +1189,51 @@ export interface paths {
                     purpose: string;
                     /** @enum {string} */
                     type: 'setPurpose';
+                  }
+                | {
+                    /** @description The concepts, views, and user folders to delete, with their versions as read. */
+                    targets: {
+                      /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                      expected: string;
+                      /** @description A folder, concept, or view, by its Archi ID. */
+                      target: {
+                        /** @description An Archi ID, unique within its model. */
+                        id: string;
+                        kind: 'folder' | 'concept' | 'view';
+                      };
+                    }[];
+                    /** @enum {string} */
+                    type: 'delete';
+                  }
+                | {
+                    objects: {
+                      /** @description The folder, view, or diagram component that holds a restored object. */
+                      container: {
+                        /** @description An Archi ID, unique within its model. */
+                        id: string;
+                        kind: 'folder' | 'view' | 'component';
+                      };
+                      /** @description An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. */
+                      object: {
+                        eClass: string;
+                      } & {
+                        [key: string]: unknown;
+                      };
+                      /** @description Its place in the list of its container; when another object has taken it, it goes to the end. */
+                      position?: number;
+                    }[];
+                    /** @description The places of the restored connections among the connections that end at their target, by Archi ID. */
+                    targetPositions: {
+                      [key: string]: number;
+                    };
+                    /** @description What the delete deleted on purpose: the inverse of the restore deletes it again. */
+                    targets: {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view';
+                    }[];
+                    /** @enum {string} */
+                    type: 'restore';
                   };
               /** @description The last change of a model. */
               lastChange?: {

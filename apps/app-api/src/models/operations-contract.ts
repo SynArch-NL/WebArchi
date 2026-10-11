@@ -78,8 +78,90 @@ export const SetPurposeOperation = Type.Object(
   { description: "Changes the purpose of the model (Archi's model properties)." },
 );
 
+export const DeleteOperation = Type.Object(
+  {
+    type: Type.Literal('delete'),
+    targets: Type.Array(Type.Object({ target: ObjectTarget, expected: Expected }), {
+      minItems: 1,
+      description: 'The concepts, views, and user folders to delete, with their versions as read.',
+    }),
+  },
+  {
+    description:
+      'Deletes concepts, views, and user folders from the model, as Archi deletes from its model ' +
+      'tree (DeleteCommandHandler): with everything a folder contains, every relationship ' +
+      'attached to a deleted concept (also to a deleted relationship), every diagram component ' +
+      'that shows a deleted concept in any view with what is nested in or attached to it, and ' +
+      'every view reference to a deleted view. Top-level folders stay. A dry run reports the ' +
+      'impact without deleting.',
+  },
+);
+
+export const ContainerRef = Type.Object(
+  {
+    kind: Type.Union([Type.Literal('folder'), Type.Literal('view'), Type.Literal('component')]),
+    id: ArchiId,
+  },
+  { description: 'The folder, view, or diagram component that holds a restored object.' },
+);
+export type ContainerRef = Static<typeof ContainerRef>;
+
+/** An object of the model with what it contains, as the read models give it. */
+export const ModelObjectJson = Type.Unsafe<Record<string, unknown>>({
+  type: 'object',
+  required: ['eClass'],
+  properties: { eClass: { type: 'string' } },
+  additionalProperties: true,
+  description:
+    'An object of the model with what it contains, as the in-memory model of @webarchi/core ' +
+    'holds it: eClass, the features of its class, and the objects it contains. References are ' +
+    'Archi IDs.',
+});
+
+export const RestoredObject = Type.Object({
+  container: ContainerRef,
+  position: Type.Optional(
+    Type.Integer({
+      minimum: 0,
+      description:
+        'Its place in the list of its container; when another object has taken it, it goes to ' +
+        'the end.',
+    }),
+  ),
+  object: ModelObjectJson,
+});
+export type RestoredObject = Static<typeof RestoredObject>;
+
+export const RestoreOperation = Type.Object(
+  {
+    type: Type.Literal('restore'),
+    targets: Type.Array(ObjectTarget, {
+      description:
+        'What the delete deleted on purpose: the inverse of the restore deletes it again.',
+    }),
+    objects: Type.Array(RestoredObject, { minItems: 1 }),
+    targetPositions: Type.Record(Type.String(), Type.Integer({ minimum: 0 }), {
+      description:
+        'The places of the restored connections among the connections that end at their target, ' +
+        'by Archi ID.',
+    }),
+  },
+  {
+    description:
+      'Restores what a delete deleted, as its inverse: the objects at their containers and ' +
+      'places, with everything they contain. Answers 409 ObjectExists when an object is stored ' +
+      'already, and 409 ConflictingChange when its container is gone.',
+  },
+);
+
 export const Operation = Type.Union(
-  [RenameOperation, SetDocumentationOperation, SetPurposeOperation],
+  [
+    RenameOperation,
+    SetDocumentationOperation,
+    SetPurposeOperation,
+    DeleteOperation,
+    RestoreOperation,
+  ],
   { description: 'An edit of a model (ADR-0014).' },
 );
 export type Operation = Static<typeof Operation>;
@@ -95,6 +177,28 @@ export const OperationRequest = Type.Object({
   ),
 });
 export type OperationRequest = Static<typeof OperationRequest>;
+
+export const DeletedObject = Type.Object({
+  id: Type.String(),
+  type: Type.String(),
+  name: Type.String(),
+});
+
+export const DeleteImpact = Type.Object(
+  {
+    concepts: Type.Array(DeletedObject, {
+      description: 'The deleted elements and relationships, the selected ones included.',
+    }),
+    views: Type.Array(DeletedObject),
+    folders: Type.Array(DeletedObject),
+    components: Type.Array(Type.Object({ id: Type.String(), type: Type.String() }), {
+      description:
+        'The diagram components in views that stay, which go with the delete. Archi warns when ' +
+        'a selection is shown in views.',
+    }),
+  },
+  { description: 'What a delete takes along.' },
+);
 
 export const TargetVersion = Type.Object({ target: Target, version: Version });
 export type TargetVersion = Static<typeof TargetVersion>;
@@ -116,6 +220,7 @@ export const OperationResult = Type.Object(
       description: 'The versions of the objects that the operation changed, after it.',
     }),
     inverse: Operation,
+    impact: Type.Optional(DeleteImpact),
     lastChange: Type.Optional(LastChange),
   },
   {
@@ -124,6 +229,8 @@ export const OperationResult = Type.Object(
   },
 );
 export type OperationResult = Static<typeof OperationResult>;
+export type DeleteOperation = Static<typeof DeleteOperation>;
+export type RestoreOperation = Static<typeof RestoreOperation>;
 
 export const Conflict = Type.Object({
   target: Target,
