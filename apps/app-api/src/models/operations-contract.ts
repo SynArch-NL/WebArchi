@@ -338,6 +338,37 @@ export const CreateViewOperation = Type.Object(
   },
 );
 
+export const DuplicateOperation = Type.Object(
+  {
+    type: Type.Literal('duplicate'),
+    targets: Type.Array(
+      Type.Object({
+        target: Type.Object(
+          { kind: Type.Union([Type.Literal('concept'), Type.Literal('view')]), id: ArchiId },
+          { description: 'An element or a view, by its Archi ID.' },
+        ),
+        id: NewId,
+      }),
+      {
+        minItems: 1,
+        description:
+          'The elements and views to duplicate, in the order of the selection. The objects within ' +
+          "a copied view get IDs derived from the copy's ID and their original's, so that a redo " +
+          'with the same ID creates the same copy again.',
+      },
+    ),
+  },
+  {
+    description:
+      "Duplicates elements and views, as Archi's DuplicateCommandHandler does: each copy is " +
+      'named with " (copy)" and goes to the end of the folder of its original. An element keeps ' +
+      'its documentation, properties, features, and specialization, without relationships. A ' +
+      'view is copied with everything it contains, with new IDs and its connections between the ' +
+      'copies; its components keep their concepts and view references. Relationships cannot be ' +
+      'duplicated (400 NotApplicable).',
+  },
+);
+
 export const CreateRelationshipOperation = Type.Object(
   {
     type: Type.Literal('createRelationship'),
@@ -459,6 +490,7 @@ export const Operation = Type.Union(
     CreateFolderOperation,
     CreateViewOperation,
     CreateRelationshipOperation,
+    DuplicateOperation,
     SetAccessTypeOperation,
     SetDirectedOperation,
     SetStrengthOperation,
@@ -545,6 +577,7 @@ export type CreateElementOperation = Static<typeof CreateElementOperation>;
 export type CreateFolderOperation = Static<typeof CreateFolderOperation>;
 export type CreateViewOperation = Static<typeof CreateViewOperation>;
 export type CreateRelationshipOperation = Static<typeof CreateRelationshipOperation>;
+export type DuplicateOperation = Static<typeof DuplicateOperation>;
 export type MoveOperation = Static<typeof MoveOperation>;
 
 export const Conflict = Type.Object({

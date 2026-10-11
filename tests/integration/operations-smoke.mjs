@@ -411,4 +411,42 @@ export async function operationsSmoke({
       return `change ${Math.round(durationMs)} ms`;
     },
   );
+
+  await step(
+    'app-api duplicates a view with its contents, and its inverse deletes the copy',
+    async () => {
+      const [view] = find('ArchimateDiagramModel').filter((candidate) =>
+        JSON.stringify(candidate).includes('DiagramModelArchimateConnection'),
+      );
+      assert(view !== undefined, 'the model has no view with connections');
+      const original = await readJson(`${base}/views/${encodeURIComponent(view.id)}`);
+      const { response, json, durationMs } = await operate({
+        type: 'duplicate',
+        targets: [{ target: { kind: 'view', id: view.id } }],
+      });
+      assert(
+        response.status === 200,
+        `the duplicate answered HTTP ${response.status}: ${json.code ?? ''}`,
+      );
+      const copyId = json.versions[0]?.target.id;
+      const url = `${base}/views/${encodeURIComponent(copyId)}`;
+      const copy = await readJson(url);
+      assert(
+        copy.view.name === `${original.view.name ?? ''} (copy)`,
+        `the copy is named ${copy.view.name}`,
+      );
+      assert(
+        copy.concepts.length === original.concepts.length,
+        `the copy shows ${copy.concepts.length} concepts, the original ${original.concepts.length}`,
+      );
+      const removed = await operate(json.inverse);
+      assert(
+        removed.response.status === 200,
+        `the delete answered HTTP ${removed.response.status}`,
+      );
+      const gone = await fetch(url, { signal: AbortSignal.timeout(writeBudgetMs) });
+      assert(gone.status === 404, `the deleted copy answered HTTP ${gone.status}`);
+      return `duplicate ${Math.round(durationMs)} ms`;
+    },
+  );
 }

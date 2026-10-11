@@ -15,7 +15,7 @@
  * `ArchimateModel.getDefaultFolderForObject`, and the sections `AccessRelationshipSection`,
  * `AssociationRelationshipSection`, `InfluenceRelationshipSection`, and `JunctionTypeSection`.
  * Specializations: `SetProfileCommand` (`canExecute`: a specialization of exactly the concept's
- * class, at most one).
+ * class, at most one). Duplicates: `DuplicateCommandHandler` (see `duplicate.ts`).
  */
 
 import {
@@ -83,6 +83,7 @@ import type {
   CreateRelationshipOperation,
   CreateViewOperation,
   DeleteOperation,
+  DuplicateOperation,
   MoveOperation,
   Operation,
   OperationRequest,
@@ -91,6 +92,7 @@ import type {
   Target,
 } from './operations-contract.ts';
 import type { LastChange } from './read-contract.ts';
+import { copyObject } from './duplicate.ts';
 import { belongsTo, objectVersion, storedRdf, storedVersion } from './versions.ts';
 
 export type OperationErrorCode =
@@ -225,6 +227,7 @@ type TextOperation = Exclude<
   | CreateFolderOperation
   | CreateViewOperation
   | CreateRelationshipOperation
+  | DuplicateOperation
   | MoveOperation
 >;
 
@@ -1284,6 +1287,150 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     };
   }
 
+  /**
+   * The stored triples of an object and of everything it contains, one search per level, as the
+   * reader reads a view. Resources without an Archi ID (bendpoints, properties, features) contain
+   * nothing, so they end the descent.
+   */
+  async function subtreeOf(model: string, subject: string): Promise<StoredTriple[]> {
+    const triples = [...(await read(() => client.triplesOfSubject(subject)))];
+    let level = [subject];
+    while (level.length > 0) {
+      const graphs = (
+        await Promise.all(
+          chunked(level).map((chunk) =>
+            read(() =>
+              client.subjectGraphsMatching([
+                {
+                  predicate: RDF_TERMS.container,
+                  objects: chunk.map((value) => ({ termType: 'iri' as const, value })),
+                },
+              ]),
+            ),
+          ),
+        )
+      ).flat();
+      triples.push(...graphs.flatMap((graph) => graph.triples));
+      level = graphs
+        .map((graph) => graph.subject)
+        .filter((child) => refOf(model, child) !== undefined);
+    }
+    return triples;
+  }
+
+  /** Duplicates elements and views at the end of the folders of their originals. */
+  async function buildDuplicate(
+    model: string,
+    modelId: string,
+    operation: DuplicateOperation,
+    at: string,
+  ): Promise<Built> {
+    const roots = operation.targets.map(({ target }) => resourceIri(model, target.kind, target.id));
+    const [modelOwn, subtrees] = await Promise.all([
+      read(() => client.triplesOfSubject(model)),
+      Promise.all(roots.map((root) => subtreeOf(model, root))),
+    ]);
+    if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
+      throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
+    }
+    const copies = operation.targets.map(({ target, id }, index) => {
+      const root = roots[index] ?? '';
+      const triples = subtrees[index] ?? [];
+      const own = triples.filter((triple) => triple.subject === root);
+      const found = classOf(own);
+      if (found?.[1].iriKind !== target.kind) {
+        throw new OperationError('ObjectNotFound', `The model has no ${describe(target)}`);
+      }
+      // Archi duplicates elements and views only (DuplicateCommandHandler.canDuplicate).
+      if (isSubtypeOf(found[0], 'ArchimateRelationship')) {
+        throw new OperationError(
+          'NotApplicable',
+          `${describe(target)} is a relationship; only elements and views are duplicated`,
+        );
+      }
+      const container = own.find((triple) => triple.predicate === RDF_TERMS.container)?.object;
+      const original = triplesToObjects(
+        storedRdf(triples).map(({ triple }) => triple),
+        model,
+        [root],
+      ).get(root);
+      if (container === undefined || original === undefined) {
+        throw new OperationError('ObjectNotFound', `The model has no ${describe(target)}`);
+      }
+      const copyId = id ?? createArchiId();
+      assertXmlText(copyId, 'ID');
+      return {
+        kind: target.kind,
+        copyId,
+        container,
+        className: found[0],
+        object: copyObject(original, copyId),
+      };
+    });
+    const copyIds = copies.map((copy) => copy.copyId);
+    if (new Set(copyIds).size !== copyIds.length) {
+      throw new OperationError('InvalidObject', 'Two copies have the same ID');
+    }
+    for (const chunk of chunked(copyIds)) {
+      const existing = await read(() =>
+        client.subjectGraphsMatching([
+          { predicate: RDF_TERMS.model, objects: [{ termType: 'iri', value: model }] },
+          {
+            predicate: ARCHI_ID,
+            objects: chunk.map((value) => ({
+              termType: 'literal' as const,
+              value,
+              datatype: 'xsd:string',
+            })),
+          },
+        ]),
+      );
+      if (existing.length > 0) {
+        throw new OperationError(
+          'ObjectExists',
+          `The model has an object ${refOf(model, existing[0]?.subject ?? '')?.id ?? ''} already`,
+        );
+      }
+    }
+    // Archi appends each copy to the folder of its original (fParent.getElements().add).
+    const taken = await takenPositions([...new Set(copies.map((copy) => copy.container))]);
+    const placed = copies.map((copy) => {
+      const key = `${copy.container} ${listOf(copy.className)}`;
+      const used = taken.get(key) ?? new Set<number>();
+      let position = 0;
+      for (const value of used) {
+        position = Math.max(position, value + 1);
+      }
+      taken.set(key, used.add(position));
+      return { object: copy.object, container: copy.container, position };
+    });
+    let next: RdfTriple[];
+    try {
+      next = objectsToTriples(placed, { baseIri: options.baseIri, modelId });
+    } catch (error) {
+      if (error instanceof ModelRdfError) {
+        throw new OperationError('StoredModelInvalid', error.message);
+      }
+      throw error;
+    }
+    const targets = copies.map((copy) => {
+      const target = { kind: copy.kind, id: copy.copyId } as const;
+      return {
+        target,
+        expected: objectVersion(resourceIri(model, copy.kind, copy.copyId), next),
+      };
+    });
+    const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+    return {
+      change: {
+        deleteTripleIds: last.deleteIds,
+        insert: [...next, ...last.insert].map(toTripleInput),
+      },
+      versions: targets.map(({ target, expected }) => ({ target, version: expected })),
+      inverse: { type: 'delete', targets },
+    };
+  }
+
   /** The positions taken in each list of the given folders, by `<folder> <list>`. */
   async function takenPositions(folders: readonly string[]): Promise<Map<string, Set<number>>> {
     const taken = new Map<string, Set<number>>();
@@ -1462,6 +1609,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         return buildCreate(model, modelId, operation, at);
       case 'move':
         return buildMove(model, modelId, operation, at);
+      case 'duplicate':
+        return buildDuplicate(model, modelId, operation, at);
       default:
         return buildText(model, modelId, operation, at);
     }

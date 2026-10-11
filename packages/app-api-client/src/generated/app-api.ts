@@ -1159,6 +1159,21 @@ export interface paths {
                   type: 'createRelationship';
                 }
               | {
+                  /** @description The elements and views to duplicate, in the order of the selection. The objects within a copied view get IDs derived from the copy's ID and their original's, so that a redo with the same ID creates the same copy again. */
+                  targets: {
+                    /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                    id?: string;
+                    /** @description An element or a view, by its Archi ID. */
+                    target: {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      kind: 'concept' | 'view';
+                    };
+                  }[];
+                  /** @enum {string} */
+                  type: 'duplicate';
+                }
+              | {
                   /** @description As the read model gives it: access is Archi's unspecified access. */
                   accessType: 'write' | 'read' | 'access' | 'readWrite';
                   /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
@@ -1546,6 +1561,21 @@ export interface paths {
                     target: string;
                     /** @enum {string} */
                     type: 'createRelationship';
+                  }
+                | {
+                    /** @description The elements and views to duplicate, in the order of the selection. The objects within a copied view get IDs derived from the copy's ID and their original's, so that a redo with the same ID creates the same copy again. */
+                    targets: {
+                      /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                      id?: string;
+                      /** @description An element or a view, by its Archi ID. */
+                      target: {
+                        /** @description An Archi ID, unique within its model. */
+                        id: string;
+                        kind: 'concept' | 'view';
+                      };
+                    }[];
+                    /** @enum {string} */
+                    type: 'duplicate';
                   }
                 | {
                     /** @description As the read model gives it: access is Archi's unspecified access. */

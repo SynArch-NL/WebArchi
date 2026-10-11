@@ -2107,6 +2107,50 @@
                         "type": "object"
                       },
                       {
+                        "description": "Duplicates elements and views, as Archi's DuplicateCommandHandler does: each copy is named with \" (copy)\" and goes to the end of the folder of its original. An element keeps its documentation, properties, features, and specialization, without relationships. A view is copied with everything it contains, with new IDs and its connections between the copies; its components keep their concepts and view references. Relationships cannot be duplicated (400 NotApplicable).",
+                        "properties": {
+                          "targets": {
+                            "description": "The elements and views to duplicate, in the order of the selection. The objects within a copied view get IDs derived from the copy's ID and their original's, so that a redo with the same ID creates the same copy again.",
+                            "items": {
+                              "properties": {
+                                "id": {
+                                  "description": "The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists.",
+                                  "maxLength": 200,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "target": {
+                                  "description": "An element or a view, by its Archi ID.",
+                                  "properties": {
+                                    "id": {
+                                      "description": "An Archi ID, unique within its model.",
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "anyOf": [
+                                        { "enum": ["concept"], "type": "string" },
+                                        { "enum": ["view"], "type": "string" }
+                                      ]
+                                    }
+                                  },
+                                  "required": ["kind", "id"],
+                                  "type": "object"
+                                }
+                              },
+                              "required": ["target"],
+                              "type": "object"
+                            },
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "type": { "enum": ["duplicate"], "type": "string" }
+                        },
+                        "required": ["type", "targets"],
+                        "type": "object"
+                      },
+                      {
                         "description": "Changes the access type of an access relationship (Archi: AccessRelationshipSection). Write, the default, is stored as absent.",
                         "properties": {
                           "accessType": {
@@ -3042,6 +3086,50 @@
                             "type": { "enum": ["createRelationship"], "type": "string" }
                           },
                           "required": ["type", "relationshipType", "source", "target"],
+                          "type": "object"
+                        },
+                        {
+                          "description": "Duplicates elements and views, as Archi's DuplicateCommandHandler does: each copy is named with \" (copy)\" and goes to the end of the folder of its original. An element keeps its documentation, properties, features, and specialization, without relationships. A view is copied with everything it contains, with new IDs and its connections between the copies; its components keep their concepts and view references. Relationships cannot be duplicated (400 NotApplicable).",
+                          "properties": {
+                            "targets": {
+                              "description": "The elements and views to duplicate, in the order of the selection. The objects within a copied view get IDs derived from the copy's ID and their original's, so that a redo with the same ID creates the same copy again.",
+                              "items": {
+                                "properties": {
+                                  "id": {
+                                    "description": "The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "target": {
+                                    "description": "An element or a view, by its Archi ID.",
+                                    "properties": {
+                                      "id": {
+                                        "description": "An Archi ID, unique within its model.",
+                                        "maxLength": 200,
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "anyOf": [
+                                          { "enum": ["concept"], "type": "string" },
+                                          { "enum": ["view"], "type": "string" }
+                                        ]
+                                      }
+                                    },
+                                    "required": ["kind", "id"],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": ["target"],
+                                "type": "object"
+                              },
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "type": { "enum": ["duplicate"], "type": "string" }
+                          },
+                          "required": ["type", "targets"],
                           "type": "object"
                         },
                         {
