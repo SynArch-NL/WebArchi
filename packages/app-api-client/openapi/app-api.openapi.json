@@ -2231,6 +2231,38 @@
                         "type": "object"
                       },
                       {
+                        "description": "Gives a concept a specialization, or none (Archi: SetProfileCommand). The profile is a specialization of exactly the class of the concept (400 NotApplicable otherwise); a concept has at most one. Managing profiles is not part of it.",
+                        "properties": {
+                          "expected": {
+                            "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                            "type": "string"
+                          },
+                          "profile": {
+                            "description": "The Archi ID of a profile of the model; none without it.",
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "target": {
+                            "description": "A concept, by its Archi ID.",
+                            "properties": {
+                              "id": {
+                                "description": "An Archi ID, unique within its model.",
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": { "enum": ["concept"], "type": "string" }
+                            },
+                            "required": ["kind", "id"],
+                            "type": "object"
+                          },
+                          "type": { "enum": ["setSpecialization"], "type": "string" }
+                        },
+                        "required": ["type", "target", "expected"],
+                        "type": "object"
+                      },
+                      {
                         "description": "Adds a property to a concept, folder, view, or the model, at an index or at the end (Archi: NewPropertyCommand of UserPropertiesSection).",
                         "properties": {
                           "expected": {
@@ -3134,6 +3166,38 @@
                             "type": { "enum": ["setJunctionType"], "type": "string" }
                           },
                           "required": ["type", "target", "junctionType", "expected"],
+                          "type": "object"
+                        },
+                        {
+                          "description": "Gives a concept a specialization, or none (Archi: SetProfileCommand). The profile is a specialization of exactly the class of the concept (400 NotApplicable otherwise); a concept has at most one. Managing profiles is not part of it.",
+                          "properties": {
+                            "expected": {
+                              "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                              "type": "string"
+                            },
+                            "profile": {
+                              "description": "The Archi ID of a profile of the model; none without it.",
+                              "maxLength": 200,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "target": {
+                              "description": "A concept, by its Archi ID.",
+                              "properties": {
+                                "id": {
+                                  "description": "An Archi ID, unique within its model.",
+                                  "maxLength": 200,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "kind": { "enum": ["concept"], "type": "string" }
+                              },
+                              "required": ["kind", "id"],
+                              "type": "object"
+                            },
+                            "type": { "enum": ["setSpecialization"], "type": "string" }
+                          },
+                          "required": ["type", "target", "expected"],
                           "type": "object"
                         },
                         {

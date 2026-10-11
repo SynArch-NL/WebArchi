@@ -12,6 +12,8 @@
  * @param {string} options.modelId the imported Archisurance
  * @param {import('@webarchi/core').ArchimateModel} options.model its file
  * @param {(bytes: Uint8Array) => import('@webarchi/core').ArchimateModel} options.load
+ * @param {(bytes: Uint8Array, fileName: string) => Promise<{ response: Response, json: any }>} options.importModel
+ * @param {(model: import('@webarchi/core').ArchimateModel) => Uint8Array} options.save
  */
 export async function operationsSmoke({
   step,
@@ -21,6 +23,8 @@ export async function operationsSmoke({
   modelId,
   model,
   load,
+  importModel,
+  save,
 }) {
   const base = `${appApiUrl}/api/models/${modelId}`;
   const find = (className) => {
@@ -50,9 +54,9 @@ export async function operationsSmoke({
     return response.json();
   }
 
-  async function operate(operation, dryRun) {
+  async function operate(operation, dryRun, modelBase = base) {
     const started = performance.now();
-    const response = await fetch(`${base}/operations`, {
+    const response = await fetch(`${modelBase}/operations`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify({ operation, ...(dryRun === undefined ? {} : { dryRun }) }),
@@ -358,6 +362,53 @@ export async function operationsSmoke({
       const gone = await fetch(url, { signal: AbortSignal.timeout(writeBudgetMs) });
       assert(gone.status === 404, `the deleted relationship answered HTTP ${gone.status}`);
       return `create ${Math.round(durationMs)} ms`;
+    },
+  );
+
+  await step(
+    'app-api gives a concept a specialization, and its inverse takes it away',
+    async () => {
+      // No reference model that Archi's checker accepts has a profile, and profiles are managed in
+      // iteration 15: the step imports Archisurance with one.
+      const profiled = {
+        ...model,
+        profiles: [
+          { eClass: 'Profile', id: 'smoke-profile', name: 'Smoke', conceptType: 'BusinessActor' },
+        ],
+      };
+      const imported = await importModel(save(profiled), 'specializations.archimate');
+      assert(
+        imported.response.status === 201,
+        `the import answered HTTP ${imported.response.status}: ${imported.json.code ?? ''}`,
+      );
+      const modelBase = `${appApiUrl}/api/models/${imported.json.id}`;
+      const url = `${modelBase}/concepts/${encodeURIComponent(actor.id)}`;
+      const before = await readJson(url);
+      assert(before.specializations.length === 0, 'the actor has a specialization already');
+      const { response, json, durationMs } = await operate(
+        {
+          type: 'setSpecialization',
+          target: actorTarget,
+          profile: 'smoke-profile',
+          expected: before.version,
+        },
+        undefined,
+        modelBase,
+      );
+      assert(
+        response.status === 200,
+        `the change answered HTTP ${response.status}: ${json.code ?? ''}`,
+      );
+      assert(
+        (await readJson(url)).specializations[0]?.id === 'smoke-profile',
+        'the actor has no specialization',
+      );
+      const undone = await operate(json.inverse, undefined, modelBase);
+      assert(undone.response.status === 200, `the undo answered HTTP ${undone.response.status}`);
+      const after = await readJson(url);
+      assert(after.specializations.length === 0, 'the undo left the specialization');
+      assert(after.version === before.version, 'the undo did not give the version back');
+      return `change ${Math.round(durationMs)} ms`;
     },
   );
 }

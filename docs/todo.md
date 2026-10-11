@@ -36,7 +36,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Work data-fi
 | 8 | Properties of concepts, folders, views, and the model: add at an index or at the end, change key and value, delete, move, and sort by key | done | `commit-summary-iteration09-properties.md` |
 | 9 | Moving concepts, views, and folders to a folder within the same top-level folder, never into their own subtree; sorting a folder is dropped, because Archi never offers its `SortFolderAction` and its tree sorts the display itself | done | `commit-summary-iteration09-moves.md` |
 | 10 | Relationships: creating one under the installed rules, the junction rules against the stored relationships, and `hasDirectRelationship`; changing access type, direction, strength, and junction type, with the defaults stored as absent | done | `commit-summary-iteration09-relationships.md` |
-| 11 | Specializations: assigning an existing profile of the same concept type, or none | open |  |
+| 11 | Specializations: assigning an existing profile of the same concept type, or none | done | `commit-summary-iteration09-specializations.md` |
 | 12 | Duplicating an element and a view, as Archi does: " (copy)", new IDs, the connections and references of a view remapped; checked against `DuplicateCommandHandlerTests` | open |  |
 | 13 | Models: creating an empty model with Archi's default folders and "Default View", and deleting a model; the smoke suite removes the models it imports | open |  |
 | 14 | Compound operations for a selection of several objects, the check of a read of several calls against the last change of the model (ADR-0011, ADR-0014), the conflict of two concurrent edits as a smoke scenario, a property-based test of random operations and their inverses, and the mutation budget measured, a large delete included | open |  |
@@ -48,7 +48,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Work data-fi
 
 ## Next step
 
-Workset 11: specializations. Assigning an existing profile of exactly the type of a concept, or none, as `SetProfileCommand` and the specialization combo of the properties do (at most one profile; the image of a profile is not part of it). Managing profiles stays in iteration 15.
+Workset 12: duplicating an element and a view, as `DuplicateCommandHandler` does: " (copy)" after the name, new IDs, an element with its documentation, properties, features, and specialization but without relationships, and a view with its components and connections remapped, its components keeping their concepts. Check against `DuplicateCommandHandlerTests` first.
 
 ## Decisions taken
 

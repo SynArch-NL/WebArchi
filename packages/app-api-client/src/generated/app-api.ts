@@ -1219,6 +1219,21 @@ export interface paths {
               | {
                   /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
                   expected: string;
+                  /** @description The Archi ID of a profile of the model; none without it. */
+                  profile?: string;
+                  /** @description A concept, by its Archi ID. */
+                  target: {
+                    /** @description An Archi ID, unique within its model. */
+                    id: string;
+                    /** @enum {string} */
+                    kind: 'concept';
+                  };
+                  /** @enum {string} */
+                  type: 'setSpecialization';
+                }
+              | {
+                  /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                  expected: string;
                   /** @description Where the property goes in the list; at its end without it. */
                   index?: number;
                   /** @description The key; keys may repeat within one list. */
@@ -1589,6 +1604,21 @@ export interface paths {
                     };
                     /** @enum {string} */
                     type: 'setJunctionType';
+                  }
+                | {
+                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                    expected: string;
+                    /** @description The Archi ID of a profile of the model; none without it. */
+                    profile?: string;
+                    /** @description A concept, by its Archi ID. */
+                    target: {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      /** @enum {string} */
+                      kind: 'concept';
+                    };
+                    /** @enum {string} */
+                    type: 'setSpecialization';
                   }
                 | {
                     /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */

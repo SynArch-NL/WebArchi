@@ -413,6 +413,27 @@ export const SetStrengthOperation = Type.Object(
   },
 );
 
+export const SetSpecializationOperation = Type.Object(
+  {
+    type: Type.Literal('setSpecialization'),
+    target: ConceptTarget,
+    profile: Type.Optional(
+      Type.String({
+        minLength: 1,
+        maxLength: 200,
+        description: 'The Archi ID of a profile of the model; none without it.',
+      }),
+    ),
+    expected: Expected,
+  },
+  {
+    description:
+      'Gives a concept a specialization, or none (Archi: SetProfileCommand). The profile is a ' +
+      'specialization of exactly the class of the concept (400 NotApplicable otherwise); a concept ' +
+      'has at most one. Managing profiles is not part of it.',
+  },
+);
+
 export const SetJunctionTypeOperation = Type.Object(
   {
     type: Type.Literal('setJunctionType'),
@@ -442,6 +463,7 @@ export const Operation = Type.Union(
     SetDirectedOperation,
     SetStrengthOperation,
     SetJunctionTypeOperation,
+    SetSpecializationOperation,
     AddPropertyOperation,
     SetPropertyOperation,
     RemovePropertyOperation,

@@ -9,7 +9,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { loadArchimateFile } from '../../packages/archimate-io/src/index.ts';
+import { loadArchimateFile, writeArchimateFile } from '../../packages/archimate-io/src/index.ts';
 import { ARCHI_MODEL_VERSION, compareModels } from '../../packages/core/src/index.ts';
 import {
   REFERENCE_FILES,
@@ -530,6 +530,8 @@ if (imported.has('archisurance')) {
     modelId: imported.get('archisurance').id,
     model: loadArchimateFile(readFileSync(MODEL_FILES.archisurance.path)).model,
     load: (bytes) => loadArchimateFile(bytes).model,
+    importModel,
+    save: (model) => writeArchimateFile(model),
   });
 }
 

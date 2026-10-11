@@ -14,6 +14,8 @@
  * Relationships: `ArchimateModelUtils.isValidRelationship` (ported in `core`),
  * `ArchimateModel.getDefaultFolderForObject`, and the sections `AccessRelationshipSection`,
  * `AssociationRelationshipSection`, `InfluenceRelationshipSection`, and `JunctionTypeSection`.
+ * Specializations: `SetProfileCommand` (`canExecute`: a specialization of exactly the concept's
+ * class, at most one).
  */
 
 import {
@@ -114,7 +116,10 @@ export type OperationErrorCode =
   | 'IntoOwnSubtree'
   /** A relationship that the installed relationship rules do not allow. */
   | 'InvalidRelationship'
-  /** An attribute that the class of the object does not have, such as the strength of a serving. */
+  /**
+   * An attribute or a profile that does not apply to the class of the object, such as the
+   * strength of a serving or a profile of another concept type.
+   */
   | 'NotApplicable'
   /** The relationship rules are not loaded from OneDB yet. */
   | 'MetamodelUnavailable'
@@ -517,6 +522,23 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           }),
         };
       }
+      case 'setSpecialization': {
+        const [previous] = Array.isArray(values.profiles)
+          ? (values.profiles as unknown[]).filter((id): id is string => typeof id === 'string')
+          : [];
+        return {
+          changed: {
+            ...object,
+            profiles: operation.profile === undefined ? [] : [operation.profile],
+          } as ModelObject,
+          inverse: (version) => ({
+            type: 'setSpecialization',
+            target: operation.target,
+            ...(previous === undefined ? {} : { profile: previous }),
+            expected: version,
+          }),
+        };
+      }
       case 'setJunctionType': {
         requireClass('Junction', 'junction type');
         const previous = values.type === 'or' ? 'or' : 'and';
@@ -692,6 +714,9 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     ).get(read.subject);
     if (object === undefined) {
       throw new OperationError('ObjectNotFound', `The model has no ${describe(target)}`);
+    }
+    if (operation.type === 'setSpecialization' && operation.profile !== undefined) {
+      await checkProfile(model, operation.profile, object.eClass);
     }
     const { changed, inverse } = changeText(object, operation);
     const value = (predicate: string) =>
@@ -961,6 +986,26 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       'StoredModelInvalid',
       `The folder ${folderId} is not within a top-level folder`,
     );
+  }
+
+  /** Checks that a profile is a specialization of the class (SetProfileCommand.canExecute). */
+  async function checkProfile(model: string, profileId: string, className: string): Promise<void> {
+    const own = await read(() => client.triplesOfSubject(resourceIri(model, 'profile', profileId)));
+    if (classOf(own)?.[0] !== 'Profile') {
+      throw new OperationError('ObjectNotFound', `The model has no profile ${profileId}`);
+    }
+    const value = (feature: string) =>
+      own.find((triple) => triple.predicate === predicateOf(feature))?.object;
+    if (value('Profile.specialization') === 'false') {
+      throw new OperationError('NotApplicable', `The profile ${profileId} is no specialization`);
+    }
+    const conceptType = value('Profile.conceptType');
+    if (conceptType !== className) {
+      throw new OperationError(
+        'NotApplicable',
+        `The profile ${profileId} specializes ${conceptType ?? 'no type'}, not ${className}`,
+      );
+    }
   }
 
   /** The relationship rules installed in OneDB. */
