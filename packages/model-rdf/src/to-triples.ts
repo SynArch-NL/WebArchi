@@ -1,7 +1,7 @@
-// Maps an in-memory model to the triples that OneDB stores (ADR-0007), driven by the generated
-// mapping table of @webarchi/core: one resource per object, `mdl:container` and `mdl:position` for
-// the structure, values left out at their default, delegated features not stored, and
-// `targetConnections` stored as `mdl:targetPosition` on each connection.
+// Maps an in-memory model, or a part of one, to the triples that OneDB stores (ADR-0007), driven by
+// the generated mapping table of @webarchi/core: one resource per object, `mdl:container` and
+// `mdl:position` for the structure, values left out at their default, delegated features not
+// stored, and `targetConnections` stored as `mdl:targetPosition` on each connection.
 
 import {
   RDF_CLASSES,
@@ -9,8 +9,10 @@ import {
   isSubtypeOf,
   visitModel,
   type ArchimateModel,
+  type ModelFeature,
   type ModelObject,
   type RdfClassMapping,
+  type RdfIriKind,
 } from '@webarchi/core';
 
 import { ModelRdfError } from './errors.ts';
@@ -88,21 +90,23 @@ function toLiteral(value: unknown, datatype: string, where: () => string): RdfLi
 
 /**
  * The place of every connection in the list of connections that end at its target: as the target
- * lists them, then the ones that the list misses in the order of the model. Entries for other
+ * lists them, then the ones that the list misses in the order of the objects. Entries for other
  * connections are left out, so the stored lists always agree with the connection targets.
  */
-function targetPositions(model: ArchimateModel): Map<string, number> {
+function targetPositions(roots: readonly ModelObject[]): Map<string, number> {
   const targetOf = new Map<string, string>();
   const listed = new Map<string, readonly string[]>();
-  visitModel(model, (object) => {
-    const values = object as unknown as Values;
-    if (isSubtypeOf(object.eClass, 'DiagramModelConnection')) {
-      targetOf.set(idOf(object) ?? '', String(values.target));
-    }
-    if (Array.isArray(values.targetConnections)) {
-      listed.set(idOf(object) ?? '', values.targetConnections as readonly string[]);
-    }
-  });
+  for (const root of roots) {
+    visitModel(root, (object) => {
+      const values = object as unknown as Values;
+      if (isSubtypeOf(object.eClass, 'DiagramModelConnection')) {
+        targetOf.set(idOf(object) ?? '', String(values.target));
+      }
+      if (Array.isArray(values.targetConnections)) {
+        listed.set(idOf(object) ?? '', values.targetConnections as readonly string[]);
+      }
+    });
+  }
   const ordered = new Map<string, string[]>();
   for (const [targetId, connections] of listed) {
     ordered.set(
@@ -124,42 +128,58 @@ function targetPositions(model: ArchimateModel): Map<string, number> {
   return positions;
 }
 
-/**
- * The triples of a model and its images, in a fixed order: each object before what it contains,
- * features in the order of Archi's files. Throws {@link ModelRdfError} when the model cannot be
- * stored: a duplicate Archi ID, a reference to an object that the model lacks, a value outside
- * its value list or datatype, or an image above {@link MAX_IMAGE_BYTES}.
- */
-export function modelToTriples(model: ArchimateModel, options: ModelToTriplesOptions): RdfTriple[] {
-  const root = modelIriOf(options.baseIri, options.modelId);
-  const triples: RdfTriple[] = [];
-  const add = (subject: string, predicate: string, object: RdfObject) => {
-    triples.push({ subject, predicate, object });
-  };
+/** Where an object sits: its container, and its place in the container's list. */
+interface Placement {
+  readonly iri: string;
+  readonly position: number | undefined;
+}
 
-  // The IRI of every object with an Archi ID, so that references can be written in one pass.
+interface Writer {
+  /** Writes an object and everything it contains; without a placement, it is the model itself. */
+  readonly write: (object: ModelObject, subject: string, placement: Placement | undefined) => void;
+}
+
+/**
+ * The IRI of every object with an Archi ID in the trees of the given objects. Throws
+ * `DuplicateIri` when two objects share an ID or an IRI.
+ */
+function collectIris(root: string, objects: readonly ModelObject[]): Map<string, string> {
   const iris = new Map<string, string>();
   const seen = new Set<string>();
-  visitModel(model, (object) => {
-    const id = idOf(object);
-    if (id === undefined) {
-      return;
-    }
-    const { iriKind } = classMapping(object.eClass);
-    if (iriKind === undefined) {
-      throw new Error(`${object.eClass} has an Archi ID but no IRI kind`);
-    }
-    const objectIri = iriKind === 'model' ? root : resourceIri(root, iriKind, id);
-    if (iris.has(id) || seen.has(objectIri)) {
-      throw new ModelRdfError('DuplicateIri', `More than one object has the ID ${id}`, id);
-    }
-    iris.set(id, objectIri);
-    seen.add(objectIri);
-  });
-  const positions = targetPositions(model);
+  for (const top of objects) {
+    visitModel(top, (object) => {
+      const id = idOf(object);
+      if (id === undefined) {
+        return;
+      }
+      const { iriKind } = classMapping(object.eClass);
+      if (iriKind === undefined) {
+        throw new Error(`${object.eClass} has an Archi ID but no IRI kind`);
+      }
+      const objectIri = iriKind === 'model' ? root : resourceIri(root, iriKind, id);
+      if (iris.has(id) || seen.has(objectIri)) {
+        throw new ModelRdfError('DuplicateIri', `More than one object has the ID ${id}`, id);
+      }
+      iris.set(id, objectIri);
+      seen.add(objectIri);
+    });
+  }
+  return iris;
+}
 
-  const referenceIri = (id: unknown, where: () => string): string => {
-    const target = typeof id === 'string' ? iris.get(id) : undefined;
+/**
+ * A writer of objects to triples. A reference resolves to the IRI of an object being written, or,
+ * through `outside`, to one that is not; otherwise it fails with `UnresolvedReference`.
+ */
+function createWriter(
+  root: string,
+  iris: ReadonlyMap<string, string>,
+  positions: ReadonlyMap<string, number>,
+  outside: ((id: string, feature: ModelFeature) => string | undefined) | undefined,
+  add: (subject: string, predicate: string, object: RdfObject) => void,
+): Writer {
+  const referenceIri = (id: unknown, feature: ModelFeature, where: () => string): string => {
+    const target = typeof id === 'string' ? (iris.get(id) ?? outside?.(id, feature)) : undefined;
     if (target === undefined) {
       throw new ModelRdfError(
         'UnresolvedReference',
@@ -170,11 +190,25 @@ export function modelToTriples(model: ArchimateModel, options: ModelToTriplesOpt
     return target;
   };
 
-  const writeObject = (
-    object: ModelObject,
-    subject: string,
-    container: { readonly iri: string; readonly position: number | undefined } | undefined,
-  ) => {
+  /** The attributes of an inlined object (the bounds) as predicates of its container. */
+  const writeInline = (subject: string, object: ModelObject, where: () => string) => {
+    const values = object as unknown as Values;
+    for (const { feature, mapping } of featurePlan(object.eClass)) {
+      const value = values[feature.name];
+      if (mapping.kind !== 'literal' || feature.kind !== 'attribute') {
+        throw new Error(`${feature.owner}.${feature.name} cannot be inlined`);
+      }
+      if (value !== undefined && value !== feature.defaultValue) {
+        add(
+          subject,
+          mapping.predicate,
+          toLiteral(value, mapping.datatype, () => `${feature.name} of ${where()}`),
+        );
+      }
+    }
+  };
+
+  const write = (object: ModelObject, subject: string, container: Placement | undefined) => {
     const values = object as unknown as Values;
     add(subject, RDF_TERMS.type, iri(classMapping(object.eClass).iri));
     if (container !== undefined) {
@@ -222,7 +256,7 @@ export function modelToTriples(model: ArchimateModel, options: ModelToTriplesOpt
             : value === undefined
               ? []
               : [value]) {
-            add(subject, mapping.predicate, iri(referenceIri(id, featureWhere)));
+            add(subject, mapping.predicate, iri(referenceIri(id, feature, featureWhere)));
           }
           break;
         case 'contained': {
@@ -243,7 +277,7 @@ export function modelToTriples(model: ArchimateModel, options: ModelToTriplesOpt
                 ? `${subject}/${mapping.segment}/${String(index)}`
                 : `${subject}/${mapping.segment}`;
             }
-            writeObject(child, childIri, {
+            write(child, childIri, {
               iri: subject,
               position: feature.many ? index : undefined,
             });
@@ -266,25 +300,24 @@ export function modelToTriples(model: ArchimateModel, options: ModelToTriplesOpt
     }
   };
 
-  /** The attributes of an inlined object (the bounds) as predicates of its container. */
-  const writeInline = (subject: string, object: ModelObject, where: () => string) => {
-    const values = object as unknown as Values;
-    for (const { feature, mapping } of featurePlan(object.eClass)) {
-      const value = values[feature.name];
-      if (mapping.kind !== 'literal' || feature.kind !== 'attribute') {
-        throw new Error(`${feature.owner}.${feature.name} cannot be inlined`);
-      }
-      if (value !== undefined && value !== feature.defaultValue) {
-        add(
-          subject,
-          mapping.predicate,
-          toLiteral(value, mapping.datatype, () => `${feature.name} of ${where()}`),
-        );
-      }
-    }
-  };
+  return { write };
+}
 
-  writeObject(model, root, undefined);
+/**
+ * The triples of a model and its images, in a fixed order: each object before what it contains,
+ * features in the order of Archi's files. Throws {@link ModelRdfError} when the model cannot be
+ * stored: a duplicate Archi ID, a reference to an object that the model lacks, a value outside
+ * its value list or datatype, or an image above {@link MAX_IMAGE_BYTES}.
+ */
+export function modelToTriples(model: ArchimateModel, options: ModelToTriplesOptions): RdfTriple[] {
+  const root = modelIriOf(options.baseIri, options.modelId);
+  const triples: RdfTriple[] = [];
+  const add = (subject: string, predicate: string, object: RdfObject) => {
+    triples.push({ subject, predicate, object });
+  };
+  // The IRI of every object with an Archi ID, so that references can be written in one pass.
+  const iris = collectIris(root, [model]);
+  createWriter(root, iris, targetPositions([model]), undefined, add).write(model, root, undefined);
 
   // Images by path, so that the triples do not depend on the order of the archive.
   const images = [...(options.images ?? [])].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
@@ -306,6 +339,103 @@ export function modelToTriples(model: ArchimateModel, options: ModelToTriplesOpt
     } else {
       add(subject, RDF_TERMS.imageSvg, literal(source, XSD_STRING));
     }
+  }
+  return triples;
+}
+
+/** An object of a part of a model to write, with where it sits. */
+export interface PlacedObject {
+  /** The object, with everything it contains that is to be written with it. */
+  readonly object: ModelObject;
+  /** The IRI of its container; none for the model itself. */
+  readonly container?: string;
+  /** Its place in the container's list, for an object in a list. */
+  readonly position?: number;
+  /**
+   * Its IRI, for an object without an Archi ID, such as a property (`<owner>/property/<index>`).
+   * An object with an ID gets the IRI of its ID.
+   */
+  readonly iri?: string;
+}
+
+export interface ObjectsToTriplesOptions {
+  /** The base of instance IRIs (`SEMANTIC_BASE_IRI`), ending with a slash. */
+  readonly baseIri: string;
+  /** The ID of the model in WebArchi. */
+  readonly modelId: string;
+  /**
+   * The IRI of an object outside the part that a reference names, by its Archi ID. Without an
+   * answer, the reference resolves by the kind of IRI of the referenced type, when every stored
+   * class of that type has the same kind (a concept, a view, a diagram component, a profile).
+   */
+  readonly resolve?: (id: string, feature: ModelFeature) => string | undefined;
+  /**
+   * The place of a connection in the list of connections that end at its target, by its Archi ID,
+   * as stored: needed for a connection whose target, or some of whose target's connections, are
+   * not in the part. They take precedence; a connection without one gets its place from the part.
+   */
+  readonly targetPositions?: ReadonlyMap<string, number>;
+}
+
+const iriKinds = new Map<string, RdfIriKind | undefined>();
+
+/** The kind of IRI that every stored class of a type has, or none when they differ. */
+function iriKindOf(type: string): RdfIriKind | undefined {
+  if (!iriKinds.has(type)) {
+    const kinds = new Set(
+      Object.entries(RDF_CLASSES as Readonly<Record<string, RdfClassMapping>>)
+        .filter(([name]) => name === type || isSubtypeOf(name, type))
+        .map(([, mapping]) => mapping.iriKind),
+    );
+    const [kind] = kinds;
+    iriKinds.set(type, kinds.size === 1 ? kind : undefined);
+  }
+  return iriKinds.get(type);
+}
+
+/**
+ * The triples of a part of a model, as {@link modelToTriples} writes them: each object with
+ * everything it contains, at its container and position. The edits of the app-api write the
+ * objects they change with it (ADR-0014). An object without an Archi ID within an object, such as
+ * a property, gets the IRI of its index in its list, which is also its position. A reference to an
+ * object outside the part resolves through `resolve` or the kind of the referenced type. Throws
+ * {@link ModelRdfError} as {@link modelToTriples} does.
+ */
+export function objectsToTriples(
+  placed: readonly PlacedObject[],
+  options: ObjectsToTriplesOptions,
+): RdfTriple[] {
+  const root = modelIriOf(options.baseIri, options.modelId);
+  const triples: RdfTriple[] = [];
+  const add = (subject: string, predicate: string, object: RdfObject) => {
+    triples.push({ subject, predicate, object });
+  };
+  const objects = placed.map((item) => item.object);
+  const iris = collectIris(root, objects);
+  const positions = targetPositions(objects);
+  for (const [id, position] of options.targetPositions ?? []) {
+    positions.set(id, position);
+  }
+  const outside = (id: string, feature: ModelFeature): string | undefined => {
+    const resolved = options.resolve?.(id, feature);
+    if (resolved !== undefined) {
+      return resolved;
+    }
+    const kind = feature.kind === 'reference' ? iriKindOf(feature.type) : undefined;
+    return kind === undefined || kind === 'model' ? undefined : resourceIri(root, kind, id);
+  };
+  const writer = createWriter(root, iris, positions, outside, add);
+  for (const item of placed) {
+    const id = idOf(item.object);
+    const subject = item.iri ?? (id === undefined ? undefined : iris.get(id));
+    if (subject === undefined) {
+      throw new Error(`A placed ${item.object.eClass} needs an IRI: it has no Archi ID`);
+    }
+    writer.write(
+      item.object,
+      subject,
+      item.container === undefined ? undefined : { iri: item.container, position: item.position },
+    );
   }
   return triples;
 }

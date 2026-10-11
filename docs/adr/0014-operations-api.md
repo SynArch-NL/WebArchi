@@ -81,6 +81,13 @@ For conflicts, which the user decided:
   - The repetition also keeps positions unique when two edits append to one folder.
 - **A read model of several calls** reads the model's last change before and after. When it changed in between, the read is repeated once (ADR-0011).
 
+**Writing the change:**
+
+- An operation reads the stored triples of the resources it changes, with their IDs, and changes them as objects.
+- It writes the changed objects with `objectsToTriples` of `model-rdf`, which maps a part of a model as `modelToTriples` maps a whole one.
+- `tripleChange` turns the difference into the deletes and inserts of one transaction. A triple that stays keeps its ID, so the version of an object changes only with what changed.
+- **Objects without an Archi ID,** such as properties, get the IRI of their position when their owner is written: `<owner>/property/<position>`. ADR-0007 already treats that index as no identity. A move therefore renumbers the properties it moves.
+
 **Undo by inverse operations:**
 
 - **The answer carries the inverse.** Applied after the operation, the inverse restores the state before it, and it expects the versions the operation produced.

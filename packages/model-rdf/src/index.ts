@@ -1,3 +1,4 @@
+export * from './change.ts';
 export * from './errors.ts';
 export * from './from-triples.ts';
 export * from './hex.ts';
