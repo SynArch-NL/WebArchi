@@ -161,6 +161,36 @@ export const SetPropertiesOperation = Type.Object(
   { description: 'Replaces the properties of an object, as the inverse of a sort does.' },
 );
 
+export const MoveOperation = Type.Object(
+  {
+    type: Type.Literal('move'),
+    moves: Type.Array(
+      Type.Object({
+        target: ObjectTarget,
+        expected: Expected,
+        folder: ArchiId,
+        position: Type.Optional(
+          Type.Integer({
+            minimum: 0,
+            description:
+              'Its place in the folder, as the inverse of a move gives it; at the end without ' +
+              'it, or when another object has that place.',
+          }),
+        ),
+      }),
+      { minItems: 1, description: 'The objects to move, in the order of the selection.' },
+    ),
+  },
+  {
+    description:
+      'Moves concepts, views, and user folders to the end of a folder, in the order of the ' +
+      'selection (Archi: MoveObjectCommand, MoveFolderCommand). The folder lies within the same ' +
+      'top-level folder (400 WrongFolder), and is never a moved folder or below one (400 ' +
+      'IntoOwnSubtree); top-level folders stay (400 FixedFolder). An object that is in the folder ' +
+      'already stays where it is (TreeModelViewerDragDropHandler).',
+  },
+);
+
 export const DeleteOperation = Type.Object(
   {
     type: Type.Literal('delete'),
@@ -318,6 +348,7 @@ export const Operation = Type.Union(
     MovePropertyOperation,
     SortPropertiesOperation,
     SetPropertiesOperation,
+    MoveOperation,
   ],
   { description: 'An edit of a model (ADR-0014).' },
 );
@@ -391,6 +422,7 @@ export type RestoreOperation = Static<typeof RestoreOperation>;
 export type CreateElementOperation = Static<typeof CreateElementOperation>;
 export type CreateFolderOperation = Static<typeof CreateFolderOperation>;
 export type CreateViewOperation = Static<typeof CreateViewOperation>;
+export type MoveOperation = Static<typeof MoveOperation>;
 
 export const Conflict = Type.Object({
   target: Target,

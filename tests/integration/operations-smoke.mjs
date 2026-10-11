@@ -264,4 +264,40 @@ export async function operationsSmoke({
     assert((await concept()).version === before.version, 'the undo did not give the version back');
     return `add ${Math.round(durationMs)} ms`;
   });
+
+  await step(
+    'app-api moves a concept to another folder, and its inverse moves it back',
+    async () => {
+      const before = await concept();
+      const tree = await readJson(`${base}/tree`);
+      const business = tree.items.find((item) => item.folderType === 'business');
+      assert(business !== undefined, 'the model has no Business folder');
+      const folder = await operate({ type: 'createFolder', parent: business.id, name: 'Smoke' });
+      assert(
+        folder.response.status === 200,
+        `the folder create answered HTTP ${folder.response.status}`,
+      );
+      const folderId = folder.json.versions[0]?.target.id;
+      const { response, json, durationMs } = await operate({
+        type: 'move',
+        moves: [{ target: actorTarget, expected: before.version, folder: folderId }],
+      });
+      assert(
+        response.status === 200,
+        `the move answered HTTP ${response.status}: ${json.code ?? ''}`,
+      );
+      assert((await concept()).folderId === folderId, 'the concept is not in the new folder');
+      const undone = await operate(json.inverse);
+      assert(undone.response.status === 200, `the undo answered HTTP ${undone.response.status}`);
+      const after = await concept();
+      assert(after.folderId === before.folderId, 'the undo did not move the concept back');
+      assert(after.version === before.version, 'the undo did not give the version back');
+      const removed = await operate(folder.json.inverse);
+      assert(
+        removed.response.status === 200,
+        `the folder delete answered HTTP ${removed.response.status}`,
+      );
+      return `move ${Math.round(durationMs)} ms`;
+    },
+  );
 }

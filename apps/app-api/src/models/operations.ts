@@ -69,6 +69,7 @@ import type {
   CreateFolderOperation,
   CreateViewOperation,
   DeleteOperation,
+  MoveOperation,
   Operation,
   OperationRequest,
   OperationResult,
@@ -97,6 +98,8 @@ export type OperationErrorCode =
   | 'UnknownType'
   /** A place in a list that the list does not have. */
   | 'InvalidIndex'
+  /** A folder that would move into itself or into a folder below it. */
+  | 'IntoOwnSubtree'
   /** The stored model is not one Archi would save, such as a folder outside the top folders. */
   | 'StoredModelInvalid'
   | ModelStoreErrorCode;
@@ -196,6 +199,7 @@ type TextOperation = Exclude<
   | CreateElementOperation
   | CreateFolderOperation
   | CreateViewOperation
+  | MoveOperation
 >;
 
 /** The order of keys when properties are sorted, as Archi's Collator sorts them. */
@@ -823,10 +827,17 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
   async function folderOf(
     model: string,
     folderId: string,
-  ): Promise<{ readonly subject: string; readonly topType: string }> {
+  ): Promise<{
+    readonly subject: string;
+    readonly topType: string;
+    /** The folder and the folders above it, up to and with its top-level folder. */
+    readonly chain: readonly string[];
+  }> {
     const subject = resourceIri(model, 'folder', folderId);
+    const chain: string[] = [];
     let current = subject;
     for (let depth = 0; depth < 100; depth++) {
+      chain.push(current);
       const own = await read(() => client.triplesOfSubject(current));
       if (classOf(own)?.[0] !== 'Folder') {
         if (current === subject) {
@@ -836,7 +847,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       }
       const type = own.find((triple) => triple.predicate === FOLDER_TYPE)?.object;
       if (type !== undefined) {
-        return { subject, topType: FOLDER_TYPES.get(type) ?? '' };
+        return { subject, topType: FOLDER_TYPES.get(type) ?? '', chain };
       }
       const container = own.find((triple) => triple.predicate === RDF_TERMS.container)?.object;
       if (container === undefined) {
@@ -948,6 +959,171 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     };
   }
 
+  /** The positions taken in each list of the given folders, by `<folder> <list>`. */
+  async function takenPositions(folders: readonly string[]): Promise<Map<string, Set<number>>> {
+    const taken = new Map<string, Set<number>>();
+    if (folders.length === 0) {
+      return taken;
+    }
+    const children = await read(() =>
+      client.subjectGraphsMatching([
+        {
+          predicate: RDF_TERMS.container,
+          objects: folders.map((value) => ({ termType: 'iri' as const, value })),
+        },
+      ]),
+    );
+    for (const graph of children) {
+      const container = graph.triples.find((triple) => triple.predicate === RDF_TERMS.container);
+      const position = graph.triples.find((triple) => triple.predicate === RDF_TERMS.position);
+      const className = classOf(graph.triples)?.[0];
+      if (container !== undefined && position !== undefined && className !== undefined) {
+        const key = `${container.object} ${listOf(className)}`;
+        taken.set(key, (taken.get(key) ?? new Set()).add(Number(position.object)));
+      }
+    }
+    return taken;
+  }
+
+  /** Moves objects to folders within their top-level folder (MoveObjectCommand). */
+  async function buildMove(
+    model: string,
+    modelId: string,
+    operation: MoveOperation,
+    at: string,
+  ): Promise<Built> {
+    const named = new Set<string>();
+    for (const { target } of operation.moves) {
+      if (named.has(describe(target))) {
+        throw new OperationError('InvalidObject', `The move names ${describe(target)} twice`);
+      }
+      named.add(describe(target));
+    }
+    const reads = await Promise.all(
+      operation.moves.map((move) => snapshot(model, modelId, move.target)),
+    );
+    const conflicts: Conflict[] = [];
+    operation.moves.forEach((move, index) => {
+      const version = reads[index]?.version ?? '';
+      if (version !== move.expected) {
+        conflicts.push({ target: move.target, expected: move.expected, version });
+      }
+    });
+    if (conflicts.length > 0) {
+      throw new OperationError(
+        'ConflictingChange',
+        'An object to move has changed since it was read',
+        {
+          conflicts,
+        },
+      );
+    }
+    const sources = reads.map((read, index) => {
+      const target = operation.moves[index]?.target ?? { kind: 'model' };
+      const container = read.own.find((triple) => triple.predicate === RDF_TERMS.container)?.object;
+      const ref = container === undefined ? undefined : refOf(model, container);
+      if (read.own.some((triple) => triple.predicate === FOLDER_TYPE) || ref?.kind !== 'folder') {
+        throw new OperationError('FixedFolder', `The top-level ${describe(target)} stays`);
+      }
+      return { folder: ref.id, position: read.own.find((t) => t.predicate === RDF_TERMS.position) };
+    });
+    const destinations = new Map(
+      await Promise.all(
+        [...new Set(operation.moves.map((move) => move.folder))].map(
+          async (id) => [id, await folderOf(model, id)] as const,
+        ),
+      ),
+    );
+    const origins = new Map(
+      await Promise.all(
+        [...new Set(sources.map((source) => source.folder))].map(
+          async (id) => [id, await folderOf(model, id)] as const,
+        ),
+      ),
+    );
+    const taken = await takenPositions([...destinations.values()].map((folder) => folder.subject));
+    const placed: { subject: string; next: RdfTriple[]; stored: readonly StoredRdfTriple[] }[] = [];
+    const inverse: MoveOperation['moves'] = [];
+    const versions: OperationResult['versions'] = [];
+    operation.moves.forEach((move, index) => {
+      const read = reads[index];
+      const source = sources[index];
+      const destination = destinations.get(move.folder);
+      const origin = source === undefined ? undefined : origins.get(source.folder);
+      if (
+        read === undefined ||
+        source === undefined ||
+        destination === undefined ||
+        origin === undefined
+      ) {
+        return;
+      }
+      if (move.target.kind === 'folder' && destination.chain.includes(read.subject)) {
+        throw new OperationError(
+          'IntoOwnSubtree',
+          `${describe(move.target)} cannot move into itself or a folder below it`,
+        );
+      }
+      if (destination.topType !== origin.topType) {
+        throw new OperationError(
+          'WrongFolder',
+          `${describe(move.target)} lies in the ${origin.topType} folder and cannot move to the ${destination.topType} folder`,
+        );
+      }
+      const object =
+        source.folder === move.folder
+          ? undefined
+          : triplesToObjects(
+              read.stored.map(({ triple }) => triple),
+              model,
+              [read.subject],
+            ).get(read.subject);
+      if (object === undefined) {
+        // Archi leaves an object that is in the folder already where it is.
+        versions.push({ target: move.target, version: read.version });
+        return;
+      }
+      const key = `${destination.subject} ${listOf(object.eClass)}`;
+      const used = taken.get(key) ?? new Set<number>();
+      let position = 0;
+      if (move.position !== undefined && !used.has(move.position)) {
+        position = move.position;
+      } else {
+        for (const value of used) {
+          position = Math.max(position, value + 1);
+        }
+      }
+      taken.set(key, used.add(position));
+      const next = objectsToTriples([{ object, container: destination.subject, position }], {
+        baseIri: options.baseIri,
+        modelId,
+      });
+      placed.push({ subject: read.subject, next, stored: read.stored });
+      const version = objectVersion(read.subject, next);
+      versions.push({ target: move.target, version });
+      inverse.push({
+        target: move.target,
+        expected: version,
+        folder: source.folder,
+        ...(source.position === undefined ? {} : { position: Number(source.position.object) }),
+      });
+    });
+    if (placed.length === 0) {
+      return { change: undefined, versions, inverse: operation };
+    }
+    const modelOwn = reads[0]?.modelOwn ?? [];
+    const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+    const sets = placed.map(({ stored, next }) => tripleChange(stored, next));
+    return {
+      change: {
+        deleteTripleIds: [...sets.flatMap((set) => set.deleteIds), ...last.deleteIds],
+        insert: [...sets.flatMap((set) => set.insert), ...last.insert].map(toTripleInput),
+      },
+      versions,
+      inverse: { type: 'move', moves: inverse },
+    };
+  }
+
   function build(model: string, modelId: string, operation: Operation, at: string) {
     switch (operation.type) {
       case 'delete':
@@ -958,6 +1134,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       case 'createFolder':
       case 'createView':
         return buildCreate(model, modelId, operation, at);
+      case 'move':
+        return buildMove(model, modelId, operation, at);
       default:
         return buildText(model, modelId, operation, at);
     }

@@ -1263,6 +1263,25 @@ export interface paths {
                       };
                   /** @enum {string} */
                   type: 'setProperties';
+                }
+              | {
+                  /** @description The objects to move, in the order of the selection. */
+                  moves: {
+                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                    expected: string;
+                    /** @description An Archi ID, unique within its model. */
+                    folder: string;
+                    /** @description Its place in the folder, as the inverse of a move gives it; at the end without it, or when another object has that place. */
+                    position?: number;
+                    /** @description A folder, concept, or view, by its Archi ID. */
+                    target: {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view';
+                    };
+                  }[];
+                  /** @enum {string} */
+                  type: 'move';
                 };
           };
         };
@@ -1544,6 +1563,25 @@ export interface paths {
                         };
                     /** @enum {string} */
                     type: 'setProperties';
+                  }
+                | {
+                    /** @description The objects to move, in the order of the selection. */
+                    moves: {
+                      /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                      expected: string;
+                      /** @description An Archi ID, unique within its model. */
+                      folder: string;
+                      /** @description Its place in the folder, as the inverse of a move gives it; at the end without it, or when another object has that place. */
+                      position?: number;
+                      /** @description A folder, concept, or view, by its Archi ID. */
+                      target: {
+                        /** @description An Archi ID, unique within its model. */
+                        id: string;
+                        kind: 'folder' | 'concept' | 'view';
+                      };
+                    }[];
+                    /** @enum {string} */
+                    type: 'move';
                   };
               /** @description The last change of a model. */
               lastChange?: {

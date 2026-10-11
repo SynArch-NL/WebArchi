@@ -2369,6 +2369,60 @@
                         },
                         "required": ["type", "target", "properties", "expected"],
                         "type": "object"
+                      },
+                      {
+                        "description": "Moves concepts, views, and user folders to the end of a folder, in the order of the selection (Archi: MoveObjectCommand, MoveFolderCommand). The folder lies within the same top-level folder (400 WrongFolder), and is never a moved folder or below one (400 IntoOwnSubtree); top-level folders stay (400 FixedFolder). An object that is in the folder already stays where it is (TreeModelViewerDragDropHandler).",
+                        "properties": {
+                          "moves": {
+                            "description": "The objects to move, in the order of the selection.",
+                            "items": {
+                              "properties": {
+                                "expected": {
+                                  "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                  "type": "string"
+                                },
+                                "folder": {
+                                  "description": "An Archi ID, unique within its model.",
+                                  "maxLength": 200,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "position": {
+                                  "description": "Its place in the folder, as the inverse of a move gives it; at the end without it, or when another object has that place.",
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "target": {
+                                  "description": "A folder, concept, or view, by its Archi ID.",
+                                  "properties": {
+                                    "id": {
+                                      "description": "An Archi ID, unique within its model.",
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "anyOf": [
+                                        { "enum": ["folder"], "type": "string" },
+                                        { "enum": ["concept"], "type": "string" },
+                                        { "enum": ["view"], "type": "string" }
+                                      ]
+                                    }
+                                  },
+                                  "required": ["kind", "id"],
+                                  "type": "object"
+                                }
+                              },
+                              "required": ["target", "expected", "folder"],
+                              "type": "object"
+                            },
+                            "minItems": 1,
+                            "type": "array"
+                          },
+                          "type": { "enum": ["move"], "type": "string" }
+                        },
+                        "required": ["type", "moves"],
+                        "type": "object"
                       }
                     ],
                     "description": "An edit of a model (ADR-0014)."
@@ -3056,6 +3110,60 @@
                             "type": { "enum": ["setProperties"], "type": "string" }
                           },
                           "required": ["type", "target", "properties", "expected"],
+                          "type": "object"
+                        },
+                        {
+                          "description": "Moves concepts, views, and user folders to the end of a folder, in the order of the selection (Archi: MoveObjectCommand, MoveFolderCommand). The folder lies within the same top-level folder (400 WrongFolder), and is never a moved folder or below one (400 IntoOwnSubtree); top-level folders stay (400 FixedFolder). An object that is in the folder already stays where it is (TreeModelViewerDragDropHandler).",
+                          "properties": {
+                            "moves": {
+                              "description": "The objects to move, in the order of the selection.",
+                              "items": {
+                                "properties": {
+                                  "expected": {
+                                    "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                    "type": "string"
+                                  },
+                                  "folder": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "position": {
+                                    "description": "Its place in the folder, as the inverse of a move gives it; at the end without it, or when another object has that place.",
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "target": {
+                                    "description": "A folder, concept, or view, by its Archi ID.",
+                                    "properties": {
+                                      "id": {
+                                        "description": "An Archi ID, unique within its model.",
+                                        "maxLength": 200,
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "kind": {
+                                        "anyOf": [
+                                          { "enum": ["folder"], "type": "string" },
+                                          { "enum": ["concept"], "type": "string" },
+                                          { "enum": ["view"], "type": "string" }
+                                        ]
+                                      }
+                                    },
+                                    "required": ["kind", "id"],
+                                    "type": "object"
+                                  }
+                                },
+                                "required": ["target", "expected", "folder"],
+                                "type": "object"
+                              },
+                              "minItems": 1,
+                              "type": "array"
+                            },
+                            "type": { "enum": ["move"], "type": "string" }
+                          },
+                          "required": ["type", "moves"],
                           "type": "object"
                         }
                       ],

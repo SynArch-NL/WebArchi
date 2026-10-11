@@ -709,7 +709,7 @@ At the start of an iteration, the contents are refined into worksets and recorde
 
 - **Goal:** the read-only workbench from iteration 7 becomes editable.
 - **Contents:**
-  - **Model tree:** new element, folder, or view through the context menu, inline renaming, dragging to another folder, deleting with an impact dialog, duplicating, and sorting.
+  - **Model tree:** new element, folder, or view through the context menu, inline renaming, dragging to another folder, deleting with an impact dialog, and duplicating. The tree sorts its display itself, as Archi's does; Archi's `SortFolderAction` is never offered in its menus, so a stored sort is not part of the API (iteration 9, workset 9).
   - **Properties:** editable Main tab, the properties table (key suggestions from the model, reordering, multi-select), and relationship attributes.
   - **Undo/redo** with the client command stack, keyboard shortcuts, and conflict messages.
 - **Archi sources:** `views/tree/actions/**`, `TreeModelViewerDragDropHandler`, `propertysections/{UserPropertiesSection,AccessRelationshipSection,…}`, `ui/dialog/UserPropertiesKeySelectionDialog`.
