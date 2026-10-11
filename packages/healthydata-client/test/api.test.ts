@@ -1,9 +1,38 @@
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it, vi } from 'vitest';
 
-import { HealthyDataError, allPages, createHealthyDataApi, send } from '../src/index.ts';
+import {
+  HealthyDataError,
+  MAX_PAGE_SIZE,
+  allPages,
+  createHealthyDataApi,
+  send,
+} from '../src/index.ts';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+describe('the page size', () => {
+  it('is the maximum of the limit in the contract snapshot, for both paged routes', () => {
+    const snapshot = JSON.parse(
+      readFileSync(new URL('../openapi/healthydata.openapi.json', import.meta.url), 'utf8'),
+    ) as {
+      components: { schemas: Record<string, { properties: Record<string, { maximum?: number }> }> };
+      paths: Record<
+        string,
+        { get: { parameters: { name: string; schema: { maximum?: number } }[] } }
+      >;
+    };
+    const searchLimit = snapshot.components.schemas.SubjectGraphSearchDto?.properties.limit;
+    const queryLimit = snapshot.paths['/triples']?.get.parameters.find(
+      (parameter) => parameter.name === 'limit',
+    );
+
+    expect(searchLimit?.maximum).toBe(MAX_PAGE_SIZE);
+    expect(queryLimit?.schema.maximum).toBe(MAX_PAGE_SIZE);
+  });
+});
 
 describe('send over the typed API', () => {
   it('calls the path under the base URL, with the query, and resolves to the body', async () => {

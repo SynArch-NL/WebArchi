@@ -3,6 +3,7 @@
 
 export {
   HealthyDataError,
+  MAX_PAGE_SIZE,
   allPages,
   createHealthyDataApi,
   describeError,

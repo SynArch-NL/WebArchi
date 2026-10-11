@@ -63,6 +63,34 @@ With the user's approval, HealthyData serves pages of up to 1000 items since pul
 - **In measurement 2** the browser's own work, which does not depend on HealthyData, took twice as long as in the others (scene 0.22 s against 0.08 to 0.09 s): the machine was busier. Its median still lies within the budget.
 - **The slowdown over consecutive measurements** of the iteration (measurements 2 and 3 above) did not return: measurement 3 equals measurement 1.
 
+### The other read routes with pages of 1000
+
+A call to HealthyData keeps its read timeout of 5 s while it now carries up to ten times the subjects. `pnpm measure:reads` therefore measured the read routes of ADR-0011 again on the largest generated model within the capacity budget (197,051 triples), on the same HealthyData. Iteration 5's maxima with pages of 100 ([iteration05-reads.md](iteration05-reads.md)) are given for comparison; the routes have gained reads since, such as the label expressions of iteration 8.
+
+Three runs on two clean smoke stacks:
+
+1. on the model that an import had stored a few minutes before;
+2. straight after an import;
+3. a few minutes later on the same stack.
+
+| Route | Pages of 100 (iteration 5): maximum | Pages of 1000: median (three runs) | Pages of 1000: maximum (three runs) | Calls |
+| --- | ---: | ---: | ---: | --- |
+| a folder of the tree | 1,163 ms | 60–124 ms | 721–1,850 ms | 4–27 |
+| the largest folder (360 relationships) | 692 ms | | 446–737 ms | 10 |
+| a concept | 46 ms | 17–19 ms | 34–141 ms | 2–3 |
+| its relations | 50 ms | 33–102 ms | 62–152 ms | 3–4 |
+| the views that use it | 42 ms | 52–166 ms | 89–315 ms | 3–8 |
+| a view (85 components at most) | 296 ms | 125–138 ms | 207–271 ms | 6–7 |
+| search on names | 4,419 ms, 173 calls | | 3,018–3,832 ms | 46 |
+| search on documentation and properties | 3,954 ms, 187 calls | | 2,791–2,931 ms | 42 |
+| search on one concept type | 128 ms | | 162–207 ms | 5 |
+
+- **No call reaches the read timeout.**
+- **Every route stays within its budget of the development agreements §9 in runs 1 and 3.**
+- **In run 2, straight after the import, "the views that use it" took up to 315 ms,** against its budget of 0.2 s. A few minutes later, in run 3, it took at most 126 ms. The route has more calls since the label expressions of iteration 8 (3 to 8 instead of 3 to 4); its page holds only a few subjects, so the page size does not change it.
+- **The searches take about a quarter of the calls** they took with pages of 100, and 0.5 to 1.4 s less.
+- **The import of this model took 109 s,** and once more than the app-api's write timeout of 120 s (`HEALTHYDATA_WRITE_TIMEOUT_MS`); HealthyData then still stored it. In iteration 5 it took 90.5 s. The import writes, so the page size does not change it either; it is in the backlog.
+
 ## Conclusions
 
 - **The budget of 2 s is met since HealthyData's pages of 1000 subjects** (above): the opening takes a median of 1.23 to 1.97 s over three measurements. The user accepted it as met on 2026-10-11.
