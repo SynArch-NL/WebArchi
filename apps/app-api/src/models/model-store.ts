@@ -111,11 +111,12 @@ export interface ModelStore {
   /**
    * Writes a change in one transaction: a dry run, then the commit with its hash. When another
    * write touched the same subject graphs in between, the change is built again from a new read
-   * and tried again, up to {@link CHANGE_ATTEMPTS} times; `build` gets the number of the attempt.
+   * and tried again, up to {@link CHANGE_ATTEMPTS} times; `build` gets the number of the attempt,
+   * and answers `undefined` when there is nothing to write (any more), which writes nothing.
    * Throws {@link ModelStoreError}: `ValidationFailed` with the violations when the dataset after
    * the change would not conform to the shapes, `ConflictingChange` when every attempt collided.
    */
-  change(build: (attempt: number) => Promise<TripleChange>): Promise<ChangeResult>;
+  change(build: (attempt: number) => Promise<TripleChange | undefined>): Promise<ChangeResult>;
   /** Validates a change without writing it (a dry run). */
   check(change: TripleChange): Promise<ChangeCheck>;
 }
@@ -228,6 +229,9 @@ export function createModelStore(
     async change(build) {
       for (let attempt = 1; ; attempt++) {
         const change = await build(attempt);
+        if (change === undefined) {
+          return { deletedCount: 0, insertedCount: 0 };
+        }
         try {
           const dryRun = await client.dryRun(change);
           if (!dryRun.valid) {

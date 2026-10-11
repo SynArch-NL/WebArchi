@@ -8,6 +8,7 @@ import { createMetamodelService } from './metamodel/service.ts';
 import { createModelCatalog } from './models/catalog.ts';
 import { createModelImporter } from './models/import.ts';
 import { createModelStore } from './models/model-store.ts';
+import { createModelEditor } from './models/operations.ts';
 import { createModelReader } from './models/reader.ts';
 
 const config = loadConfig();
@@ -46,7 +47,8 @@ const models = createModelImporter({
 });
 const catalog = createModelCatalog({ client: healthyData, store, baseIri: config.semanticBaseIri });
 const reader = createModelReader({ client: healthyData, baseIri: config.semanticBaseIri });
-const app = await buildApp({ config, healthyData, metamodel, models, catalog, reader });
+const editor = createModelEditor({ client: healthyData, store, baseIri: config.semanticBaseIri });
+const app = await buildApp({ config, healthyData, metamodel, models, catalog, reader, editor });
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {

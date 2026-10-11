@@ -63,8 +63,11 @@ For conflicts, which the user decided:
 **Versions per object, option 1 (the user, 2026-10-11):**
 
 - **Every read model of a concept, folder, view, and the model answers a `version`.**
-  - It is an opaque string: the hash of the HealthyData triple IDs of the object's own subject and of the resources it owns, such as its properties and features.
-  - HealthyData never changes a triple in place: a change deletes it and inserts a new one with a new ID. So the version changes with every change of the object.
+  - It is an opaque string: the hash of the stored triples of the object's own resource and of the resources it owns without an Archi ID, such as its properties, features, and bendpoints, and for the model its metadata.
+  - Only the triples of the mapping count. The import provenance and the last change of the model do not change its version.
+  - The hash is over the content of the triples, not their HealthyData IDs. An operation therefore knows the new version from what it wrote, without reading again. An object whose content returns to an earlier state, such as after an undo, gets its earlier version back; no edit of it is lost.
+  - Contained objects with their own Archi ID, such as the concepts of a folder or the components of a view, have their own version.
+  - The read models that carry an object's details answer its version: the model, a folder, a concept, and a view. A node of a folder's listing has none, because the listing does not read its properties; the client takes the version from the object's details.
 - **An operation names the versions it expects** (`expected`) of the objects it changes. If one differs from the stored version, the answer is 409 `ConflictingChange`, with each object, the version expected, and the current one.
 - **An object that an operation only reads, or appends to, is not versioned by the client,** such as the folder that receives a new element. A concurrent change of it is no conflict for the user.
 

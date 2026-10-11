@@ -10,10 +10,12 @@ import type { HealthyDataClient } from './healthydata/client.ts';
 import type { MetamodelService } from './metamodel/service.ts';
 import type { ModelCatalog } from './models/catalog.ts';
 import type { ModelImporter } from './models/import.ts';
+import type { ModelEditor } from './models/operations.ts';
 import type { ModelReader } from './models/reader.ts';
 import { registerHealthRoute } from './routes/health.ts';
 import { registerMetamodelRoute } from './routes/metamodel.ts';
 import { registerModelRoutes } from './routes/models.ts';
+import { registerOperationRoutes } from './routes/operations.ts';
 import { registerReadModelRoutes } from './routes/read-models.ts';
 
 export interface AppDependencies {
@@ -23,6 +25,7 @@ export interface AppDependencies {
   readonly models: ModelImporter;
   readonly catalog: ModelCatalog;
   readonly reader: ModelReader;
+  readonly editor: ModelEditor;
 }
 
 /** Codes of Fastify's own errors, in the words of the app-api. */
@@ -76,6 +79,7 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     importMaxBytes: deps.config.importMaxBytes,
   });
   registerReadModelRoutes(app, { reader: deps.reader });
+  registerOperationRoutes(app, { editor: deps.editor });
 
   // Every error answers in the error shape of the app-api, which is HealthyData's (§7).
   app.setErrorHandler((error: FastifyError, request, reply) => {

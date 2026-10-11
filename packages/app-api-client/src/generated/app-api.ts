@@ -261,6 +261,15 @@ export interface paths {
               /** Format: date-time */
               importedAt?: string;
               iri: string;
+              /** @description The last change of a model. */
+              lastChange?: {
+                /** Format: date-time */
+                at: string;
+                /** @description The actor, as an IRI. */
+                by: string;
+                /** @description The type of the operation, such as rename. */
+                operation: string;
+              };
               /** @description The model's metadata entries, in order. */
               metadata: {
                 key: string;
@@ -283,6 +292,8 @@ export interface paths {
               purpose: string;
               /** @description The name of the imported file. */
               source?: string;
+              /** @description The object's version (ADR-0014): an operation that changes the object sends it back as expected, and gets 409 ConflictingChange when the object has changed since. */
+              version: string;
             };
           };
         };
@@ -434,6 +445,8 @@ export interface paths {
                 type: string;
               };
               type: string;
+              /** @description The object's version (ADR-0014): an operation that changes the object sends it back as expected, and gets 409 ConflictingChange when the object has changed since. */
+              version: string;
             };
           };
         };
@@ -974,6 +987,488 @@ export interface paths {
     };
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/models/{modelId}/operations': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Edit a model
+     * @description Applies one operation to the model in one transaction, or only validates it with `dryRun` (ADR-0014). The operation names the version of its target that the client read; when the stored object has another, the answer is 409 ConflictingChange and nothing changes. The answer carries the new versions and the inverse operation, which undoes it. The last change of the model records who, when, and which operation.
+     */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The ID of a stored model, as the import answered it. */
+          modelId: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @description Validate what the operation would change, without writing it. A dry run is a POST because it computes. */
+            dryRun?: boolean;
+            /** @description An edit of a model (ADR-0014). */
+            operation:
+              | {
+                  /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                  expected: string;
+                  /** @description The new name; empty is allowed, as in Archi. Line breaks are kept. */
+                  name: string;
+                  /** @description The object that an operation changes. */
+                  target:
+                    | {
+                        /** @enum {string} */
+                        kind: 'model';
+                      }
+                    | {
+                        /** @description An Archi ID, unique within its model. */
+                        id: string;
+                        kind: 'folder' | 'concept' | 'view';
+                      };
+                  /** @enum {string} */
+                  type: 'rename';
+                }
+              | {
+                  /** @description The new documentation; empty removes it. */
+                  documentation: string;
+                  /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                  expected: string;
+                  /** @description A folder, concept, or view, by its Archi ID. */
+                  target: {
+                    /** @description An Archi ID, unique within its model. */
+                    id: string;
+                    kind: 'folder' | 'concept' | 'view';
+                  };
+                  /** @enum {string} */
+                  type: 'setDocumentation';
+                }
+              | {
+                  /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                  expected: string;
+                  /** @description The new purpose; empty removes it. */
+                  purpose: string;
+                  /** @enum {string} */
+                  type: 'setPurpose';
+                };
+          };
+        };
+      };
+      responses: {
+        /** @description What an operation changed, its inverse for an undo, and the last change of the model. */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Whether the operation changes anything; an operation that does not is not written. */
+              changed: boolean;
+              dryRun: boolean;
+              /** @description An edit of a model (ADR-0014). */
+              inverse:
+                | {
+                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                    expected: string;
+                    /** @description The new name; empty is allowed, as in Archi. Line breaks are kept. */
+                    name: string;
+                    /** @description The object that an operation changes. */
+                    target:
+                      | {
+                          /** @enum {string} */
+                          kind: 'model';
+                        }
+                      | {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          kind: 'folder' | 'concept' | 'view';
+                        };
+                    /** @enum {string} */
+                    type: 'rename';
+                  }
+                | {
+                    /** @description The new documentation; empty removes it. */
+                    documentation: string;
+                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                    expected: string;
+                    /** @description A folder, concept, or view, by its Archi ID. */
+                    target: {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view';
+                    };
+                    /** @enum {string} */
+                    type: 'setDocumentation';
+                  }
+                | {
+                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                    expected: string;
+                    /** @description The new purpose; empty removes it. */
+                    purpose: string;
+                    /** @enum {string} */
+                    type: 'setPurpose';
+                  };
+              /** @description The last change of a model. */
+              lastChange?: {
+                /** Format: date-time */
+                at: string;
+                /** @description The actor, as an IRI. */
+                by: string;
+                /** @description The type of the operation, such as rename. */
+                operation: string;
+              };
+              /** @description Whether the model after the operation conforms to the shapes. A write happens only when it does; a dry run reports it with the violations. */
+              valid: boolean;
+              /** @description The versions of the objects that the operation changed, after it. */
+              versions: {
+                /** @description The object that an operation changes. */
+                target:
+                  | {
+                      /** @enum {string} */
+                      kind: 'model';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view';
+                    };
+                /** @description The object's version (ADR-0014): an operation that changes the object sends it back as expected, and gets 409 ConflictingChange when the object has changed since. */
+                version: string;
+              }[];
+              /** @description HealthyData's SHACL violations, if any. */
+              violations: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused operation. */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The objects that changed since the client read them (ConflictingChange). */
+              conflicts?: {
+                /** @description The version that the operation expected. */
+                expected: string;
+                /** @description The object that an operation changes. */
+                target:
+                  | {
+                      /** @enum {string} */
+                      kind: 'model';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view';
+                    };
+                /** @description The version that the object has now. */
+                version: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused operation. */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The objects that changed since the client read them (ConflictingChange). */
+              conflicts?: {
+                /** @description The version that the operation expected. */
+                expected: string;
+                /** @description The object that an operation changes. */
+                target:
+                  | {
+                      /** @enum {string} */
+                      kind: 'model';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view';
+                    };
+                /** @description The version that the object has now. */
+                version: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused operation. */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The objects that changed since the client read them (ConflictingChange). */
+              conflicts?: {
+                /** @description The version that the operation expected. */
+                expected: string;
+                /** @description The object that an operation changes. */
+                target:
+                  | {
+                      /** @enum {string} */
+                      kind: 'model';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view';
+                    };
+                /** @description The version that the object has now. */
+                version: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused operation. */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The objects that changed since the client read them (ConflictingChange). */
+              conflicts?: {
+                /** @description The version that the operation expected. */
+                expected: string;
+                /** @description The object that an operation changes. */
+                target:
+                  | {
+                      /** @enum {string} */
+                      kind: 'model';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view';
+                    };
+                /** @description The version that the object has now. */
+                version: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused operation. */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The objects that changed since the client read them (ConflictingChange). */
+              conflicts?: {
+                /** @description The version that the operation expected. */
+                expected: string;
+                /** @description The object that an operation changes. */
+                target:
+                  | {
+                      /** @enum {string} */
+                      kind: 'model';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view';
+                    };
+                /** @description The version that the object has now. */
+                version: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused operation. */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The objects that changed since the client read them (ConflictingChange). */
+              conflicts?: {
+                /** @description The version that the operation expected. */
+                expected: string;
+                /** @description The object that an operation changes. */
+                target:
+                  | {
+                      /** @enum {string} */
+                      kind: 'model';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view';
+                    };
+                /** @description The version that the object has now. */
+                version: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused operation. */
+        507: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The objects that changed since the client read them (ConflictingChange). */
+              conflicts?: {
+                /** @description The version that the operation expected. */
+                expected: string;
+                /** @description The object that an operation changes. */
+                target:
+                  | {
+                      /** @enum {string} */
+                      kind: 'model';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view';
+                    };
+                /** @description The version that the object has now. */
+                version: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+      };
+    };
     delete?: never;
     options?: never;
     head?: never;
@@ -1614,6 +2109,8 @@ export interface paths {
                 key: string;
                 value: string;
               }[];
+              /** @description The object's version (ADR-0014): an operation that changes the object sends it back as expected, and gets 409 ConflictingChange when the object has changed since. */
+              version: string;
             };
           };
         };
@@ -1738,6 +2235,8 @@ export interface paths {
               labels: {
                 [key: string]: string;
               };
+              /** @description The object's version (ADR-0014): an operation that changes the object sends it back as expected, and gets 409 ConflictingChange when the object has changed since. */
+              version: string;
               /** @description The view with its diagram components, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, children, sourceConnections, bounds, and bendpoints. References are Archi IDs. */
               view: {
                 eClass: string;

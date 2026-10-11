@@ -107,6 +107,10 @@ export const STRUCTURE = {
   imagePath: 'mdl:imagePath',
   imageData: 'mdl:imageData',
   imageSvg: 'mdl:imageSvg',
+  // The last change of a model, replaced by every edit (ADR-0009, ADR-0014).
+  lastChangedBy: 'mdl:lastChangedBy',
+  lastChangedAt: 'mdl:lastChangedAt',
+  lastOperation: 'mdl:lastOperation',
 };
 
 /** The class of the connections that `mdl:targetPosition` orders, by the derived feature. */
@@ -495,6 +499,9 @@ export function buildRdfMapping(metamodel) {
     [STRUCTURE.imagePath, 'xsd:string', STRUCTURE.imageClass],
     [STRUCTURE.imageData, 'xsd:hexBinary', STRUCTURE.imageClass],
     [STRUCTURE.imageSvg, 'xsd:string', STRUCTURE.imageClass],
+    [STRUCTURE.lastChangedBy, undefined, STRUCTURE.modelClass],
+    [STRUCTURE.lastChangedAt, 'xsd:dateTime', STRUCTURE.modelClass],
+    [STRUCTURE.lastOperation, 'xsd:string', STRUCTURE.modelClass],
   ]) {
     addPredicate({
       term: /** @type {string} */ (term),

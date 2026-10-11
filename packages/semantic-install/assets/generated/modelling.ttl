@@ -555,6 +555,26 @@ mdl:imageSvg
     rdfs:domain mdl:Image ;
     rdfs:range xsd:string .
 
+mdl:lastChangedBy
+    a owl:ObjectProperty ;
+    rdfs:label "last changed by" ;
+    rdfs:comment "Who changed the model last: the actor of its last edit. Every edit replaces it, so the dataset holds no history (ADR-0009, ADR-0014)." ;
+    rdfs:domain mdl:Model .
+
+mdl:lastChangedAt
+    a owl:DatatypeProperty ;
+    rdfs:label "last changed at" ;
+    rdfs:comment "When the model was changed last: the time of its last edit." ;
+    rdfs:domain mdl:Model ;
+    rdfs:range xsd:dateTime .
+
+mdl:lastOperation
+    a owl:DatatypeProperty ;
+    rdfs:label "last operation" ;
+    rdfs:comment "The type of the last edit of the model, as the operations of the app-api name it, for example rename." ;
+    rdfs:domain mdl:Model ;
+    rdfs:range xsd:string .
+
 # Value lists
 
 mdl:FolderTypes

@@ -6,6 +6,7 @@ import type { HealthyDataProbe } from '../src/healthydata/client.ts';
 import { createMetamodelService, type MetamodelStatus } from '../src/metamodel/service.ts';
 import { createModelReader } from '../src/models/reader.ts';
 import { fakeHealthyData } from './fake-healthydata.ts';
+import { UNUSED_EDITOR } from './unused-editor.ts';
 
 let probe: HealthyDataProbe = { status: 'up', durationMs: 1 };
 let metamodel: MetamodelStatus = { status: 'loaded', durationMs: 4 };
@@ -30,6 +31,7 @@ beforeAll(async () => {
     },
     healthyData: { ...fakeHealthyData(), probeHealth: () => Promise.resolve(probe) },
     reader: createModelReader({ client: fakeHealthyData(), baseIri: 'https://synarch.nl/id/' }),
+    editor: UNUSED_EDITOR,
     metamodel: {
       ...createMetamodelService(() => Promise.reject(new Error('unused'))),
       status: () => metamodel,
@@ -113,6 +115,7 @@ describe('GET /api/docs/openapi.json', () => {
       '/api/models/{modelId}/search',
       '/api/models/{modelId}/tree-path/{objectId}',
       '/api/models/{modelId}/property-keys',
+      '/api/models/{modelId}/operations',
     ]);
   });
 });

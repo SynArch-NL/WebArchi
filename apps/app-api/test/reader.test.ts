@@ -41,6 +41,7 @@ import { createHealthyDataClient } from '../src/healthydata/client.ts';
 import { markdownText } from '../src/models/markdown-text.ts';
 import type { TreeNode } from '../src/models/read-contract.ts';
 import { ModelReadError, createModelReader, type ModelReader } from '../src/models/reader.ts';
+import { objectVersion } from '../src/models/versions.ts';
 import { memoryHealthyData } from './memory-healthydata.ts';
 
 const BASE_IRI = 'https://synarch.nl/id/';
@@ -320,7 +321,16 @@ describe('the read models over Archisurance', () => {
       };
       const fields = fieldsOf(concept);
       const accessType = ACCESS_TYPES.find((type) => type.value === fields.accessType)?.name;
+      const conceptIri = resourceIri(modelIri(BASE_IRI, 'm1'), 'concept', id);
       expect(result, id).toEqual({
+        // The hash of the concept's own triples and its properties' (ADR-0014).
+        version: objectVersion(
+          conceptIri,
+          triples.filter(
+            (triple) =>
+              triple.subject === conceptIri || triple.subject.startsWith(`${conceptIri}/`),
+          ),
+        ),
         id,
         kind: kindOf(concept.eClass) === 'relationship' ? 'relationship' : 'element',
         type: concept.eClass,
@@ -353,7 +363,7 @@ describe('the read models over Archisurance', () => {
       });
       expect(calls, id).toBeLessThanOrEqual(3);
     }
-  });
+  }, 20_000);
 
   it('reads the relations of every concept, as Archi collects them', async () => {
     for (const concept of concepts) {

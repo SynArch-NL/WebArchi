@@ -57,6 +57,17 @@ const PROPERTY_COMMENTS = new Map([
     'The source of an SVG image, as text that reads and compares as SVG code. Its UTF-8 ' +
       'encoding gives back the bytes of the file.',
   ],
+  [
+    STRUCTURE.lastChangedBy,
+    'Who changed the model last: the actor of its last edit. Every edit replaces it, so the ' +
+      'dataset holds no history (ADR-0009, ADR-0014).',
+  ],
+  [STRUCTURE.lastChangedAt, 'When the model was changed last: the time of its last edit.'],
+  [
+    STRUCTURE.lastOperation,
+    'The type of the last edit of the model, as the operations of the app-api name it, for ' +
+      'example rename.',
+  ],
   ['mdl:folderType', 'The type of a folder (FolderType); user folders have none.'],
   ['mdl:figure', 'The alternative figure of an ArchiMate diagram object (type in Archi).'],
   ['mdl:connectionStyle', 'The line style of a connection (type in Archi).'],
@@ -300,6 +311,10 @@ function renderShapes(metamodel) {
     add(targetPosition.domain, targetPosition, true);
   }
   add(STRUCTURE.imageClass, { ...predicateOf(STRUCTURE.imagePath), domain: undefined }, true);
+  // The last change of a model: at most one of each, and only on the model (ADR-0014).
+  for (const term of [STRUCTURE.lastChangedBy, STRUCTURE.lastChangedAt, STRUCTURE.lastOperation]) {
+    add(STRUCTURE.modelClass, predicateOf(term), false);
+  }
   add(STRUCTURE.imageClass, predicateOf(STRUCTURE.imageData), false);
   add(STRUCTURE.imageClass, predicateOf(STRUCTURE.imageSvg), false);
   // An image has its bytes or its SVG source, not both (ADR-0007, decision K).

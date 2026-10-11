@@ -2,7 +2,7 @@
 // Archi ID `<model IRI>/<kind>/<archiId>`, an object without one `<owner IRI>/<list>/<index>`, and
 // an image `<model IRI>/image/<path>`. The app-api translates between IRIs and route IDs here only.
 
-import { isSemanticBaseIri, type RdfIriKind } from '@webarchi/core';
+import { RDF_FEATURES, isSemanticBaseIri, type RdfIriKind } from '@webarchi/core';
 
 import { ModelRdfError } from './errors.ts';
 
@@ -96,4 +96,24 @@ export function archiIdOf(model: string, iri: string): string | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** The list segments in the IRIs of objects without an Archi ID: `<owner IRI>/<segment>/<index>`. */
+const OWNED_SEGMENTS: ReadonlySet<string> = new Set(
+  Object.values(RDF_FEATURES).flatMap((mapping) =>
+    mapping.kind === 'contained' && mapping.segment !== undefined ? [mapping.segment] : [],
+  ),
+);
+
+/**
+ * Whether a resource is an object without an Archi ID within the owner, at any depth: one of its
+ * properties, features, or bendpoints, or the metadata of a model with its entries. A contained
+ * object with its own Archi ID, such as a concept in a folder, is not owned in this sense.
+ */
+export function isOwnedBy(subject: string, owner: string): boolean {
+  if (!subject.startsWith(`${owner}/`)) {
+    return false;
+  }
+  const [segment] = subject.slice(owner.length + 1).split('/', 1);
+  return segment !== undefined && OWNED_SEGMENTS.has(segment);
 }

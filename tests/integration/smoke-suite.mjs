@@ -24,6 +24,7 @@ import {
   readInstallationState,
 } from '../../packages/semantic-install/src/index.ts';
 import { waitForMetamodel } from '../../scripts/lib/app-api-readiness.mjs';
+import { operationsSmoke } from './operations-smoke.mjs';
 import { readSmoke } from './read-smoke.mjs';
 import { REPO_ROOT, checkStack } from '../../scripts/lib/healthydata.mjs';
 import {
@@ -235,6 +236,7 @@ await step('app-api publishes its OpenAPI contract', async () => {
     '/api/models/{modelId}/views/{viewId}',
     '/api/models/{modelId}/image',
     '/api/models/{modelId}/search',
+    '/api/models/{modelId}/operations',
   ]) {
     assert(path in (json.paths ?? {}), `OpenAPI lacks ${path}`);
   }
@@ -517,7 +519,21 @@ await readSmoke({
   ],
 });
 
-await step('the dataset still conforms to the shapes after the imports', auditDataset);
+// The operations smoke: edits of the imported Archisurance, never of the demo model, outside the
+// fingerprint window of the read smoke (operations-smoke.mjs).
+if (imported.has('archisurance')) {
+  await operationsSmoke({
+    step,
+    assert,
+    appApiUrl: APP_API_URL,
+    writeBudgetMs: IMPORT_BUDGET_MS,
+    modelId: imported.get('archisurance').id,
+    model: loadArchimateFile(readFileSync(MODEL_FILES.archisurance.path)).model,
+    load: (bytes) => loadArchimateFile(bytes).model,
+  });
+}
+
+await step('the dataset still conforms to the shapes after the imports and edits', auditDataset);
 
 await step('web serves the application shell', async () => {
   const { body } = await get(`${WEB_URL}/`, { accept: 'text/html' });

@@ -1,0 +1,166 @@
+// The operations smoke (ADR-0014): edits of an imported model through the operations route of the
+// app-api, against a stack with HealthyData's real transaction and validation. It never edits the
+// demo model, whose steps expect it as installed. Runs after the read smoke, outside its window of
+// a dataset fingerprint.
+
+/**
+ * @param {object} options
+ * @param {(name: string, run: () => Promise<string | void> | string | void) => Promise<void>} options.step
+ * @param {(condition: unknown, message: string) => void} options.assert
+ * @param {string} options.appApiUrl
+ * @param {number} options.writeBudgetMs the hard limit of one operation
+ * @param {string} options.modelId the imported Archisurance
+ * @param {import('@webarchi/core').ArchimateModel} options.model its file
+ * @param {(bytes: Uint8Array) => import('@webarchi/core').ArchimateModel} options.load
+ */
+export async function operationsSmoke({
+  step,
+  assert,
+  appApiUrl,
+  writeBudgetMs,
+  modelId,
+  model,
+  load,
+}) {
+  const base = `${appApiUrl}/api/models/${modelId}`;
+  const find = (className) => {
+    /** @type {any[]} */
+    const found = [];
+    const visit = (object) => {
+      if (object?.eClass === className) {
+        found.push(object);
+      }
+      for (const value of Object.values(object ?? {})) {
+        if (Array.isArray(value)) {
+          value.forEach(visit);
+        } else if (value !== null && typeof value === 'object' && 'eClass' in value) {
+          visit(value);
+        }
+      }
+    };
+    visit(model);
+    return found;
+  };
+  const [actor] = find('BusinessActor');
+  const actorTarget = { kind: 'concept', id: actor.id };
+
+  async function readJson(url) {
+    const response = await fetch(url, { signal: AbortSignal.timeout(writeBudgetMs) });
+    assert(response.ok, `GET ${url} answered HTTP ${response.status}`);
+    return response.json();
+  }
+
+  async function operate(operation, dryRun) {
+    const started = performance.now();
+    const response = await fetch(`${base}/operations`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ operation, ...(dryRun === undefined ? {} : { dryRun }) }),
+      signal: AbortSignal.timeout(writeBudgetMs),
+    });
+    return { response, json: await response.json(), durationMs: performance.now() - started };
+  }
+
+  const concept = () => readJson(`${base}/concepts/${encodeURIComponent(actor.id)}`);
+  /** @type {{ version: string, inverse: unknown } | undefined} */
+  let renamed;
+  let before = '';
+
+  await step('app-api renames a concept, with its new version and inverse', async () => {
+    before = (await concept()).version;
+    const { response, json, durationMs } = await operate({
+      type: 'rename',
+      target: actorTarget,
+      name: 'Renamed by the smoke suite',
+      expected: before,
+    });
+    assert(response.status === 200, `rename answered HTTP ${response.status}: ${json.code ?? ''}`);
+    assert(json.changed === true && json.dryRun === false, 'the rename changed nothing');
+    const after = await concept();
+    assert(after.name === 'Renamed by the smoke suite', `the concept is named ${after.name}`);
+    assert(after.version === json.versions[0]?.version, 'the read gives another version');
+    assert(after.version !== before, 'the version did not change');
+    const details = await readJson(base);
+    assert(details.lastChange?.operation === 'rename', 'the model has no last change');
+    renamed = { version: after.version, inverse: json.inverse };
+    return `${Math.round(durationMs)} ms`;
+  });
+
+  await step('app-api answers 409 to an edit that expects an outdated version', async () => {
+    const { response, json } = await operate({
+      type: 'setDocumentation',
+      target: actorTarget,
+      documentation: 'Lost update',
+      expected: before,
+    });
+    assert(response.status === 409, `answered HTTP ${response.status}`);
+    assert(json.code === 'ConflictingChange', `answered ${json.code}`);
+    assert(json.conflicts?.[0]?.version === renamed?.version, 'the conflict lacks the version');
+    assert((await concept()).documentation !== 'Lost update', 'the outdated edit was written');
+  });
+
+  await step('a dry run of an operation writes nothing', async () => {
+    const { response, json } = await operate(
+      { type: 'rename', target: actorTarget, name: 'Dry run', expected: renamed?.version },
+      true,
+    );
+    assert(response.status === 200 && json.dryRun === true, `answered HTTP ${response.status}`);
+    assert(json.valid === true, `the dry run found ${JSON.stringify(json.violations)}`);
+    const current = await concept();
+    assert(current.name === 'Renamed by the smoke suite', 'the dry run wrote the name');
+    assert(current.version === renamed?.version, 'the dry run changed the version');
+  });
+
+  await step('the inverse of an operation undoes it, with the earlier version', async () => {
+    const { response, json } = await operate(renamed?.inverse);
+    assert(
+      response.status === 200,
+      `the undo answered HTTP ${response.status}: ${json.code ?? ''}`,
+    );
+    const current = await concept();
+    assert(current.name === actor.name, `the concept is named ${current.name}`);
+    assert(current.version === before, 'the undo did not give the earlier version back');
+  });
+
+  await step('app-api refuses to rename a top-level folder, and an unknown object', async () => {
+    const tree = await readJson(`${base}/tree`);
+    const [top] = tree.items;
+    const folder = await readJson(`${base}/tree/${encodeURIComponent(top.id)}`);
+    const fixed = await operate({
+      type: 'rename',
+      target: { kind: 'folder', id: top.id },
+      name: 'Other',
+      expected: folder.version,
+    });
+    assert(fixed.response.status === 400, `the folder answered HTTP ${fixed.response.status}`);
+    assert(fixed.json.code === 'FixedFolder', `the folder answered ${fixed.json.code}`);
+    const missing = await operate({
+      type: 'rename',
+      target: { kind: 'concept', id: 'no-such-concept' },
+      name: 'X',
+      expected: 'none',
+    });
+    assert(missing.response.status === 404, `answered HTTP ${missing.response.status}`);
+    assert(missing.json.code === 'ObjectNotFound', `answered ${missing.json.code}`);
+  });
+
+  await step('the edited model exports with the edit', async () => {
+    const details = await readJson(base);
+    const { response, json } = await operate({
+      type: 'setPurpose',
+      purpose: 'Edited by the smoke suite',
+      expected: details.version,
+    });
+    assert(
+      response.status === 200,
+      `setPurpose answered HTTP ${response.status}: ${json.code ?? ''}`,
+    );
+    const exported = await fetch(`${base}/export`, { signal: AbortSignal.timeout(writeBudgetMs) });
+    assert(exported.ok, `the export answered HTTP ${exported.status}`);
+    const file = load(new Uint8Array(await exported.arrayBuffer()));
+    assert(
+      file.purpose === 'Edited by the smoke suite',
+      `the export has the purpose ${file.purpose}`,
+    );
+  });
+}

@@ -63,12 +63,14 @@ import {
 } from '../healthydata/client.ts';
 import { summaryOf } from './catalog.ts';
 import { markdownText } from './markdown-text.ts';
+import { storedVersion } from './versions.ts';
 import type {
   ConceptDetails,
   ConceptRef,
   ConceptViewsResponse,
   FolderResponse,
   KeyValue,
+  LastChange,
   ModelDetails,
   NodeKind,
   Profile,
@@ -317,6 +319,17 @@ function kindOf(className: string): NodeKind {
     return 'relationship';
   }
   return 'element';
+}
+
+/** The last change of a model from the triples of the model resource, when it has one. */
+function lastChangeOf(own: readonly StoredTriple[]): { lastChange?: LastChange } {
+  const value = (predicate: string) => own.find((triple) => triple.predicate === predicate)?.object;
+  const by = value(RDF_TERMS.lastChangedBy);
+  const at = value(RDF_TERMS.lastChangedAt);
+  const operation = value(RDF_TERMS.lastOperation);
+  return by === undefined || at === undefined || operation === undefined
+    ? {}
+    : { lastChange: { by, at: new Date(at).toISOString(), operation } };
 }
 
 function toRdf(triples: Iterable<StoredTriple>): RdfTriple[] {
@@ -1104,6 +1117,8 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           properties: keyValues(values.properties),
           metadata: keyValues(metadata?.entries),
           profiles,
+          version: storedVersion(model, [...own, ...triplesOf(parts)]),
+          ...lastChangeOf(own),
         };
       }),
 
@@ -1244,6 +1259,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           }).node,
           documentation: text(folderObject, 'documentation'),
           properties,
+          version: storedVersion(folder, [...own, ...triplesOf(contained)]),
           items: sorted(
             children.flatMap((graph) => {
               const object = objects.get(graph.subject);
@@ -1318,6 +1334,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           ...(object.eClass === 'InfluenceRelationship'
             ? { strength: text(object, 'strength') }
             : {}),
+          version: storedVersion(concept, [...own, ...triplesOf(contents)]),
         };
       }),
 
@@ -1546,7 +1563,13 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         }
         concepts.sort((a, b) => a.id.localeCompare(b.id));
         views.sort((a, b) => a.id.localeCompare(b.id));
-        return { view: fields(object), concepts, views, labels };
+        return {
+          view: fields(object),
+          concepts,
+          views,
+          labels,
+          version: storedVersion(view, [...own, ...triplesOf(first)]),
+        };
       }),
 
     search: (modelId, criteria) =>

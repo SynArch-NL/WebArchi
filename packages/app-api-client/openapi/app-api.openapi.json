@@ -775,6 +775,19 @@
                     "id": { "type": "string" },
                     "importedAt": { "format": "date-time", "type": "string" },
                     "iri": { "type": "string" },
+                    "lastChange": {
+                      "description": "The last change of a model.",
+                      "properties": {
+                        "at": { "format": "date-time", "type": "string" },
+                        "by": { "description": "The actor, as an IRI.", "type": "string" },
+                        "operation": {
+                          "description": "The type of the operation, such as rename.",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["by", "at", "operation"],
+                      "type": "object"
+                    },
                     "metadata": {
                       "description": "The model's metadata entries, in order.",
                       "items": {
@@ -818,7 +831,11 @@
                       "description": "The model's purpose; empty when it has none.",
                       "type": "string"
                     },
-                    "source": { "description": "The name of the imported file.", "type": "string" }
+                    "source": { "description": "The name of the imported file.", "type": "string" },
+                    "version": {
+                      "description": "The object's version (ADR-0014): an operation that changes the object sends it back as expected, and gets 409 ConflictingChange when the object has changed since.",
+                      "type": "string"
+                    }
                   },
                   "required": [
                     "id",
@@ -827,7 +844,8 @@
                     "purpose",
                     "properties",
                     "metadata",
-                    "profiles"
+                    "profiles",
+                    "version"
                   ],
                   "type": "object"
                 }
@@ -1036,7 +1054,11 @@
                       "required": ["id", "kind", "type", "name", "label"],
                       "type": "object"
                     },
-                    "type": { "type": "string" }
+                    "type": { "type": "string" },
+                    "version": {
+                      "description": "The object's version (ADR-0014): an operation that changes the object sends it back as expected, and gets 409 ConflictingChange when the object has changed since.",
+                      "type": "string"
+                    }
                   },
                   "required": [
                     "id",
@@ -1047,7 +1069,8 @@
                     "documentation",
                     "folderId",
                     "properties",
-                    "specializations"
+                    "specializations",
+                    "version"
                   ],
                   "type": "object"
                 }
@@ -1715,6 +1738,946 @@
         },
         "summary": "An image of a model",
         "tags": ["views"]
+      }
+    },
+    "/api/models/{modelId}/operations": {
+      "post": {
+        "description": "Applies one operation to the model in one transaction, or only validates it with `dryRun` (ADR-0014). The operation names the version of its target that the client read; when the stored object has another, the answer is 409 ConflictingChange and nothing changes. The answer carries the new versions and the inverse operation, which undoes it. The last change of the model records who, when, and which operation.",
+        "parameters": [
+          {
+            "description": "The ID of a stored model, as the import answered it.",
+            "in": "path",
+            "name": "modelId",
+            "required": true,
+            "schema": { "maxLength": 200, "pattern": "^[A-Za-z0-9._~-]+$", "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "dryRun": {
+                    "description": "Validate what the operation would change, without writing it. A dry run is a POST because it computes.",
+                    "type": "boolean"
+                  },
+                  "operation": {
+                    "anyOf": [
+                      {
+                        "description": "Renames a concept, a view, a user folder, or the model (Archi: RenameCommandHandler). The top-level folders keep their names.",
+                        "properties": {
+                          "expected": {
+                            "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "The new name; empty is allowed, as in Archi. Line breaks are kept.",
+                            "type": "string"
+                          },
+                          "target": {
+                            "anyOf": [
+                              {
+                                "description": "The model itself.",
+                                "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                "required": ["kind"],
+                                "type": "object"
+                              },
+                              {
+                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "anyOf": [
+                                      { "enum": ["folder"], "type": "string" },
+                                      { "enum": ["concept"], "type": "string" },
+                                      { "enum": ["view"], "type": "string" }
+                                    ]
+                                  }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              }
+                            ],
+                            "description": "The object that an operation changes."
+                          },
+                          "type": { "enum": ["rename"], "type": "string" }
+                        },
+                        "required": ["type", "target", "name", "expected"],
+                        "type": "object"
+                      },
+                      {
+                        "description": "Changes the documentation of a concept, a view, or a folder (Archi's Main tab: Change Documentation). The model has a purpose instead.",
+                        "properties": {
+                          "documentation": {
+                            "description": "The new documentation; empty removes it.",
+                            "type": "string"
+                          },
+                          "expected": {
+                            "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                            "type": "string"
+                          },
+                          "target": {
+                            "description": "A folder, concept, or view, by its Archi ID.",
+                            "properties": {
+                              "id": {
+                                "description": "An Archi ID, unique within its model.",
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "anyOf": [
+                                  { "enum": ["folder"], "type": "string" },
+                                  { "enum": ["concept"], "type": "string" },
+                                  { "enum": ["view"], "type": "string" }
+                                ]
+                              }
+                            },
+                            "required": ["kind", "id"],
+                            "type": "object"
+                          },
+                          "type": { "enum": ["setDocumentation"], "type": "string" }
+                        },
+                        "required": ["type", "target", "documentation", "expected"],
+                        "type": "object"
+                      },
+                      {
+                        "description": "Changes the purpose of the model (Archi's model properties).",
+                        "properties": {
+                          "expected": {
+                            "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                            "type": "string"
+                          },
+                          "purpose": {
+                            "description": "The new purpose; empty removes it.",
+                            "type": "string"
+                          },
+                          "type": { "enum": ["setPurpose"], "type": "string" }
+                        },
+                        "required": ["type", "purpose", "expected"],
+                        "type": "object"
+                      }
+                    ],
+                    "description": "An edit of a model (ADR-0014)."
+                  }
+                },
+                "required": ["operation"],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "What an operation changed, its inverse for an undo, and the last change of the model.",
+                  "properties": {
+                    "changed": {
+                      "description": "Whether the operation changes anything; an operation that does not is not written.",
+                      "type": "boolean"
+                    },
+                    "dryRun": { "type": "boolean" },
+                    "inverse": {
+                      "anyOf": [
+                        {
+                          "description": "Renames a concept, a view, a user folder, or the model (Archi: RenameCommandHandler). The top-level folders keep their names.",
+                          "properties": {
+                            "expected": {
+                              "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                              "type": "string"
+                            },
+                            "name": {
+                              "description": "The new name; empty is allowed, as in Archi. Line breaks are kept.",
+                              "type": "string"
+                            },
+                            "target": {
+                              "anyOf": [
+                                {
+                                  "description": "The model itself.",
+                                  "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                  "required": ["kind"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "A folder, concept, or view, by its Archi ID.",
+                                  "properties": {
+                                    "id": {
+                                      "description": "An Archi ID, unique within its model.",
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "anyOf": [
+                                        { "enum": ["folder"], "type": "string" },
+                                        { "enum": ["concept"], "type": "string" },
+                                        { "enum": ["view"], "type": "string" }
+                                      ]
+                                    }
+                                  },
+                                  "required": ["kind", "id"],
+                                  "type": "object"
+                                }
+                              ],
+                              "description": "The object that an operation changes."
+                            },
+                            "type": { "enum": ["rename"], "type": "string" }
+                          },
+                          "required": ["type", "target", "name", "expected"],
+                          "type": "object"
+                        },
+                        {
+                          "description": "Changes the documentation of a concept, a view, or a folder (Archi's Main tab: Change Documentation). The model has a purpose instead.",
+                          "properties": {
+                            "documentation": {
+                              "description": "The new documentation; empty removes it.",
+                              "type": "string"
+                            },
+                            "expected": {
+                              "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                              "type": "string"
+                            },
+                            "target": {
+                              "description": "A folder, concept, or view, by its Archi ID.",
+                              "properties": {
+                                "id": {
+                                  "description": "An Archi ID, unique within its model.",
+                                  "maxLength": 200,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "kind": {
+                                  "anyOf": [
+                                    { "enum": ["folder"], "type": "string" },
+                                    { "enum": ["concept"], "type": "string" },
+                                    { "enum": ["view"], "type": "string" }
+                                  ]
+                                }
+                              },
+                              "required": ["kind", "id"],
+                              "type": "object"
+                            },
+                            "type": { "enum": ["setDocumentation"], "type": "string" }
+                          },
+                          "required": ["type", "target", "documentation", "expected"],
+                          "type": "object"
+                        },
+                        {
+                          "description": "Changes the purpose of the model (Archi's model properties).",
+                          "properties": {
+                            "expected": {
+                              "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                              "type": "string"
+                            },
+                            "purpose": {
+                              "description": "The new purpose; empty removes it.",
+                              "type": "string"
+                            },
+                            "type": { "enum": ["setPurpose"], "type": "string" }
+                          },
+                          "required": ["type", "purpose", "expected"],
+                          "type": "object"
+                        }
+                      ],
+                      "description": "An edit of a model (ADR-0014)."
+                    },
+                    "lastChange": {
+                      "description": "The last change of a model.",
+                      "properties": {
+                        "at": { "format": "date-time", "type": "string" },
+                        "by": { "description": "The actor, as an IRI.", "type": "string" },
+                        "operation": {
+                          "description": "The type of the operation, such as rename.",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["by", "at", "operation"],
+                      "type": "object"
+                    },
+                    "valid": {
+                      "description": "Whether the model after the operation conforms to the shapes. A write happens only when it does; a dry run reports it with the violations.",
+                      "type": "boolean"
+                    },
+                    "versions": {
+                      "description": "The versions of the objects that the operation changed, after it.",
+                      "items": {
+                        "properties": {
+                          "target": {
+                            "anyOf": [
+                              {
+                                "description": "The model itself.",
+                                "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                "required": ["kind"],
+                                "type": "object"
+                              },
+                              {
+                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "anyOf": [
+                                      { "enum": ["folder"], "type": "string" },
+                                      { "enum": ["concept"], "type": "string" },
+                                      { "enum": ["view"], "type": "string" }
+                                    ]
+                                  }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              }
+                            ],
+                            "description": "The object that an operation changes."
+                          },
+                          "version": {
+                            "description": "The object's version (ADR-0014): an operation that changes the object sends it back as expected, and gets 409 ConflictingChange when the object has changed since.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["target", "version"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "violations": {
+                      "description": "HealthyData's SHACL violations, if any.",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "focusNode": { "type": "string" },
+                          "message": { "type": "string" },
+                          "path": { "type": "string" },
+                          "sourceShape": { "type": "string" }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["dryRun", "changed", "valid", "violations", "versions", "inverse"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "What an operation changed, its inverse for an undo, and the last change of the model."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The error shape of the app-api, with the details of a refused operation.",
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "conflicts": {
+                      "description": "The objects that changed since the client read them (ConflictingChange).",
+                      "items": {
+                        "properties": {
+                          "expected": {
+                            "description": "The version that the operation expected.",
+                            "type": "string"
+                          },
+                          "target": {
+                            "anyOf": [
+                              {
+                                "description": "The model itself.",
+                                "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                "required": ["kind"],
+                                "type": "object"
+                              },
+                              {
+                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "anyOf": [
+                                      { "enum": ["folder"], "type": "string" },
+                                      { "enum": ["concept"], "type": "string" },
+                                      { "enum": ["view"], "type": "string" }
+                                    ]
+                                  }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              }
+                            ],
+                            "description": "The object that an operation changes."
+                          },
+                          "version": {
+                            "description": "The version that the object has now.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["target", "expected", "version"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" },
+                    "violations": {
+                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "focusNode": { "type": "string" },
+                          "message": { "type": "string" },
+                          "path": { "type": "string" },
+                          "sourceShape": { "type": "string" }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error shape of the app-api, with the details of a refused operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The error shape of the app-api, with the details of a refused operation.",
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "conflicts": {
+                      "description": "The objects that changed since the client read them (ConflictingChange).",
+                      "items": {
+                        "properties": {
+                          "expected": {
+                            "description": "The version that the operation expected.",
+                            "type": "string"
+                          },
+                          "target": {
+                            "anyOf": [
+                              {
+                                "description": "The model itself.",
+                                "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                "required": ["kind"],
+                                "type": "object"
+                              },
+                              {
+                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "anyOf": [
+                                      { "enum": ["folder"], "type": "string" },
+                                      { "enum": ["concept"], "type": "string" },
+                                      { "enum": ["view"], "type": "string" }
+                                    ]
+                                  }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              }
+                            ],
+                            "description": "The object that an operation changes."
+                          },
+                          "version": {
+                            "description": "The version that the object has now.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["target", "expected", "version"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" },
+                    "violations": {
+                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "focusNode": { "type": "string" },
+                          "message": { "type": "string" },
+                          "path": { "type": "string" },
+                          "sourceShape": { "type": "string" }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error shape of the app-api, with the details of a refused operation."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The error shape of the app-api, with the details of a refused operation.",
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "conflicts": {
+                      "description": "The objects that changed since the client read them (ConflictingChange).",
+                      "items": {
+                        "properties": {
+                          "expected": {
+                            "description": "The version that the operation expected.",
+                            "type": "string"
+                          },
+                          "target": {
+                            "anyOf": [
+                              {
+                                "description": "The model itself.",
+                                "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                "required": ["kind"],
+                                "type": "object"
+                              },
+                              {
+                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "anyOf": [
+                                      { "enum": ["folder"], "type": "string" },
+                                      { "enum": ["concept"], "type": "string" },
+                                      { "enum": ["view"], "type": "string" }
+                                    ]
+                                  }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              }
+                            ],
+                            "description": "The object that an operation changes."
+                          },
+                          "version": {
+                            "description": "The version that the object has now.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["target", "expected", "version"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" },
+                    "violations": {
+                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "focusNode": { "type": "string" },
+                          "message": { "type": "string" },
+                          "path": { "type": "string" },
+                          "sourceShape": { "type": "string" }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error shape of the app-api, with the details of a refused operation."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The error shape of the app-api, with the details of a refused operation.",
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "conflicts": {
+                      "description": "The objects that changed since the client read them (ConflictingChange).",
+                      "items": {
+                        "properties": {
+                          "expected": {
+                            "description": "The version that the operation expected.",
+                            "type": "string"
+                          },
+                          "target": {
+                            "anyOf": [
+                              {
+                                "description": "The model itself.",
+                                "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                "required": ["kind"],
+                                "type": "object"
+                              },
+                              {
+                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "anyOf": [
+                                      { "enum": ["folder"], "type": "string" },
+                                      { "enum": ["concept"], "type": "string" },
+                                      { "enum": ["view"], "type": "string" }
+                                    ]
+                                  }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              }
+                            ],
+                            "description": "The object that an operation changes."
+                          },
+                          "version": {
+                            "description": "The version that the object has now.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["target", "expected", "version"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" },
+                    "violations": {
+                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "focusNode": { "type": "string" },
+                          "message": { "type": "string" },
+                          "path": { "type": "string" },
+                          "sourceShape": { "type": "string" }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error shape of the app-api, with the details of a refused operation."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The error shape of the app-api, with the details of a refused operation.",
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "conflicts": {
+                      "description": "The objects that changed since the client read them (ConflictingChange).",
+                      "items": {
+                        "properties": {
+                          "expected": {
+                            "description": "The version that the operation expected.",
+                            "type": "string"
+                          },
+                          "target": {
+                            "anyOf": [
+                              {
+                                "description": "The model itself.",
+                                "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                "required": ["kind"],
+                                "type": "object"
+                              },
+                              {
+                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "anyOf": [
+                                      { "enum": ["folder"], "type": "string" },
+                                      { "enum": ["concept"], "type": "string" },
+                                      { "enum": ["view"], "type": "string" }
+                                    ]
+                                  }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              }
+                            ],
+                            "description": "The object that an operation changes."
+                          },
+                          "version": {
+                            "description": "The version that the object has now.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["target", "expected", "version"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" },
+                    "violations": {
+                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "focusNode": { "type": "string" },
+                          "message": { "type": "string" },
+                          "path": { "type": "string" },
+                          "sourceShape": { "type": "string" }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error shape of the app-api, with the details of a refused operation."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The error shape of the app-api, with the details of a refused operation.",
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "conflicts": {
+                      "description": "The objects that changed since the client read them (ConflictingChange).",
+                      "items": {
+                        "properties": {
+                          "expected": {
+                            "description": "The version that the operation expected.",
+                            "type": "string"
+                          },
+                          "target": {
+                            "anyOf": [
+                              {
+                                "description": "The model itself.",
+                                "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                "required": ["kind"],
+                                "type": "object"
+                              },
+                              {
+                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "anyOf": [
+                                      { "enum": ["folder"], "type": "string" },
+                                      { "enum": ["concept"], "type": "string" },
+                                      { "enum": ["view"], "type": "string" }
+                                    ]
+                                  }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              }
+                            ],
+                            "description": "The object that an operation changes."
+                          },
+                          "version": {
+                            "description": "The version that the object has now.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["target", "expected", "version"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" },
+                    "violations": {
+                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "focusNode": { "type": "string" },
+                          "message": { "type": "string" },
+                          "path": { "type": "string" },
+                          "sourceShape": { "type": "string" }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error shape of the app-api, with the details of a refused operation."
+          },
+          "507": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The error shape of the app-api, with the details of a refused operation.",
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "conflicts": {
+                      "description": "The objects that changed since the client read them (ConflictingChange).",
+                      "items": {
+                        "properties": {
+                          "expected": {
+                            "description": "The version that the operation expected.",
+                            "type": "string"
+                          },
+                          "target": {
+                            "anyOf": [
+                              {
+                                "description": "The model itself.",
+                                "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                "required": ["kind"],
+                                "type": "object"
+                              },
+                              {
+                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "anyOf": [
+                                      { "enum": ["folder"], "type": "string" },
+                                      { "enum": ["concept"], "type": "string" },
+                                      { "enum": ["view"], "type": "string" }
+                                    ]
+                                  }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              }
+                            ],
+                            "description": "The object that an operation changes."
+                          },
+                          "version": {
+                            "description": "The version that the object has now.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["target", "expected", "version"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" },
+                    "violations": {
+                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "focusNode": { "type": "string" },
+                          "message": { "type": "string" },
+                          "path": { "type": "string" },
+                          "sourceShape": { "type": "string" }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error shape of the app-api, with the details of a refused operation."
+          }
+        },
+        "summary": "Edit a model",
+        "tags": ["models"]
       }
     },
     "/api/models/{modelId}/property-keys": {
@@ -2642,9 +3605,13 @@
                         "type": "object"
                       },
                       "type": "array"
+                    },
+                    "version": {
+                      "description": "The object's version (ADR-0014): an operation that changes the object sends it back as expected, and gets 409 ConflictingChange when the object has changed since.",
+                      "type": "string"
                     }
                   },
-                  "required": ["folder", "documentation", "properties", "items"],
+                  "required": ["folder", "documentation", "properties", "items", "version"],
                   "type": "object"
                 }
               }
@@ -2799,6 +3766,10 @@
                       "description": "The text of every diagram component with a label expression, as Archi's text renderers render it, by component ID. A component without one shows its name or content.",
                       "type": "object"
                     },
+                    "version": {
+                      "description": "The object's version (ADR-0014): an operation that changes the object sends it back as expected, and gets 409 ConflictingChange when the object has changed since.",
+                      "type": "string"
+                    },
                     "view": {
                       "additionalProperties": true,
                       "description": "The view with its diagram components, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, children, sourceConnections, bounds, and bendpoints. References are Archi IDs.",
@@ -2826,7 +3797,7 @@
                       "type": "array"
                     }
                   },
-                  "required": ["view", "concepts", "views", "labels"],
+                  "required": ["view", "concepts", "views", "labels", "version"],
                   "type": "object"
                 }
               }
