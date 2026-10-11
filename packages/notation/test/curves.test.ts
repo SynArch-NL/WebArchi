@@ -6,6 +6,7 @@ import {
   buildScene,
   connectionLine,
   drawSceneConnection,
+  idSafe,
   layoutConnectionLabel,
   lineConnectionStyle,
   lineConnectionType,
@@ -194,8 +195,15 @@ describe('connection labels', () => {
     expect(connection?.label?.lines.map((line) => line.text)).toEqual(['is assigned']);
     const drawing = connection === undefined ? undefined : drawSceneConnection(connection);
     const markup = drawing === undefined ? '' : svgMarkup(drawing);
-    expect(markup).toContain('<clipPath id="webarchi-label-c_1">');
-    expect(markup).toContain('clip-path="url(#webarchi-label-c_1)"');
+    // The space of the ID as its code point, so that no other ID gives the same name.
+    expect(markup).toContain('<clipPath id="webarchi-label-c_20_1">');
+    expect(markup).toContain('clip-path="url(#webarchi-label-c_20_1)"');
     expect(markup).toContain('>is assigned</text>');
+  });
+
+  it('names the clip path of every connection apart, whatever characters its ID has', () => {
+    const names = ['c 1', 'c.1', 'c:1', 'c_1', 'c_20_1', 'c-1'].map(idSafe);
+    expect(new Set(names).size).toBe(names.length);
+    expect(names.every((name) => /^[A-Za-z0-9_-]+$/.test(name))).toBe(true);
   });
 });

@@ -61,12 +61,16 @@ function textMeasure(): TextMeasure {
 
 type ViewConcept = ViewContent['concepts'][number];
 
-/** A step of opening a view, timed in the browser's performance timeline (User Timing). */
+/**
+ * A step of opening a view, timed in the browser's performance timeline (User Timing). Only the
+ * latest timing of each step is kept, so that the timeline does not grow over a session.
+ */
 function timed<T>(name: string, step: () => T): T {
   const start = performance.now();
   try {
     return step();
   } finally {
+    performance.clearMeasures(name);
     performance.measure(name, { start, end: performance.now() });
   }
 }

@@ -238,7 +238,8 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
         description:
           'The bytes of an image that the model holds (ADR-0007), by its path, for the figures ' +
           'and specializations that show it. The bytes at a path never change: a model ID is new ' +
-          'for every import, and Archi gives every new image a path of its own.',
+          'for every import, and Archi gives every new image a path of its own. The demo model ' +
+          'keeps its ID across installations, but its file holds no images.',
         tags: ['views'],
         params: ModelParams,
         querystring: ImageQuery,

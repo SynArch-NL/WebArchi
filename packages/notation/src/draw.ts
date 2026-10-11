@@ -52,6 +52,17 @@ export function drawObject(object: SceneObject): SvgElement[] {
  * The drawing of a connection, or nothing for a connection that is hidden or has no route: its
  * line with its curves and jumps, its decorations, and its label, with the line left out under it.
  */
+/**
+ * An ID as the name of an SVG element: letters, digits, and hyphens as they are, and every other
+ * character as its code point between underscores, so that two IDs never give one name.
+ */
+export function idSafe(id: string): string {
+  return id.replace(
+    /[^A-Za-z0-9-]/gu,
+    (character) => `_${(character.codePointAt(0) ?? 0).toString(16)}_`,
+  );
+}
+
 export function drawSceneConnection(connection: SceneConnection): SvgElement | undefined {
   if (connection.hidden || connection.points.length < 2) {
     return undefined;
@@ -68,7 +79,7 @@ export function drawSceneConnection(connection: SceneConnection): SvgElement | u
       line,
     );
   }
-  const id = `webarchi-label-${connection.id.replace(/[^\w-]/g, '_')}`;
+  const id = `webarchi-label-${idSafe(connection.id)}`;
   const xs = line.map((point) => point.x);
   const ys = line.map((point) => point.y);
   const left = Math.min(...xs, place.x) - 20;

@@ -1279,6 +1279,12 @@ describe('the label expressions of folders in the model tree', () => {
       expect(match.text, match.id).toBe(rendered(match.id) ?? match.text);
     }
     expect(matches.find((match) => match.id === 'alpha')?.text).toBe(rendered('alpha'));
+    // With a property criterion, the properties that the search read serve the expressions too.
+    const byProperty = await reader.search('m1', { propertyKeys: ['rank'] });
+    expect(byProperty.matches.map((match) => [match.id, match.text])).toEqual([
+      ['beta', rendered('beta')],
+      ['alpha', rendered('alpha')],
+    ]);
     const { items } = await reader.conceptViews('m1', 'alpha');
     expect(items.map((item) => item.label)).toEqual(['Organization: Org view in Views']);
   });

@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { imageUrl, viewImagesQuery } from '../src/api/queries.ts';
+import { IMAGE_LOAD_LIMIT_MS, imageUrl, viewImagesQuery } from '../src/api/queries.ts';
 import { imageFileName } from '../src/workbench/views/exportView.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
@@ -68,9 +68,13 @@ function openPropertyTab(tab: string) {
 
 async function openLayeredView() {
   renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />);
-  await waitFor(() => {
-    expect(row('Layered View')).toBeTruthy();
-  });
+  // The first render loads the workbench and its tree, slower under the load of the full check.
+  await waitFor(
+    () => {
+      expect(row('Layered View')).toBeTruthy();
+    },
+    { timeout: 5000 },
+  );
   // A double click in a browser clicks first, which selects.
   fireEvent.click(row('Layered View'));
   fireEvent.doubleClick(row('Layered View'));
@@ -379,6 +383,30 @@ describe('views in the editor area', () => {
       ]);
       expect(imageUrl('m 1', 'images/a.png')).toBe('/api/models/m%201/image?path=images%2Fa.png');
     } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('draws the view without an image that does not load in time', async () => {
+    class StalledImage {
+      src = '';
+      naturalWidth = 16;
+      naturalHeight = 8;
+      decode(): Promise<void> {
+        // A request that never settles.
+        return new Promise(() => undefined);
+      }
+    }
+    vi.stubGlobal('Image', StalledImage);
+    vi.useFakeTimers();
+    try {
+      const query = viewImagesQuery('m', ['images/slow.png']);
+      const load = query.queryFn as unknown as () => Promise<ReadonlyMap<string, unknown>>;
+      const loaded = load();
+      await vi.advanceTimersByTimeAsync(IMAGE_LOAD_LIMIT_MS);
+      expect([...(await loaded)]).toEqual([]);
+    } finally {
+      vi.useRealTimers();
       vi.unstubAllGlobals();
     }
   });

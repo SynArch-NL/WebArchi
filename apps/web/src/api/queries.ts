@@ -145,17 +145,32 @@ export function imageUrl(modelId: string, path: string): string {
   return `/api/models/${encodeURIComponent(modelId)}/image?path=${encodeURIComponent(path)}`;
 }
 
+/** How long an image may take to load before the view is drawn without it: a read's hard limit. */
+export const IMAGE_LOAD_LIMIT_MS = 10_000;
+
 /**
- * An image loaded for its natural size, or nothing when it does not load: Archi draws no image it
- * cannot read either.
+ * An image loaded for its natural size, or nothing when it does not load in time: Archi draws no
+ * image it cannot read either, and one slow image should not keep the whole view from drawing.
  */
 async function loadImage(href: string): Promise<SceneImage | undefined> {
   const image = new Image();
   image.src = href;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await image.decode();
+    await Promise.race([
+      image.decode(),
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error(`The image ${href} did not load in time`));
+        }, IMAGE_LOAD_LIMIT_MS);
+      }),
+    ]);
   } catch {
+    // Stop a load that is still under way.
+    image.src = '';
     return undefined;
+  } finally {
+    clearTimeout(timer);
   }
   const { naturalWidth: width, naturalHeight: height } = image;
   return width > 0 && height > 0 ? { href, width, height } : undefined;

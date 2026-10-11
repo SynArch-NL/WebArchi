@@ -46,7 +46,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The figures,
 
 ## Next step
 
-Open the pull request of `iteration08` to `main`, review it with the code review skill, post the review on GitHub, fix the findings in a separate commit with `commit-summary-iteration08-review-fixes.md`, reply to and resolve the threads, and check in with the user on the questions above and the merge.
+Pull request [#11](https://github.com/SynArch-NL/WebArchi/pull/11) is open, reviewed (eight findings), and its fixes are in `commit-summary-iteration08-review-fixes.md`. Wait for green CI, then check in with the user on the questions above and the merge.
 
 ## Decisions taken
 
