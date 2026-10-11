@@ -313,6 +313,20 @@ pnpm stack:test:up && pnpm compare:archi
 
 The comparison is meaningful on Windows with Segoe UI, the font that Archi draws views with, so it runs on the development machine and not in CI. It fails no view until the tolerance is agreed; then `WEBARCHI_PIXEL_TOLERANCE` sets it. Run it after every change to figures, connections, text, or formatting, and keep the result in [measurements/iteration08-archi-images.md](measurements/iteration08-archi-images.md).
 
+## Opening a view of 500 objects
+
+`pnpm measure:view` (`tests/gui/measure/view-open.spec.ts`) measures how long the workbench takes to open a view of 500 objects and 599 connections, against the budget of the development agreements §9.
+
+- It generates the model, imports it into the smoke stack once, as `view-of-500-objects.archimate`, and opens the view in five fresh pages.
+- It writes the medians of the opening, the read, the scene, and the drawing to `test-results/measurements/view-open.json`.
+- It fails when the median of the opening is above the budget.
+
+```bash
+pnpm stack:test:up && pnpm measure:view
+```
+
+It runs in a real browser on the development machine, not in CI. Keep the result in [measurements/iteration08-view-open.md](measurements/iteration08-view-open.md).
+
 ## CI
 
 `.github/workflows/ci.yml` runs on pull requests, on pushes to `main` and `iteration*`, daily at 05:00 UTC, and manually:

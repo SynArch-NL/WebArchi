@@ -15,7 +15,9 @@
 // - the toolbar exports the view as an image (`ExportMenu`);
 // - the images that the view shows load before it is drawn, and a view reference shows the name
 //   of its view;
-// - a component with a label expression shows the text that the app-api rendered for it.
+// - a component with a label expression shows the text that the app-api rendered for it;
+// - building the scene and drawing it are timed in the browser's performance timeline
+//   (`webarchi:scene`, `webarchi:draw`), for the measurement of opening a view (pnpm measure:view).
 
 import { useQuery } from '@tanstack/react-query';
 import { defaultName } from '@webarchi/core';
@@ -58,6 +60,16 @@ function textMeasure(): TextMeasure {
 }
 
 type ViewConcept = ViewContent['concepts'][number];
+
+/** A step of opening a view, timed in the browser's performance timeline (User Timing). */
+function timed<T>(name: string, step: () => T): T {
+  const start = performance.now();
+  try {
+    return step();
+  } finally {
+    performance.measure(name, { start, end: performance.now() });
+  }
+}
 
 const NO_IMAGES: ReadonlyMap<string, SceneImage> = new Map();
 
@@ -146,11 +158,13 @@ function ViewEditor({
     () =>
       content.data === undefined || images === undefined
         ? undefined
-        : buildScene(
-            content.data.view as unknown as ViewInput,
-            concepts as ReadonlyMap<string, SceneConcept>,
-            textMeasure(),
-            { images, views, labels: new Map(Object.entries(content.data.labels)) },
+        : timed('webarchi:scene', () =>
+            buildScene(
+              content.data.view as unknown as ViewInput,
+              concepts as ReadonlyMap<string, SceneConcept>,
+              textMeasure(),
+              { images, views, labels: new Map(Object.entries(content.data.labels)) },
+            ),
           ),
     [content.data, concepts, images, views],
   );
@@ -230,16 +244,18 @@ function ViewEditor({
         void showInTree(chosen.id).catch(() => undefined);
       }
     };
-    const mounted = mountDiagram(element, scene, {
-      readOnly: true,
-      onSelect,
-      onViewport: (viewport) => {
-        setScale(viewport.k);
-        if (latest.current.workbench.diagrams.active()?.viewId === viewId) {
-          latest.current.workbench.diagrams.changed();
-        }
-      },
-    });
+    const mounted = timed('webarchi:draw', () =>
+      mountDiagram(element, scene, {
+        readOnly: true,
+        onSelect,
+        onViewport: (viewport) => {
+          setScale(viewport.k);
+          if (latest.current.workbench.diagrams.active()?.viewId === viewId) {
+            latest.current.workbench.diagrams.changed();
+          }
+        },
+      }),
+    );
     diagram.current = mounted;
     return () => {
       mounted.destroy();

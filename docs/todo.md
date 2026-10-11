@@ -31,7 +31,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The figures,
 | 10 | Images, view references, and legends: an app-api route for the images of a model, image objects, images in elements and from specializations, the figure of a view reference, and Archi's legend (deferred, see "Waiting for the user") | done | `commit-summary-iteration08-images.md` |
 | 11 | Label expressions: Archi's text renderers ported to `core` with their tests; the app-api renders them in the view read model and in the model tree (the expressions of folders) | done | `commit-summary-iteration08-label-expressions.md`, `commit-summary-iteration08-folder-labels.md` |
 | 12 | The properties of diagram components selected in a view: groups, notes, view references, and images, read-only | done | `commit-summary-iteration08-component-properties.md` |
-| 13 | A view with 500 objects opens within its budget: the measurement in the workbench, and the budget in the development agreements | open | |
+| 13 | A view with 500 objects opens within its budget: the measurement in the workbench, and the budget in the development agreements | done: measured; the budget is not met | `commit-summary-iteration08-view-budget.md` |
 | 14 | Iteration close: GUI tests, plan update, acceptance, full smoke suite, pull request with GitHub review | open | |
 
 **The reference models** are Archisurance and the kitchen sink: the acceptance asks for all their views that the geometry equals the model, that the pixels match Archi's images within the agreed tolerance, and that Archi's label expression tests pass.
@@ -41,11 +41,12 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The figures,
 - **Decision G:** the UI language. [ADR-0013](adr/0013-ui-language.md) proposes English with the i18n structure, as built in iteration 7. Accept it, or choose Dutch or both.
 - **The reference exports are no longer needed.** Workset 3 makes Archi's images of every view with Archi's command line, as the development plan foresees (iteration 8, "Reference images"). SVG exports made by hand are still welcome as an extra check of the geometry, in `packages/notation/test/fixtures/archi-exports/`.
 - **The pixel tolerance** of the acceptance is proposed in workset 3 and agreed at the close of the iteration.
+- **Opening a view of 500 objects** (workset 13) takes 1.9 to 5.2 s against the budget of 2 s ([measurements/iteration08-view-open.md](measurements/iteration08-view-open.md)). The browser needs 0.3 to 0.6 s of it; the rest is HealthyData's work per page of 100 subjects. To decide at the close: a change to HealthyData (a larger or faster page, with approval), a link from components to their view in the RDF mapping, or another budget.
 - **Legends** (workset 10) are deferred: Archi 5.10 draws a note with a `legend` feature as a legend, but Archi 5.5, which made the reference images, draws it as a note, as WebArchi does now. A legend needs filled variants of all icons and drawings of the relationships, without a reference image to check them. Proposed at the close: schedule it in a later iteration, with an image from Archi 5.10.
 
 ## Next step
 
-Workset 13: a view with 500 objects opens within its budget. Measure in the workbench (the reading of the view and its images, the scene, and the drawing) with a generated model of 500 objects and their connections on the smoke stack, record the measurement, and set the budget in the development agreements.
+Workset 14: the close of iteration 8. The GUI tests and the full smoke suite on a clean smoke stack, the result of the plan, the acceptance against the reference models, and an ADR where a decision needs one. Then the pull request with the Claude review on GitHub, its fixes, and the check-in with the user (see "Waiting for the user").
 
 ## Decisions taken
 

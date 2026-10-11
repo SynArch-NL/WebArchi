@@ -222,6 +222,10 @@ Further:
     - it cannot enforce it for the dataset as a whole, because HealthyData does not report how many triples it stores. The dataset is bounded by HealthyData's limit of 250,000 triples, which full validations fit with the heap of 2048 MB;
     - changing the budget again, or enforcing it for the whole dataset (a count in HealthyData, or `SHACL_MAX_DATA_TRIPLES` set to the budget), is the user's decision;
   - a view opens within 2 s (`GET /api/models/:modelId/views/:viewId`). Measured in iteration 5 ([measurements/iteration05-reads.md](measurements/iteration05-reads.md)): at most 0.1 s for a view of Archisurance, and 0.3 s for a view of 85 components in a model of 197,051 triples;
+  - **a view of 500 objects opens in the workbench within 2 s**, from its link until it is drawn (iteration 8, `pnpm measure:view`). **Not met yet.** Measured in iteration 8 ([measurements/iteration08-view-open.md](measurements/iteration08-view-open.md)): 1.9 to 5.2 s.
+    - Of that, the browser's scene and drawing take 0.3 to 0.6 s.
+    - The rest is the view's read, in which HealthyData's work per page of 100 subjects (about 0.2 s) dominates, with about twelve pages one after another.
+    - What would meet it lies with HealthyData (a larger or faster page), so the budget and the way to it are the user's decision at the close of iteration 8;
   - **the read models of ADR-0011**, calibrated in iteration 5 on the same report:
     - a concept, its relations, and the views that use it take at most 0.2 s each, at every model size within the capacity budget. Measured: at most 52 ms;
     - a folder of the model tree takes at most 0.5 s for a model of Archisurance size, and 2 s in a model at the capacity budget. Measured: at most 0.12 s and 1.2 s;
