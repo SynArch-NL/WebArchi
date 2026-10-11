@@ -676,6 +676,34 @@ At the start of an iteration, the contents are refined into worksets and recorde
   - Two concurrent edits of the same concept produce a predictable conflict.
 - **Depends on:** 5.
 - **Size:** L.
+- **Refinement (2026-10-11):** fifteen worksets in `docs/todo.md`. What shapes them:
+  - **The user's decisions:**
+    - the demo model is installed only when it is missing, so edits to it are kept;
+    - iteration 9 also duplicates elements, as Archi does, and creates and deletes models;
+    - a conflict concerns the same object: an edit carries the versions of the objects it changes, and gets 409 when one of them has changed since it was read;
+    - the last change is recorded per model (who, when, which operation) and replaced by every edit, without history in the dataset (ADR-0009).
+  - **The write path does not exist yet:**
+    - the app-api has no mutation token, no transaction in its HealthyData client, and reads without triple IDs;
+    - HealthyData's `expectedStateHash` covers the triples whose subject a transaction touches, and only between the app-api's own dry run and its commit. A client needs a version per object from the read models, which none returns yet;
+    - a dry run that breaks the shapes answers 200 with `valid: false`; a commit without a hash, 400; a stale hash or a missing triple, 409;
+    - the shapes do not check that a container exists or has the right class, nor that positions are unique: the app-api guards both (ADR-0007).
+  - **`model-rdf` maps whole models only.** The operations need a part of a model mapped to triples, with references outside it, and the difference with the stored triples as the deletes and inserts of one transaction.
+  - **One route for all operations,** `POST /api/models/:modelId/operations`, with one schema per operation in the OpenAPI contract and a dry run:
+    - an operation answers the versions of what it changed and its inverse, so the client undoes and redoes with new operations;
+    - created objects take an Archi ID from the client (`createArchiId` in `core`), so that a redo creates the same object again, as Archi's commands keep their instance;
+    - a selection of several objects is one compound operation, as Archi's `CompoundCommand`.
+  - **Archi's behaviour** (`views/tree/commands/**`, `model/commands/**`, `ArchimateModelUtils`, `DiagramModelUtils`, `propertysections/**`; Archi's own code, MIT; GEF's command classes are EPL and only their behaviour is rebuilt):
+    - **delete** (`DeleteCommandHandler`): concepts, views, and user folders only, with every relationship attached (recursively, also to relationships), every diagram component that references a deleted concept in every view with its nested children and attached connections, every view reference to a deleted view, and the contents of a folder; profiles stay;
+    - **duplicate** (`DuplicateCommandHandler`): elements and views; the name gets " (copy)"; an element keeps its documentation, properties, features, and specialization but no relationships; a view is copied with new IDs and its connections remapped, and its components keep their concepts;
+    - **move** (`MoveObjectCommand`, `TreeModelViewerDragDropHandler`): to the end of a folder within the same top-level folder, never into its own subtree; top-level folders do not move;
+    - **create** (`TreeModelViewActionFactory`, `ArchimateModel.getDefaultFolderForObject`): the default name of the type, at the end of the folder; elements only within the top-level folder of their layer; a new model gets the nine top-level folders and "Default View";
+    - **rename** (`RenameCommandHandler`): no validation, so empty names are allowed; top-level folders keep their names;
+    - **properties** (`UserPropertiesSection`): ordered, keys may repeat, inserted after the selected property or at the end, moved, and sorted by key;
+    - **specializations** (`SetProfileCommand`): only a profile of exactly the concept's type, at most one;
+    - **relationships** (`ArchimateModelUtils.isValidRelationship`): the matrix, the junction rules, and `hasDirectRelationship`; several relationships of one type between the same ends are allowed; a relationship gets no default name;
+    - **metadata** has no command in Archi (only the Open Exchange format writes it), so it stays read-only.
+  - **The reference tests:** `DeleteCommandHandlerTests` with its model `testDeleteHandler.archimate`, `DuplicateCommandHandlerTests`, `TreeModelViewerDragDropHandlerTests`, `CommandsTests`, `ArchimateModelUtilsTests`, and `RelationshipsMatrixTests`.
+  - **Not in this iteration:** copy and paste (iteration 14), managing profiles and images (iteration 15), view operations (iteration 11), and canvas views (iteration 19).
 
 #### Iteration 10: Editing in the model tree and properties
 
