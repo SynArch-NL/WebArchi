@@ -17,6 +17,10 @@ import {
   RDF_CLASSES,
   RDF_FEATURES,
   RDF_TERMS,
+  createArchiId,
+  defaultFolderType,
+  defaultName,
+  isSubtypeOf,
   visitModel,
   type ModelObject,
   type RdfClassMapping,
@@ -61,6 +65,9 @@ import {
 } from './model-store.ts';
 import type {
   Conflict,
+  CreateElementOperation,
+  CreateFolderOperation,
+  CreateViewOperation,
   DeleteOperation,
   Operation,
   OperationRequest,
@@ -84,6 +91,12 @@ export type OperationErrorCode =
   | 'InvalidObject'
   /** An object to restore or create is stored already. */
   | 'ObjectExists'
+  /** A folder that cannot hold the object: not of the top-level folder of its class. */
+  | 'WrongFolder'
+  /** A class that the operation cannot create, such as a relationship for createElement. */
+  | 'UnknownType'
+  /** The stored model is not one Archi would save, such as a folder outside the top folders. */
+  | 'StoredModelInvalid'
   | ModelStoreErrorCode;
 
 export class OperationError extends Error {
@@ -174,7 +187,39 @@ function assertXmlText(text: string, what: string): void {
 }
 
 /** The operations that change a text feature of one object. */
-type TextOperation = Exclude<Operation, DeleteOperation | RestoreOperation>;
+type TextOperation = Exclude<
+  Operation,
+  | DeleteOperation
+  | RestoreOperation
+  | CreateElementOperation
+  | CreateFolderOperation
+  | CreateViewOperation
+>;
+
+/** The operations that create an object at the end of a folder. */
+type CreateOperation = CreateElementOperation | CreateFolderOperation | CreateViewOperation;
+
+/** The names of new objects in Archi's model tree (TreeModelViewActionFactory, messages). */
+const NEW_NAMES: Readonly<Record<string, string>> = {
+  Folder: 'New Folder',
+  ArchimateDiagramModel: 'New ArchiMate View',
+  SketchModel: 'New Sketch',
+};
+
+/** The folder types by the IRI of their value. */
+const FOLDER_TYPES: ReadonlyMap<string, string> = (() => {
+  const mapping = RDF_FEATURES['Folder.type'];
+  if (mapping?.kind !== 'value') {
+    throw new Error('The RDF mapping stores no folder types');
+  }
+  return new Map(Object.entries(mapping.values).map(([name, iri]) => [iri, name]));
+})();
+
+const CONCEPT_CLASSES = new Set(
+  Object.entries(RDF_CLASSES as Readonly<Record<string, RdfClassMapping>>)
+    .filter(([, mapping]) => mapping.iriKind === 'concept')
+    .map(([name]) => name),
+);
 
 function targetOf(operation: TextOperation): Target {
   return operation.type === 'setPurpose' ? { kind: 'model' } : operation.target;
@@ -642,12 +687,145 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     };
   }
 
+  /** The folder and the type of the top-level folder that it is in, or is. */
+  async function folderOf(
+    model: string,
+    folderId: string,
+  ): Promise<{ readonly subject: string; readonly topType: string }> {
+    const subject = resourceIri(model, 'folder', folderId);
+    let current = subject;
+    for (let depth = 0; depth < 100; depth++) {
+      const own = await read(() => client.triplesOfSubject(current));
+      if (classOf(own)?.[0] !== 'Folder') {
+        if (current === subject) {
+          throw new OperationError('ObjectNotFound', `The model has no folder ${folderId}`);
+        }
+        break;
+      }
+      const type = own.find((triple) => triple.predicate === FOLDER_TYPE)?.object;
+      if (type !== undefined) {
+        return { subject, topType: FOLDER_TYPES.get(type) ?? '' };
+      }
+      const container = own.find((triple) => triple.predicate === RDF_TERMS.container)?.object;
+      if (container === undefined) {
+        break;
+      }
+      current = container;
+    }
+    throw new OperationError(
+      'StoredModelInvalid',
+      `The folder ${folderId} is not within a top-level folder`,
+    );
+  }
+
+  /** Creates an element, a folder, or a view at the end of a folder. */
+  async function buildCreate(
+    model: string,
+    modelId: string,
+    operation: CreateOperation,
+    at: string,
+  ): Promise<Built> {
+    const className =
+      operation.type === 'createElement'
+        ? operation.elementType
+        : operation.type === 'createFolder'
+          ? 'Folder'
+          : operation.viewType;
+    const kind =
+      operation.type === 'createElement'
+        ? 'concept'
+        : operation.type === 'createFolder'
+          ? 'folder'
+          : 'view';
+    if (
+      operation.type === 'createElement' &&
+      (!CONCEPT_CLASSES.has(className) || isSubtypeOf(className, 'ArchimateRelationship'))
+    ) {
+      throw new OperationError('UnknownType', `${className} is no type of element`);
+    }
+    const id = operation.id ?? createArchiId();
+    const name = operation.name ?? NEW_NAMES[className] ?? defaultName(className);
+    assertXmlText(id, 'ID');
+    assertXmlText(name, 'name');
+    const folderId = operation.type === 'createFolder' ? operation.parent : operation.folder;
+    const [folder, modelOwn, existing, siblings] = await Promise.all([
+      folderOf(model, folderId),
+      read(() => client.triplesOfSubject(model)),
+      read(() =>
+        client.subjectGraphsMatching([
+          { predicate: RDF_TERMS.model, objects: [{ termType: 'iri', value: model }] },
+          {
+            predicate: ARCHI_ID,
+            objects: [{ termType: 'literal', value: id, datatype: 'xsd:string' }],
+          },
+        ]),
+      ),
+      read(() =>
+        client.subjectGraphsMatching([
+          {
+            predicate: RDF_TERMS.container,
+            objects: [{ termType: 'iri', value: resourceIri(model, 'folder', folderId) }],
+          },
+        ]),
+      ),
+    ]);
+    if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
+      throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
+    }
+    if (existing.length > 0) {
+      throw new OperationError('ObjectExists', `The model has an object ${id} already`);
+    }
+    // Archi offers elements and views in the top-level folder of their class only
+    // (TreeModelViewActionFactory, ArchimateModel.getDefaultFolderForObject); folders anywhere.
+    const expectedType = className === 'Folder' ? undefined : defaultFolderType(className);
+    if (expectedType !== undefined && expectedType !== folder.topType) {
+      throw new OperationError(
+        'WrongFolder',
+        `A ${className} belongs in the ${expectedType} folder, not in the ${folder.topType} folder`,
+      );
+    }
+    const list = listOf(className);
+    const positions = siblings.flatMap((graph) => {
+      const sibling = classOf(graph.triples)?.[0];
+      const position = graph.triples.find((triple) => triple.predicate === RDF_TERMS.position);
+      return sibling !== undefined && listOf(sibling) === list && position !== undefined
+        ? [Number(position.object)]
+        : [];
+    });
+    const object = { eClass: className, id, name } as unknown as ModelObject;
+    const next = objectsToTriples(
+      [
+        {
+          object,
+          container: folder.subject,
+          position: positions.length === 0 ? 0 : Math.max(...positions) + 1,
+        },
+      ],
+      { baseIri: options.baseIri, modelId },
+    );
+    const target = { kind, id } as const;
+    const version = objectVersion(resourceIri(model, kind, id), next);
+    const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+    return {
+      change: {
+        deleteTripleIds: last.deleteIds,
+        insert: [...next, ...last.insert].map(toTripleInput),
+      },
+      versions: [{ target, version }],
+      inverse: { type: 'delete', targets: [{ target, expected: version }] },
+    };
+  }
+
   function build(model: string, modelId: string, operation: Operation, at: string) {
     switch (operation.type) {
       case 'delete':
         return buildDelete(model, operation, at);
       case 'restore':
         return buildRestore(model, modelId, operation, at);
+      case 'createElement':
+      case 'createFolder':
+      case 'createView':
+        return buildCreate(model, modelId, operation, at);
       default:
         return buildText(model, modelId, operation, at);
     }

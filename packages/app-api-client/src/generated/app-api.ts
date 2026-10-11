@@ -1108,6 +1108,39 @@ export interface paths {
                   }[];
                   /** @enum {string} */
                   type: 'restore';
+                }
+              | {
+                  /** @description The class of the element, such as BusinessActor, Junction, or Grouping. */
+                  elementType: string;
+                  /** @description An Archi ID, unique within its model. */
+                  folder: string;
+                  /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                  id?: string;
+                  /** @description The name; Archi's default name of the class without it. */
+                  name?: string;
+                  /** @enum {string} */
+                  type: 'createElement';
+                }
+              | {
+                  /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                  id?: string;
+                  /** @description The name; "New Folder" without it. */
+                  name?: string;
+                  /** @description An Archi ID, unique within its model. */
+                  parent: string;
+                  /** @enum {string} */
+                  type: 'createFolder';
+                }
+              | {
+                  /** @description An Archi ID, unique within its model. */
+                  folder: string;
+                  /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                  id?: string;
+                  /** @description The name; "New ArchiMate View" or "New Sketch" without it. */
+                  name?: string;
+                  /** @enum {string} */
+                  type: 'createView';
+                  viewType: 'ArchimateDiagramModel' | 'SketchModel';
                 };
           };
         };
@@ -1234,6 +1267,39 @@ export interface paths {
                     }[];
                     /** @enum {string} */
                     type: 'restore';
+                  }
+                | {
+                    /** @description The class of the element, such as BusinessActor, Junction, or Grouping. */
+                    elementType: string;
+                    /** @description An Archi ID, unique within its model. */
+                    folder: string;
+                    /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                    id?: string;
+                    /** @description The name; Archi's default name of the class without it. */
+                    name?: string;
+                    /** @enum {string} */
+                    type: 'createElement';
+                  }
+                | {
+                    /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                    id?: string;
+                    /** @description The name; "New Folder" without it. */
+                    name?: string;
+                    /** @description An Archi ID, unique within its model. */
+                    parent: string;
+                    /** @enum {string} */
+                    type: 'createFolder';
+                  }
+                | {
+                    /** @description An Archi ID, unique within its model. */
+                    folder: string;
+                    /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                    id?: string;
+                    /** @description The name; "New ArchiMate View" or "New Sketch" without it. */
+                    name?: string;
+                    /** @enum {string} */
+                    type: 'createView';
+                    viewType: 'ArchimateDiagramModel' | 'SketchModel';
                   };
               /** @description The last change of a model. */
               lastChange?: {

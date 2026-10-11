@@ -1983,6 +1983,88 @@
                         },
                         "required": ["type", "targets", "objects", "targetPositions"],
                         "type": "object"
+                      },
+                      {
+                        "description": "Creates an element at the end of a folder (Archi: NewElementCommand). The folder is the top-level folder of the layer of the element, or a folder below it (TreeModelViewActionFactory); otherwise the answer is 400 WrongFolder.",
+                        "properties": {
+                          "elementType": {
+                            "description": "The class of the element, such as BusinessActor, Junction, or Grouping.",
+                            "type": "string"
+                          },
+                          "folder": {
+                            "description": "An Archi ID, unique within its model.",
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists.",
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "The name; Archi's default name of the class without it.",
+                            "type": "string"
+                          },
+                          "type": { "enum": ["createElement"], "type": "string" }
+                        },
+                        "required": ["type", "folder", "elementType"],
+                        "type": "object"
+                      },
+                      {
+                        "description": "Creates a user folder at the end of the subfolders of a folder (Archi: NewFolderCommand).",
+                        "properties": {
+                          "id": {
+                            "description": "The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists.",
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "The name; \"New Folder\" without it.",
+                            "type": "string"
+                          },
+                          "parent": {
+                            "description": "An Archi ID, unique within its model.",
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "type": { "enum": ["createFolder"], "type": "string" }
+                        },
+                        "required": ["type", "parent"],
+                        "type": "object"
+                      },
+                      {
+                        "description": "Creates an empty ArchiMate view or sketch at the end of the Views folder or a folder below it (Archi: NewDiagramCommand); otherwise the answer is 400 WrongFolder.",
+                        "properties": {
+                          "folder": {
+                            "description": "An Archi ID, unique within its model.",
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "id": {
+                            "description": "The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists.",
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "name": {
+                            "description": "The name; \"New ArchiMate View\" or \"New Sketch\" without it.",
+                            "type": "string"
+                          },
+                          "type": { "enum": ["createView"], "type": "string" },
+                          "viewType": {
+                            "anyOf": [
+                              { "enum": ["ArchimateDiagramModel"], "type": "string" },
+                              { "enum": ["SketchModel"], "type": "string" }
+                            ]
+                          }
+                        },
+                        "required": ["type", "folder", "viewType"],
+                        "type": "object"
                       }
                     ],
                     "description": "An edit of a model (ADR-0014)."
@@ -2284,6 +2366,88 @@
                             "type": { "enum": ["restore"], "type": "string" }
                           },
                           "required": ["type", "targets", "objects", "targetPositions"],
+                          "type": "object"
+                        },
+                        {
+                          "description": "Creates an element at the end of a folder (Archi: NewElementCommand). The folder is the top-level folder of the layer of the element, or a folder below it (TreeModelViewActionFactory); otherwise the answer is 400 WrongFolder.",
+                          "properties": {
+                            "elementType": {
+                              "description": "The class of the element, such as BusinessActor, Junction, or Grouping.",
+                              "type": "string"
+                            },
+                            "folder": {
+                              "description": "An Archi ID, unique within its model.",
+                              "maxLength": 200,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "id": {
+                              "description": "The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists.",
+                              "maxLength": 200,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "name": {
+                              "description": "The name; Archi's default name of the class without it.",
+                              "type": "string"
+                            },
+                            "type": { "enum": ["createElement"], "type": "string" }
+                          },
+                          "required": ["type", "folder", "elementType"],
+                          "type": "object"
+                        },
+                        {
+                          "description": "Creates a user folder at the end of the subfolders of a folder (Archi: NewFolderCommand).",
+                          "properties": {
+                            "id": {
+                              "description": "The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists.",
+                              "maxLength": 200,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "name": {
+                              "description": "The name; \"New Folder\" without it.",
+                              "type": "string"
+                            },
+                            "parent": {
+                              "description": "An Archi ID, unique within its model.",
+                              "maxLength": 200,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "type": { "enum": ["createFolder"], "type": "string" }
+                          },
+                          "required": ["type", "parent"],
+                          "type": "object"
+                        },
+                        {
+                          "description": "Creates an empty ArchiMate view or sketch at the end of the Views folder or a folder below it (Archi: NewDiagramCommand); otherwise the answer is 400 WrongFolder.",
+                          "properties": {
+                            "folder": {
+                              "description": "An Archi ID, unique within its model.",
+                              "maxLength": 200,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "id": {
+                              "description": "The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists.",
+                              "maxLength": 200,
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "name": {
+                              "description": "The name; \"New ArchiMate View\" or \"New Sketch\" without it.",
+                              "type": "string"
+                            },
+                            "type": { "enum": ["createView"], "type": "string" },
+                            "viewType": {
+                              "anyOf": [
+                                { "enum": ["ArchimateDiagramModel"], "type": "string" },
+                                { "enum": ["SketchModel"], "type": "string" }
+                              ]
+                            }
+                          },
+                          "required": ["type", "folder", "viewType"],
                           "type": "object"
                         }
                       ],

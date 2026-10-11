@@ -216,4 +216,33 @@ export async function operationsSmoke({
       return `delete ${Math.round(deleted.durationMs)} ms, restore ${Math.round(restored.durationMs)} ms`;
     },
   );
+
+  await step(
+    'app-api creates an element at the end of its folder, and its inverse deletes it',
+    async () => {
+      const tree = await readJson(`${base}/tree`);
+      const business = tree.items.find((item) => item.folderType === 'business');
+      assert(business !== undefined, 'the model has no Business folder');
+      const { response, json, durationMs } = await operate({
+        type: 'createElement',
+        folder: business.id,
+        elementType: 'BusinessActor',
+      });
+      assert(
+        response.status === 200,
+        `the create answered HTTP ${response.status}: ${json.code ?? ''}`,
+      );
+      const id = json.versions[0]?.target.id;
+      const created = await readJson(`${base}/concepts/${encodeURIComponent(id)}`);
+      assert(created.name === 'Business Actor', `the new element is named ${created.name}`);
+      assert(created.folderId === business.id, 'the new element is in another folder');
+      const undone = await operate(json.inverse);
+      assert(undone.response.status === 200, `the undo answered HTTP ${undone.response.status}`);
+      const gone = await fetch(`${base}/concepts/${encodeURIComponent(id)}`, {
+        signal: AbortSignal.timeout(writeBudgetMs),
+      });
+      assert(gone.status === 404, `the undone element answered HTTP ${gone.status}`);
+      return `create ${Math.round(durationMs)} ms`;
+    },
+  );
 }

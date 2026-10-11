@@ -154,6 +154,71 @@ export const RestoreOperation = Type.Object(
   },
 );
 
+const NewId = Type.Optional(
+  Type.String({
+    minLength: 1,
+    maxLength: 200,
+    description:
+      'The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so ' +
+      'that a redo creates the same object again. Without it, the app-api makes one. An ID that ' +
+      'the model has already answers 409 ObjectExists.',
+  }),
+);
+
+const NewName = Type.Optional(
+  Type.String({ description: "The name; Archi's default name of the class without it." }),
+);
+
+export const CreateElementOperation = Type.Object(
+  {
+    type: Type.Literal('createElement'),
+    folder: ArchiId,
+    elementType: Type.String({
+      description: 'The class of the element, such as BusinessActor, Junction, or Grouping.',
+    }),
+    id: NewId,
+    name: NewName,
+  },
+  {
+    description:
+      'Creates an element at the end of a folder (Archi: NewElementCommand). The folder is the ' +
+      'top-level folder of the layer of the element, or a folder below it ' +
+      '(TreeModelViewActionFactory); otherwise the answer is 400 WrongFolder.',
+  },
+);
+
+export const CreateFolderOperation = Type.Object(
+  {
+    type: Type.Literal('createFolder'),
+    parent: ArchiId,
+    id: NewId,
+    name: Type.Optional(Type.String({ description: 'The name; "New Folder" without it.' })),
+  },
+  {
+    description:
+      'Creates a user folder at the end of the subfolders of a folder (Archi: NewFolderCommand).',
+  },
+);
+
+export const CreateViewOperation = Type.Object(
+  {
+    type: Type.Literal('createView'),
+    folder: ArchiId,
+    viewType: Type.Union([Type.Literal('ArchimateDiagramModel'), Type.Literal('SketchModel')]),
+    id: NewId,
+    name: Type.Optional(
+      Type.String({
+        description: 'The name; "New ArchiMate View" or "New Sketch" without it.',
+      }),
+    ),
+  },
+  {
+    description:
+      'Creates an empty ArchiMate view or sketch at the end of the Views folder or a folder ' +
+      'below it (Archi: NewDiagramCommand); otherwise the answer is 400 WrongFolder.',
+  },
+);
+
 export const Operation = Type.Union(
   [
     RenameOperation,
@@ -161,6 +226,9 @@ export const Operation = Type.Union(
     SetPurposeOperation,
     DeleteOperation,
     RestoreOperation,
+    CreateElementOperation,
+    CreateFolderOperation,
+    CreateViewOperation,
   ],
   { description: 'An edit of a model (ADR-0014).' },
 );
@@ -231,6 +299,9 @@ export const OperationResult = Type.Object(
 export type OperationResult = Static<typeof OperationResult>;
 export type DeleteOperation = Static<typeof DeleteOperation>;
 export type RestoreOperation = Static<typeof RestoreOperation>;
+export type CreateElementOperation = Static<typeof CreateElementOperation>;
+export type CreateFolderOperation = Static<typeof CreateFolderOperation>;
+export type CreateViewOperation = Static<typeof CreateViewOperation>;
 
 export const Conflict = Type.Object({
   target: Target,

@@ -1,0 +1,120 @@
+// The app with its operations route over HealthyData in memory, for the tests of the operations
+// (ADR-0014): models stored as the import stores them, a real client, store, reader, catalog, and
+// editor, and helpers to operate and to read versions.
+
+import type { ArchimateModel } from '@webarchi/core';
+import { modelToTriples } from '@webarchi/model-rdf';
+
+import type { AppInstance } from '../src/app-instance.ts';
+import { buildApp } from '../src/app.ts';
+import { createHealthyDataClient } from '../src/healthydata/client.ts';
+import { createMetamodelService } from '../src/metamodel/service.ts';
+import { createModelCatalog } from '../src/models/catalog.ts';
+import { createModelStore } from '../src/models/model-store.ts';
+import type { Operation, Target } from '../src/models/operations-contract.ts';
+import { createModelEditor } from '../src/models/operations.ts';
+import { createModelReader } from '../src/models/reader.ts';
+import {
+  memoryHealthyData,
+  type MemoryHealthyData,
+  type MemoryHealthyDataOptions,
+} from './memory-healthydata.ts';
+
+export const BASE_IRI = 'https://synarch.nl/id/';
+export const TOKEN = 'token';
+
+export interface OperationsApp {
+  readonly app: AppInstance;
+  readonly healthyData: MemoryHealthyData;
+}
+
+/** The app over the given models, by their WebArchi ID. */
+export async function operationsApp(
+  models: readonly (readonly [string, ArchimateModel])[],
+  options: {
+    /** The app-api's mutation token; HealthyData's by default, none with `null`. */
+    readonly token?: string | null;
+    readonly now?: () => Date;
+  } & Omit<MemoryHealthyDataOptions, 'mutationToken'> = {},
+): Promise<OperationsApp> {
+  const { token: tokenOption, now, ...memoryOptions } = options;
+  const healthyData = memoryHealthyData(
+    models.flatMap(([modelId, model]) => modelToTriples(model, { baseIri: BASE_IRI, modelId })),
+    { ...memoryOptions, mutationToken: TOKEN },
+  );
+  const token = tokenOption === undefined ? TOKEN : tokenOption;
+  const client = createHealthyDataClient({
+    baseUrl: new URL('http://healthydata.test'),
+    timeoutMs: 1000,
+    fetch: healthyData.fetch,
+    ...(token === null ? {} : { mutationToken: token }),
+  });
+  const store = createModelStore(client, {
+    writeTimeoutMs: 1000,
+    maxBodyBytes: 64 * 1024 * 1024,
+    tripleBudget: 200_000,
+  });
+  const app = await buildApp({
+    config: { logLevel: 'silent', revision: 'test', importMaxBytes: 32 * 1024 * 1024 },
+    healthyData: client,
+    metamodel: createMetamodelService(() => Promise.reject(new Error('unused'))),
+    models: { importFile: () => Promise.reject(new Error('unused')) },
+    catalog: createModelCatalog({ client, store, baseIri: BASE_IRI }),
+    reader: createModelReader({ client, baseIri: BASE_IRI }),
+    editor: createModelEditor({
+      client,
+      store,
+      baseIri: BASE_IRI,
+      ...(now === undefined ? {} : { now }),
+    }),
+  });
+  return { app, healthyData };
+}
+
+/** Sends one operation to the model, `m1` by default. */
+export function operate(
+  app: AppInstance,
+  operation: Operation,
+  options: { readonly dryRun?: boolean; readonly modelId?: string } = {},
+) {
+  return app.inject({
+    method: 'POST',
+    url: `/api/models/${options.modelId ?? 'm1'}/operations`,
+    payload: {
+      operation,
+      ...(options.dryRun === undefined ? {} : { dryRun: options.dryRun }),
+    },
+  });
+}
+
+/** The read route that gives an object's details with its version. */
+export function routeOf(target: Target, modelId = 'm1'): string {
+  switch (target.kind) {
+    case 'model':
+      return `/api/models/${modelId}`;
+    case 'concept':
+      return `/api/models/${modelId}/concepts/${target.id}`;
+    case 'folder':
+      return `/api/models/${modelId}/tree/${target.id}`;
+    case 'view':
+      return `/api/models/${modelId}/views/${target.id}`;
+  }
+}
+
+/** The version of an object as its read model answers it. */
+export async function versionOf(app: AppInstance, target: Target, modelId = 'm1') {
+  const response = await app.inject({ url: routeOf(target, modelId) });
+  if (response.statusCode !== 200) {
+    throw new Error(`${routeOf(target, modelId)} answered HTTP ${String(response.statusCode)}`);
+  }
+  return response.json<{ version: string }>().version;
+}
+
+/** Whether the read model of an object finds it. */
+export async function exists(app: AppInstance, target: Target, modelId = 'm1') {
+  const { statusCode } = await app.inject({ url: routeOf(target, modelId) });
+  if (statusCode !== 200 && statusCode !== 404) {
+    throw new Error(`${routeOf(target, modelId)} answered HTTP ${String(statusCode)}`);
+  }
+  return statusCode === 200;
+}
