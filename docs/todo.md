@@ -15,7 +15,7 @@ Iteration 8 is merged through pull request [#11](https://github.com/SynArch-NL/W
 
 ## Worksets of iteration 9
 
-All commit summaries are in [commit-summaries/](commit-summaries/). Work data-first: the operations and their contracts in the app-api, with tests and smoke tests; the editing GUI follows in iteration 10. Every operation gets an OpenAPI contract, its 400/404/409 paths, a smoke step, and a round-trip check (the export after the edit is valid). Deleting comes before creating (workset 6, changed on 2026-10-11): the inverse of a create is a delete. Smoke steps edit models they import themselves, never the demo model.
+All commit summaries are in [commit-summaries/](commit-summaries/). Work data-first: the operations and their contracts in the app-api, with tests and smoke tests; the editing GUI follows in iteration 10. Every operation gets an OpenAPI contract, its 400/404/409 paths, a smoke step, and a round-trip check (the export after the edit is valid). Deleting comes before creating (workset 6, changed on 2026-10-11): the inverse of a create is a delete. Smoke steps edit models they import themselves, never the demo model. Workset 14 was split into worksets 14 to 16 on 2026-10-12, because the read check changes every read route and its bounds; the close moved to workset 17.
 
 **The user's decisions at the start (2026-10-11):**
 
@@ -39,8 +39,10 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Work data-fi
 | 11 | Specializations: assigning an existing profile of the same concept type, or none | done | `commit-summary-iteration09-specializations.md` |
 | 12 | Duplicating an element and a view, as Archi does: " (copy)", new IDs, the connections and references of a view remapped; checked against `DuplicateCommandHandlerTests` | done | `commit-summary-iteration09-duplicate.md` |
 | 13 | Models: creating an empty model with Archi's default folders and "Default View", and deleting a model; the smoke suite removes the models it imports | done | `commit-summary-iteration09-models.md` |
-| 14 | Compound operations for a selection of several objects, the check of a read of several calls against the last change of the model (ADR-0011, ADR-0014), the conflict of two concurrent edits as a smoke scenario, a property-based test of random operations and their inverses, and the mutation budget measured, a large delete included | open |  |
-| 15 | Iteration close: OpenAPI contracts and round-trip checks of every operation, the full smoke suite, plan update, acceptance, pull request with GitHub review | open |  |
+| 14 | Compound operations for a selection of several objects, in one transaction with the inverse in reverse order, and the conflict of two concurrent edits as a smoke scenario | done | `commit-summary-iteration09-compound.md` |
+| 15 | The check of a read of several calls against the last change of the model (ADR-0011, ADR-0014): the read models read it before and after, and repeat once when it changed; the bounds of the route table follow | open |  |
+| 16 | A property-based test of random operations and their inverses, and the mutation budget measured on the smoke stack, a large delete and the duplicate of a large view included | open |  |
+| 17 | Iteration close: OpenAPI contracts and round-trip checks of every operation, the full smoke suite, plan update, acceptance, pull request with GitHub review | open |  |
 
 ## Waiting for the user
 
@@ -48,7 +50,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Work data-fi
 
 ## Next step
 
-Workset 14: compound operations for a selection of several objects (one transaction, the inverse in reverse order, as Archi's `CompoundCommand`), the check of a read of several calls against the last change of the model (ADR-0011, ADR-0014), the conflict of two concurrent edits as a smoke scenario, a property-based test of random operations and their inverses, and the mutation budget measured, a large delete and the duplicate of a large view included.
+Workset 15: the check of a read of several calls against the last change of the model (ADR-0011, ADR-0014): the read models read the model's last change before and after their calls, and repeat the read once when it changed. Update the bounds of the route table in ADR-0011, the call counts of the unit tests, and the bounds of the read smoke.
 
 ## Decisions taken
 

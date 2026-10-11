@@ -46,6 +46,7 @@ For conflicts, which the user decided:
 - **The request:** `POST /api/models/:modelId/operations` with `{ operation, dryRun? }`.
   - `operation` is one of a closed union discriminated by `type`. Every type has its own schema in the OpenAPI contract and names the Archi command it follows.
   - The type `compound` holds several operations, applied as one transaction, all or nothing. It serves a selection of several objects, as Archi's `CompoundCommand` does.
+  - Each operation of a compound is built against the state that the ones before it leave: the app-api reads through the pending change of the compound, so that a new folder and a move into it, or two creates in one folder, work in one compound. The inverse is the compound of the inverses in reverse order, and the model's last change names the compound (iteration 9, workset 14).
 - **A dry run** (`dryRun: true`):
   - it computes what the operation would change, for a delete its impact;
   - HealthyData's dry run validates the result;

@@ -449,4 +449,97 @@ export async function operationsSmoke({
       return `duplicate ${Math.round(durationMs)} ms`;
     },
   );
+
+  await step(
+    'app-api applies a compound of renames in one edit, and its inverse undoes it',
+    async () => {
+      const targets = find('BusinessActor')
+        .slice(0, 3)
+        .map((item) => ({ kind: 'concept', id: item.id }));
+      const urls = targets.map((target) => `${base}/concepts/${encodeURIComponent(target.id)}`);
+      const before = await Promise.all(urls.map((url) => readJson(url)));
+      const { response, json, durationMs } = await operate({
+        type: 'compound',
+        operations: targets.map((target, index) => ({
+          type: 'rename',
+          target,
+          name: `Compound ${index}`,
+          expected: before[index].version,
+        })),
+      });
+      assert(
+        response.status === 200,
+        `the compound answered HTTP ${response.status}: ${json.code ?? ''}`,
+      );
+      assert(
+        json.lastChange?.operation === 'compound',
+        'the last change does not name the compound',
+      );
+      const renamed = await Promise.all(urls.map((url) => readJson(url)));
+      assert(
+        renamed.every((item, index) => item.name === `Compound ${index}`),
+        'not every concept is renamed',
+      );
+      const undone = await operate(json.inverse);
+      assert(undone.response.status === 200, `the undo answered HTTP ${undone.response.status}`);
+      const after = await Promise.all(urls.map((url) => readJson(url)));
+      assert(
+        after.every((item, index) => item.version === before[index].version),
+        'the undo did not give every version back',
+      );
+      return `${targets.length} renames in ${Math.round(durationMs)} ms`;
+    },
+  );
+
+  await step(
+    'two edits at the same moment: one of the same version wins, the other gets 409',
+    async () => {
+      const before = await concept();
+      const responses = await Promise.all(
+        ['Left', 'Right'].map((name) =>
+          operate({ type: 'rename', target: actorTarget, name, expected: before.version }),
+        ),
+      );
+      const statuses = responses.map(({ response }) => response.status).sort();
+      assert(
+        statuses[0] === 200 && statuses[1] === 409,
+        `the two edits answered HTTP ${statuses.join(' and ')}`,
+      );
+      const winner = responses.find(({ response }) => response.status === 200);
+      const loser = responses.find(({ response }) => response.status === 409);
+      assert(loser.json.code === 'ConflictingChange', `the other edit answered ${loser.json.code}`);
+      const undone = await operate(winner.json.inverse);
+      assert(undone.response.status === 200, `the undo answered HTTP ${undone.response.status}`);
+      assert(
+        (await concept()).version === before.version,
+        'the undo did not give the version back',
+      );
+
+      // Edits of different objects both go through, although both replace the model's last change.
+      const [other] = find('BusinessRole');
+      const otherUrl = `${base}/concepts/${encodeURIComponent(other.id)}`;
+      const otherBefore = await readJson(otherUrl);
+      const both = await Promise.all([
+        operate({ type: 'rename', target: actorTarget, name: 'At once', expected: before.version }),
+        operate({
+          type: 'rename',
+          target: { kind: 'concept', id: other.id },
+          name: 'At once',
+          expected: otherBefore.version,
+        }),
+      ]);
+      assert(
+        both.every(({ response }) => response.status === 200),
+        `edits of two objects answered HTTP ${both.map(({ response }) => response.status).join(' and ')}`,
+      );
+      for (const { json } of both) {
+        const reverted = await operate(json.inverse);
+        assert(
+          reverted.response.status === 200,
+          `an undo answered HTTP ${reverted.response.status}`,
+        );
+      }
+      return `HTTP ${statuses.join(' and ')}; two objects at once both 200`;
+    },
+  );
 }

@@ -479,7 +479,7 @@ export const SetJunctionTypeOperation = Type.Object(
   },
 );
 
-export const Operation = Type.Union(
+export const SingleOperation = Type.Union(
   [
     RenameOperation,
     SetDocumentationOperation,
@@ -504,9 +504,34 @@ export const Operation = Type.Union(
     SetPropertiesOperation,
     MoveOperation,
   ],
-  { description: 'An edit of a model (ADR-0014).' },
+  { description: 'One edit of a model.' },
 );
+
+export const CompoundOperation = Type.Object(
+  {
+    type: Type.Literal('compound'),
+    operations: Type.Array(SingleOperation, {
+      minItems: 1,
+      maxItems: 1000,
+      description: 'The operations in their order; each sees the changes of the ones before it.',
+    }),
+  },
+  {
+    description:
+      "Several operations as one edit, in one transaction, as Archi's CompoundCommand does for a " +
+      'selection of several objects. Each operation is checked against the state that the ones ' +
+      'before it leave; when one fails, nothing changes. The inverse is a compound of the ' +
+      "inverses in reverse order. The model's last change names the compound. A dry run reports " +
+      'no delete impact; a delete of several objects is one delete with several targets.',
+  },
+);
+
+export const Operation = Type.Union([SingleOperation, CompoundOperation], {
+  description: 'An edit of a model (ADR-0014).',
+});
 export type Operation = Static<typeof Operation>;
+export type SingleOperation = Static<typeof SingleOperation>;
+export type CompoundOperation = Static<typeof CompoundOperation>;
 
 export const OperationRequest = Type.Object({
   operation: Operation,

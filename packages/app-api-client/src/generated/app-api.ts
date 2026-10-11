@@ -1602,369 +1602,742 @@ export interface paths {
             dryRun?: boolean;
             /** @description An edit of a model (ADR-0014). */
             operation:
-              | {
-                  /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                  expected: string;
-                  /** @description The new name; empty is allowed, as in Archi. Line breaks are kept. */
-                  name: string;
-                  /** @description The object that an operation changes. */
-                  target:
-                    | {
-                        /** @enum {string} */
-                        kind: 'model';
-                      }
-                    | {
+              | (
+                  | {
+                      /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                      expected: string;
+                      /** @description The new name; empty is allowed, as in Archi. Line breaks are kept. */
+                      name: string;
+                      /** @description The object that an operation changes. */
+                      target:
+                        | {
+                            /** @enum {string} */
+                            kind: 'model';
+                          }
+                        | {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'folder' | 'concept' | 'view';
+                          };
+                      /** @enum {string} */
+                      type: 'rename';
+                    }
+                  | {
+                      /** @description The new documentation; empty removes it. */
+                      documentation: string;
+                      /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                      expected: string;
+                      /** @description A folder, concept, or view, by its Archi ID. */
+                      target: {
                         /** @description An Archi ID, unique within its model. */
                         id: string;
                         kind: 'folder' | 'concept' | 'view';
                       };
-                  /** @enum {string} */
-                  type: 'rename';
-                }
-              | {
-                  /** @description The new documentation; empty removes it. */
-                  documentation: string;
-                  /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                  expected: string;
-                  /** @description A folder, concept, or view, by its Archi ID. */
-                  target: {
-                    /** @description An Archi ID, unique within its model. */
-                    id: string;
-                    kind: 'folder' | 'concept' | 'view';
-                  };
-                  /** @enum {string} */
-                  type: 'setDocumentation';
-                }
-              | {
-                  /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                  expected: string;
-                  /** @description The new purpose; empty removes it. */
-                  purpose: string;
-                  /** @enum {string} */
-                  type: 'setPurpose';
-                }
-              | {
-                  /** @description The concepts, views, and user folders to delete, with their versions as read. */
-                  targets: {
-                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                    expected: string;
-                    /** @description A folder, concept, or view, by its Archi ID. */
-                    target: {
+                      /** @enum {string} */
+                      type: 'setDocumentation';
+                    }
+                  | {
+                      /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                      expected: string;
+                      /** @description The new purpose; empty removes it. */
+                      purpose: string;
+                      /** @enum {string} */
+                      type: 'setPurpose';
+                    }
+                  | {
+                      /** @description The concepts, views, and user folders to delete, with their versions as read. */
+                      targets: {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description A folder, concept, or view, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          kind: 'folder' | 'concept' | 'view';
+                        };
+                      }[];
+                      /** @enum {string} */
+                      type: 'delete';
+                    }
+                  | {
+                      objects: {
+                        /** @description The folder, view, or diagram component that holds a restored object. */
+                        container: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          kind: 'folder' | 'view' | 'component';
+                        };
+                        /** @description An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. */
+                        object: {
+                          eClass: string;
+                        } & {
+                          [key: string]: unknown;
+                        };
+                        /** @description Its place in the list of its container; when another object has taken it, it goes to the end. */
+                        position?: number;
+                      }[];
+                      /** @description The places of the restored connections among the connections that end at their target, by Archi ID. */
+                      targetPositions: {
+                        [key: string]: number;
+                      };
+                      /** @description What the delete deleted on purpose: the inverse of the restore deletes it again. */
+                      targets: {
+                        /** @description An Archi ID, unique within its model. */
+                        id: string;
+                        kind: 'folder' | 'concept' | 'view';
+                      }[];
+                      /** @enum {string} */
+                      type: 'restore';
+                    }
+                  | {
+                      /** @description The class of the element, such as BusinessActor, Junction, or Grouping. */
+                      elementType: string;
                       /** @description An Archi ID, unique within its model. */
-                      id: string;
-                      kind: 'folder' | 'concept' | 'view';
-                    };
-                  }[];
-                  /** @enum {string} */
-                  type: 'delete';
-                }
-              | {
-                  objects: {
-                    /** @description The folder, view, or diagram component that holds a restored object. */
-                    container: {
+                      folder: string;
+                      /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                      id?: string;
+                      /** @description The name; Archi's default name of the class without it. */
+                      name?: string;
+                      /** @enum {string} */
+                      type: 'createElement';
+                    }
+                  | {
+                      /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                      id?: string;
+                      /** @description The name; "New Folder" without it. */
+                      name?: string;
                       /** @description An Archi ID, unique within its model. */
-                      id: string;
-                      kind: 'folder' | 'view' | 'component';
-                    };
-                    /** @description An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. */
-                    object: {
-                      eClass: string;
-                    } & {
-                      [key: string]: unknown;
-                    };
-                    /** @description Its place in the list of its container; when another object has taken it, it goes to the end. */
-                    position?: number;
-                  }[];
-                  /** @description The places of the restored connections among the connections that end at their target, by Archi ID. */
-                  targetPositions: {
-                    [key: string]: number;
-                  };
-                  /** @description What the delete deleted on purpose: the inverse of the restore deletes it again. */
-                  targets: {
-                    /** @description An Archi ID, unique within its model. */
-                    id: string;
-                    kind: 'folder' | 'concept' | 'view';
-                  }[];
-                  /** @enum {string} */
-                  type: 'restore';
-                }
-              | {
-                  /** @description The class of the element, such as BusinessActor, Junction, or Grouping. */
-                  elementType: string;
-                  /** @description An Archi ID, unique within its model. */
-                  folder: string;
-                  /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
-                  id?: string;
-                  /** @description The name; Archi's default name of the class without it. */
-                  name?: string;
-                  /** @enum {string} */
-                  type: 'createElement';
-                }
-              | {
-                  /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
-                  id?: string;
-                  /** @description The name; "New Folder" without it. */
-                  name?: string;
-                  /** @description An Archi ID, unique within its model. */
-                  parent: string;
-                  /** @enum {string} */
-                  type: 'createFolder';
-                }
-              | {
-                  /** @description An Archi ID, unique within its model. */
-                  folder: string;
-                  /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
-                  id?: string;
-                  /** @description The name; "New ArchiMate View" or "New Sketch" without it. */
-                  name?: string;
-                  /** @enum {string} */
-                  type: 'createView';
-                  viewType: 'ArchimateDiagramModel' | 'SketchModel';
-                }
-              | {
-                  /** @description An Archi ID, unique within its model. */
-                  folder?: string;
-                  /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
-                  id?: string;
-                  /** @description The name; none without it, as Archi gives a new relationship. */
-                  name?: string;
-                  /** @description The class of the relationship, such as ServingRelationship. */
-                  relationshipType: string;
-                  /** @description An Archi ID, unique within its model. */
-                  source: string;
-                  /** @description An Archi ID, unique within its model. */
-                  target: string;
-                  /** @enum {string} */
-                  type: 'createRelationship';
-                }
-              | {
-                  /** @description The elements and views to duplicate, in the order of the selection. The objects within a copied view get IDs derived from the copy's ID and their original's, so that a redo with the same ID creates the same copy again. */
-                  targets: {
-                    /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
-                    id?: string;
-                    /** @description An element or a view, by its Archi ID. */
-                    target: {
+                      parent: string;
+                      /** @enum {string} */
+                      type: 'createFolder';
+                    }
+                  | {
                       /** @description An Archi ID, unique within its model. */
-                      id: string;
-                      kind: 'concept' | 'view';
-                    };
-                  }[];
-                  /** @enum {string} */
-                  type: 'duplicate';
-                }
-              | {
-                  /** @description As the read model gives it: access is Archi's unspecified access. */
-                  accessType: 'write' | 'read' | 'access' | 'readWrite';
-                  /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                  expected: string;
-                  /** @description A concept, by its Archi ID. */
-                  target: {
-                    /** @description An Archi ID, unique within its model. */
-                    id: string;
-                    /** @enum {string} */
-                    kind: 'concept';
-                  };
-                  /** @enum {string} */
-                  type: 'setAccessType';
-                }
-              | {
-                  directed: boolean;
-                  /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                  expected: string;
-                  /** @description A concept, by its Archi ID. */
-                  target: {
-                    /** @description An Archi ID, unique within its model. */
-                    id: string;
-                    /** @enum {string} */
-                    kind: 'concept';
-                  };
-                  /** @enum {string} */
-                  type: 'setDirected';
-                }
-              | {
-                  /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                  expected: string;
-                  /** @description The strength, such as + or ++; empty removes it. */
-                  strength: string;
-                  /** @description A concept, by its Archi ID. */
-                  target: {
-                    /** @description An Archi ID, unique within its model. */
-                    id: string;
-                    /** @enum {string} */
-                    kind: 'concept';
-                  };
-                  /** @enum {string} */
-                  type: 'setStrength';
-                }
-              | {
-                  /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                  expected: string;
-                  junctionType: 'and' | 'or';
-                  /** @description A concept, by its Archi ID. */
-                  target: {
-                    /** @description An Archi ID, unique within its model. */
-                    id: string;
-                    /** @enum {string} */
-                    kind: 'concept';
-                  };
-                  /** @enum {string} */
-                  type: 'setJunctionType';
-                }
-              | {
-                  /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                  expected: string;
-                  /** @description The Archi ID of a profile of the model; none without it. */
-                  profile?: string;
-                  /** @description A concept, by its Archi ID. */
-                  target: {
-                    /** @description An Archi ID, unique within its model. */
-                    id: string;
-                    /** @enum {string} */
-                    kind: 'concept';
-                  };
-                  /** @enum {string} */
-                  type: 'setSpecialization';
-                }
-              | {
-                  /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                  expected: string;
-                  /** @description Where the property goes in the list; at its end without it. */
-                  index?: number;
-                  /** @description The key; keys may repeat within one list. */
-                  key: string;
-                  /** @description The object that an operation changes. */
-                  target:
-                    | {
-                        /** @enum {string} */
-                        kind: 'model';
-                      }
-                    | {
-                        /** @description An Archi ID, unique within its model. */
-                        id: string;
-                        kind: 'folder' | 'concept' | 'view';
-                      };
-                  /** @enum {string} */
-                  type: 'addProperty';
-                  value: string;
-                }
-              | {
-                  /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                  expected: string;
-                  /** @description The place of a property in the list of its object, from 0. */
-                  index: number;
-                  /** @description The key; keys may repeat within one list. */
-                  key?: string;
-                  /** @description The object that an operation changes. */
-                  target:
-                    | {
-                        /** @enum {string} */
-                        kind: 'model';
-                      }
-                    | {
-                        /** @description An Archi ID, unique within its model. */
-                        id: string;
-                        kind: 'folder' | 'concept' | 'view';
-                      };
-                  /** @enum {string} */
-                  type: 'setProperty';
-                  value?: string;
-                }
-              | {
-                  /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                  expected: string;
-                  /** @description The place of a property in the list of its object, from 0. */
-                  index: number;
-                  /** @description The object that an operation changes. */
-                  target:
-                    | {
-                        /** @enum {string} */
-                        kind: 'model';
-                      }
-                    | {
-                        /** @description An Archi ID, unique within its model. */
-                        id: string;
-                        kind: 'folder' | 'concept' | 'view';
-                      };
-                  /** @enum {string} */
-                  type: 'removeProperty';
-                }
-              | {
-                  /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                  expected: string;
-                  /** @description The place of a property in the list of its object, from 0. */
-                  from: number;
-                  /** @description The object that an operation changes. */
-                  target:
-                    | {
-                        /** @enum {string} */
-                        kind: 'model';
-                      }
-                    | {
-                        /** @description An Archi ID, unique within its model. */
-                        id: string;
-                        kind: 'folder' | 'concept' | 'view';
-                      };
-                  /** @description The place of a property in the list of its object, from 0. */
-                  to: number;
-                  /** @enum {string} */
-                  type: 'moveProperty';
-                }
-              | {
-                  /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                  expected: string;
-                  /** @description The object that an operation changes. */
-                  target:
-                    | {
-                        /** @enum {string} */
-                        kind: 'model';
-                      }
-                    | {
-                        /** @description An Archi ID, unique within its model. */
-                        id: string;
-                        kind: 'folder' | 'concept' | 'view';
-                      };
-                  /** @enum {string} */
-                  type: 'sortProperties';
-                }
-              | {
-                  /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                  expected: string;
-                  properties: {
-                    key: string;
-                    value: string;
-                  }[];
-                  /** @description The object that an operation changes. */
-                  target:
-                    | {
-                        /** @enum {string} */
-                        kind: 'model';
-                      }
-                    | {
-                        /** @description An Archi ID, unique within its model. */
-                        id: string;
-                        kind: 'folder' | 'concept' | 'view';
-                      };
-                  /** @enum {string} */
-                  type: 'setProperties';
-                }
-              | {
-                  /** @description The objects to move, in the order of the selection. */
-                  moves: {
-                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                    expected: string;
-                    /** @description An Archi ID, unique within its model. */
-                    folder: string;
-                    /** @description Its place in the folder, as the inverse of a move gives it; at the end without it, or when another object has that place. */
-                    position?: number;
-                    /** @description A folder, concept, or view, by its Archi ID. */
-                    target: {
+                      folder: string;
+                      /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                      id?: string;
+                      /** @description The name; "New ArchiMate View" or "New Sketch" without it. */
+                      name?: string;
+                      /** @enum {string} */
+                      type: 'createView';
+                      viewType: 'ArchimateDiagramModel' | 'SketchModel';
+                    }
+                  | {
                       /** @description An Archi ID, unique within its model. */
-                      id: string;
-                      kind: 'folder' | 'concept' | 'view';
-                    };
-                  }[];
+                      folder?: string;
+                      /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                      id?: string;
+                      /** @description The name; none without it, as Archi gives a new relationship. */
+                      name?: string;
+                      /** @description The class of the relationship, such as ServingRelationship. */
+                      relationshipType: string;
+                      /** @description An Archi ID, unique within its model. */
+                      source: string;
+                      /** @description An Archi ID, unique within its model. */
+                      target: string;
+                      /** @enum {string} */
+                      type: 'createRelationship';
+                    }
+                  | {
+                      /** @description The elements and views to duplicate, in the order of the selection. The objects within a copied view get IDs derived from the copy's ID and their original's, so that a redo with the same ID creates the same copy again. */
+                      targets: {
+                        /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                        id?: string;
+                        /** @description An element or a view, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          kind: 'concept' | 'view';
+                        };
+                      }[];
+                      /** @enum {string} */
+                      type: 'duplicate';
+                    }
+                  | {
+                      /** @description As the read model gives it: access is Archi's unspecified access. */
+                      accessType: 'write' | 'read' | 'access' | 'readWrite';
+                      /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                      expected: string;
+                      /** @description A concept, by its Archi ID. */
+                      target: {
+                        /** @description An Archi ID, unique within its model. */
+                        id: string;
+                        /** @enum {string} */
+                        kind: 'concept';
+                      };
+                      /** @enum {string} */
+                      type: 'setAccessType';
+                    }
+                  | {
+                      directed: boolean;
+                      /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                      expected: string;
+                      /** @description A concept, by its Archi ID. */
+                      target: {
+                        /** @description An Archi ID, unique within its model. */
+                        id: string;
+                        /** @enum {string} */
+                        kind: 'concept';
+                      };
+                      /** @enum {string} */
+                      type: 'setDirected';
+                    }
+                  | {
+                      /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                      expected: string;
+                      /** @description The strength, such as + or ++; empty removes it. */
+                      strength: string;
+                      /** @description A concept, by its Archi ID. */
+                      target: {
+                        /** @description An Archi ID, unique within its model. */
+                        id: string;
+                        /** @enum {string} */
+                        kind: 'concept';
+                      };
+                      /** @enum {string} */
+                      type: 'setStrength';
+                    }
+                  | {
+                      /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                      expected: string;
+                      junctionType: 'and' | 'or';
+                      /** @description A concept, by its Archi ID. */
+                      target: {
+                        /** @description An Archi ID, unique within its model. */
+                        id: string;
+                        /** @enum {string} */
+                        kind: 'concept';
+                      };
+                      /** @enum {string} */
+                      type: 'setJunctionType';
+                    }
+                  | {
+                      /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                      expected: string;
+                      /** @description The Archi ID of a profile of the model; none without it. */
+                      profile?: string;
+                      /** @description A concept, by its Archi ID. */
+                      target: {
+                        /** @description An Archi ID, unique within its model. */
+                        id: string;
+                        /** @enum {string} */
+                        kind: 'concept';
+                      };
+                      /** @enum {string} */
+                      type: 'setSpecialization';
+                    }
+                  | {
+                      /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                      expected: string;
+                      /** @description Where the property goes in the list; at its end without it. */
+                      index?: number;
+                      /** @description The key; keys may repeat within one list. */
+                      key: string;
+                      /** @description The object that an operation changes. */
+                      target:
+                        | {
+                            /** @enum {string} */
+                            kind: 'model';
+                          }
+                        | {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'folder' | 'concept' | 'view';
+                          };
+                      /** @enum {string} */
+                      type: 'addProperty';
+                      value: string;
+                    }
+                  | {
+                      /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                      expected: string;
+                      /** @description The place of a property in the list of its object, from 0. */
+                      index: number;
+                      /** @description The key; keys may repeat within one list. */
+                      key?: string;
+                      /** @description The object that an operation changes. */
+                      target:
+                        | {
+                            /** @enum {string} */
+                            kind: 'model';
+                          }
+                        | {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'folder' | 'concept' | 'view';
+                          };
+                      /** @enum {string} */
+                      type: 'setProperty';
+                      value?: string;
+                    }
+                  | {
+                      /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                      expected: string;
+                      /** @description The place of a property in the list of its object, from 0. */
+                      index: number;
+                      /** @description The object that an operation changes. */
+                      target:
+                        | {
+                            /** @enum {string} */
+                            kind: 'model';
+                          }
+                        | {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'folder' | 'concept' | 'view';
+                          };
+                      /** @enum {string} */
+                      type: 'removeProperty';
+                    }
+                  | {
+                      /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                      expected: string;
+                      /** @description The place of a property in the list of its object, from 0. */
+                      from: number;
+                      /** @description The object that an operation changes. */
+                      target:
+                        | {
+                            /** @enum {string} */
+                            kind: 'model';
+                          }
+                        | {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'folder' | 'concept' | 'view';
+                          };
+                      /** @description The place of a property in the list of its object, from 0. */
+                      to: number;
+                      /** @enum {string} */
+                      type: 'moveProperty';
+                    }
+                  | {
+                      /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                      expected: string;
+                      /** @description The object that an operation changes. */
+                      target:
+                        | {
+                            /** @enum {string} */
+                            kind: 'model';
+                          }
+                        | {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'folder' | 'concept' | 'view';
+                          };
+                      /** @enum {string} */
+                      type: 'sortProperties';
+                    }
+                  | {
+                      /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                      expected: string;
+                      properties: {
+                        key: string;
+                        value: string;
+                      }[];
+                      /** @description The object that an operation changes. */
+                      target:
+                        | {
+                            /** @enum {string} */
+                            kind: 'model';
+                          }
+                        | {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'folder' | 'concept' | 'view';
+                          };
+                      /** @enum {string} */
+                      type: 'setProperties';
+                    }
+                  | {
+                      /** @description The objects to move, in the order of the selection. */
+                      moves: {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description An Archi ID, unique within its model. */
+                        folder: string;
+                        /** @description Its place in the folder, as the inverse of a move gives it; at the end without it, or when another object has that place. */
+                        position?: number;
+                        /** @description A folder, concept, or view, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          kind: 'folder' | 'concept' | 'view';
+                        };
+                      }[];
+                      /** @enum {string} */
+                      type: 'move';
+                    }
+                )
+              | {
+                  /** @description The operations in their order; each sees the changes of the ones before it. */
+                  operations: (
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The new name; empty is allowed, as in Archi. Line breaks are kept. */
+                        name: string;
+                        /** @description The object that an operation changes. */
+                        target:
+                          | {
+                              /** @enum {string} */
+                              kind: 'model';
+                            }
+                          | {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'folder' | 'concept' | 'view';
+                            };
+                        /** @enum {string} */
+                        type: 'rename';
+                      }
+                    | {
+                        /** @description The new documentation; empty removes it. */
+                        documentation: string;
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description A folder, concept, or view, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          kind: 'folder' | 'concept' | 'view';
+                        };
+                        /** @enum {string} */
+                        type: 'setDocumentation';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The new purpose; empty removes it. */
+                        purpose: string;
+                        /** @enum {string} */
+                        type: 'setPurpose';
+                      }
+                    | {
+                        /** @description The concepts, views, and user folders to delete, with their versions as read. */
+                        targets: {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description A folder, concept, or view, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'folder' | 'concept' | 'view';
+                          };
+                        }[];
+                        /** @enum {string} */
+                        type: 'delete';
+                      }
+                    | {
+                        objects: {
+                          /** @description The folder, view, or diagram component that holds a restored object. */
+                          container: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'folder' | 'view' | 'component';
+                          };
+                          /** @description An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. */
+                          object: {
+                            eClass: string;
+                          } & {
+                            [key: string]: unknown;
+                          };
+                          /** @description Its place in the list of its container; when another object has taken it, it goes to the end. */
+                          position?: number;
+                        }[];
+                        /** @description The places of the restored connections among the connections that end at their target, by Archi ID. */
+                        targetPositions: {
+                          [key: string]: number;
+                        };
+                        /** @description What the delete deleted on purpose: the inverse of the restore deletes it again. */
+                        targets: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          kind: 'folder' | 'concept' | 'view';
+                        }[];
+                        /** @enum {string} */
+                        type: 'restore';
+                      }
+                    | {
+                        /** @description The class of the element, such as BusinessActor, Junction, or Grouping. */
+                        elementType: string;
+                        /** @description An Archi ID, unique within its model. */
+                        folder: string;
+                        /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                        id?: string;
+                        /** @description The name; Archi's default name of the class without it. */
+                        name?: string;
+                        /** @enum {string} */
+                        type: 'createElement';
+                      }
+                    | {
+                        /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                        id?: string;
+                        /** @description The name; "New Folder" without it. */
+                        name?: string;
+                        /** @description An Archi ID, unique within its model. */
+                        parent: string;
+                        /** @enum {string} */
+                        type: 'createFolder';
+                      }
+                    | {
+                        /** @description An Archi ID, unique within its model. */
+                        folder: string;
+                        /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                        id?: string;
+                        /** @description The name; "New ArchiMate View" or "New Sketch" without it. */
+                        name?: string;
+                        /** @enum {string} */
+                        type: 'createView';
+                        viewType: 'ArchimateDiagramModel' | 'SketchModel';
+                      }
+                    | {
+                        /** @description An Archi ID, unique within its model. */
+                        folder?: string;
+                        /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                        id?: string;
+                        /** @description The name; none without it, as Archi gives a new relationship. */
+                        name?: string;
+                        /** @description The class of the relationship, such as ServingRelationship. */
+                        relationshipType: string;
+                        /** @description An Archi ID, unique within its model. */
+                        source: string;
+                        /** @description An Archi ID, unique within its model. */
+                        target: string;
+                        /** @enum {string} */
+                        type: 'createRelationship';
+                      }
+                    | {
+                        /** @description The elements and views to duplicate, in the order of the selection. The objects within a copied view get IDs derived from the copy's ID and their original's, so that a redo with the same ID creates the same copy again. */
+                        targets: {
+                          /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                          id?: string;
+                          /** @description An element or a view, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'concept' | 'view';
+                          };
+                        }[];
+                        /** @enum {string} */
+                        type: 'duplicate';
+                      }
+                    | {
+                        /** @description As the read model gives it: access is Archi's unspecified access. */
+                        accessType: 'write' | 'read' | 'access' | 'readWrite';
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description A concept, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'concept';
+                        };
+                        /** @enum {string} */
+                        type: 'setAccessType';
+                      }
+                    | {
+                        directed: boolean;
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description A concept, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'concept';
+                        };
+                        /** @enum {string} */
+                        type: 'setDirected';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The strength, such as + or ++; empty removes it. */
+                        strength: string;
+                        /** @description A concept, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'concept';
+                        };
+                        /** @enum {string} */
+                        type: 'setStrength';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        junctionType: 'and' | 'or';
+                        /** @description A concept, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'concept';
+                        };
+                        /** @enum {string} */
+                        type: 'setJunctionType';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The Archi ID of a profile of the model; none without it. */
+                        profile?: string;
+                        /** @description A concept, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'concept';
+                        };
+                        /** @enum {string} */
+                        type: 'setSpecialization';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description Where the property goes in the list; at its end without it. */
+                        index?: number;
+                        /** @description The key; keys may repeat within one list. */
+                        key: string;
+                        /** @description The object that an operation changes. */
+                        target:
+                          | {
+                              /** @enum {string} */
+                              kind: 'model';
+                            }
+                          | {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'folder' | 'concept' | 'view';
+                            };
+                        /** @enum {string} */
+                        type: 'addProperty';
+                        value: string;
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The place of a property in the list of its object, from 0. */
+                        index: number;
+                        /** @description The key; keys may repeat within one list. */
+                        key?: string;
+                        /** @description The object that an operation changes. */
+                        target:
+                          | {
+                              /** @enum {string} */
+                              kind: 'model';
+                            }
+                          | {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'folder' | 'concept' | 'view';
+                            };
+                        /** @enum {string} */
+                        type: 'setProperty';
+                        value?: string;
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The place of a property in the list of its object, from 0. */
+                        index: number;
+                        /** @description The object that an operation changes. */
+                        target:
+                          | {
+                              /** @enum {string} */
+                              kind: 'model';
+                            }
+                          | {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'folder' | 'concept' | 'view';
+                            };
+                        /** @enum {string} */
+                        type: 'removeProperty';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The place of a property in the list of its object, from 0. */
+                        from: number;
+                        /** @description The object that an operation changes. */
+                        target:
+                          | {
+                              /** @enum {string} */
+                              kind: 'model';
+                            }
+                          | {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'folder' | 'concept' | 'view';
+                            };
+                        /** @description The place of a property in the list of its object, from 0. */
+                        to: number;
+                        /** @enum {string} */
+                        type: 'moveProperty';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The object that an operation changes. */
+                        target:
+                          | {
+                              /** @enum {string} */
+                              kind: 'model';
+                            }
+                          | {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'folder' | 'concept' | 'view';
+                            };
+                        /** @enum {string} */
+                        type: 'sortProperties';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        properties: {
+                          key: string;
+                          value: string;
+                        }[];
+                        /** @description The object that an operation changes. */
+                        target:
+                          | {
+                              /** @enum {string} */
+                              kind: 'model';
+                            }
+                          | {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'folder' | 'concept' | 'view';
+                            };
+                        /** @enum {string} */
+                        type: 'setProperties';
+                      }
+                    | {
+                        /** @description The objects to move, in the order of the selection. */
+                        moves: {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description An Archi ID, unique within its model. */
+                          folder: string;
+                          /** @description Its place in the folder, as the inverse of a move gives it; at the end without it, or when another object has that place. */
+                          position?: number;
+                          /** @description A folder, concept, or view, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'folder' | 'concept' | 'view';
+                          };
+                        }[];
+                        /** @enum {string} */
+                        type: 'move';
+                      }
+                  )[];
                   /** @enum {string} */
-                  type: 'move';
+                  type: 'compound';
                 };
           };
         };
@@ -2006,369 +2379,742 @@ export interface paths {
               };
               /** @description An edit of a model (ADR-0014). */
               inverse:
-                | {
-                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                    expected: string;
-                    /** @description The new name; empty is allowed, as in Archi. Line breaks are kept. */
-                    name: string;
-                    /** @description The object that an operation changes. */
-                    target:
-                      | {
-                          /** @enum {string} */
-                          kind: 'model';
-                        }
-                      | {
+                | (
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The new name; empty is allowed, as in Archi. Line breaks are kept. */
+                        name: string;
+                        /** @description The object that an operation changes. */
+                        target:
+                          | {
+                              /** @enum {string} */
+                              kind: 'model';
+                            }
+                          | {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'folder' | 'concept' | 'view';
+                            };
+                        /** @enum {string} */
+                        type: 'rename';
+                      }
+                    | {
+                        /** @description The new documentation; empty removes it. */
+                        documentation: string;
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description A folder, concept, or view, by its Archi ID. */
+                        target: {
                           /** @description An Archi ID, unique within its model. */
                           id: string;
                           kind: 'folder' | 'concept' | 'view';
                         };
-                    /** @enum {string} */
-                    type: 'rename';
-                  }
-                | {
-                    /** @description The new documentation; empty removes it. */
-                    documentation: string;
-                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                    expected: string;
-                    /** @description A folder, concept, or view, by its Archi ID. */
-                    target: {
-                      /** @description An Archi ID, unique within its model. */
-                      id: string;
-                      kind: 'folder' | 'concept' | 'view';
-                    };
-                    /** @enum {string} */
-                    type: 'setDocumentation';
-                  }
-                | {
-                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                    expected: string;
-                    /** @description The new purpose; empty removes it. */
-                    purpose: string;
-                    /** @enum {string} */
-                    type: 'setPurpose';
-                  }
-                | {
-                    /** @description The concepts, views, and user folders to delete, with their versions as read. */
-                    targets: {
-                      /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                      expected: string;
-                      /** @description A folder, concept, or view, by its Archi ID. */
-                      target: {
+                        /** @enum {string} */
+                        type: 'setDocumentation';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The new purpose; empty removes it. */
+                        purpose: string;
+                        /** @enum {string} */
+                        type: 'setPurpose';
+                      }
+                    | {
+                        /** @description The concepts, views, and user folders to delete, with their versions as read. */
+                        targets: {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description A folder, concept, or view, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'folder' | 'concept' | 'view';
+                          };
+                        }[];
+                        /** @enum {string} */
+                        type: 'delete';
+                      }
+                    | {
+                        objects: {
+                          /** @description The folder, view, or diagram component that holds a restored object. */
+                          container: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'folder' | 'view' | 'component';
+                          };
+                          /** @description An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. */
+                          object: {
+                            eClass: string;
+                          } & {
+                            [key: string]: unknown;
+                          };
+                          /** @description Its place in the list of its container; when another object has taken it, it goes to the end. */
+                          position?: number;
+                        }[];
+                        /** @description The places of the restored connections among the connections that end at their target, by Archi ID. */
+                        targetPositions: {
+                          [key: string]: number;
+                        };
+                        /** @description What the delete deleted on purpose: the inverse of the restore deletes it again. */
+                        targets: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          kind: 'folder' | 'concept' | 'view';
+                        }[];
+                        /** @enum {string} */
+                        type: 'restore';
+                      }
+                    | {
+                        /** @description The class of the element, such as BusinessActor, Junction, or Grouping. */
+                        elementType: string;
                         /** @description An Archi ID, unique within its model. */
-                        id: string;
-                        kind: 'folder' | 'concept' | 'view';
-                      };
-                    }[];
-                    /** @enum {string} */
-                    type: 'delete';
-                  }
-                | {
-                    objects: {
-                      /** @description The folder, view, or diagram component that holds a restored object. */
-                      container: {
+                        folder: string;
+                        /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                        id?: string;
+                        /** @description The name; Archi's default name of the class without it. */
+                        name?: string;
+                        /** @enum {string} */
+                        type: 'createElement';
+                      }
+                    | {
+                        /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                        id?: string;
+                        /** @description The name; "New Folder" without it. */
+                        name?: string;
                         /** @description An Archi ID, unique within its model. */
-                        id: string;
-                        kind: 'folder' | 'view' | 'component';
-                      };
-                      /** @description An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. */
-                      object: {
-                        eClass: string;
-                      } & {
-                        [key: string]: unknown;
-                      };
-                      /** @description Its place in the list of its container; when another object has taken it, it goes to the end. */
-                      position?: number;
-                    }[];
-                    /** @description The places of the restored connections among the connections that end at their target, by Archi ID. */
-                    targetPositions: {
-                      [key: string]: number;
-                    };
-                    /** @description What the delete deleted on purpose: the inverse of the restore deletes it again. */
-                    targets: {
-                      /** @description An Archi ID, unique within its model. */
-                      id: string;
-                      kind: 'folder' | 'concept' | 'view';
-                    }[];
-                    /** @enum {string} */
-                    type: 'restore';
-                  }
-                | {
-                    /** @description The class of the element, such as BusinessActor, Junction, or Grouping. */
-                    elementType: string;
-                    /** @description An Archi ID, unique within its model. */
-                    folder: string;
-                    /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
-                    id?: string;
-                    /** @description The name; Archi's default name of the class without it. */
-                    name?: string;
-                    /** @enum {string} */
-                    type: 'createElement';
-                  }
-                | {
-                    /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
-                    id?: string;
-                    /** @description The name; "New Folder" without it. */
-                    name?: string;
-                    /** @description An Archi ID, unique within its model. */
-                    parent: string;
-                    /** @enum {string} */
-                    type: 'createFolder';
-                  }
-                | {
-                    /** @description An Archi ID, unique within its model. */
-                    folder: string;
-                    /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
-                    id?: string;
-                    /** @description The name; "New ArchiMate View" or "New Sketch" without it. */
-                    name?: string;
-                    /** @enum {string} */
-                    type: 'createView';
-                    viewType: 'ArchimateDiagramModel' | 'SketchModel';
-                  }
-                | {
-                    /** @description An Archi ID, unique within its model. */
-                    folder?: string;
-                    /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
-                    id?: string;
-                    /** @description The name; none without it, as Archi gives a new relationship. */
-                    name?: string;
-                    /** @description The class of the relationship, such as ServingRelationship. */
-                    relationshipType: string;
-                    /** @description An Archi ID, unique within its model. */
-                    source: string;
-                    /** @description An Archi ID, unique within its model. */
-                    target: string;
-                    /** @enum {string} */
-                    type: 'createRelationship';
-                  }
-                | {
-                    /** @description The elements and views to duplicate, in the order of the selection. The objects within a copied view get IDs derived from the copy's ID and their original's, so that a redo with the same ID creates the same copy again. */
-                    targets: {
-                      /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
-                      id?: string;
-                      /** @description An element or a view, by its Archi ID. */
-                      target: {
+                        parent: string;
+                        /** @enum {string} */
+                        type: 'createFolder';
+                      }
+                    | {
                         /** @description An Archi ID, unique within its model. */
-                        id: string;
-                        kind: 'concept' | 'view';
-                      };
-                    }[];
-                    /** @enum {string} */
-                    type: 'duplicate';
-                  }
-                | {
-                    /** @description As the read model gives it: access is Archi's unspecified access. */
-                    accessType: 'write' | 'read' | 'access' | 'readWrite';
-                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                    expected: string;
-                    /** @description A concept, by its Archi ID. */
-                    target: {
-                      /** @description An Archi ID, unique within its model. */
-                      id: string;
-                      /** @enum {string} */
-                      kind: 'concept';
-                    };
-                    /** @enum {string} */
-                    type: 'setAccessType';
-                  }
-                | {
-                    directed: boolean;
-                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                    expected: string;
-                    /** @description A concept, by its Archi ID. */
-                    target: {
-                      /** @description An Archi ID, unique within its model. */
-                      id: string;
-                      /** @enum {string} */
-                      kind: 'concept';
-                    };
-                    /** @enum {string} */
-                    type: 'setDirected';
-                  }
-                | {
-                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                    expected: string;
-                    /** @description The strength, such as + or ++; empty removes it. */
-                    strength: string;
-                    /** @description A concept, by its Archi ID. */
-                    target: {
-                      /** @description An Archi ID, unique within its model. */
-                      id: string;
-                      /** @enum {string} */
-                      kind: 'concept';
-                    };
-                    /** @enum {string} */
-                    type: 'setStrength';
-                  }
-                | {
-                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                    expected: string;
-                    junctionType: 'and' | 'or';
-                    /** @description A concept, by its Archi ID. */
-                    target: {
-                      /** @description An Archi ID, unique within its model. */
-                      id: string;
-                      /** @enum {string} */
-                      kind: 'concept';
-                    };
-                    /** @enum {string} */
-                    type: 'setJunctionType';
-                  }
-                | {
-                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                    expected: string;
-                    /** @description The Archi ID of a profile of the model; none without it. */
-                    profile?: string;
-                    /** @description A concept, by its Archi ID. */
-                    target: {
-                      /** @description An Archi ID, unique within its model. */
-                      id: string;
-                      /** @enum {string} */
-                      kind: 'concept';
-                    };
-                    /** @enum {string} */
-                    type: 'setSpecialization';
-                  }
-                | {
-                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                    expected: string;
-                    /** @description Where the property goes in the list; at its end without it. */
-                    index?: number;
-                    /** @description The key; keys may repeat within one list. */
-                    key: string;
-                    /** @description The object that an operation changes. */
-                    target:
-                      | {
-                          /** @enum {string} */
-                          kind: 'model';
-                        }
-                      | {
-                          /** @description An Archi ID, unique within its model. */
-                          id: string;
-                          kind: 'folder' | 'concept' | 'view';
-                        };
-                    /** @enum {string} */
-                    type: 'addProperty';
-                    value: string;
-                  }
-                | {
-                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                    expected: string;
-                    /** @description The place of a property in the list of its object, from 0. */
-                    index: number;
-                    /** @description The key; keys may repeat within one list. */
-                    key?: string;
-                    /** @description The object that an operation changes. */
-                    target:
-                      | {
-                          /** @enum {string} */
-                          kind: 'model';
-                        }
-                      | {
-                          /** @description An Archi ID, unique within its model. */
-                          id: string;
-                          kind: 'folder' | 'concept' | 'view';
-                        };
-                    /** @enum {string} */
-                    type: 'setProperty';
-                    value?: string;
-                  }
-                | {
-                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                    expected: string;
-                    /** @description The place of a property in the list of its object, from 0. */
-                    index: number;
-                    /** @description The object that an operation changes. */
-                    target:
-                      | {
-                          /** @enum {string} */
-                          kind: 'model';
-                        }
-                      | {
-                          /** @description An Archi ID, unique within its model. */
-                          id: string;
-                          kind: 'folder' | 'concept' | 'view';
-                        };
-                    /** @enum {string} */
-                    type: 'removeProperty';
-                  }
-                | {
-                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                    expected: string;
-                    /** @description The place of a property in the list of its object, from 0. */
-                    from: number;
-                    /** @description The object that an operation changes. */
-                    target:
-                      | {
-                          /** @enum {string} */
-                          kind: 'model';
-                        }
-                      | {
-                          /** @description An Archi ID, unique within its model. */
-                          id: string;
-                          kind: 'folder' | 'concept' | 'view';
-                        };
-                    /** @description The place of a property in the list of its object, from 0. */
-                    to: number;
-                    /** @enum {string} */
-                    type: 'moveProperty';
-                  }
-                | {
-                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                    expected: string;
-                    /** @description The object that an operation changes. */
-                    target:
-                      | {
-                          /** @enum {string} */
-                          kind: 'model';
-                        }
-                      | {
-                          /** @description An Archi ID, unique within its model. */
-                          id: string;
-                          kind: 'folder' | 'concept' | 'view';
-                        };
-                    /** @enum {string} */
-                    type: 'sortProperties';
-                  }
-                | {
-                    /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                    expected: string;
-                    properties: {
-                      key: string;
-                      value: string;
-                    }[];
-                    /** @description The object that an operation changes. */
-                    target:
-                      | {
-                          /** @enum {string} */
-                          kind: 'model';
-                        }
-                      | {
-                          /** @description An Archi ID, unique within its model. */
-                          id: string;
-                          kind: 'folder' | 'concept' | 'view';
-                        };
-                    /** @enum {string} */
-                    type: 'setProperties';
-                  }
-                | {
-                    /** @description The objects to move, in the order of the selection. */
-                    moves: {
-                      /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
-                      expected: string;
-                      /** @description An Archi ID, unique within its model. */
-                      folder: string;
-                      /** @description Its place in the folder, as the inverse of a move gives it; at the end without it, or when another object has that place. */
-                      position?: number;
-                      /** @description A folder, concept, or view, by its Archi ID. */
-                      target: {
+                        folder: string;
+                        /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                        id?: string;
+                        /** @description The name; "New ArchiMate View" or "New Sketch" without it. */
+                        name?: string;
+                        /** @enum {string} */
+                        type: 'createView';
+                        viewType: 'ArchimateDiagramModel' | 'SketchModel';
+                      }
+                    | {
                         /** @description An Archi ID, unique within its model. */
-                        id: string;
-                        kind: 'folder' | 'concept' | 'view';
-                      };
-                    }[];
+                        folder?: string;
+                        /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                        id?: string;
+                        /** @description The name; none without it, as Archi gives a new relationship. */
+                        name?: string;
+                        /** @description The class of the relationship, such as ServingRelationship. */
+                        relationshipType: string;
+                        /** @description An Archi ID, unique within its model. */
+                        source: string;
+                        /** @description An Archi ID, unique within its model. */
+                        target: string;
+                        /** @enum {string} */
+                        type: 'createRelationship';
+                      }
+                    | {
+                        /** @description The elements and views to duplicate, in the order of the selection. The objects within a copied view get IDs derived from the copy's ID and their original's, so that a redo with the same ID creates the same copy again. */
+                        targets: {
+                          /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                          id?: string;
+                          /** @description An element or a view, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'concept' | 'view';
+                          };
+                        }[];
+                        /** @enum {string} */
+                        type: 'duplicate';
+                      }
+                    | {
+                        /** @description As the read model gives it: access is Archi's unspecified access. */
+                        accessType: 'write' | 'read' | 'access' | 'readWrite';
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description A concept, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'concept';
+                        };
+                        /** @enum {string} */
+                        type: 'setAccessType';
+                      }
+                    | {
+                        directed: boolean;
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description A concept, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'concept';
+                        };
+                        /** @enum {string} */
+                        type: 'setDirected';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The strength, such as + or ++; empty removes it. */
+                        strength: string;
+                        /** @description A concept, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'concept';
+                        };
+                        /** @enum {string} */
+                        type: 'setStrength';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        junctionType: 'and' | 'or';
+                        /** @description A concept, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'concept';
+                        };
+                        /** @enum {string} */
+                        type: 'setJunctionType';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The Archi ID of a profile of the model; none without it. */
+                        profile?: string;
+                        /** @description A concept, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'concept';
+                        };
+                        /** @enum {string} */
+                        type: 'setSpecialization';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description Where the property goes in the list; at its end without it. */
+                        index?: number;
+                        /** @description The key; keys may repeat within one list. */
+                        key: string;
+                        /** @description The object that an operation changes. */
+                        target:
+                          | {
+                              /** @enum {string} */
+                              kind: 'model';
+                            }
+                          | {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'folder' | 'concept' | 'view';
+                            };
+                        /** @enum {string} */
+                        type: 'addProperty';
+                        value: string;
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The place of a property in the list of its object, from 0. */
+                        index: number;
+                        /** @description The key; keys may repeat within one list. */
+                        key?: string;
+                        /** @description The object that an operation changes. */
+                        target:
+                          | {
+                              /** @enum {string} */
+                              kind: 'model';
+                            }
+                          | {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'folder' | 'concept' | 'view';
+                            };
+                        /** @enum {string} */
+                        type: 'setProperty';
+                        value?: string;
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The place of a property in the list of its object, from 0. */
+                        index: number;
+                        /** @description The object that an operation changes. */
+                        target:
+                          | {
+                              /** @enum {string} */
+                              kind: 'model';
+                            }
+                          | {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'folder' | 'concept' | 'view';
+                            };
+                        /** @enum {string} */
+                        type: 'removeProperty';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The place of a property in the list of its object, from 0. */
+                        from: number;
+                        /** @description The object that an operation changes. */
+                        target:
+                          | {
+                              /** @enum {string} */
+                              kind: 'model';
+                            }
+                          | {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'folder' | 'concept' | 'view';
+                            };
+                        /** @description The place of a property in the list of its object, from 0. */
+                        to: number;
+                        /** @enum {string} */
+                        type: 'moveProperty';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The object that an operation changes. */
+                        target:
+                          | {
+                              /** @enum {string} */
+                              kind: 'model';
+                            }
+                          | {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'folder' | 'concept' | 'view';
+                            };
+                        /** @enum {string} */
+                        type: 'sortProperties';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        properties: {
+                          key: string;
+                          value: string;
+                        }[];
+                        /** @description The object that an operation changes. */
+                        target:
+                          | {
+                              /** @enum {string} */
+                              kind: 'model';
+                            }
+                          | {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'folder' | 'concept' | 'view';
+                            };
+                        /** @enum {string} */
+                        type: 'setProperties';
+                      }
+                    | {
+                        /** @description The objects to move, in the order of the selection. */
+                        moves: {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description An Archi ID, unique within its model. */
+                          folder: string;
+                          /** @description Its place in the folder, as the inverse of a move gives it; at the end without it, or when another object has that place. */
+                          position?: number;
+                          /** @description A folder, concept, or view, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'folder' | 'concept' | 'view';
+                          };
+                        }[];
+                        /** @enum {string} */
+                        type: 'move';
+                      }
+                  )
+                | {
+                    /** @description The operations in their order; each sees the changes of the ones before it. */
+                    operations: (
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description The new name; empty is allowed, as in Archi. Line breaks are kept. */
+                          name: string;
+                          /** @description The object that an operation changes. */
+                          target:
+                            | {
+                                /** @enum {string} */
+                                kind: 'model';
+                              }
+                            | {
+                                /** @description An Archi ID, unique within its model. */
+                                id: string;
+                                kind: 'folder' | 'concept' | 'view';
+                              };
+                          /** @enum {string} */
+                          type: 'rename';
+                        }
+                      | {
+                          /** @description The new documentation; empty removes it. */
+                          documentation: string;
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description A folder, concept, or view, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'folder' | 'concept' | 'view';
+                          };
+                          /** @enum {string} */
+                          type: 'setDocumentation';
+                        }
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description The new purpose; empty removes it. */
+                          purpose: string;
+                          /** @enum {string} */
+                          type: 'setPurpose';
+                        }
+                      | {
+                          /** @description The concepts, views, and user folders to delete, with their versions as read. */
+                          targets: {
+                            /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                            expected: string;
+                            /** @description A folder, concept, or view, by its Archi ID. */
+                            target: {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'folder' | 'concept' | 'view';
+                            };
+                          }[];
+                          /** @enum {string} */
+                          type: 'delete';
+                        }
+                      | {
+                          objects: {
+                            /** @description The folder, view, or diagram component that holds a restored object. */
+                            container: {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'folder' | 'view' | 'component';
+                            };
+                            /** @description An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. */
+                            object: {
+                              eClass: string;
+                            } & {
+                              [key: string]: unknown;
+                            };
+                            /** @description Its place in the list of its container; when another object has taken it, it goes to the end. */
+                            position?: number;
+                          }[];
+                          /** @description The places of the restored connections among the connections that end at their target, by Archi ID. */
+                          targetPositions: {
+                            [key: string]: number;
+                          };
+                          /** @description What the delete deleted on purpose: the inverse of the restore deletes it again. */
+                          targets: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'folder' | 'concept' | 'view';
+                          }[];
+                          /** @enum {string} */
+                          type: 'restore';
+                        }
+                      | {
+                          /** @description The class of the element, such as BusinessActor, Junction, or Grouping. */
+                          elementType: string;
+                          /** @description An Archi ID, unique within its model. */
+                          folder: string;
+                          /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                          id?: string;
+                          /** @description The name; Archi's default name of the class without it. */
+                          name?: string;
+                          /** @enum {string} */
+                          type: 'createElement';
+                        }
+                      | {
+                          /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                          id?: string;
+                          /** @description The name; "New Folder" without it. */
+                          name?: string;
+                          /** @description An Archi ID, unique within its model. */
+                          parent: string;
+                          /** @enum {string} */
+                          type: 'createFolder';
+                        }
+                      | {
+                          /** @description An Archi ID, unique within its model. */
+                          folder: string;
+                          /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                          id?: string;
+                          /** @description The name; "New ArchiMate View" or "New Sketch" without it. */
+                          name?: string;
+                          /** @enum {string} */
+                          type: 'createView';
+                          viewType: 'ArchimateDiagramModel' | 'SketchModel';
+                        }
+                      | {
+                          /** @description An Archi ID, unique within its model. */
+                          folder?: string;
+                          /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                          id?: string;
+                          /** @description The name; none without it, as Archi gives a new relationship. */
+                          name?: string;
+                          /** @description The class of the relationship, such as ServingRelationship. */
+                          relationshipType: string;
+                          /** @description An Archi ID, unique within its model. */
+                          source: string;
+                          /** @description An Archi ID, unique within its model. */
+                          target: string;
+                          /** @enum {string} */
+                          type: 'createRelationship';
+                        }
+                      | {
+                          /** @description The elements and views to duplicate, in the order of the selection. The objects within a copied view get IDs derived from the copy's ID and their original's, so that a redo with the same ID creates the same copy again. */
+                          targets: {
+                            /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                            id?: string;
+                            /** @description An element or a view, by its Archi ID. */
+                            target: {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'concept' | 'view';
+                            };
+                          }[];
+                          /** @enum {string} */
+                          type: 'duplicate';
+                        }
+                      | {
+                          /** @description As the read model gives it: access is Archi's unspecified access. */
+                          accessType: 'write' | 'read' | 'access' | 'readWrite';
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description A concept, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'concept';
+                          };
+                          /** @enum {string} */
+                          type: 'setAccessType';
+                        }
+                      | {
+                          directed: boolean;
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description A concept, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'concept';
+                          };
+                          /** @enum {string} */
+                          type: 'setDirected';
+                        }
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description The strength, such as + or ++; empty removes it. */
+                          strength: string;
+                          /** @description A concept, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'concept';
+                          };
+                          /** @enum {string} */
+                          type: 'setStrength';
+                        }
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          junctionType: 'and' | 'or';
+                          /** @description A concept, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'concept';
+                          };
+                          /** @enum {string} */
+                          type: 'setJunctionType';
+                        }
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description The Archi ID of a profile of the model; none without it. */
+                          profile?: string;
+                          /** @description A concept, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'concept';
+                          };
+                          /** @enum {string} */
+                          type: 'setSpecialization';
+                        }
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description Where the property goes in the list; at its end without it. */
+                          index?: number;
+                          /** @description The key; keys may repeat within one list. */
+                          key: string;
+                          /** @description The object that an operation changes. */
+                          target:
+                            | {
+                                /** @enum {string} */
+                                kind: 'model';
+                              }
+                            | {
+                                /** @description An Archi ID, unique within its model. */
+                                id: string;
+                                kind: 'folder' | 'concept' | 'view';
+                              };
+                          /** @enum {string} */
+                          type: 'addProperty';
+                          value: string;
+                        }
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description The place of a property in the list of its object, from 0. */
+                          index: number;
+                          /** @description The key; keys may repeat within one list. */
+                          key?: string;
+                          /** @description The object that an operation changes. */
+                          target:
+                            | {
+                                /** @enum {string} */
+                                kind: 'model';
+                              }
+                            | {
+                                /** @description An Archi ID, unique within its model. */
+                                id: string;
+                                kind: 'folder' | 'concept' | 'view';
+                              };
+                          /** @enum {string} */
+                          type: 'setProperty';
+                          value?: string;
+                        }
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description The place of a property in the list of its object, from 0. */
+                          index: number;
+                          /** @description The object that an operation changes. */
+                          target:
+                            | {
+                                /** @enum {string} */
+                                kind: 'model';
+                              }
+                            | {
+                                /** @description An Archi ID, unique within its model. */
+                                id: string;
+                                kind: 'folder' | 'concept' | 'view';
+                              };
+                          /** @enum {string} */
+                          type: 'removeProperty';
+                        }
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description The place of a property in the list of its object, from 0. */
+                          from: number;
+                          /** @description The object that an operation changes. */
+                          target:
+                            | {
+                                /** @enum {string} */
+                                kind: 'model';
+                              }
+                            | {
+                                /** @description An Archi ID, unique within its model. */
+                                id: string;
+                                kind: 'folder' | 'concept' | 'view';
+                              };
+                          /** @description The place of a property in the list of its object, from 0. */
+                          to: number;
+                          /** @enum {string} */
+                          type: 'moveProperty';
+                        }
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description The object that an operation changes. */
+                          target:
+                            | {
+                                /** @enum {string} */
+                                kind: 'model';
+                              }
+                            | {
+                                /** @description An Archi ID, unique within its model. */
+                                id: string;
+                                kind: 'folder' | 'concept' | 'view';
+                              };
+                          /** @enum {string} */
+                          type: 'sortProperties';
+                        }
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          properties: {
+                            key: string;
+                            value: string;
+                          }[];
+                          /** @description The object that an operation changes. */
+                          target:
+                            | {
+                                /** @enum {string} */
+                                kind: 'model';
+                              }
+                            | {
+                                /** @description An Archi ID, unique within its model. */
+                                id: string;
+                                kind: 'folder' | 'concept' | 'view';
+                              };
+                          /** @enum {string} */
+                          type: 'setProperties';
+                        }
+                      | {
+                          /** @description The objects to move, in the order of the selection. */
+                          moves: {
+                            /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                            expected: string;
+                            /** @description An Archi ID, unique within its model. */
+                            folder: string;
+                            /** @description Its place in the folder, as the inverse of a move gives it; at the end without it, or when another object has that place. */
+                            position?: number;
+                            /** @description A folder, concept, or view, by its Archi ID. */
+                            target: {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'folder' | 'concept' | 'view';
+                            };
+                          }[];
+                          /** @enum {string} */
+                          type: 'move';
+                        }
+                    )[];
                     /** @enum {string} */
-                    type: 'move';
+                    type: 'compound';
                   };
               /** @description The last change of a model. */
               lastChange?: {
