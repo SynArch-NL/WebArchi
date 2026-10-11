@@ -11,6 +11,8 @@ import {
   type ArchimateIssue,
 } from '@webarchi/archimate-io';
 import {
+  addDefaultFolders,
+  createObject,
   isElementType,
   isRelationshipType,
   isSubtypeOf,
@@ -32,6 +34,11 @@ import {
 
 import type { HealthyDataViolation } from '../healthydata/client.ts';
 import { ModelStoreError, type ModelStore, type ModelStoreErrorCode } from './model-store.ts';
+import { firstNonXmlCharacter } from './xml-text.ts';
+
+/** The name and the view of a new model in Archi (EditorModelManager messages 0 and 1). */
+export const NEW_MODEL_NAME = '(new model)';
+export const DEFAULT_VIEW_NAME = 'Default View';
 
 export type ModelImportErrorCode =
   /** The file is no `.archimate` file that Archi opens. */
@@ -105,8 +112,18 @@ export interface ImportOptions {
   readonly fileName?: string;
 }
 
+export interface CreateModelOptions {
+  /** The name of the new model; Archi's "(new model)" without it. */
+  readonly name?: string;
+}
+
 export interface ModelImporter {
   importFile(bytes: Uint8Array, options?: ImportOptions): Promise<ImportResult>;
+  /**
+   * Stores a new model as Archi creates one (EditorModelManager.createNewModel): the name, the
+   * nine top-level folders of ArchimateModel.setDefaults, and one view, "Default View".
+   */
+  createModel(options?: CreateModelOptions): Promise<ImportResult>;
 }
 
 export interface ModelImporterOptions {
@@ -151,7 +168,101 @@ function countModel(model: ArchimateModel): Omit<ImportCounts, 'images' | 'tripl
 
 export function createModelImporter(options: ModelImporterOptions): ModelImporter {
   const now = options.now ?? (() => new Date());
+
+  /** Maps a model to triples under a new ID with its provenance, and writes it all or nothing. */
+  async function store(
+    model: ArchimateModel,
+    images: ReadonlyMap<string, Uint8Array>,
+    fileName: string | undefined,
+  ): Promise<{ id: string; iri: string; importedAt: string; triples: number }> {
+    const id = options.newModelId();
+    const importedAt = now().toISOString();
+    let triples: RdfTriple[];
+    try {
+      triples = modelToTriples(model, { baseIri: options.baseIri, modelId: id, images });
+    } catch (error: unknown) {
+      if (error instanceof ModelRdfError) {
+        const code: ModelImportErrorCode =
+          error.code === 'UnknownValue' ||
+          error.code === 'DuplicateIri' ||
+          error.code === 'UnresolvedReference' ||
+          error.code === 'InvalidValue' ||
+          error.code === 'ImageTooLarge'
+            ? error.code
+            : 'InvalidValue';
+        throw new ModelImportError(code, error.message);
+      }
+      throw error;
+    }
+    const subject = modelIri(options.baseIri, id);
+    triples.push(
+      {
+        subject,
+        predicate: PROVENANCE.attributedTo,
+        object: iri(localActorIri(options.baseIri)),
+      },
+      {
+        subject,
+        predicate: PROVENANCE.generatedAt,
+        object: literal(importedAt, XSD_DATE_TIME),
+      },
+    );
+    if (fileName !== undefined) {
+      triples.push({
+        subject,
+        predicate: PROVENANCE.source,
+        object: literal(fileName, XSD_STRING),
+      });
+    }
+    try {
+      await options.store.write(triples);
+    } catch (error: unknown) {
+      if (error instanceof ModelStoreError) {
+        throw new ModelImportError(error.code, error.message, { violations: error.violations });
+      }
+      throw error;
+    }
+    return { id, iri: subject, importedAt, triples: triples.length };
+  }
+
   return {
+    async createModel(createOptions = {}) {
+      const name = createOptions.name ?? NEW_MODEL_NAME;
+      const character = firstNonXmlCharacter(name);
+      if (character !== undefined) {
+        throw new ModelImportError(
+          'InvalidValue',
+          `The name holds the character ${character}, which an .archimate file cannot hold`,
+        );
+      }
+      const empty = addDefaultFolders(createObject('ArchimateModel', { name }));
+      const model: ArchimateModel = {
+        ...empty,
+        folders: empty.folders.map((folder) =>
+          folder.type === 'diagrams'
+            ? {
+                ...folder,
+                elements: [
+                  ...folder.elements,
+                  createObject('ArchimateDiagramModel', { name: DEFAULT_VIEW_NAME }),
+                ],
+              }
+            : folder,
+        ),
+      };
+      const stored = await store(model, new Map(), undefined);
+      return {
+        id: stored.id,
+        iri: stored.iri,
+        name,
+        source: undefined,
+        importedAt: stored.importedAt,
+        counts: { ...countModel(model), images: 0, triples: stored.triples },
+        warnings: [],
+        compatibilityHandlers: [],
+      };
+    },
+
     async importFile(bytes, importOptions = {}) {
       let file;
       try {
@@ -181,62 +292,15 @@ export function createModelImporter(options: ModelImporterOptions): ModelImporte
         }
       }
 
-      const id = options.newModelId();
-      const importedAt = now().toISOString();
-      let triples: RdfTriple[];
-      try {
-        triples = modelToTriples(file.model, { baseIri: options.baseIri, modelId: id, images });
-      } catch (error: unknown) {
-        if (error instanceof ModelRdfError) {
-          const code: ModelImportErrorCode =
-            error.code === 'UnknownValue' ||
-            error.code === 'DuplicateIri' ||
-            error.code === 'UnresolvedReference' ||
-            error.code === 'InvalidValue' ||
-            error.code === 'ImageTooLarge'
-              ? error.code
-              : 'InvalidValue';
-          throw new ModelImportError(code, error.message);
-        }
-        throw error;
-      }
-      const model = modelIri(options.baseIri, id);
-      triples.push(
-        {
-          subject: model,
-          predicate: PROVENANCE.attributedTo,
-          object: iri(localActorIri(options.baseIri)),
-        },
-        {
-          subject: model,
-          predicate: PROVENANCE.generatedAt,
-          object: literal(importedAt, XSD_DATE_TIME),
-        },
-      );
-      if (importOptions.fileName !== undefined) {
-        triples.push({
-          subject: model,
-          predicate: PROVENANCE.source,
-          object: literal(importOptions.fileName, XSD_STRING),
-        });
-      }
-
-      try {
-        await options.store.write(triples);
-      } catch (error: unknown) {
-        if (error instanceof ModelStoreError) {
-          throw new ModelImportError(error.code, error.message, { violations: error.violations });
-        }
-        throw error;
-      }
+      const stored = await store(file.model, images, importOptions.fileName);
 
       return {
-        id,
-        iri: model,
+        id: stored.id,
+        iri: stored.iri,
         name: file.model.name,
         source: importOptions.fileName,
-        importedAt,
-        counts: { ...countModel(file.model), images: images.size, triples: triples.length },
+        importedAt: stored.importedAt,
+        counts: { ...countModel(file.model), images: images.size, triples: stored.triples },
         warnings: file.warnings.map(toIssue),
         compatibilityHandlers: file.compatibilityHandlers,
       };

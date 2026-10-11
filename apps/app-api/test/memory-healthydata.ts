@@ -304,6 +304,32 @@ export function memoryHealthyData(
     if (request.method === 'POST' && url.pathname === '/triples/transaction') {
       return transaction(request, await request.json());
     }
+    if (request.method === 'POST' && url.pathname === '/triples/batch') {
+      // All or nothing, validated as a whole, as HealthyData's batch insert.
+      const { items } = (await request.json()) as { items: TripleInput[] };
+      const inserted: RdfTriple[] = items.map((item) => ({
+        subject: item.subject.value,
+        predicate: item.predicate.value,
+        object: toObject(item.object),
+      }));
+      const violations =
+        options.validate?.([...stored.map((item) => item.triple), ...inserted]) ?? [];
+      if (violations.length > 0) {
+        return json(
+          { statusCode: 400, message: 'SHACL validation failed', errors: violations },
+          400,
+        );
+      }
+      inserted.forEach(add);
+      reindex();
+      return json({ succeeded: inserted.length, failed: 0 });
+    }
+    if (request.method === 'GET' && url.pathname === '/validation/capabilities') {
+      return json({
+        profile: 'memory',
+        limits: { maxDataTriples: 1_000_000, mutationTimeoutMs: 10_000 },
+      });
+    }
     return json({ message: `No route ${request.method} ${url.pathname}` }, 404);
   }
 }

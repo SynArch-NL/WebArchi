@@ -6,7 +6,7 @@ import type { HealthyDataProbe } from '../src/healthydata/client.ts';
 import { createMetamodelService, type MetamodelStatus } from '../src/metamodel/service.ts';
 import { createModelReader } from '../src/models/reader.ts';
 import { fakeHealthyData } from './fake-healthydata.ts';
-import { UNUSED_EDITOR } from './unused-editor.ts';
+import { UNUSED_EDITOR, UNUSED_IMPORTER } from './unused-editor.ts';
 
 let probe: HealthyDataProbe = { status: 'up', durationMs: 1 };
 let metamodel: MetamodelStatus = { status: 'loaded', durationMs: 4 };
@@ -24,7 +24,7 @@ function appUnderTest(): AppInstance {
 beforeAll(async () => {
   app = await buildApp({
     config: { logLevel: 'silent', revision: 'test-revision', importMaxBytes: 1024 * 1024 },
-    models: { importFile: () => Promise.reject(new Error('unused')) },
+    models: UNUSED_IMPORTER,
     catalog: {
       list: () => Promise.reject(new Error('unused')),
       exportFile: () => Promise.reject(new Error('unused')),

@@ -2,6 +2,8 @@
 // union, applied as one transaction or validated in a dry run. The route reports its HealthyData
 // calls through `Server-Timing` (app.ts).
 
+import { Type } from 'typebox';
+
 import type { AppInstance } from '../app-instance.ts';
 import { errorBody } from '../errors.ts';
 import {
@@ -53,6 +55,46 @@ export const OPERATION_ERROR_STATUS: Readonly<
 };
 
 export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDependencies): void {
+  app.delete(
+    '/api/models/:modelId',
+    {
+      schema: {
+        summary: 'Delete a model',
+        description:
+          'Deletes the model with everything it holds, in one transaction. There is no inverse: ' +
+          'Archi closes a model without undo.',
+        tags: ['models'],
+        params: ModelParams,
+        response: {
+          204: Type.Null({ description: 'The model is deleted.' }),
+          400: OperationErrorResponse,
+          404: OperationErrorResponse,
+          409: OperationErrorResponse,
+          413: OperationErrorResponse,
+          500: OperationErrorResponse,
+          503: OperationErrorResponse,
+          507: OperationErrorResponse,
+        },
+      },
+    },
+    async (request, reply) => {
+      try {
+        await deps.editor.deleteModel(request.params.modelId);
+      } catch (error: unknown) {
+        if (!(error instanceof OperationError)) {
+          throw error;
+        }
+        const status = OPERATION_ERROR_STATUS[error.code];
+        return reply.code(status).send({
+          ...errorBody(request, status, error.message, error.code),
+          ...(error.violations.length > 0 ? { violations: [...error.violations] } : {}),
+        });
+      }
+      request.log.info({ modelId: request.params.modelId }, 'model deleted');
+      return reply.code(204).send(null);
+    },
+  );
+
   app.post(
     '/api/models/:modelId/operations',
     {

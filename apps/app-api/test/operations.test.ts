@@ -29,6 +29,7 @@ import {
   type MemoryHealthyData,
   type MemoryHealthyDataOptions,
 } from './memory-healthydata.ts';
+import { UNUSED_IMPORTER } from './unused-editor.ts';
 
 const BASE_IRI = 'https://synarch.nl/id/';
 const MODEL = modelIri(BASE_IRI, 'm1');
@@ -95,7 +96,7 @@ async function setUp(
     config: { logLevel: 'silent', revision: 'test', importMaxBytes: 1024 * 1024 },
     healthyData: client,
     metamodel: createMetamodelService(() => Promise.reject(new Error('unused'))),
-    models: { importFile: () => Promise.reject(new Error('unused')) },
+    models: UNUSED_IMPORTER,
     catalog: createModelCatalog({ client, store, baseIri: BASE_IRI }),
     reader: createModelReader({ client, baseIri: BASE_IRI }),
     editor: createModelEditor({

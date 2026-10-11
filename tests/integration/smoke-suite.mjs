@@ -255,8 +255,8 @@ await step('app-api serves the installed metamodel', async () => {
   return `${json.conceptTypes.length} concept types in ${Math.round(performance.now() - started)} ms`;
 });
 
-// Models: import, list, export, and round trip (ADR-0007). The suite leaves the models in the
-// smoke stack, whose data may change; a clean run starts from `pnpm stack:test:down` and `up`.
+// Models: import, list, export, and round trip (ADR-0007). The suite deletes the models it stores
+// in its last steps; a clean run still starts from `pnpm stack:test:down` and `up`.
 
 const ARCHI_TESTS = join(REPO_ROOT, 'archi-master', 'tests');
 const FIXTURES = join(REPO_ROOT, 'packages', 'archimate-io', 'test', 'fixtures');
@@ -278,6 +278,9 @@ const MODEL_FILES = {
 const IMPORT_BUDGET_MS = 30_000;
 const imported = new Map();
 
+/** The models that the suite stores, which its last steps delete again. */
+const storedModels = [];
+
 async function importModel(bytes, fileName) {
   const started = performance.now();
   const response = await fetch(
@@ -289,7 +292,11 @@ async function importModel(bytes, fileName) {
       signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
     },
   );
-  return { response, json: await response.json(), durationMs: performance.now() - started };
+  const json = await response.json();
+  if (response.status === 201) {
+    storedModels.push(json.id);
+  }
+  return { response, json, durationMs: performance.now() - started };
 }
 
 async function exportModel(id) {
@@ -613,6 +620,70 @@ await step('web passes an import above 1 MiB to the app-api', async () => {
   assert(json.code === 'InvalidFile', `import through the web answered ${json.code}`);
   return `${bytes.length} bytes reached the app-api`;
 });
+
+// A new model as Archi creates one, and the delete of a model (iteration 9).
+await step('app-api creates a model as Archi does, and deletes it again', async () => {
+  const started = performance.now();
+  const response = await fetch(`${APP_API_URL}/api/models`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ name: 'Smoke model' }),
+    signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+  });
+  const created = await response.json();
+  assert(
+    response.status === 201,
+    `the create answered HTTP ${response.status}: ${created.code ?? ''}`,
+  );
+  const createMs = performance.now() - started;
+  const { json: tree } = await getJson(`${APP_API_URL}/api/models/${created.id}/tree`);
+  assert(tree.items.length === 9, `the new model has ${tree.items.length} top-level folders`);
+  const views = tree.items.find((item) => item.folderType === 'diagrams');
+  const { json: content } = await getJson(
+    `${APP_API_URL}/api/models/${created.id}/tree/${views.id}`,
+  );
+  assert(
+    content.items.length === 1 && content.items[0].name === 'Default View',
+    'the new model has no "Default View"',
+  );
+  const { bytes } = await exportModel(created.id);
+  const file = loadArchimateFile(bytes);
+  assert(file.modelCheck.length === 0, "Archi's checker refuses the exported new model");
+  const deleted = await fetch(`${APP_API_URL}/api/models/${created.id}`, {
+    method: 'DELETE',
+    signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+  });
+  assert(deleted.status === 204, `the delete answered HTTP ${deleted.status}`);
+  const gone = await fetch(`${APP_API_URL}/api/models/${created.id}`, {
+    signal: AbortSignal.timeout(READ_BUDGET_MS),
+  });
+  assert(gone.status === 404, `the deleted model answered HTTP ${gone.status}`);
+  return `create ${Math.round(createMs)} ms`;
+});
+
+// The suite leaves the smoke stack with the demo model only, as it found it.
+await step('app-api deletes the models that the suite imported', async () => {
+  const durations = [];
+  for (const id of storedModels) {
+    const started = performance.now();
+    const response = await fetch(`${APP_API_URL}/api/models/${id}`, {
+      method: 'DELETE',
+      signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+    });
+    assert(response.status === 204, `the delete of ${id} answered HTTP ${response.status}`);
+    durations.push(performance.now() - started);
+  }
+  const { json } = await getJson(`${APP_API_URL}/api/models`);
+  const left = json.items.filter((item) => storedModels.includes(item.id));
+  assert(left.length === 0, `${left.length} deleted models are still listed`);
+  assert(
+    json.items.some((item) => item.id === DEMO_MODEL_ID),
+    'the demo model is no longer listed',
+  );
+  return `${storedModels.length} models, the slowest in ${Math.round(Math.max(...durations))} ms`;
+});
+
+await step('the dataset still conforms to the shapes after the deletes', auditDataset);
 
 const outputDir = join(REPO_ROOT, 'test-results', 'smoke');
 mkdirSync(outputDir, { recursive: true });

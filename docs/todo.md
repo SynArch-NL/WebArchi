@@ -38,7 +38,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Work data-fi
 | 10 | Relationships: creating one under the installed rules, the junction rules against the stored relationships, and `hasDirectRelationship`; changing access type, direction, strength, and junction type, with the defaults stored as absent | done | `commit-summary-iteration09-relationships.md` |
 | 11 | Specializations: assigning an existing profile of the same concept type, or none | done | `commit-summary-iteration09-specializations.md` |
 | 12 | Duplicating an element and a view, as Archi does: " (copy)", new IDs, the connections and references of a view remapped; checked against `DuplicateCommandHandlerTests` | done | `commit-summary-iteration09-duplicate.md` |
-| 13 | Models: creating an empty model with Archi's default folders and "Default View", and deleting a model; the smoke suite removes the models it imports | open |  |
+| 13 | Models: creating an empty model with Archi's default folders and "Default View", and deleting a model; the smoke suite removes the models it imports | done | `commit-summary-iteration09-models.md` |
 | 14 | Compound operations for a selection of several objects, the check of a read of several calls against the last change of the model (ADR-0011, ADR-0014), the conflict of two concurrent edits as a smoke scenario, a property-based test of random operations and their inverses, and the mutation budget measured, a large delete included | open |  |
 | 15 | Iteration close: OpenAPI contracts and round-trip checks of every operation, the full smoke suite, plan update, acceptance, pull request with GitHub review | open |  |
 
@@ -48,7 +48,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Work data-fi
 
 ## Next step
 
-Workset 13: models. Creating an empty model as Archi's `NewArchimateModelAction` and `IArchimateModel.setDefaults` do (name "(new model)", the nine top-level folders, and "Default View" in the Views folder), and deleting a model with everything it holds; the smoke suite removes the models it imports. Study `ArchimateModel.setDefaults`, `addDefaultFolders`, and the close and delete behaviour of the model tree first.
+Workset 14: compound operations for a selection of several objects (one transaction, the inverse in reverse order, as Archi's `CompoundCommand`), the check of a read of several calls against the last change of the model (ADR-0011, ADR-0014), the conflict of two concurrent edits as a smoke scenario, a property-based test of random operations and their inverses, and the mutation budget measured, a large delete and the duplicate of a large view included.
 
 ## Decisions taken
 

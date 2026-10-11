@@ -295,6 +295,407 @@
         },
         "summary": "The stored models",
         "tags": ["models"]
+      },
+      "post": {
+        "description": "Stores a new model as Archi creates one (EditorModelManager.createNewModel): the given name or \"(new model)\", the nine top-level folders, and one view, \"Default View\", with its provenance. There is no file, so the answer has no source.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "name": {
+                    "description": "The name of the new model; Archi's \"(new model)\" without it.",
+                    "maxLength": 10000,
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "compatibilityHandlers": {
+                      "description": "The conversions of an older model, in the order they ran.",
+                      "items": { "type": "string" },
+                      "type": "array"
+                    },
+                    "counts": {
+                      "properties": {
+                        "elements": { "type": "integer" },
+                        "images": {
+                          "description": "The images that the model uses and that were stored.",
+                          "type": "integer"
+                        },
+                        "relationships": { "type": "integer" },
+                        "triples": {
+                          "description": "The triples written to HealthyData.",
+                          "type": "integer"
+                        },
+                        "views": { "type": "integer" }
+                      },
+                      "required": ["elements", "relationships", "views", "images", "triples"],
+                      "type": "object"
+                    },
+                    "id": { "description": "The ID of the stored model.", "type": "string" },
+                    "importedAt": { "format": "date-time", "type": "string" },
+                    "iri": { "description": "The IRI of the stored model.", "type": "string" },
+                    "name": { "type": "string" },
+                    "source": { "description": "The name of the imported file.", "type": "string" },
+                    "warnings": {
+                      "description": "Problems that did not stop the import, such as a missing image.",
+                      "items": {
+                        "properties": {
+                          "code": {
+                            "description": "For example UnknownFeature, MissingImage, or WrongFolder.",
+                            "type": "string"
+                          },
+                          "column": { "type": "integer" },
+                          "line": {
+                            "description": "The line in the XML, from 1.",
+                            "type": "integer"
+                          },
+                          "message": { "type": "string" },
+                          "objectId": {
+                            "description": "The Archi ID of the object concerned.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["code", "message"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "iri",
+                    "name",
+                    "importedAt",
+                    "counts",
+                    "warnings",
+                    "compatibilityHandlers"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The error shape of the app-api, with the details of a refused import.",
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "issues": {
+                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).",
+                      "items": {
+                        "properties": {
+                          "code": {
+                            "description": "For example UnknownFeature, MissingImage, or WrongFolder.",
+                            "type": "string"
+                          },
+                          "column": { "type": "integer" },
+                          "line": {
+                            "description": "The line in the XML, from 1.",
+                            "type": "integer"
+                          },
+                          "message": { "type": "string" },
+                          "objectId": {
+                            "description": "The Archi ID of the object concerned.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["code", "message"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" },
+                    "violations": {
+                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "focusNode": { "type": "string" },
+                          "message": { "type": "string" },
+                          "path": { "type": "string" },
+                          "sourceShape": { "type": "string" }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error shape of the app-api, with the details of a refused import."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The error shape of the app-api, with the details of a refused import.",
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "issues": {
+                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).",
+                      "items": {
+                        "properties": {
+                          "code": {
+                            "description": "For example UnknownFeature, MissingImage, or WrongFolder.",
+                            "type": "string"
+                          },
+                          "column": { "type": "integer" },
+                          "line": {
+                            "description": "The line in the XML, from 1.",
+                            "type": "integer"
+                          },
+                          "message": { "type": "string" },
+                          "objectId": {
+                            "description": "The Archi ID of the object concerned.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["code", "message"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" },
+                    "violations": {
+                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "focusNode": { "type": "string" },
+                          "message": { "type": "string" },
+                          "path": { "type": "string" },
+                          "sourceShape": { "type": "string" }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error shape of the app-api, with the details of a refused import."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The error shape of the app-api, with the details of a refused import.",
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "issues": {
+                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).",
+                      "items": {
+                        "properties": {
+                          "code": {
+                            "description": "For example UnknownFeature, MissingImage, or WrongFolder.",
+                            "type": "string"
+                          },
+                          "column": { "type": "integer" },
+                          "line": {
+                            "description": "The line in the XML, from 1.",
+                            "type": "integer"
+                          },
+                          "message": { "type": "string" },
+                          "objectId": {
+                            "description": "The Archi ID of the object concerned.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["code", "message"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" },
+                    "violations": {
+                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "focusNode": { "type": "string" },
+                          "message": { "type": "string" },
+                          "path": { "type": "string" },
+                          "sourceShape": { "type": "string" }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error shape of the app-api, with the details of a refused import."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The error shape of the app-api, with the details of a refused import.",
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "issues": {
+                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).",
+                      "items": {
+                        "properties": {
+                          "code": {
+                            "description": "For example UnknownFeature, MissingImage, or WrongFolder.",
+                            "type": "string"
+                          },
+                          "column": { "type": "integer" },
+                          "line": {
+                            "description": "The line in the XML, from 1.",
+                            "type": "integer"
+                          },
+                          "message": { "type": "string" },
+                          "objectId": {
+                            "description": "The Archi ID of the object concerned.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["code", "message"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" },
+                    "violations": {
+                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "focusNode": { "type": "string" },
+                          "message": { "type": "string" },
+                          "path": { "type": "string" },
+                          "sourceShape": { "type": "string" }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error shape of the app-api, with the details of a refused import."
+          },
+          "507": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The error shape of the app-api, with the details of a refused import.",
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "issues": {
+                      "description": "The problems of an invalid file (InvalidFile) or model (ModelCheckFailed).",
+                      "items": {
+                        "properties": {
+                          "code": {
+                            "description": "For example UnknownFeature, MissingImage, or WrongFolder.",
+                            "type": "string"
+                          },
+                          "column": { "type": "integer" },
+                          "line": {
+                            "description": "The line in the XML, from 1.",
+                            "type": "integer"
+                          },
+                          "message": { "type": "string" },
+                          "objectId": {
+                            "description": "The Archi ID of the object concerned.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["code", "message"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" },
+                    "violations": {
+                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "focusNode": { "type": "string" },
+                          "message": { "type": "string" },
+                          "path": { "type": "string" },
+                          "sourceShape": { "type": "string" }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error shape of the app-api, with the details of a refused import."
+          }
+        },
+        "summary": "Create a new, empty model",
+        "tags": ["models"]
       }
     },
     "/api/models/import": {
@@ -754,6 +1155,625 @@
       }
     },
     "/api/models/{modelId}": {
+      "delete": {
+        "description": "Deletes the model with everything it holds, in one transaction. There is no inverse: Archi closes a model without undo.",
+        "parameters": [
+          {
+            "description": "The ID of a stored model, as the import answered it.",
+            "in": "path",
+            "name": "modelId",
+            "required": true,
+            "schema": { "maxLength": 200, "pattern": "^[A-Za-z0-9._~-]+$", "type": "string" }
+          }
+        ],
+        "responses": {
+          "204": { "description": "The model is deleted." },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The error shape of the app-api, with the details of a refused operation.",
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "conflicts": {
+                      "description": "The objects that changed since the client read them (ConflictingChange).",
+                      "items": {
+                        "properties": {
+                          "expected": {
+                            "description": "The version that the operation expected.",
+                            "type": "string"
+                          },
+                          "target": {
+                            "anyOf": [
+                              {
+                                "description": "The model itself.",
+                                "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                "required": ["kind"],
+                                "type": "object"
+                              },
+                              {
+                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "anyOf": [
+                                      { "enum": ["folder"], "type": "string" },
+                                      { "enum": ["concept"], "type": "string" },
+                                      { "enum": ["view"], "type": "string" }
+                                    ]
+                                  }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              }
+                            ],
+                            "description": "The object that an operation changes."
+                          },
+                          "version": {
+                            "description": "The version that the object has now.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["target", "expected", "version"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" },
+                    "violations": {
+                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "focusNode": { "type": "string" },
+                          "message": { "type": "string" },
+                          "path": { "type": "string" },
+                          "sourceShape": { "type": "string" }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error shape of the app-api, with the details of a refused operation."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The error shape of the app-api, with the details of a refused operation.",
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "conflicts": {
+                      "description": "The objects that changed since the client read them (ConflictingChange).",
+                      "items": {
+                        "properties": {
+                          "expected": {
+                            "description": "The version that the operation expected.",
+                            "type": "string"
+                          },
+                          "target": {
+                            "anyOf": [
+                              {
+                                "description": "The model itself.",
+                                "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                "required": ["kind"],
+                                "type": "object"
+                              },
+                              {
+                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "anyOf": [
+                                      { "enum": ["folder"], "type": "string" },
+                                      { "enum": ["concept"], "type": "string" },
+                                      { "enum": ["view"], "type": "string" }
+                                    ]
+                                  }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              }
+                            ],
+                            "description": "The object that an operation changes."
+                          },
+                          "version": {
+                            "description": "The version that the object has now.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["target", "expected", "version"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" },
+                    "violations": {
+                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "focusNode": { "type": "string" },
+                          "message": { "type": "string" },
+                          "path": { "type": "string" },
+                          "sourceShape": { "type": "string" }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error shape of the app-api, with the details of a refused operation."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The error shape of the app-api, with the details of a refused operation.",
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "conflicts": {
+                      "description": "The objects that changed since the client read them (ConflictingChange).",
+                      "items": {
+                        "properties": {
+                          "expected": {
+                            "description": "The version that the operation expected.",
+                            "type": "string"
+                          },
+                          "target": {
+                            "anyOf": [
+                              {
+                                "description": "The model itself.",
+                                "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                "required": ["kind"],
+                                "type": "object"
+                              },
+                              {
+                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "anyOf": [
+                                      { "enum": ["folder"], "type": "string" },
+                                      { "enum": ["concept"], "type": "string" },
+                                      { "enum": ["view"], "type": "string" }
+                                    ]
+                                  }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              }
+                            ],
+                            "description": "The object that an operation changes."
+                          },
+                          "version": {
+                            "description": "The version that the object has now.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["target", "expected", "version"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" },
+                    "violations": {
+                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "focusNode": { "type": "string" },
+                          "message": { "type": "string" },
+                          "path": { "type": "string" },
+                          "sourceShape": { "type": "string" }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error shape of the app-api, with the details of a refused operation."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The error shape of the app-api, with the details of a refused operation.",
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "conflicts": {
+                      "description": "The objects that changed since the client read them (ConflictingChange).",
+                      "items": {
+                        "properties": {
+                          "expected": {
+                            "description": "The version that the operation expected.",
+                            "type": "string"
+                          },
+                          "target": {
+                            "anyOf": [
+                              {
+                                "description": "The model itself.",
+                                "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                "required": ["kind"],
+                                "type": "object"
+                              },
+                              {
+                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "anyOf": [
+                                      { "enum": ["folder"], "type": "string" },
+                                      { "enum": ["concept"], "type": "string" },
+                                      { "enum": ["view"], "type": "string" }
+                                    ]
+                                  }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              }
+                            ],
+                            "description": "The object that an operation changes."
+                          },
+                          "version": {
+                            "description": "The version that the object has now.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["target", "expected", "version"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" },
+                    "violations": {
+                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "focusNode": { "type": "string" },
+                          "message": { "type": "string" },
+                          "path": { "type": "string" },
+                          "sourceShape": { "type": "string" }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error shape of the app-api, with the details of a refused operation."
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The error shape of the app-api, with the details of a refused operation.",
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "conflicts": {
+                      "description": "The objects that changed since the client read them (ConflictingChange).",
+                      "items": {
+                        "properties": {
+                          "expected": {
+                            "description": "The version that the operation expected.",
+                            "type": "string"
+                          },
+                          "target": {
+                            "anyOf": [
+                              {
+                                "description": "The model itself.",
+                                "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                "required": ["kind"],
+                                "type": "object"
+                              },
+                              {
+                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "anyOf": [
+                                      { "enum": ["folder"], "type": "string" },
+                                      { "enum": ["concept"], "type": "string" },
+                                      { "enum": ["view"], "type": "string" }
+                                    ]
+                                  }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              }
+                            ],
+                            "description": "The object that an operation changes."
+                          },
+                          "version": {
+                            "description": "The version that the object has now.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["target", "expected", "version"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" },
+                    "violations": {
+                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "focusNode": { "type": "string" },
+                          "message": { "type": "string" },
+                          "path": { "type": "string" },
+                          "sourceShape": { "type": "string" }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error shape of the app-api, with the details of a refused operation."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The error shape of the app-api, with the details of a refused operation.",
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "conflicts": {
+                      "description": "The objects that changed since the client read them (ConflictingChange).",
+                      "items": {
+                        "properties": {
+                          "expected": {
+                            "description": "The version that the operation expected.",
+                            "type": "string"
+                          },
+                          "target": {
+                            "anyOf": [
+                              {
+                                "description": "The model itself.",
+                                "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                "required": ["kind"],
+                                "type": "object"
+                              },
+                              {
+                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "anyOf": [
+                                      { "enum": ["folder"], "type": "string" },
+                                      { "enum": ["concept"], "type": "string" },
+                                      { "enum": ["view"], "type": "string" }
+                                    ]
+                                  }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              }
+                            ],
+                            "description": "The object that an operation changes."
+                          },
+                          "version": {
+                            "description": "The version that the object has now.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["target", "expected", "version"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" },
+                    "violations": {
+                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "focusNode": { "type": "string" },
+                          "message": { "type": "string" },
+                          "path": { "type": "string" },
+                          "sourceShape": { "type": "string" }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error shape of the app-api, with the details of a refused operation."
+          },
+          "507": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The error shape of the app-api, with the details of a refused operation.",
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "conflicts": {
+                      "description": "The objects that changed since the client read them (ConflictingChange).",
+                      "items": {
+                        "properties": {
+                          "expected": {
+                            "description": "The version that the operation expected.",
+                            "type": "string"
+                          },
+                          "target": {
+                            "anyOf": [
+                              {
+                                "description": "The model itself.",
+                                "properties": { "kind": { "enum": ["model"], "type": "string" } },
+                                "required": ["kind"],
+                                "type": "object"
+                              },
+                              {
+                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "anyOf": [
+                                      { "enum": ["folder"], "type": "string" },
+                                      { "enum": ["concept"], "type": "string" },
+                                      { "enum": ["view"], "type": "string" }
+                                    ]
+                                  }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              }
+                            ],
+                            "description": "The object that an operation changes."
+                          },
+                          "version": {
+                            "description": "The version that the object has now.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["target", "expected", "version"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" },
+                    "violations": {
+                      "description": "HealthyData's SHACL violations (ValidationFailed).",
+                      "items": {
+                        "properties": {
+                          "code": { "type": "string" },
+                          "focusNode": { "type": "string" },
+                          "message": { "type": "string" },
+                          "path": { "type": "string" },
+                          "sourceShape": { "type": "string" }
+                        },
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The error shape of the app-api, with the details of a refused operation."
+          }
+        },
+        "summary": "Delete a model",
+        "tags": ["models"]
+      },
       "get": {
         "description": "The model with its provenance, purpose, properties, metadata, and specializations. The import answers this route as the location of a new model.",
         "parameters": [

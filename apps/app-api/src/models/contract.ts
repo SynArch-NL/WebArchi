@@ -22,6 +22,16 @@ export const ModelImportQuery = Type.Object({
   ),
 });
 
+export const ModelCreateRequest = Type.Object({
+  name: Type.Optional(
+    Type.String({
+      maxLength: 10_000,
+      description: 'The name of the new model; Archi\'s "(new model)" without it.',
+    }),
+  ),
+});
+export type ModelCreateRequest = Static<typeof ModelCreateRequest>;
+
 export const ModelImportResponse = Type.Object({
   id: Type.String({ description: 'The ID of the stored model.' }),
   iri: Type.String({ description: 'The IRI of the stored model.' }),

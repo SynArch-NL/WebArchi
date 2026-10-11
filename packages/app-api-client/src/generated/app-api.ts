@@ -220,7 +220,254 @@ export interface paths {
       };
     };
     put?: never;
-    post?: never;
+    /**
+     * Create a new, empty model
+     * @description Stores a new model as Archi creates one (EditorModelManager.createNewModel): the given name or "(new model)", the nine top-level folders, and one view, "Default View", with its provenance. There is no file, so the answer has no source.
+     */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @description The name of the new model; Archi's "(new model)" without it. */
+            name?: string;
+          };
+        };
+      };
+      responses: {
+        /** @description Default Response */
+        201: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description The conversions of an older model, in the order they ran. */
+              compatibilityHandlers: string[];
+              counts: {
+                elements: number;
+                /** @description The images that the model uses and that were stored. */
+                images: number;
+                relationships: number;
+                /** @description The triples written to HealthyData. */
+                triples: number;
+                views: number;
+              };
+              /** @description The ID of the stored model. */
+              id: string;
+              /** Format: date-time */
+              importedAt: string;
+              /** @description The IRI of the stored model. */
+              iri: string;
+              name: string;
+              /** @description The name of the imported file. */
+              source?: string;
+              /** @description Problems that did not stop the import, such as a missing image. */
+              warnings: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused import. */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused import. */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused import. */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused import. */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused import. */
+        507: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+      };
+    };
     delete?: never;
     options?: never;
     head?: never;
@@ -355,7 +602,339 @@ export interface paths {
     };
     put?: never;
     post?: never;
-    delete?: never;
+    /**
+     * Delete a model
+     * @description Deletes the model with everything it holds, in one transaction. There is no inverse: Archi closes a model without undo.
+     */
+    delete: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The ID of a stored model, as the import answered it. */
+          modelId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description The model is deleted. */
+        204: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description The error shape of the app-api, with the details of a refused operation. */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The objects that changed since the client read them (ConflictingChange). */
+              conflicts?: {
+                /** @description The version that the operation expected. */
+                expected: string;
+                /** @description The object that an operation changes. */
+                target:
+                  | {
+                      /** @enum {string} */
+                      kind: 'model';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view';
+                    };
+                /** @description The version that the object has now. */
+                version: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused operation. */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The objects that changed since the client read them (ConflictingChange). */
+              conflicts?: {
+                /** @description The version that the operation expected. */
+                expected: string;
+                /** @description The object that an operation changes. */
+                target:
+                  | {
+                      /** @enum {string} */
+                      kind: 'model';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view';
+                    };
+                /** @description The version that the object has now. */
+                version: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused operation. */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The objects that changed since the client read them (ConflictingChange). */
+              conflicts?: {
+                /** @description The version that the operation expected. */
+                expected: string;
+                /** @description The object that an operation changes. */
+                target:
+                  | {
+                      /** @enum {string} */
+                      kind: 'model';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view';
+                    };
+                /** @description The version that the object has now. */
+                version: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused operation. */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The objects that changed since the client read them (ConflictingChange). */
+              conflicts?: {
+                /** @description The version that the operation expected. */
+                expected: string;
+                /** @description The object that an operation changes. */
+                target:
+                  | {
+                      /** @enum {string} */
+                      kind: 'model';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view';
+                    };
+                /** @description The version that the object has now. */
+                version: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused operation. */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The objects that changed since the client read them (ConflictingChange). */
+              conflicts?: {
+                /** @description The version that the operation expected. */
+                expected: string;
+                /** @description The object that an operation changes. */
+                target:
+                  | {
+                      /** @enum {string} */
+                      kind: 'model';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view';
+                    };
+                /** @description The version that the object has now. */
+                version: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused operation. */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The objects that changed since the client read them (ConflictingChange). */
+              conflicts?: {
+                /** @description The version that the operation expected. */
+                expected: string;
+                /** @description The object that an operation changes. */
+                target:
+                  | {
+                      /** @enum {string} */
+                      kind: 'model';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view';
+                    };
+                /** @description The version that the object has now. */
+                version: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused operation. */
+        507: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The objects that changed since the client read them (ConflictingChange). */
+              conflicts?: {
+                /** @description The version that the operation expected. */
+                expected: string;
+                /** @description The object that an operation changes. */
+                target:
+                  | {
+                      /** @enum {string} */
+                      kind: 'model';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view';
+                    };
+                /** @description The version that the object has now. */
+                version: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+      };
+    };
     options?: never;
     head?: never;
     patch?: never;

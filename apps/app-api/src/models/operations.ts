@@ -94,6 +94,7 @@ import type {
 import type { LastChange } from './read-contract.ts';
 import { copyObject } from './duplicate.ts';
 import { belongsTo, objectVersion, storedRdf, storedVersion } from './versions.ts';
+import { firstNonXmlCharacter } from './xml-text.ts';
 
 export type OperationErrorCode =
   /** No model with the ID is stored. */
@@ -155,6 +156,11 @@ export class OperationError extends Error {
 export interface ModelEditor {
   /** Applies one operation to a stored model, or only validates it with `dryRun`. */
   apply(modelId: string, request: OperationRequest): Promise<OperationResult>;
+  /**
+   * Deletes a stored model with everything it holds, in one transaction. Archi closes a model and
+   * leaves its file, so there is no inverse.
+   */
+  deleteModel(modelId: string): Promise<void>;
 }
 
 export interface ModelEditorOptions {
@@ -194,27 +200,13 @@ const LAST_CHANGE = [
   RDF_TERMS.lastOperation,
 ] as const;
 
-/** Whether a character may appear in XML 1.0, as an .archimate file must hold every text. */
-function isXmlCharacter(codePoint: number): boolean {
-  return (
-    codePoint === 0x9 ||
-    codePoint === 0xa ||
-    codePoint === 0xd ||
-    (codePoint >= 0x20 && codePoint <= 0xd7ff) ||
-    (codePoint >= 0xe000 && codePoint <= 0xfffd) ||
-    (codePoint >= 0x10000 && codePoint <= 0x10ffff)
-  );
-}
-
 function assertXmlText(text: string, what: string): void {
-  for (const character of text) {
-    const codePoint = character.codePointAt(0) ?? 0;
-    if (!isXmlCharacter(codePoint)) {
-      throw new OperationError(
-        'InvalidText',
-        `The ${what} holds the character U+${codePoint.toString(16).toUpperCase().padStart(4, '0')}, which an .archimate file cannot hold`,
-      );
-    }
+  const character = firstNonXmlCharacter(text);
+  if (character !== undefined) {
+    throw new OperationError(
+      'InvalidText',
+      `The ${what} holds the character ${character}, which an .archimate file cannot hold`,
+    );
   }
 }
 
@@ -1623,6 +1615,33 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
   }
 
   return {
+    async deleteModel(modelId) {
+      if (!isModelId(modelId)) {
+        throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
+      }
+      const model = modelIri(options.baseIri, modelId);
+      try {
+        // Every resource of a model names it with mdl:model (ADR-0007), the model itself aside.
+        await store.change(async () => {
+          const [own, graphs] = await Promise.all([
+            read(() => client.triplesOfSubject(model)),
+            read(() => client.subjectGraphsWith(RDF_TERMS.model, model)),
+          ]);
+          if (!classesOf(own).some((mapping) => mapping.iriKind === 'model')) {
+            throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
+          }
+          return {
+            deleteTripleIds: [...own, ...graphs.flatMap((graph) => graph.triples)].map(
+              (triple) => triple.id,
+            ),
+            insert: [],
+          };
+        });
+      } catch (error: unknown) {
+        throw storeFailure(error);
+      }
+    },
+
     async apply(modelId, request) {
       if (!isModelId(modelId)) {
         throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);

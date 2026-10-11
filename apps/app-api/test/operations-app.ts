@@ -10,6 +10,7 @@ import { buildApp } from '../src/app.ts';
 import { createHealthyDataClient } from '../src/healthydata/client.ts';
 import { createMetamodelService } from '../src/metamodel/service.ts';
 import { createModelCatalog } from '../src/models/catalog.ts';
+import { createModelImporter } from '../src/models/import.ts';
 import { createModelStore } from '../src/models/model-store.ts';
 import type { Operation, Target } from '../src/models/operations-contract.ts';
 import { createModelEditor } from '../src/models/operations.ts';
@@ -29,6 +30,8 @@ export interface OperationsApp {
 }
 
 /** The app over the given models, by their WebArchi ID. */
+let created = 0;
+
 export async function operationsApp(
   models: readonly (readonly [string, ArchimateModel])[],
   options: {
@@ -60,7 +63,11 @@ export async function operationsApp(
     config: { logLevel: 'silent', revision: 'test', importMaxBytes: 32 * 1024 * 1024 },
     healthyData: client,
     metamodel: createMetamodelService(() => Promise.reject(new Error('unused'))),
-    models: { importFile: () => Promise.reject(new Error('unused')) },
+    models: createModelImporter({
+      store,
+      baseIri: BASE_IRI,
+      newModelId: () => `created-${String(++created)}`,
+    }),
     catalog: createModelCatalog({ client, store, baseIri: BASE_IRI }),
     reader: createModelReader({ client, baseIri: BASE_IRI }),
     editor: createModelEditor({

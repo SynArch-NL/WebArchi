@@ -21,7 +21,7 @@ import type {
 } from '../src/models/read-contract.ts';
 import { createModelReader } from '../src/models/reader.ts';
 import { memoryHealthyData } from './memory-healthydata.ts';
-import { UNUSED_EDITOR } from './unused-editor.ts';
+import { UNUSED_EDITOR, UNUSED_IMPORTER } from './unused-editor.ts';
 
 const BASE_IRI = 'https://synarch.nl/id/';
 const ARCHISURANCE = new URL(
@@ -39,7 +39,7 @@ async function appOver(fetch: typeof globalThis.fetch): Promise<AppInstance> {
     config: { logLevel: 'silent', revision: 'test', importMaxBytes: 1024 * 1024 },
     healthyData: client,
     metamodel: createMetamodelService(() => Promise.reject(new Error('unused'))),
-    models: { importFile: () => Promise.reject(new Error('unused')) },
+    models: UNUSED_IMPORTER,
     catalog: {
       list: () => Promise.reject(new Error('unused')),
       exportFile: () => Promise.reject(new Error('unused')),
