@@ -117,3 +117,18 @@
 .message[role='alert'] {
   color: var(--color-error);
 }
+
+/* What a delete takes along, in its dialog. */
+.impact {
+  font-size: 0.875rem;
+}
+
+.impact p {
+  margin: 0 0 4px;
+}
+
+.impact ul {
+  margin: 0;
+  padding-left: 20px;
+  overflow-wrap: anywhere;
+}

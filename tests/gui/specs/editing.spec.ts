@@ -153,3 +153,34 @@ test('moves by dragging onto a folder and by Cut and Paste, and undoes the move'
   await expect(page.getByRole('button', { name: 'Undo Move Element' })).toBeEnabled();
   await expect.poll(() => folderOf(claims)).toBe(processes);
 });
+
+test('deletes with the question and its impact, and duplicates a view, each undone', async ({
+  page,
+}) => {
+  await openFolders(page, ['Business', 2], ['Actors', 3]);
+  await treeRow(page, 'Client', 4).click();
+  await page.keyboard.press('Delete');
+  const dialog = page.getByRole('dialog', { name: 'Delete' });
+  await expect(dialog).toContainText(
+    'One or more of the elements you have selected is referenced in one or more Views.',
+  );
+  await expect(dialog).toContainText('Elements and relationships');
+  await dialog.getByRole('button', { name: 'Yes' }).click();
+  await expect(treeRow(page, 'Client', 4)).toHaveCount(0);
+  // The item before it is selected, as Archi selects it.
+  await expect(treeRow(page, 'Car', 4)).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Undo Delete Elements' }).click();
+  await expect(treeRow(page, 'Client', 4)).toBeVisible();
+
+  await treeRow(page, 'Business', 2).dblclick();
+  await treeRow(page, 'Layered View', 3).click();
+  await page.keyboard.press('Control+d');
+  await expect(treeRow(page, 'Layered View (copy)', 3)).toHaveAttribute('aria-selected', 'true');
+  const copyTab = page
+    .locator('.dv-default-tab-content')
+    .filter({ hasText: 'Layered View (copy)' });
+  await expect(copyTab).toHaveCount(1);
+  await page.getByRole('button', { name: 'Undo Duplicate' }).click();
+  await expect(treeRow(page, 'Layered View (copy)', 3)).toHaveCount(0);
+  await expect(copyTab).toHaveCount(0);
+});

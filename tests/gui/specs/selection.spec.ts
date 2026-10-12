@@ -42,6 +42,8 @@ test('opens several views from the context menu, and the menu with Shift+F10', a
     'Open ViewCtrl+Shift+O',
     'CutCtrl+X',
     'PasteCtrl+V',
+    'DeleteDelete',
+    'DuplicateCtrl+D',
     'Rename...F2',
     'PropertiesAlt+Enter',
   ]);
@@ -57,6 +59,7 @@ test('opens several views from the context menu, and the menu with Shift+F10', a
     'New▸',
     'CutCtrl+X',
     'PasteCtrl+V',
+    'DeleteDelete',
     'Expand',
     'Rename...F2',
     'PropertiesAlt+Enter',

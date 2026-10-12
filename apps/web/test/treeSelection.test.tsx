@@ -150,7 +150,15 @@ describe('the context menu of the model tree', { timeout: 20_000 }, () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((each) => each.textContent),
-    ).toEqual(['New▸', 'CutCtrl+X', 'PasteCtrl+V', 'Rename...F2', 'PropertiesAlt+Enter']);
+    ).toEqual([
+      'New▸',
+      'CutCtrl+X',
+      'PasteCtrl+V',
+      'DeleteDelete',
+      'DuplicateCtrl+D',
+      'Rename...F2',
+      'PropertiesAlt+Enter',
+    ]);
     fireEvent.keyDown(menu, { key: 'Escape' });
     expect(screen.queryByRole('menu')).toBeNull();
 
@@ -175,6 +183,8 @@ describe('the context menu of the model tree', { timeout: 20_000 }, () => {
       'Open ViewCtrl+Shift+O',
       'CutCtrl+X',
       'PasteCtrl+V',
+      'DeleteDelete',
+      'DuplicateCtrl+D',
       'Rename...F2',
       'PropertiesAlt+Enter',
     ]);
@@ -206,7 +216,15 @@ describe('the context menu of the model tree', { timeout: 20_000 }, () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((each) => each.textContent),
-    ).toEqual(['New▸', 'CutCtrl+X', 'PasteCtrl+V', 'Expand', 'Rename...F2', 'PropertiesAlt+Enter']);
+    ).toEqual([
+      'New▸',
+      'CutCtrl+X',
+      'PasteCtrl+V',
+      'DeleteDelete',
+      'Expand',
+      'Rename...F2',
+      'PropertiesAlt+Enter',
+    ]);
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Expand' }));
     await screen.findByRole('treeitem', { name: 'Client' });
     await waitFor(() => {

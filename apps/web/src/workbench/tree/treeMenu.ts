@@ -12,10 +12,20 @@ import type { TFunction } from 'i18next';
 import type { MenuEntry } from '../../menu/ContextMenu.tsx';
 import { canRename, type TreeItem } from './items.ts';
 import { canMove } from './move.tsx';
+import { canDelete, canDuplicate } from './removeAndDuplicate.tsx';
 
 /** What the menu can do; the tree carries it out. */
 export type TreeActionId =
-  'openViews' | 'cut' | 'paste' | 'expand' | 'collapse' | 'rename' | 'properties' | NewId;
+  | 'openViews'
+  | 'cut'
+  | 'paste'
+  | 'delete'
+  | 'expand'
+  | 'collapse'
+  | 'duplicate'
+  | 'rename'
+  | 'properties'
+  | NewId;
 
 /** What New ▸ creates: a folder, an element of a class or of a specialization, or a view. */
 export type NewId =
@@ -173,6 +183,14 @@ export function treeMenu(
         keys: 'Ctrl+V',
         disabled: options.canPaste !== true,
       },
+      // DeleteAction ignores what it cannot delete; it applies when one object can go.
+      {
+        kind: 'action',
+        id: 'delete',
+        label: t('workbench.tree.delete'),
+        keys: 'Delete',
+        disabled: !items.some(canDelete),
+      },
     ]);
     const collapse: MenuEntry[] = [];
     if (selection.some((state) => state.expandable)) {
@@ -182,9 +200,20 @@ export function treeMenu(
       collapse.push({ kind: 'action', id: 'collapse', label: t('workbench.tree.collapse') });
     }
     groups.push(collapse);
-    // RenameAction is always added; it renames one object that can be renamed.
+    // RenameAction is always added; it renames one object that can be renamed. Duplicate comes
+    // before it, only when an element or view is selected.
     const [only] = items;
     groups.push([
+      ...(items.some(canDuplicate)
+        ? [
+            {
+              kind: 'action' as const,
+              id: 'duplicate',
+              label: t('workbench.tree.duplicate'),
+              keys: 'Ctrl+D',
+            },
+          ]
+        : []),
       {
         kind: 'action',
         id: 'rename',

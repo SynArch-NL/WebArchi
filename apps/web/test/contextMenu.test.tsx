@@ -150,7 +150,9 @@ describe("the model tree's menu", () => {
     expect(labels(treeMenu([state(element('a'))], t))).toEqual([
       'Cut',
       'Paste',
+      'Delete',
       '-',
+      'Duplicate',
       'Rename...',
       '-',
       'Properties',
@@ -160,7 +162,9 @@ describe("the model tree's menu", () => {
       '-',
       'Cut',
       'Paste',
+      'Delete',
       '-',
+      'Duplicate',
       'Rename...',
       '-',
       'Properties',
@@ -168,6 +172,7 @@ describe("the model tree's menu", () => {
     expect(labels(treeMenu([state(folder('f'), true, true)], t))).toEqual([
       'Cut',
       'Paste',
+      'Delete',
       '-',
       'Expand',
       'Collapse',
@@ -179,6 +184,7 @@ describe("the model tree's menu", () => {
     expect(labels(treeMenu([state(folder('f'), true, false)], t))).toEqual([
       'Cut',
       'Paste',
+      'Delete',
       '-',
       'Expand',
       '-',

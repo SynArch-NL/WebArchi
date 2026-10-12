@@ -38,8 +38,16 @@ import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import type { Expected } from '../../editing/operations.ts';
 import { useCreate, type CreateIn } from './create.ts';
 import { canMove, pasteable, placedOf, useMove, useTreeClipboard } from './move.tsx';
+import { useDelete, useDuplicate } from './removeAndDuplicate.tsx';
 import { useInlineRename } from './inlineRename.ts';
-import { isOutsideViewpoint, isUnused, MODEL_ITEM, selectionOf, type TreeItem } from './items.ts';
+import {
+  isOutsideViewpoint,
+  isUnused,
+  MODEL_ITEM,
+  ROOT_ITEM,
+  selectionOf,
+  type TreeItem,
+} from './items.ts';
 import styles from './ModelTree.module.css';
 import {
   treeMenu,
@@ -143,6 +151,13 @@ export function useTreeState(initial: string | null, selectInitial: boolean) {
       serial: current.serial + 1,
     }));
   }, []);
+  /** Selects items and focuses the first, as Duplicate selects its copies. */
+  const selectItems = useCallback((ids: readonly string[]) => {
+    const [first] = ids;
+    if (first !== undefined) {
+      setState((current) => ({ focus: first, selected: [...ids], serial: current.serial + 1 }));
+    }
+  }, []);
   /** Selects and focuses one item, as a reveal and a right click on an unselected item do. */
   const selectOnly = useCallback((id: string) => {
     setState((current) => ({ focus: id, selected: [id], serial: current.serial + 1 }));
@@ -184,7 +199,15 @@ export function useTreeState(initial: string | null, selectInitial: boolean) {
     }),
     [],
   );
-  return { state, setFocusedItem, setSelectedItems, selectOnly, prune, inputHandlers };
+  return {
+    state,
+    setFocusedItem,
+    setSelectedItems,
+    selectOnly,
+    selectItems,
+    prune,
+    inputHandlers,
+  };
 }
 
 export type TreeStateHandle = ReturnType<typeof useTreeState>;
@@ -390,6 +413,8 @@ export function TreeRows({
   const create = useCreate({ profiles, onCreated: setPendingRename });
   const clipboard = useTreeClipboard();
   const move = useMove();
+  const remove = useDelete();
+  const duplicate = useDuplicate(treeState.selectItems);
   const viewpoint =
     activeView?.viewpoint === undefined ? undefined : getViewpoint(activeView.viewpoint);
   const scrollElement = useRef<HTMLDivElement>(null);
@@ -478,6 +503,27 @@ export function TreeRows({
         }
         break;
       }
+      case 'delete': {
+        // Afterwards the item before the first deleted one, or its folder
+        // (findObjectToSelectAfterDeletion).
+        const [first] = selection;
+        const parent = first?.getParent();
+        const siblings = parent?.getChildren() ?? [];
+        const index = siblings.findIndex((each) => each.getId() === first?.getId());
+        const next = (index > 0 ? siblings[index - 1] : parent)?.getId();
+        remove.start(
+          selection.map((item) => item.getItemData()),
+          () => {
+            if (next !== undefined && next !== ROOT_ITEM) {
+              treeState.selectOnly(next);
+            }
+          },
+        );
+        break;
+      }
+      case 'duplicate':
+        duplicate(selection.map((item) => item.getItemData()));
+        break;
       case 'openViews':
         openItems(
           selection.map((item) => item.getItemData()).filter((item) => item.kind === 'view'),
@@ -550,6 +596,10 @@ export function TreeRows({
       act('properties');
     } else if (event.key.toLowerCase() === 'o' && control && event.shiftKey) {
       act('openViews');
+    } else if (event.key === 'Delete' && !control && !event.shiftKey && !event.altKey) {
+      act('delete');
+    } else if (event.key.toLowerCase() === 'd' && control && !event.shiftKey) {
+      act('duplicate');
     } else if (event.key.toLowerCase() === 'x' && control && !event.shiftKey) {
       act('cut');
     } else if (event.key.toLowerCase() === 'v' && control && !event.shiftKey) {
@@ -691,6 +741,7 @@ export function TreeRows({
           );
         })}
       </div>
+      {remove.dialog}
       {menuAt === undefined ? null : (
         <ContextMenu
           label={t('workbench.tree.menu')}
