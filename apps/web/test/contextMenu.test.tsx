@@ -56,6 +56,26 @@ function renderMenu() {
 const item = (name: string) => screen.getByRole('menuitem', { name: new RegExp(`^${name}`) });
 
 describe('the context menu', () => {
+  it('keeps its keys to itself, also those it does not handle', () => {
+    const behind = vi.fn();
+    render(
+      <div onKeyDown={behind}>
+        <ContextMenu
+          label="A menu"
+          entries={ENTRIES}
+          at={{ x: 10, y: 10 }}
+          onChoose={vi.fn()}
+          onClose={vi.fn()}
+        />
+      </div>,
+    );
+    // The menu is portaled, but React passes its keys on to the component that renders it.
+    for (const key of ['Delete', 'F2', 'x', 'ArrowDown', 'Enter']) {
+      fireEvent.keyDown(screen.getByRole('menu', { name: 'A menu' }), { key });
+    }
+    expect(behind).not.toHaveBeenCalled();
+  });
+
   it('puts the first enabled item in focus, and shows the keys of an item', () => {
     renderMenu();
     expect(document.activeElement).toBe(item('One'));

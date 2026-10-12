@@ -119,7 +119,13 @@ function useOwners():
 type Column = 'key' | 'value';
 
 interface Editing {
+  /** The place of the row, for Tab to go on from. */
   readonly row: number;
+  /**
+   * The row as it was when the edit started, which the edit applies to: the rows may be read
+   * again meanwhile, and a key that an edit gave another object can merge two rows.
+   */
+  readonly shown: PropertyRow;
   readonly column: Column;
   readonly text: string;
 }
@@ -179,14 +185,21 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
       const row = rows[pendingNew.at];
       setPendingNew(undefined);
       setSelected(new Set([pendingNew.at]));
-      setEditing({ row: pendingNew.at, column: 'key', text: row?.key ?? '' });
+      if (row !== undefined) {
+        setEditing({ row: pendingNew.at, shown: row, column: 'key', text: row.key });
+      }
     }
   }, [pendingNew, rows]);
 
   const startEdit = (row: number, column: Column) => {
     const shown = rows[row];
     if (shown !== undefined) {
-      setEditing({ row, column, text: column === 'key' ? shown.key : (shown.value ?? '') });
+      setEditing({
+        row,
+        shown,
+        column,
+        text: column === 'key' ? shown.key : (shown.value ?? ''),
+      });
     }
   };
 
@@ -197,19 +210,17 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
       return;
     }
     setEditing(undefined);
-    const row = rows[current.row];
-    if (row !== undefined) {
-      const change = current.column === 'key' ? { key: current.text } : { value: current.text };
-      const unchanged =
-        current.column === 'key' ? row.key === current.text : row.value === current.text;
-      if (!unchanged) {
-        apply(
-          current.column === 'key'
-            ? t('editing.labels.setPropertyName')
-            : t('editing.labels.setProperty'),
-          setRow(owners, row, change),
-        );
-      }
+    const row = current.shown;
+    const change = current.column === 'key' ? { key: current.text } : { value: current.text };
+    const unchanged =
+      current.column === 'key' ? row.key === current.text : row.value === current.text;
+    if (!unchanged) {
+      apply(
+        current.column === 'key'
+          ? t('editing.labels.setPropertyName')
+          : t('editing.labels.setProperty'),
+        setRow(owners, row, change),
+      );
     }
     if (step !== undefined) {
       const cells = rows.length * 2;
@@ -223,8 +234,17 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
   const newRow = () => {
     const [after] = single === undefined ? [] : chosen.slice(-1);
     const at = after === undefined ? rows.length : rows.indexOf(after) + 1;
+    const operation = addRow(owners, after);
+    if (operation === undefined) {
+      return;
+    }
     setPendingNew({ at, count: rows.length });
-    apply(t('editing.labels.addProperty'), addRow(owners, after));
+    void run(t('editing.labels.addProperty'), operation).then((result) => {
+      // A refused New has no row to edit; a later growth of the table is not its row.
+      if (result === undefined) {
+        setPendingNew(undefined);
+      }
+    });
   };
 
   const removeChosen = () => {
@@ -600,9 +620,10 @@ function AddMultipleDialog({
         onCancel();
       }}
       onKeyDown={(event) => {
+        // The keys of the modal dialog stay in it, as in ConfirmDialog.
+        event.stopPropagation();
         if (event.key === 'Escape') {
           event.preventDefault();
-          event.stopPropagation();
           onCancel();
         }
       }}

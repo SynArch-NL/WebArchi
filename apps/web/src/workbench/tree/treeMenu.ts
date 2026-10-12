@@ -3,10 +3,15 @@
 // (archi-master/com.archimatetool.editor/src/com/archimatetool/editor/views/tree/TreeModelView.java):
 // New ▸ for the folder of the first selected item (TreeModelViewActionFactory.getNewObjectActions),
 // Open View when a view is selected, Expand and Collapse when they apply, Rename..., and
-// Properties. The edits of the tree join the menu in their places as they come: Cut, Paste, and
-// Delete after Open View; Duplicate before Rename....
+// Properties, with the edits of the tree in Archi's places: Cut, Paste, and Delete after Open View,
+// and Duplicate before Rename....
 
-import { defaultName, ELEMENT_CATEGORIES, type ElementCategoryId } from '@webarchi/core';
+import {
+  compareLabels,
+  defaultName,
+  ELEMENT_CATEGORIES,
+  type ElementCategoryId,
+} from '@webarchi/core';
 import type { TFunction } from 'i18next';
 
 import type { MenuEntry } from '../../menu/ContextMenu.tsx';
@@ -64,9 +69,6 @@ const CLASSES: ReadonlyMap<ElementCategoryId, readonly string[]> = new Map(
   ELEMENT_CATEGORIES.map((category) => [category.id, category.elementTypes]),
 );
 
-/** Archi sorts the specializations with a Collator. */
-const BY_NAME = new Intl.Collator('en');
-
 /** The entries of New ▸, as TreeModelViewActionFactory.getNewObjectActions builds them. */
 export function newEntries(place: NewIn, t: TFunction): MenuEntry[] {
   const groups: MenuEntry[][] = [
@@ -101,8 +103,9 @@ export function newEntries(place: NewIn, t: TFunction): MenuEntry[] {
       ),
     );
   }
-  // The specializations of the layer's classes, sorted by name, group by group.
-  const sorted = [...place.profiles].sort((a, b) => BY_NAME.compare(a.name, b.name));
+  // The specializations of the layer's classes, sorted by name as Archi's Collator sorts them,
+  // group by group.
+  const sorted = [...place.profiles].sort((a, b) => compareLabels(a.name, b.name));
   groups.push(
     layer.flatMap((categories) => {
       const classes = new Set(categories.flatMap((category) => CLASSES.get(category) ?? []));

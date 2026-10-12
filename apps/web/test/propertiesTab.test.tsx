@@ -357,4 +357,71 @@ describe('the Properties tab', { timeout: 20_000 }, () => {
       ],
     });
   });
+
+  it('edits no row after a New that was refused, also when the table grows', async () => {
+    const current = withProperties({ ...client, properties });
+    const sent: OperationRequest[] = [];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        sent.push((await request.json()) as OperationRequest);
+        // Someone else added a property meanwhile, so the New meets a change.
+        current.set(client.id, {
+          ...client,
+          properties: [...properties, { key: 'theirs', value: '' }],
+        });
+        return HttpResponse.json(recorded.conflictError, { status: 409 });
+      }),
+    );
+    renderTab([asSelected(client)]);
+    await screen.findByRole('table', { name: 'User properties' });
+    fireEvent.click(bodyRows()[0] ?? table());
+    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    // The panel reads the object again and shows the other property; no cell is edited.
+    await waitFor(() => {
+      expect(bodyRows()).toHaveLength(4);
+    });
+    expect(screen.queryByRole('combobox', { name: 'Property name' })).toBeNull();
+    expect(sent).toHaveLength(1);
+  });
+
+  it('applies a cell to the row it started on, also when the rows are read again meanwhile', async () => {
+    const both = [
+      { key: 'a', value: '1' },
+      { key: 'b', value: '2' },
+      { key: 'c', value: '3' },
+    ];
+    const current = withProperties(
+      { ...client, properties: both },
+      { ...customer, properties: both },
+    );
+    const sent = editingRoutes(() => {
+      // The name b became a: the shared keys give one row a, and row c moves up.
+      const renamed = both.map((each) => (each.key === 'b' ? { ...each, key: 'a' } : each));
+      current.set(client.id, { ...client, properties: renamed });
+      current.set(customer.id, { ...customer, properties: renamed });
+    });
+    renderTab([asSelected(client), asSelected(customer)]);
+    await screen.findByRole('table', { name: 'User properties' });
+    fireEvent.doubleClick(cell(1, 1));
+    const name = screen.getByRole('combobox', { name: 'Property name' });
+    fireEvent.change(name, { target: { value: 'a' } });
+    fireEvent.keyDown(name, { key: 'Tab' });
+    await waitFor(() => {
+      expect(bodyRows()).toHaveLength(2);
+    });
+    const value = screen.getByRole('combobox', { name: 'Property value' });
+    fireEvent.change(value, { target: { value: 'two' } });
+    fireEvent.keyDown(value, { key: 'Enter' });
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    // The value goes to the property that was b, not to c, which now has the row's place.
+    expect(sent[1]?.operation).toMatchObject({
+      type: 'compound',
+      operations: [
+        { type: 'setProperty', index: 1, value: 'two' },
+        { type: 'setProperty', index: 1, value: 'two' },
+      ],
+    });
+  });
 });

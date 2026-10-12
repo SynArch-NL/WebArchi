@@ -88,12 +88,13 @@ test('creates, renames, moves, undoes, redoes, and deletes in the model tree', a
   await page.getByRole('button', { name: 'Redo Move Element' }).click();
   await expect.poll(() => folderOf(page, id)).toBe(processes);
 
-  // Delete, with the question, and the redo history emptied by it.
+  // Delete, with the question answered by the keyboard: Yes has the focus, and Enter is its own.
   await treeRow(page, 'Accept Claim Forms', 4).click();
   await page.keyboard.press('Delete');
   const dialog = page.getByRole('dialog', { name: 'Delete' });
   await expect(dialog).toContainText('Are you sure you want to delete the selected element(s)?');
-  await dialog.getByRole('button', { name: 'Yes' }).click();
+  await expect(dialog.getByRole('button', { name: 'Yes' })).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect.poll(() => folderOf(page, id)).toBeUndefined();
   await expect(treeRow(page, 'Accept Claim Forms', 4)).toHaveCount(0);
 

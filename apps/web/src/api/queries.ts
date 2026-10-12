@@ -23,6 +23,13 @@ import type { SceneImage } from '@webarchi/notation';
 export const api = createAppApi();
 
 /**
+ * How long an answer of the app-api stays fresh: read models change only by an import or an edit,
+ * and an edit marks them stale (`readAgain`). The query client's default (main.tsx), and the model
+ * tree's reads, which take the answers it read just before an edit at once (ModelTree.tsx).
+ */
+export const FRESH_FOR_MS = 60_000;
+
+/**
  * Reads a query outside a component, as the model tree reads its folders. A read that a newer
  * read of the same query cancelled, such as the refetch of a panel after an edit, is read again:
  * it was replaced, not refused.

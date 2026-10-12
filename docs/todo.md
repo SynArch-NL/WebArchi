@@ -46,7 +46,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The read-onl
 
 ## Next step
 
-Iteration 10 is complete on `iteration10` and in review as a pull request to `main`. Next: post the Claude review on the pull request, fix its findings in a separate commit with `commit-summary-iteration10-review-fixes.md`, reply to every thread, and leave the merge to the user. Ask the user whether HealthyData's schema should alter a column only when its type differs (it rewrites `dtString` on every run; the stacks run `ANALYZE` after it).
+Iteration 10 is in review as pull request [#14](https://github.com/SynArch-NL/WebArchi/pull/14). The Claude review is posted, its eleven findings are fixed (`commit-summary-iteration10-review-fixes.md`), and every thread has a reply. Waiting for the user: green CI and the merge, and whether HealthyData's schema should alter a column only when its type differs (it rewrites `dtString` on every run; the stacks run `ANALYZE` after it). After the merge: start iteration 11 on a new branch when the user asks for it.
 
 ## Decisions taken
 

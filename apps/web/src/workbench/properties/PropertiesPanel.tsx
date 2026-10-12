@@ -20,7 +20,7 @@
 // the fields of a class (such as an access type) when they are all of that class.
 
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
-import { DEFAULT_NAMES, getAllViewpoints, getViewpoint } from '@webarchi/core';
+import { compareLabels, DEFAULT_NAMES, getAllViewpoints, getViewpoint } from '@webarchi/core';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -490,9 +490,6 @@ function PurposeField({ text, version }: { text: string; version: string }) {
   );
 }
 
-/** Archi sorts the specializations with a Collator. */
-const BY_NAME = new Intl.Collator('en');
-
 /**
  * The specialization (SpecializationSection): "(none)" and the specializations of the first
  * object's class, sorted by name. It applies to every selected concept of that class, as
@@ -513,7 +510,7 @@ function SpecializationField({
   const edit = useEditSelection();
   const profiles = (model.data?.profiles ?? [])
     .filter((each) => each.conceptType === conceptType)
-    .sort((a, b) => BY_NAME.compare(a.name, b.name));
+    .sort((a, b) => compareLabels(a.name, b.name));
   return (
     <SelectField
       label={t('properties.specialization')}

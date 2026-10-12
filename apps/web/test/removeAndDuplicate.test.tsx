@@ -166,6 +166,23 @@ describe('deleting in the model tree', { timeout: 20_000 }, () => {
     expect(row('Client')).toBeTruthy();
   });
 
+  it('keeps the keys of its question to itself: the tree does not take Enter or Delete', async () => {
+    const sent = routes(() => recorded.deleteDryRun);
+    renderTree();
+    await openActors();
+    fireEvent.click(row('Client'));
+    fireEvent.keyDown(row('Client'), { key: 'Delete', code: 'Delete' });
+    const dialog = await screen.findByRole('dialog', { name: 'Delete' });
+    const yes = within(dialog).getByRole('button', { name: 'Yes' });
+    // Enter is the button's own: the tree's Enter would cancel its activation.
+    expect(fireEvent.keyDown(yes, { key: 'Enter', code: 'Enter' })).toBe(true);
+    // Delete in the question does not start another delete.
+    fireEvent.keyDown(yes, { key: 'Delete', code: 'Delete' });
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    expect(sent).toHaveLength(1);
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+  });
+
   it('offers no Delete for a top-level folder, and Duplicate only for elements and views', async () => {
     routes(() => recorded.deleteDryRun);
     renderTree();

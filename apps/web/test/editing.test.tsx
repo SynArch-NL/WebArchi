@@ -13,6 +13,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { useModel } from '../src/api/queries.ts';
 import { useEditing, useUndoKeys } from '../src/editing/EditingContext.tsx';
+import { ConfirmDialog } from '../src/dialog/ConfirmDialog.tsx';
 import { Notices, UndoRedo } from '../src/editing/EditingControls.tsx';
 import { readVersions } from '../src/editing/operations.ts';
 import { ModelTree } from '../src/workbench/tree/ModelTree.tsx';
@@ -200,6 +201,24 @@ describe('editing a model', { timeout: 20_000 }, () => {
       recorded.renameResult.inverse,
       recorded.renameUndoResult.inverse,
     ]);
+  });
+
+  it('leaves the keys to an open question: no undo behind it', async () => {
+    const sent = operationsRoute(HttpResponse.json(recorded.renameResult));
+    renderHarness(
+      <ConfirmDialog
+        title="Delete"
+        question="Sure?"
+        onConfirm={() => undefined}
+        onCancel={() => undefined}
+      />,
+    );
+    fireEvent.click(button('Rename Client'));
+    await screen.findByRole('button', { name: 'Undo Rename' });
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Yes' }), { key: 'z', ctrlKey: true });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(sent).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Undo Rename' })).toBeTruthy();
   });
 
   it('reads the model and the open folders of the tree again after an edit', async () => {

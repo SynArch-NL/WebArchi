@@ -426,13 +426,16 @@ export function TreeRows({
   const items = tree.getItems();
   // The key of each row is its item's ID, made unique for an item that shows twice for a moment
   // (one folder's answer in before another's), because rows that share a key would stay behind.
-  const seen = new Map<string, number>();
-  const keys = items.map((item) => {
-    const key = item.getKey();
-    const before = seen.get(key) ?? 0;
-    seen.set(key, before + 1);
-    return before === 0 ? key : `${key}\u0000${String(before)}`;
-  });
+  // The tree gives the same list until it builds its rows again, not on every scroll.
+  const keys = useMemo(() => {
+    const seen = new Map<string, number>();
+    return items.map((item) => {
+      const key = item.getKey();
+      const before = seen.get(key) ?? 0;
+      seen.set(key, before + 1);
+      return before === 0 ? key : `${key}\u0000${String(before)}`;
+    });
+  }, [items]);
   const rows = useVirtualizer({
     count: items.length,
     getScrollElement: () => scrollElement.current,

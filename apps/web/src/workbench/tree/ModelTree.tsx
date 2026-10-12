@@ -28,7 +28,13 @@ import { useTree } from '@headless-tree/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 
-import { folderQuery, modelQuery, treeQuery, uncancelled } from '../../api/queries.ts';
+import {
+  folderQuery,
+  FRESH_FOR_MS,
+  modelQuery,
+  treeQuery,
+  uncancelled,
+} from '../../api/queries.ts';
 import { useEditing } from '../../editing/EditingContext.tsx';
 import { forgetCreated, wasCreated } from '../../library/newModel.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
@@ -52,13 +58,6 @@ import {
 } from './TreeRows.tsx';
 import { useMove, useTreeDrag } from './move.tsx';
 
-/**
- * How long the tree takes an answer as current, as the app's default. After an edit, which marks
- * every answer stale, the tree reads its open folders first and then takes the answers at once;
- * they must not be read again then.
- */
-const FRESH_MS = 60_000;
-
 /** The whole model tree; `hidden` while the filtered tree takes its place. */
 export function ModelTree({ hidden = false }: { hidden?: boolean }) {
   const { modelId, openView } = useWorkbench();
@@ -76,11 +75,15 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
 
   const model = async () => modelItem(await uncancelled(() => client.query(modelQuery(modelId))));
 
-  /** The items of the model or a folder; an answer read just before is taken as it is. */
+  /**
+   * The items of the model or a folder; an answer read just before is taken as it is, also where
+   * the query client's default differs, such as in tests: after an edit, which marks every answer
+   * stale, the tree reads its open folders first and then takes the answers at once.
+   */
   const readFolder = (itemId: string) =>
     itemId === MODEL_ITEM
-      ? client.query({ ...treeQuery(modelId), staleTime: FRESH_MS })
-      : client.query({ ...folderQuery(modelId, itemId), staleTime: FRESH_MS });
+      ? client.query({ ...treeQuery(modelId), staleTime: FRESH_FOR_MS })
+      : client.query({ ...folderQuery(modelId, itemId), staleTime: FRESH_FOR_MS });
 
   const children = async (itemId: string): Promise<{ id: string; data: TreeItem }[]> => {
     try {

@@ -16,6 +16,7 @@
 // setProperties, as a compound cannot change one object twice (ADR-0014).
 
 import type { Operation } from '@webarchi/app-api-client';
+import { compareLabels } from '@webarchi/core';
 
 import type { Target } from '../../editing/targets.ts';
 
@@ -215,14 +216,14 @@ export function moveRows(
   };
 }
 
-/** Whether a list is sorted by key as Archi's Collator sorts it (SortPropertiesCommand). */
-const KEY_ORDER = new Intl.Collator('en');
-
-/** Sorts the properties of one owner by key, or nothing when they are in order already. */
+/**
+ * Sorts the properties of one owner by key, or nothing when they are in order already, as Archi's
+ * Collator orders them (SortPropertiesCommand).
+ */
 export function sortRows(owner: Owner): Operation | undefined {
   const sorted = owner.properties.every(
     (property, index) =>
-      index === 0 || KEY_ORDER.compare(owner.properties[index - 1]?.key ?? '', property.key) <= 0,
+      index === 0 || compareLabels(owner.properties[index - 1]?.key ?? '', property.key) <= 0,
   );
   return owner.properties.length < 2 || sorted
     ? undefined

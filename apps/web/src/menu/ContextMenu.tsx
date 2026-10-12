@@ -184,6 +184,9 @@ function MenuList({
   };
 
   const onKeyDown = (event: ReactKeyboardEvent) => {
+    // The keys of an open menu stay in it: React passes them on to the component that renders the
+    // menu, such as the model tree, whose Delete or F2 would act behind the menu.
+    event.stopPropagation();
     if (open !== undefined) {
       return;
     }
@@ -224,7 +227,6 @@ function MenuList({
         return;
     }
     event.preventDefault();
-    event.stopPropagation();
   };
 
   const submenu = open === undefined ? undefined : entries[open.index];
