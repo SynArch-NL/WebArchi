@@ -147,15 +147,28 @@ describe("the model tree's menu", () => {
       expandable,
       expanded,
     });
-    expect(labels(treeMenu([state(element('a'))], t))).toEqual(['Rename...', '-', 'Properties']);
+    expect(labels(treeMenu([state(element('a'))], t))).toEqual([
+      'Cut',
+      'Paste',
+      '-',
+      'Rename...',
+      '-',
+      'Properties',
+    ]);
     expect(labels(treeMenu([state(element('a')), state(view('v'))], t))).toEqual([
       'Open View',
+      '-',
+      'Cut',
+      'Paste',
       '-',
       'Rename...',
       '-',
       'Properties',
     ]);
     expect(labels(treeMenu([state(folder('f'), true, true)], t))).toEqual([
+      'Cut',
+      'Paste',
+      '-',
       'Expand',
       'Collapse',
       '-',
@@ -164,6 +177,9 @@ describe("the model tree's menu", () => {
       'Properties',
     ]);
     expect(labels(treeMenu([state(folder('f'), true, false)], t))).toEqual([
+      'Cut',
+      'Paste',
+      '-',
       'Expand',
       '-',
       'Rename...',

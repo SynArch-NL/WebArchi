@@ -37,6 +37,7 @@ import { ContextMenu } from '../../menu/ContextMenu.tsx';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import type { Expected } from '../../editing/operations.ts';
 import { useCreate, type CreateIn } from './create.ts';
+import { canMove, pasteable, placedOf, useMove, useTreeClipboard } from './move.tsx';
 import { useInlineRename } from './inlineRename.ts';
 import { isOutsideViewpoint, isUnused, MODEL_ITEM, selectionOf, type TreeItem } from './items.ts';
 import styles from './ModelTree.module.css';
@@ -387,6 +388,8 @@ export function TreeRows({
   const profiles: readonly MenuProfile[] = model.data?.profiles ?? [];
   const [pendingRename, setPendingRename] = useState<Expected | undefined>(undefined);
   const create = useCreate({ profiles, onCreated: setPendingRename });
+  const clipboard = useTreeClipboard();
+  const move = useMove();
   const viewpoint =
     activeView?.viewpoint === undefined ? undefined : getViewpoint(activeView.viewpoint);
   const scrollElement = useRef<HTMLDivElement>(null);
@@ -463,6 +466,18 @@ export function TreeRows({
       return;
     }
     switch (action) {
+      case 'cut':
+        clipboard.set(selection.map(placedOf).filter((placed) => canMove(placed.item)));
+        break;
+      case 'paste': {
+        const target = pasteTarget();
+        if (target !== undefined) {
+          target.folder.expand();
+          move(target.objects, placedOf(target.folder));
+          clipboard.set([]);
+        }
+        break;
+      }
       case 'openViews':
         openItems(
           selection.map((item) => item.getItemData()).filter((item) => item.kind === 'view'),
@@ -495,6 +510,19 @@ export function TreeRows({
     }
   };
 
+  /**
+   * Where Paste moves the clipboard: the first selected item, when it is a folder, and the objects
+   * that can go into it (PasteAction).
+   */
+  const pasteTarget = () => {
+    const [first] = selectedItems();
+    if (first?.getItemData().kind !== 'folder') {
+      return undefined;
+    }
+    const objects = pasteable(clipboard.items, placedOf(first));
+    return objects.length === 0 ? undefined : { folder: first, objects };
+  };
+
   /** Ends a rename by its keys: Enter applies it, Escape cancels it; the row has the focus again. */
   const endRename = (apply: boolean) => {
     if (apply) {
@@ -522,6 +550,10 @@ export function TreeRows({
       act('properties');
     } else if (event.key.toLowerCase() === 'o' && control && event.shiftKey) {
       act('openViews');
+    } else if (event.key.toLowerCase() === 'x' && control && !event.shiftKey) {
+      act('cut');
+    } else if (event.key.toLowerCase() === 'v' && control && !event.shiftKey) {
+      act('paste');
     } else if (event.key === 'Enter' && !control && !event.shiftKey) {
       // Enter does what a double click does, for the whole selection.
       const focused = tree.getFocusedItem();
@@ -581,6 +613,7 @@ export function TreeRows({
               className={styles.row}
               data-selected={item.isSelected() || undefined}
               data-focused={item.isFocused() || undefined}
+              data-drop-target={item.isUnorderedDragTarget() || undefined}
               title={data.text}
               style={{
                 height: ROW_HEIGHT,
@@ -661,7 +694,9 @@ export function TreeRows({
       {menuAt === undefined ? null : (
         <ContextMenu
           label={t('workbench.tree.menu')}
-          entries={treeMenu(menuState, t, newPlace()?.place)}
+          entries={treeMenu(menuState, t, newPlace()?.place, {
+            canPaste: pasteTarget() !== undefined,
+          })}
           at={menuAt}
           icon={(type) => <ClassIcon type={type} />}
           onChoose={(id) => {

@@ -11,9 +11,11 @@ import type { TFunction } from 'i18next';
 
 import type { MenuEntry } from '../../menu/ContextMenu.tsx';
 import { canRename, type TreeItem } from './items.ts';
+import { canMove } from './move.tsx';
 
 /** What the menu can do; the tree carries it out. */
-export type TreeActionId = 'openViews' | 'expand' | 'collapse' | 'rename' | 'properties' | NewId;
+export type TreeActionId =
+  'openViews' | 'cut' | 'paste' | 'expand' | 'collapse' | 'rename' | 'properties' | NewId;
 
 /** What New ▸ creates: a folder, an element of a class or of a specialization, or a view. */
 export type NewId =
@@ -133,6 +135,7 @@ export function treeMenu(
   selection: readonly MenuItemState[],
   t: TFunction,
   place?: NewIn,
+  options: { readonly canPaste?: boolean } = {},
 ): MenuEntry[] {
   const groups: MenuEntry[][] = [];
   const items = selection.map((state) => state.item);
@@ -154,6 +157,23 @@ export function treeMenu(
     ]);
   }
   if (selection.length > 0) {
+    // Cut takes what can move; Paste moves it into the selected folder (CutAction, PasteAction).
+    groups.push([
+      {
+        kind: 'action',
+        id: 'cut',
+        label: t('workbench.tree.cut'),
+        keys: 'Ctrl+X',
+        disabled: !items.some(canMove),
+      },
+      {
+        kind: 'action',
+        id: 'paste',
+        label: t('workbench.tree.paste'),
+        keys: 'Ctrl+V',
+        disabled: options.canPaste !== true,
+      },
+    ]);
     const collapse: MenuEntry[] = [];
     if (selection.some((state) => state.expandable)) {
       collapse.push({ kind: 'action', id: 'expand', label: t('workbench.tree.expand') });

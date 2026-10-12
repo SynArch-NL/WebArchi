@@ -40,6 +40,8 @@ test('opens several views from the context menu, and the menu with Shift+F10', a
   await expect(menu.getByRole('menuitem')).toHaveText([
     'New▸',
     'Open ViewCtrl+Shift+O',
+    'CutCtrl+X',
+    'PasteCtrl+V',
     'Rename...F2',
     'PropertiesAlt+Enter',
   ]);
@@ -53,11 +55,14 @@ test('opens several views from the context menu, and the menu with Shift+F10', a
   await page.keyboard.press('Shift+F10');
   await expect(menu.getByRole('menuitem')).toHaveText([
     'New▸',
+    'CutCtrl+X',
+    'PasteCtrl+V',
     'Expand',
     'Rename...F2',
     'PropertiesAlt+Enter',
   ]);
-  // New ▸ has the focus first; Expand is the next item.
+  // New ▸ has the focus first; Cut and Paste are disabled for a top-level folder, so the arrow
+  // goes on to Expand.
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(treeRow(page, 'Actors', 3)).toHaveAttribute('aria-expanded', 'true');

@@ -19,6 +19,7 @@ import {
   asyncDataLoaderFeature,
   expandAllFeature,
   hotkeysCoreFeature,
+  dragAndDropFeature,
   selectionFeature,
   type AsyncDataLoaderDataRef,
 } from '@headless-tree/core';
@@ -47,6 +48,7 @@ import {
   useSelection,
   useTreeState,
 } from './TreeRows.tsx';
+import { useMove, useTreeDrag } from './move.tsx';
 
 /** The whole model tree; `hidden` while the filtered tree takes its place. */
 export function ModelTree({ hidden = false }: { hidden?: boolean }) {
@@ -58,6 +60,7 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
   const [failed, setFailed] = useState<Readonly<Record<string, string>>>({});
   const { virtualizer, scrollToItem } = useScrollToItem();
   const { open, question } = useOpenItems();
+  const drag = useTreeDrag(useMove());
   const viewsFolderOpened = useRef(false);
   const read = useRef(new Map<string, TreeItem>());
   const wasExpanded = useRef<readonly string[]>(expandedItems);
@@ -117,9 +120,11 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
       open([item.getItemData()]);
     },
     hotkeys: archiKeys,
+    ...drag,
     features: [
       asyncDataLoaderFeature,
       selectionFeature,
+      dragAndDropFeature,
       hotkeysCoreFeature,
       expandAllFeature,
       archiPointer,
@@ -165,13 +170,13 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
         delete loaded[id];
       }
     }
-    // A selected item that its open folder no longer holds has left the model.
+    // A selected item that its open folder no longer holds, and that no other folder read holds,
+    // has left the model; one that moved to another open folder stays selected.
     void Promise.all(reads).then(() => {
+      const present = new Set(Object.values(loaded).flat());
       const removed = new Set(
         [...parents].flatMap(([id, parent]) =>
-          parent !== undefined && open.has(parent) && loaded[parent]?.includes(id) === false
-            ? [id]
-            : [],
+          parent !== undefined && open.has(parent) && !present.has(id) ? [id] : [],
         ),
       );
       if (removed.size > 0) {

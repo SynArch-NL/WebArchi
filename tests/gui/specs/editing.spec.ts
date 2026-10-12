@@ -108,3 +108,48 @@ test('creates an element and a view from New ▸, renames them in place, and und
     page.locator('.dv-default-tab-content').filter({ hasText: 'New ArchiMate View' }),
   ).toHaveCount(0);
 });
+
+test('moves by dragging onto a folder and by Cut and Paste, and undoes the move', async ({
+  page,
+  request,
+}) => {
+  const folderOf = async (id: string) => {
+    const response = await request.get(`/api/models/${modelId}/tree-path/${id}`);
+    const path = ((await response.json()) as { path: string[] }).path;
+    return path.at(-1);
+  };
+  const idOf = async (name: string, type: string) => {
+    const response = await request.get(
+      `/api/models/${modelId}/search?text=${encodeURIComponent(name)}&types=${type}`,
+    );
+    const { matches } = (await response.json()) as { matches: { id: string; name: string }[] };
+    const match = matches.find((each) => each.name === name);
+    if (match === undefined) {
+      throw new Error(`No ${name}`);
+    }
+    return match.id;
+  };
+  // Functions and Processes are small: every row stays in sight, so the drag never scrolls the
+  // virtualised tree under the pointer.
+  const asset = await idOf('Asset Management', 'BusinessFunction');
+  const claims = await idOf('Claims Handling', 'BusinessFunction');
+  const functions = await folderOf(asset);
+
+  await openFolders(page, ['Business', 2], ['Functions', 3]);
+  await treeRow(page, 'Asset Management', 4).dragTo(treeRow(page, 'Processes', 3));
+  await expect(page.getByRole('button', { name: 'Undo Move Element' })).toBeEnabled();
+  const processes = await folderOf(asset);
+  expect(processes).not.toBe(functions);
+  await expect(treeRow(page, 'Processes', 3)).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('button', { name: 'Undo Move Element' }).click();
+  await expect(page.getByRole('button', { name: 'Redo Move Element' })).toBeEnabled();
+  await expect.poll(() => folderOf(asset)).toBe(functions);
+
+  await treeRow(page, 'Processes', 3).dblclick();
+  await treeRow(page, 'Claims Handling', 4).click();
+  await page.keyboard.press('Control+x');
+  await treeRow(page, 'Processes', 3).click();
+  await page.keyboard.press('Control+v');
+  await expect(page.getByRole('button', { name: 'Undo Move Element' })).toBeEnabled();
+  await expect.poll(() => folderOf(claims)).toBe(processes);
+});

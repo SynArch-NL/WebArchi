@@ -6,6 +6,7 @@
 import {
   expandAllFeature,
   hotkeysCoreFeature,
+  dragAndDropFeature,
   selectionFeature,
   syncDataLoaderFeature,
 } from '@headless-tree/core';
@@ -36,6 +37,7 @@ import {
   useSelection,
   useTreeState,
 } from './TreeRows.tsx';
+import { useMove, useTreeDrag } from './move.tsx';
 
 /** The nodes of the filtered tree, each under the last folder of its path. */
 function filteredTree(model: ModelItem, result: SearchResponse) {
@@ -134,6 +136,7 @@ function FilteredRows({
   const { state, setFocusedItem, setSelectedItems, selectOnly } = treeState;
   const { virtualizer, scrollToItem } = useScrollToItem();
   const { open, question } = useOpenItems();
+  const drag = useTreeDrag(useMove());
   const tree = useTree<TreeItem>({
     rootItemId: ROOT_ITEM,
     state: { expandedItems, focusedItem: state.focus, selectedItems: [...state.selected] },
@@ -151,9 +154,11 @@ function FilteredRows({
       open([item.getItemData()]);
     },
     hotkeys: archiKeys,
+    ...drag,
     features: [
       syncDataLoaderFeature,
       selectionFeature,
+      dragAndDropFeature,
       hotkeysCoreFeature,
       expandAllFeature,
       archiPointer,
