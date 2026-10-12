@@ -46,12 +46,11 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Work data-fi
 
 ## Waiting for the user
 
-- **The mutation budget for writes that add many triples** (iteration 9, workset 16, [measurements/iteration09-mutations.md](measurements/iteration09-mutations.md)). Every operation on one object meets the budget of 1 s (0.21 to 0.68 s), and so does a compound of ten renames. A duplicate of a view (2.2 to 2.4 s), the restore after a delete with many relationships (1.4 to 2.0 s), and such a delete on the largest model (1.1 s) do not: most of their time is HealthyData's validation, which every write runs twice (in the dry run for the state hash, and in the commit). Meeting the budget needs a change in HealthyData, such as a commit that validates once, or faster incremental validation of large inserts; that needs your approval. The decision is asked at the close of iteration 9.
 - **The reference exports are no longer needed.** Workset 3 of iteration 8 makes Archi's images of every view with Archi's command line. SVG exports made by hand are still welcome as an extra check of the geometry, in `packages/notation/test/fixtures/archi-exports/`.
 
 ## Next step
 
-Pull request [#13](https://github.com/SynArch-NL/WebArchi/pull/13) is open and reviewed; the review fixes are in `commit-summary-iteration09-review-fixes.md`. Wait for green CI, then ask the user about the mutation budget for writes that add many triples (see "Waiting for the user") and about the merge. Iteration 10 (editing in the model tree and the properties) starts after the merge.
+Pull request [#13](https://github.com/SynArch-NL/WebArchi/pull/13) is open and reviewed, and the user accepted the mutation budget as it stands (2026-10-12). Wait for green CI and the user's merge. Iteration 10 (editing in the model tree and the properties) starts after the merge.
 
 ## Decisions taken
 
@@ -71,6 +70,7 @@ Pull request [#13](https://github.com/SynArch-NL/WebArchi/pull/13) is open and r
 | — | Legends deferred to a later iteration, with an image from Archi 5.10; the start of a connection whose bendpoint lies inside its source follows Archi 5.10 (2026-10-11) | development plan, result of iteration 8 |
 | — | Iteration 9: the demo model is installed only when it is missing; elements are duplicated and models created and deleted too; a conflict concerns the same object; the last change (who, when, which operation) is recorded per model (2026-10-11) | development plan, refinement of iteration 9; [ADR-0014](adr/0014-operations-api.md) |
 | — | A view of 500 objects opens within 2 s: met with HealthyData's pages of up to 1000 subjects (HealthyData#25, approved by the user), accepted by the user on 2026-10-11 | [measurements/iteration08-view-open.md](measurements/iteration08-view-open.md) |
+| — | The mutation budget (below 1 s) is met by operations on one object; writes that add many triples (a duplicate of a view, the restore of a large delete) stay above it for now, accepted by the user on 2026-10-12 | [measurements/iteration09-mutations.md](measurements/iteration09-mutations.md) |
 
 ## Backlog
 
@@ -84,6 +84,7 @@ Known follow-up work from earlier commit summaries, not yet scheduled in an iter
 - Decide the licence of WebArchi itself.
 - Check the licence terms of the Open Group XSDs before redistribution (iteration 17).
 - The `xsd:string` bug of rdf-validation 0.1.1 is reported upstream (2026-10-09, with the user's approval): issue [rdf-ext/rdf-validation#17](https://github.com/rdf-ext/rdf-validation/issues/17) and pull request [rdf-ext/rdf-validation#18](https://github.com/rdf-ext/rdf-validation/pull/18), from the fork `SynArch-NL/rdf-validation`. Follow them; return to `sh:datatype xsd:string` once a fixed release reaches shacl-engine and HealthyData (`commit-summary-iteration04-string-shapes.md`, analysis in `commit-summary-iteration04-rdf-validation-analysis.md`).
+- **The mutation budget of writes that add many triples:** a duplicate of a view takes 2.2 to 2.4 s and the restore of a large delete 1.4 to 2.0 s, mostly HealthyData's validation, which every write runs twice. Accepted for now by the user (2026-10-12); a commit that validates once, or faster incremental validation of large inserts, would need a change in HealthyData and the user's approval ([measurements/iteration09-mutations.md](measurements/iteration09-mutations.md)).
 - **The import of a model at the capacity budget** (197,051 triples) took 109 s, and once more than the app-api's write timeout of 120 s (`HEALTHYDATA_WRITE_TIMEOUT_MS`), after which HealthyData still stored it; in iteration 5 it took 90.5 s. In iteration 9 (workset 16) it took 106 to 116 s, and once failed after 122 s without storing anything ([measurements/iteration09-mutations.md](measurements/iteration09-mutations.md)). Measure where the time goes (the database, the validation, and HealthyData's application), and make the import faster or the timeout fit the capacity budget ([measurements/iteration08-view-open.md](measurements/iteration08-view-open.md), `commit-summary-healthydata-page-size-review-fixes.md`).
 - **HealthyData reads the values of a small table row by row:** `"id" = ANY(...)` over `dtInt` (702 rows) scans the table instead of using its key, 23–29 ms of the 99 ms of a search of 502 subjects; the other value tables take 2 to 3 ms ([measurements/iteration08-view-open.md](measurements/iteration08-view-open.md), "Correction"). A join with `unnest(...)` or another form that uses the key would remove most of the database's share. A change to HealthyData, so only with the user's approval.
 - HealthyData accepts inserts through `POST /triples` and `POST /triples/batch` without the mutation token; only `POST /triples/transaction` requires it. The stacks listen on `127.0.0.1` only; production hosting (iteration 22) has to close this, generically in HealthyData or in the network.

@@ -734,7 +734,8 @@ At the start of an iteration, the contents are refined into worksets and recorde
     - **A mutation meets the mutation budget (below 1 s): for operations on one object, not for writes that add many triples** ([measurements/iteration09-mutations.md](measurements/iteration09-mutations.md)):
       - met by every operation on one object (0.21 to 0.68 s, the largest model included) and by a compound of ten renames (0.38 and 0.70 s);
       - not met by the duplicate of a view (2.2 to 2.4 s), the restore after a delete with many relationships (1.4 to 2.0 s), and such a delete on the largest model (1.1 s);
-      - most of their time is HealthyData's validation, which every write runs twice. Meeting it needs a change in HealthyData, which is the user's decision.
+      - most of their time is HealthyData's validation, which every write runs twice. Meeting it needs a change in HealthyData;
+      - the user accepted this for now on 2026-10-12, and the large writes stay in the backlog.
   - **Findings that the refinement did not foresee:**
     - **Archi never offers its `SortFolderAction`;** its model tree sorts the display itself. A stored sort of a folder was dropped (workset 9).
     - **The storage keeps at most one profile per concept** (the shapes, after Archi's model checker), so a specialization is one profile or none.

@@ -68,7 +68,11 @@ The check of a read against the model's last change (workset 15) adds two Health
 
 Iteration 8 measured 1.23, 1.97, and 1.25 s on this setup. The two calls of the check take about 10 ms each; the spread between sessions is larger than they are. Measurement 2 is above the budget of 2 s.
 
-## For the user to decide
+## Decision
+
+The user accepted the budget as it stands on 2026-10-12: operations on one object meet it, and the writes that add many triples stay above it for now. They are in the backlog of `docs/todo.md`.
+
+## What was asked
 
 - **The budget for writes that add many triples.** A duplicate of a view, a restore of a large delete, and a delete on a large model are above 1 s. Most of their time is HealthyData's validation, done twice per write. Two ways forward, both in HealthyData and so needing approval:
   - a commit that validates once, for example by computing the state hash without the dry run's validation;
