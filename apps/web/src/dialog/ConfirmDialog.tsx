@@ -1,0 +1,94 @@
+// A modal question, as Archi asks with MessageDialog.openQuestion: a title, the question, and
+// Yes and No, with Yes in focus. Escape answers No. The content may add more below the question,
+// such as what a delete takes along.
+
+import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import styles from './ConfirmDialog.module.css';
+
+export interface ConfirmDialogProps {
+  readonly title: string;
+  readonly question: string;
+  readonly children?: ReactNode;
+  /** The label of the answer that goes ahead; Yes by default. */
+  readonly confirmLabel?: string;
+  /** The label of the answer that stops; No by default. */
+  readonly cancelLabel?: string;
+  readonly onConfirm: () => void;
+  readonly onCancel: () => void;
+}
+
+export function ConfirmDialog({
+  title,
+  question,
+  children,
+  confirmLabel,
+  cancelLabel,
+  onConfirm,
+  onCancel,
+}: ConfirmDialogProps) {
+  const { t } = useTranslation();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const confirm = useRef<HTMLButtonElement>(null);
+  const titleId = useId();
+  const questionId = useId();
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (element === null) {
+      return;
+    }
+    const opener = document.activeElement;
+    if (!element.open) {
+      if (typeof element.showModal === 'function') {
+        element.showModal();
+      } else {
+        element.setAttribute('open', '');
+      }
+    }
+    confirm.current?.focus();
+    return () => {
+      if (opener instanceof HTMLElement) {
+        opener.focus();
+      }
+    };
+  }, []);
+
+  return (
+    <dialog
+      ref={dialog}
+      className={styles.dialog}
+      aria-labelledby={titleId}
+      aria-describedby={questionId}
+      onCancel={(event) => {
+        event.preventDefault();
+        onCancel();
+      }}
+      onKeyDown={(event) => {
+        // A dialog shown without showModal has no cancel event of its own.
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          event.stopPropagation();
+          onCancel();
+        }
+      }}
+    >
+      <h2 id={titleId} className={styles.title}>
+        {title}
+      </h2>
+      <p id={questionId} className={styles.question}>
+        {question}
+      </p>
+      {children}
+      <div className={styles.buttons}>
+        <button ref={confirm} type="button" className={styles.button} onClick={onConfirm}>
+          {confirmLabel ?? t('dialog.yes')}
+        </button>
+        <button type="button" className={styles.button} onClick={onCancel}>
+          {cancelLabel ?? t('dialog.no')}
+        </button>
+      </div>
+    </dialog>
+  );
+}

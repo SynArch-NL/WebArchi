@@ -15,6 +15,7 @@ import { hrefOf } from '../routing.ts';
 import {
   defaultLayout,
   forgetLayout,
+  restorePanel,
   isPanelId,
   saveLayout,
   savedLayout,
@@ -23,7 +24,7 @@ import {
 } from './layout.ts';
 import { PANELS } from './panels.tsx';
 import styles from './Workbench.module.css';
-import { WorkbenchProvider, type OpenView } from './WorkbenchContext.tsx';
+import { WorkbenchProvider, type OpenView, type ShownPanel } from './WorkbenchContext.tsx';
 
 function usePrefersDark(): boolean {
   const query = '(prefers-color-scheme: dark)';
@@ -90,6 +91,22 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
     [modelId],
   );
 
+  // A panel comes to the front; a closed one comes back where the default layout has it.
+  const showPanel = useCallback((id: ShownPanel) => {
+    const api = dockview.current;
+    if (api === undefined) {
+      return;
+    }
+    const open = api.getPanel(id);
+    if (open !== undefined) {
+      open.api.setActive();
+      return;
+    }
+    restorePanel(api, id, title);
+    // The titles come from the catalogue.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // The view of a link opens once the layout is there, also when the link changes.
   useEffect(() => {
     if (ready && viewId !== undefined) {
@@ -109,7 +126,7 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
   };
 
   return (
-    <WorkbenchProvider modelId={modelId} openView={openView}>
+    <WorkbenchProvider modelId={modelId} openView={openView} showPanel={showPanel}>
       <UndoKeys />
       <div className={styles.workbench}>
         <header className={styles.header}>

@@ -7,18 +7,19 @@
 //   is on by default);
 // - when the model opens, its Views folder is open and the model is selected
 //   (`PROPERTY_MODEL_OPENED` in TreeModelView);
-// - a click selects, a double click or Enter opens or closes a folder, and the arrow keys move
-//   the selection, as in a native tree (TreeRows.tsx);
+// - a click selects, Ctrl and Shift select several items, a double click or Enter opens or closes
+//   a folder, and the arrow keys move the selection, as in a native tree (TreeRows.tsx);
 // - an item revealed by another panel or by the search gets its folders opened, is selected, and
 //   is scrolled to, as Archi's `setSelection(selection, true)`;
 // - after an edit of the model, every folder read so far is read again: an open one at once,
 //   keeping its rows until the new answer is there, a closed one when it opens again.
-// The selection is a single item: Archi's multiple selection serves its edit actions, which follow
-// with the editing iterations.
+// - the context menu and its actions (TreeRows.tsx, treeMenu.ts).
 
 import {
   asyncDataLoaderFeature,
+  expandAllFeature,
   hotkeysCoreFeature,
+  selectionFeature,
   type AsyncDataLoaderDataRef,
 } from '@headless-tree/core';
 import { useTree } from '@headless-tree/react';
@@ -40,11 +41,11 @@ import {
   archiKeys,
   archiPointer,
   TreeRows,
-  useFocus,
-  useOpenItem,
+  useOpenItems,
   useReveal,
   useScrollToItem,
   useSelection,
+  useTreeState,
 } from './TreeRows.tsx';
 
 /** The whole model tree; `hidden` while the filtered tree takes its place. */
@@ -52,10 +53,11 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
   const { modelId } = useWorkbench();
   const client = useQueryClient();
   const [expandedItems, setExpandedItems] = useState<string[]>([MODEL_ITEM]);
-  const [focus, setFocusedItem] = useFocus(MODEL_ITEM, true);
+  const treeState = useTreeState(MODEL_ITEM, true);
+  const { state, setFocusedItem, setSelectedItems, selectOnly } = treeState;
   const [failed, setFailed] = useState<Readonly<Record<string, string>>>({});
   const { virtualizer, scrollToItem } = useScrollToItem();
-  const openItem = useOpenItem();
+  const { open, question } = useOpenItems();
   const viewsFolderOpened = useRef(false);
   const read = useRef(new Map<string, TreeItem>());
   const wasExpanded = useRef<readonly string[]>(expandedItems);
@@ -93,9 +95,10 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
 
   const tree = useTree<TreeItem>({
     rootItemId: ROOT_ITEM,
-    state: { expandedItems, focusedItem: focus.item },
+    state: { expandedItems, focusedItem: state.focus, selectedItems: [...state.selected] },
     setExpandedItems,
     setFocusedItem,
+    setSelectedItems,
     getItemName: (item) => item.getItemData().text,
     isItemFolder: (item) => isExpandable(item.getItemData()),
     createLoadingItemData: () => LOADING_ITEM,
@@ -110,9 +113,17 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
       getChildrenWithData: children,
     },
     scrollToItem,
-    onPrimaryAction: openItem,
+    onPrimaryAction: (item) => {
+      open([item.getItemData()]);
+    },
     hotkeys: archiKeys,
-    features: [asyncDataLoaderFeature, hotkeysCoreFeature, archiPointer],
+    features: [
+      asyncDataLoaderFeature,
+      selectionFeature,
+      hotkeysCoreFeature,
+      expandAllFeature,
+      archiPointer,
+    ],
   });
 
   // A folder that could not be read is read again when it opens again.
@@ -157,10 +168,21 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
     inSight: !hidden,
     holds: () => true,
     setExpandedItems,
-    setFocusedItem,
+    selectOnly,
     virtualizer,
   });
-  useSelection(tree, focus);
+  useSelection(tree, state);
 
-  return <TreeRows tree={tree} virtualizer={virtualizer} failed={failed} />;
+  return (
+    <>
+      <TreeRows
+        tree={tree}
+        virtualizer={virtualizer}
+        treeState={treeState}
+        failed={failed}
+        openItems={open}
+      />
+      {question}
+    </>
+  );
 }

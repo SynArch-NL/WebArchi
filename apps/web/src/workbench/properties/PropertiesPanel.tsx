@@ -10,6 +10,11 @@
 //   own (componentSections.tsx), beside those of its concept, or with its own Main and Properties
 //   when it has no concept (iteration 8).
 // Read-only. The tab stays when the selection changes, if the new one has it.
+// Several selected objects show as Archi's property sheet shows them (PropertiesLabelProvider,
+// AbstractECorePropertySection): the title "(Multiple Selection)", the icon only when they all have
+// the same one, the values of the first, and only the sections that apply to every one of them:
+// the user properties for any mix, the Main and Analysis tabs when they are all of one kind, and
+// the fields of a class (such as an access type) when they are all of that class.
 
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { DEFAULT_NAMES, getViewpoint } from '@webarchi/core';
@@ -48,15 +53,36 @@ interface Sheet {
   readonly tabs: Partial<Record<Tab, ReactNode>>;
 }
 
+/** What the selection of several objects has in common, for the sections that apply to all. */
+interface Multiple {
+  /** Whether every selected object is of the kind of the first, such as a concept. */
+  readonly sameKind: boolean;
+  /** Whether every selected object is of the class of the first, such as an access relationship. */
+  readonly sameType: boolean;
+}
+
 export function PropertiesPanel() {
   const { t } = useTranslation();
-  const { selected } = useWorkbench();
+  const { selected, selection } = useWorkbench();
   // The tab chosen last, kept across selections as Eclipse's property sheet keeps it.
   const [tab, setTab] = useState<Tab>('main');
   if (selected === undefined) {
     return <p className={styles.empty}>{t('workbench.nothingSelected')}</p>;
   }
-  const props = { key: `${selected.kind}:${selected.id}`, selected, tab, setTab };
+  const multiple: Multiple | undefined =
+    selection.length > 1
+      ? {
+          sameKind: selection.every((each) => sheetKind(each) === sheetKind(selected)),
+          sameType: selection.every((each) => each.type === selected.type),
+        }
+      : undefined;
+  const props = {
+    key: `${selected.kind}:${selected.id}:${String(selection.length)}`,
+    selected,
+    tab,
+    setTab,
+    ...(multiple === undefined ? {} : { multiple }),
+  };
   switch (selected.kind) {
     case 'model':
       return <ModelProperties {...props} />;
@@ -76,27 +102,44 @@ interface SheetProps {
   readonly selected: Selected;
   readonly tab: Tab;
   readonly setTab: (tab: Tab) => void;
+  /** Set when several objects are selected. */
+  readonly multiple?: Multiple;
 }
 
-function SheetView({ selected, tab, setTab, result }: SheetProps & { result: SheetResult }) {
+/** The kind of sheet of a selected object: elements and relationships share the concept's. */
+function sheetKind(selected: Selected): string {
+  return selected.kind === 'element' || selected.kind === 'relationship'
+    ? 'concept'
+    : selected.kind;
+}
+
+function SheetView({
+  selected,
+  tab,
+  setTab,
+  multiple,
+  result: single,
+}: SheetProps & { result: SheetResult }) {
   const { t } = useTranslation();
-  if (result.status === 'pending') {
+  if (single.status === 'pending') {
     return <p className={styles.empty}>{t('workbench.tree.loading')}</p>;
   }
-  if (result.status === 'error') {
+  if (single.status === 'error') {
     return (
       <p role="alert" className={styles.error}>
-        {t('properties.failed', { message: result.message })}
+        {t('properties.failed', { message: single.message })}
       </p>
     );
   }
+  const result =
+    multiple === undefined ? single : ofSeveral(single, multiple, t('workbench.multipleSelection'));
   const { sheet } = result;
   const tabs = TABS.filter((each) => sheet.tabs[each] !== undefined);
   const shown = tabs.includes(tab) ? tab : (tabs[0] ?? 'main');
   return (
     <div className={styles.panel}>
       <div className={styles.title}>
-        <ClassIcon type={selected.type} />
+        {multiple === undefined || multiple.sameType ? <ClassIcon type={selected.type} /> : null}
         <h2>{sheet.title}</h2>
       </div>
       <div className={styles.sheet}>
@@ -143,6 +186,25 @@ function SheetView({ selected, tab, setTab, result }: SheetProps & { result: She
   );
 }
 
+/**
+ * The sheet of the first of several objects, as Archi shows it for all of them: under "(Multiple
+ * Selection)", with the user properties for any mix, and the other tabs only for one kind.
+ */
+function ofSeveral(
+  result: SheetResult & { readonly status: 'success' },
+  multiple: Multiple,
+  title: string,
+): SheetResult & { readonly status: 'success' } {
+  const { tabs } = result.sheet;
+  return {
+    status: 'success',
+    sheet: {
+      title,
+      tabs: multiple.sameKind ? tabs : { properties: tabs.properties },
+    },
+  };
+}
+
 type SheetResult =
   | { readonly status: 'pending' }
   | { readonly status: 'error'; readonly message: string }
@@ -179,7 +241,8 @@ function FolderProperties(props: SheetProps) {
 }
 
 function ConceptProperties(props: SheetProps) {
-  const concept = useConceptSheet(props.selected.id);
+  // The fields of a class show only when every selected object is of that class.
+  const concept = useConceptSheet(props.selected.id, props.multiple?.sameType !== false);
   const component = useComponentSheet(props.selected);
   // A concept's figure selected in a view adds the tabs of the figure itself.
   const result: SheetResult =
@@ -283,7 +346,7 @@ const ACCESS_TYPES: Readonly<Record<string, string>> = {
   readWrite: 'Read/Write',
 };
 
-function useConceptSheet(conceptId: string): SheetResult {
+function useConceptSheet(conceptId: string, classFields: boolean): SheetResult {
   const { t } = useTranslation();
   const { modelId } = useWorkbench();
   const concept = useQuery(conceptQuery(modelId, conceptId));
@@ -308,13 +371,13 @@ function useConceptSheet(conceptId: string): SheetResult {
               label={t('properties.specialization')}
               value={data.specializations[0]?.name ?? t('properties.none')}
             />
-            {data.accessType === undefined ? null : (
+            {data.accessType === undefined || !classFields ? null : (
               <TextValue
                 label={t('properties.accessType')}
                 value={ACCESS_TYPES[data.accessType] ?? data.accessType}
               />
             )}
-            {data.directed === undefined ? null : (
+            {data.directed === undefined || !classFields ? null : (
               <Field label={t('properties.directed')}>
                 <input
                   type="checkbox"
@@ -328,10 +391,10 @@ function useConceptSheet(conceptId: string): SheetResult {
                 />
               </Field>
             )}
-            {data.strength === undefined ? null : (
+            {data.strength === undefined || !classFields ? null : (
               <TextValue label={t('properties.strength')} value={data.strength} />
             )}
-            {data.junctionType === undefined ? null : (
+            {data.junctionType === undefined || !classFields ? null : (
               <TextValue
                 label={t('properties.junctionType')}
                 value={data.junctionType === 'or' ? 'Or' : 'And'}

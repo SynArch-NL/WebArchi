@@ -44,12 +44,22 @@ export const en = {
     },
     welcome: 'Open a view from the model tree to see it here.',
     nothingSelected: 'Select something in the model tree.',
+    multipleSelection: '(Multiple Selection)',
     outlineEmpty: 'The outline shows the view in the editor area.',
     tree: {
       label: 'Model tree',
       loading: 'Reading…',
       failed: 'could not be read: {{message}}',
       link: 'Link to Editor',
+      // Archi's context menu of the model tree (TreeModelView).
+      menu: 'Model tree menu',
+      openView: 'Open View',
+      expand: 'Expand',
+      collapse: 'Collapse',
+      properties: 'Properties',
+      confirmOpenTitle: 'Confirm Open',
+      confirmOpen:
+        'You are about to open {{count}} Views. This might cause a long delay while the Views are loading. Are you sure you want to continue?',
     },
     search: {
       toggle: 'Search',
@@ -244,6 +254,10 @@ export const en = {
       setSpecialization: 'Set Specialization',
       compound: 'Edit',
     },
+  },
+  dialog: {
+    yes: 'Yes',
+    no: 'No',
   },
   status: {
     heading: 'System status',

@@ -3,7 +3,12 @@
 // (`getFont` of TreeModelViewer while searching). The app-api applies the filter and answers the
 // nodes in the order of the tree; this places them under their folders.
 
-import { hotkeysCoreFeature, syncDataLoaderFeature } from '@headless-tree/core';
+import {
+  expandAllFeature,
+  hotkeysCoreFeature,
+  selectionFeature,
+  syncDataLoaderFeature,
+} from '@headless-tree/core';
 import { useTree } from '@headless-tree/react';
 import { useQuery } from '@tanstack/react-query';
 import type { SearchNode, SearchResponse } from '@webarchi/app-api-client';
@@ -25,11 +30,11 @@ import {
   archiKeys,
   archiPointer,
   TreeRows,
-  useFocus,
-  useOpenItem,
+  useOpenItems,
   useReveal,
   useScrollToItem,
   useSelection,
+  useTreeState,
 } from './TreeRows.tsx';
 
 /** The nodes of the filtered tree, each under the last folder of its path. */
@@ -122,17 +127,19 @@ function FilteredRows({
   // Every folder open, as Archi's tree expands all while it filters.
   const [expandedItems, setExpandedItems] = useState<string[]>(() => [...children.keys()]);
   // The selection stays when it is in the filtered tree; a click on an item selects it.
-  const [focus, setFocusedItem] = useFocus(
+  const treeState = useTreeState(
     selected !== undefined && data.has(selected.id) ? selected.id : MODEL_ITEM,
     false,
   );
+  const { state, setFocusedItem, setSelectedItems, selectOnly } = treeState;
   const { virtualizer, scrollToItem } = useScrollToItem();
-  const openItem = useOpenItem();
+  const { open, question } = useOpenItems();
   const tree = useTree<TreeItem>({
     rootItemId: ROOT_ITEM,
-    state: { expandedItems, focusedItem: focus.item },
+    state: { expandedItems, focusedItem: state.focus, selectedItems: [...state.selected] },
     setExpandedItems,
     setFocusedItem,
+    setSelectedItems,
     getItemName: (item) => item.getItemData().text,
     isItemFolder: (item) => (children.get(item.getId())?.length ?? 0) > 0,
     dataLoader: {
@@ -140,21 +147,40 @@ function FilteredRows({
       getChildren: (itemId) => children.get(itemId) ?? [],
     },
     scrollToItem,
-    onPrimaryAction: openItem,
+    onPrimaryAction: (item) => {
+      open([item.getItemData()]);
+    },
     hotkeys: archiKeys,
-    features: [syncDataLoaderFeature, hotkeysCoreFeature, archiPointer],
+    features: [
+      syncDataLoaderFeature,
+      selectionFeature,
+      hotkeysCoreFeature,
+      expandAllFeature,
+      archiPointer,
+    ],
   });
   useReveal(tree, {
     inSight: true,
     holds: (id) => data.has(id),
     setExpandedItems,
-    setFocusedItem,
+    selectOnly,
     virtualizer,
   });
-  useSelection(tree, focus, (item) => {
+  useSelection(tree, state, (item) => {
     if (item.kind !== 'model' && item.kind !== 'loading' && 'path' in item) {
       onSelect?.(item as SearchNode);
     }
   });
-  return <TreeRows tree={tree} virtualizer={virtualizer} matched={matched} />;
+  return (
+    <>
+      <TreeRows
+        tree={tree}
+        virtualizer={virtualizer}
+        treeState={treeState}
+        matched={matched}
+        openItems={open}
+      />
+      {question}
+    </>
+  );
 }

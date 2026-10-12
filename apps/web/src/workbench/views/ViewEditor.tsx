@@ -118,7 +118,7 @@ function ViewEditor({
 }) {
   const { t } = useTranslation();
   const workbench = useWorkbench();
-  const { modelId, selected, linked } = workbench;
+  const { modelId, selected, selection, linked } = workbench;
   const content = useQuery(viewQuery(modelId, viewId));
   const revealInTree = useRevealInTree();
   const host = useRef<HTMLDivElement>(null);
@@ -344,24 +344,28 @@ function ViewEditor({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, scene, panel]);
 
-  // A selection elsewhere selects the concept's figures here, when the tree is linked.
+  // A selection elsewhere selects the figures of its concepts here, when the tree is linked
+  // (TreeSelectionSynchroniser selects the figures of every selected concept).
   useEffect(() => {
     const current = diagram.current;
     if (current === undefined || !linked || selected === undefined) {
       return;
     }
-    if (selectedHere.current === selected.id) {
+    if (selection.length === 1 && selectedHere.current === selected.id) {
       return;
     }
     selectedHere.current = undefined;
-    if (selected.kind === 'element' || selected.kind === 'relationship') {
-      const figures = figuresOf(current.scene(), selected.id);
+    const concepts = selection.filter(
+      (each) => each.kind === 'element' || each.kind === 'relationship',
+    );
+    if (concepts.length > 0) {
+      const figures = concepts.flatMap((each) => figuresOf(current.scene(), each.id));
       current.select(figures);
       if (figures[0] !== undefined) {
         current.reveal(figures[0]);
       }
     }
-  }, [selected, linked]);
+  }, [selection, selected, linked]);
 
   const zoomStep = (direction: 1 | -1) => {
     const current = diagram.current;

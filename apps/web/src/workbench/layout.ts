@@ -51,6 +51,38 @@ export function defaultLayout(api: DockviewApi, title: (id: PanelId) => string):
   });
 }
 
+/**
+ * Brings back a closed panel where the default layout has it, next to the panel it is placed by
+ * there, or as a tab of the editor area when that panel is closed too.
+ */
+export function restorePanel(api: DockviewApi, id: PanelId, title: (id: PanelId) => string): void {
+  const placement: Readonly<
+    Record<
+      PanelId,
+      { readonly by: PanelId; readonly direction: 'left' | 'right' | 'below' } | undefined
+    >
+  > = {
+    welcome: undefined,
+    tree: { by: 'welcome', direction: 'left' },
+    outline: { by: 'tree', direction: 'below' },
+    properties: { by: 'welcome', direction: 'below' },
+    hints: { by: 'welcome', direction: 'right' },
+  };
+  const place = placement[id];
+  const reference =
+    place === undefined
+      ? undefined
+      : (api.getPanel(place.by) ?? api.panels.find((panel) => panel.id.startsWith('view:')));
+  api.addPanel({
+    id,
+    component: id,
+    title: title(id),
+    ...(reference === undefined || place === undefined
+      ? {}
+      : { position: { referencePanel: reference.id, direction: place.direction } }),
+  });
+}
+
 /** The saved layout, if this browser has one that still fits the panels. */
 export function savedLayout(): ReturnType<DockviewApi['toJSON']> | undefined {
   try {
