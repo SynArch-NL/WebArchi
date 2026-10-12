@@ -3,7 +3,14 @@
 
 import { expect, test } from '@playwright/test';
 
-import { deleteModel, importArchisurance, openFolders, openModel, treeRow } from '../support.ts';
+import {
+  deleteModel,
+  importArchisurance,
+  openFolders,
+  openModel,
+  propertiesTab,
+  treeRow,
+} from '../support.ts';
 
 let modelId = '';
 
@@ -207,4 +214,26 @@ test('edits documentation and a viewpoint in the Main tab, undone with their lab
   await expect(viewpoint).toHaveValue('organization');
   await page.getByRole('button', { name: 'Undo Viewpoint' }).click();
   await expect(viewpoint).toHaveValue('layered');
+});
+
+test('adds, edits, and removes user properties in the Properties tab', async ({ page }) => {
+  await openFolders(page, ['Business', 2], ['Actors', 3]);
+  await treeRow(page, 'Client', 4).click();
+  await propertiesTab(page, 'Properties').click();
+  const table = page.getByRole('table', { name: 'User properties' });
+  await page.getByRole('button', { name: 'New', exact: true }).click();
+  const name = page.getByRole('combobox', { name: 'Property name' });
+  await name.fill('owner');
+  await name.press('Tab');
+  const value = page.getByRole('combobox', { name: 'Property value' });
+  await value.fill('https://example.org/owner');
+  await value.press('Enter');
+  await expect(table.getByRole('row').nth(1)).toHaveText('↗ownerhttps://example.org/owner');
+  await expect(page.getByRole('button', { name: 'Undo Set Property Value' })).toBeEnabled();
+
+  await table.getByRole('row').nth(1).click();
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(table.getByRole('row').nth(1)).toHaveText('No properties.');
+  await page.getByRole('button', { name: 'Undo Remove Properties' }).click();
+  await expect(table.getByRole('row').nth(1)).toHaveText('↗ownerhttps://example.org/owner');
 });

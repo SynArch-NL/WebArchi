@@ -20,9 +20,13 @@ export interface Applied<Operation> {
   readonly inverse: Operation;
 }
 
+/** What sends an operation: a new edit, or the undo or redo of one in the history. */
+export type Step = 'run' | 'undo' | 'redo';
+
 /** Sends an operation to the app-api. */
 export type Executor<Operation, Result extends Applied<Operation>> = (
   operation: Operation,
+  step: Step,
 ) => Promise<Result>;
 
 /**
@@ -106,7 +110,7 @@ export class CommandStack<Operation, Result extends Applied<Operation> = Applied
    */
   run(label: string, operation: Operation, hooks?: CommandHooks<Result>): Promise<Result> {
     return this.queue(async () => {
-      const result = await this.execute(operation);
+      const result = await this.execute(operation, 'run');
       if (result.changed) {
         this.undos.push({ label, reverse: result.inverse, hooks });
         this.redos.length = 0;
@@ -147,7 +151,7 @@ export class CommandStack<Operation, Result extends Applied<Operation> = Applied
     }
     let result: Result;
     try {
-      result = await this.execute(entry.reverse);
+      result = await this.execute(entry.reverse, step);
     } catch (error: unknown) {
       throw new HistoryStepFailed(step, entry.label, error);
     }

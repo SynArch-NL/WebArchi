@@ -18,7 +18,8 @@ test('shows the model with its purpose, and keeps the chosen tab', async ({ page
   await expect(page.getByRole('heading', { level: 2, name: 'Layered View' })).toBeVisible();
   await expect(propertiesTab(page, 'Properties')).toHaveAttribute('aria-selected', 'true');
   await propertiesTab(page, 'Main').click();
-  await expect(page.getByLabel('Viewpoint:')).toHaveValue('Layered');
+  // The viewpoint is a list since iteration 10: its value is the viewpoint's ID.
+  await expect(page.getByLabel('Viewpoint:')).toHaveValue('layered');
 });
 
 test('shows the analysis of a concept, and a relation in the tree on a double click', async ({

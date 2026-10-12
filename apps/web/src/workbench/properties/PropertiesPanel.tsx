@@ -37,11 +37,11 @@ import { useWorkbench, type Selected, type SelectedComponent } from '../Workbenc
 import { componentTabs, findComponent } from './componentSections.tsx';
 import styles from './PropertiesPanel.module.css';
 import { keepsName, useEditSelection, useRenameSelection } from './edits.ts';
+import { PropertiesTab } from './PropertiesTab.tsx';
 import {
   CheckField,
   Documentation,
   ModelRelations,
-  PropertiesTable,
   SelectField,
   TextField,
   TextValue,
@@ -316,7 +316,7 @@ function useModelSheet(): SheetResult {
             <PurposeField text={data.purpose} version={data.version} />
           </>
         ),
-        properties: <PropertiesTable properties={data.properties} />,
+        properties: <PropertiesTab />,
       },
     };
   });
@@ -335,7 +335,7 @@ function useFolderSheet(folderId: string): SheetResult {
             <DocumentationField text={data.documentation} version={data.version} />
           </>
         ),
-        properties: <PropertiesTable properties={data.properties} />,
+        properties: <PropertiesTab />,
       },
     };
   });
@@ -393,7 +393,7 @@ function useConceptSheet(conceptId: string, classFields: boolean): SheetResult {
             )}
           </>
         ),
-        properties: <PropertiesTable properties={data.properties} />,
+        properties: <PropertiesTab />,
         analysis: (
           <>
             <ModelRelations relations={relationsData} />
@@ -415,12 +415,6 @@ function useViewSheet(viewId: string): SheetResult {
   const { modelId } = useWorkbench();
   const content = useQuery(viewQuery(modelId, viewId));
   return settled([content], ({ view, version }) => {
-    const properties = (Array.isArray(view.properties) ? view.properties : []).map(
-      (property: Record<string, unknown>) => ({
-        key: textOf(property, 'key'),
-        value: textOf(property, 'value'),
-      }),
-    );
     const name = textOf(view, 'name');
     return {
       title: name.trim() === '' ? t('properties.view') : name,
@@ -434,7 +428,7 @@ function useViewSheet(viewId: string): SheetResult {
             ) : null}
           </>
         ),
-        properties: <PropertiesTable properties={properties} />,
+        properties: <PropertiesTab />,
       },
     };
   });

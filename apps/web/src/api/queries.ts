@@ -43,6 +43,8 @@ export const queryKeys = {
   folder: (modelId: string, folderId: string) => ['models', modelId, 'tree', folderId] as const,
   search: (modelId: string, query: string) => ['models', modelId, 'search', query] as const,
   propertyKeys: (modelId: string) => ['models', modelId, 'property-keys'] as const,
+  propertyValues: (modelId: string, key: string) =>
+    ['models', modelId, 'property-values', key] as const,
   concept: (modelId: string, conceptId: string) =>
     ['models', modelId, 'concepts', conceptId] as const,
   relations: (modelId: string, conceptId: string) =>
@@ -108,6 +110,19 @@ export const propertyKeysQuery = (modelId: string) =>
     queryFn: ({ signal }) =>
       expectData(
         api.GET('/api/models/{modelId}/property-keys', { params: { path: { modelId } }, signal }),
+      ),
+  });
+
+/** The values used with a property key, which the properties table offers. */
+export const propertyValuesQuery = (modelId: string, key: string) =>
+  queryOptions({
+    queryKey: queryKeys.propertyValues(modelId, key),
+    queryFn: ({ signal }) =>
+      expectData(
+        api.GET('/api/models/{modelId}/property-values', {
+          params: { path: { modelId }, query: { key } },
+          signal,
+        }),
       ),
   });
 

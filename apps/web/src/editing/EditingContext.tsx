@@ -27,6 +27,7 @@ import {
   type StackState,
 } from './commandStack.ts';
 import { applyOperation, OperationFailure } from './operations.ts';
+import { OwnVersions } from './ownVersions.ts';
 
 /** A message about an edit that was not made. */
 export interface Notice {
@@ -121,9 +122,18 @@ export function EditingProvider({ modelId, children }: { modelId: string; childr
       invalidateModel(client, modelId);
       setRevision((current) => current + 1);
     };
-    return new CommandStack<Operation, OperationResult>(async (operation) => {
+    // The versions of this client's own edits, so that an edit in a row with another one of the
+    // same object, before the panel has read it again, does not meet its own change.
+    const own = new OwnVersions();
+    return new CommandStack<Operation, OperationResult>(async (operation, step) => {
+      const sent = step === 'run' ? own.rebase(operation) : operation;
       try {
-        const result = await applyOperation(modelId, operation);
+        const result = await applyOperation(modelId, sent);
+        if (step === 'run') {
+          own.record(sent, result.versions);
+        } else {
+          own.forget(result.versions);
+        }
         if (result.changed) {
           reread();
         }
