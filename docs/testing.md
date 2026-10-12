@@ -317,14 +317,16 @@ Every change that affects visible UI is checked in the browser and recorded in t
 
 The GUI tests in `tests/gui` (the workspace package `@webarchi/gui-tests`) drive the web of the smoke stack (5274, or `WEBARCHI_SMOKE_WEB_URL`) with Playwright on desktop Chromium, one test at a time:
 
-- the library: open, export (the download is an `.archimate` file), and import of the kitchen sink;
+- the library: open, export (the download is an `.archimate` file), import of the kitchen sink, and a new empty model renamed in its workbench and deleted after the question;
 - the tree: Archi's folders and order, the icons, the keyboard, and the hints;
+- the selection: several objects with Ctrl and Shift, the context menu, and "(Multiple Selection)";
 - the search: text, a type filter, regular expressions and their refusal, and closing it;
 - the properties: the model's purpose, the tab kept across selections, the analysis, and a relation shown in the tree;
+- editing (`editing.spec.ts`): rename in the tree and the Main tab, create from New ▸, move by dragging and by Cut and Paste, delete with its impact and duplicate, the Main tab, and the Properties tab, each with its undo and redo;
 - views: opening, selecting, panning that keeps the selection and a click on the background, "Link to Editor", "Used in Views", the outline, the viewpoint grey in the tree, and the export as SVG and PNG;
 - the visual check above.
 
-Before the tests, a global setup checks that the web answers and that the demo model is stored. The tests import models, as the smoke suite does, so they run against the smoke stack only.
+Before the tests, a global setup checks that the web answers and that the demo model is stored. The tests import models, as the smoke suite does, so they run against the smoke stack only. A test that edits works on a copy of Archisurance that it imports, never on the demo model; every model that a test imports or creates is deleted again afterwards, so that runs do not pile up models on the stack.
 
 ```bash
 pnpm stack:test:up && pnpm test:gui

@@ -29,7 +29,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The read-onl
 | 8 | Deleting and duplicating: Delete with the impact of the dry run in a dialog with Archi's questions, the selection after a delete, and the tabs of deleted views closed; Duplicate (Ctrl+D) of elements and views, with the copies selected | done | `commit-summary-iteration10-delete-duplicate.md` |
 | 9 | The Main tab editable: documentation and purpose (Ctrl+Enter or focus out), specialization, access type, directed, strength, junction type, and viewpoint, for every selected object as Archi applies them | done | `commit-summary-iteration10-main-tab.md` |
 | 10 | The Properties tab editable: names and values inline with the model's suggestions, New after the selected row, New Multiple..., Remove, reordering by dragging, sorting by the Name header, links in values, and the properties of several selected objects | done | `commit-summary-iteration10-properties.md` |
-| 11 | The model library: a new empty model, opened with its name renamed inline, and deleting a model after a confirmation | open | `commit-summary-iteration10-library.md` |
+| 11 | The model library: a new empty model, opened with its name renamed inline, and deleting a model after a confirmation | done | `commit-summary-iteration10-library.md` |
 | 12 | The acceptance flows: create, rename, move, undo, redo, and delete in one Playwright flow; the conflict of two browser sessions, for an edit and for an undo; the visual check | open | `commit-summary-iteration10-flows.md` |
 | 13 | Iteration close: plan update, the full smoke and GUI suites, acceptance, pull request with GitHub review | open | `commit-summary-iteration10-close.md` |
 
@@ -46,7 +46,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The read-onl
 
 ## Next step
 
-Workset 11: the model library. "New Model" creates an empty model as Archi does (`POST /api/models`, "(new model)" with Archi's folders and "Default View"), opens its workbench with the Default View, and renames the model in the tree at once (`NewArchimateModelAction`). "Delete" deletes a model after a question (`DELETE /api/models/:modelId`); it is not undoable, as closing a model in Archi is not. Component tests, and a GUI flow that creates, renames, and deletes a model.
+Workset 12: the acceptance flows on the smoke stack, on a copy of Archisurance. One Playwright flow creates a business function from New ▸, renames it in place and with F2, moves it with Cut and Paste, undoes and redoes the move, deletes it after the question, and undoes the whole history. Two browser sessions edit the same concept: the later edit gets the conflict message and reads again, and an undo that meets the other session's change leaves the undo history. The visual check adds the editing states (the New ▸ menu, the question of a delete, the Properties tab) in both themes.
 
 ## Decisions taken
 

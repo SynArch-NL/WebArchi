@@ -54,6 +54,7 @@
 
 .titleRow {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 16px;
 }
@@ -81,6 +82,37 @@
 
 .primary:disabled {
   opacity: 0.6;
+  cursor: progress;
+}
+
+.secondary {
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  padding: 6px 14px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.secondary:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+/* A button that reads as the links beside it, such as Delete. */
+.link {
+  border: none;
+  padding: 0;
+  background: none;
+  color: var(--color-accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.link:disabled {
+  color: var(--color-muted);
   cursor: progress;
 }
 

@@ -29,6 +29,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import { folderQuery, modelQuery, treeQuery, uncancelled } from '../../api/queries.ts';
 import { useEditing } from '../../editing/EditingContext.tsx';
+import { forgetCreated, wasCreated } from '../../library/newModel.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import {
   isExpandable,
@@ -52,7 +53,7 @@ import { useMove, useTreeDrag } from './move.tsx';
 
 /** The whole model tree; `hidden` while the filtered tree takes its place. */
 export function ModelTree({ hidden = false }: { hidden?: boolean }) {
-  const { modelId } = useWorkbench();
+  const { modelId, openView } = useWorkbench();
   const client = useQueryClient();
   const [expandedItems, setExpandedItems] = useState<string[]>([MODEL_ITEM]);
   const treeState = useTreeState(MODEL_ITEM, true);
@@ -147,6 +148,30 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [expandedItems]);
 
+  // A model just created in the library opens its Default View behind the tree, and its name is
+  // renamed in the tree (NewArchimateModelAction).
+  const [created] = useState(() => wasCreated(modelId));
+  useEffect(() => {
+    if (!created) {
+      return;
+    }
+    forgetCreated(modelId);
+    void (async () => {
+      const folders = await uncancelled(() => client.query(treeQuery(modelId)));
+      const views = folders.items.find((item) => item.folderType === 'diagrams');
+      if (views === undefined) {
+        return;
+      }
+      const contents = await uncancelled(() => client.query(folderQuery(modelId, views.id)));
+      const first = contents.items.find((item) => item.kind === 'view');
+      if (first !== undefined) {
+        openView({ id: first.id, label: first.label, inactive: true });
+      }
+    })().catch(() => undefined);
+    // Once, when the workbench of the new model opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // After an edit, the tree reads again what it has read.
   const { revision } = useEditing();
   const seenRevision = useRef(revision);
@@ -204,6 +229,7 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
         treeState={treeState}
         failed={failed}
         openItems={open}
+        {...(created ? { initialRename: MODEL_ITEM } : {})}
       />
       {question}
     </>

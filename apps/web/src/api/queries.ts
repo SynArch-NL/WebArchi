@@ -296,6 +296,43 @@ export async function importArchimateFile(file: File): Promise<ImportResponse> {
   return body as ImportResponse;
 }
 
+/** Creates an empty model as Archi creates one (`POST /api/models`). */
+export function useCreateModel() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => expectData(api.POST('/api/models', { body: {} })),
+    onSettled: () => client.invalidateQueries({ queryKey: queryKeys.models }),
+  });
+}
+
+/** Deletes a model with everything it holds; there is no undo, as Archi closes a model. */
+export function useDeleteModel() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (modelId: string) => {
+      const { error, response } = await api.DELETE('/api/models/{modelId}', {
+        params: { path: { modelId } },
+      });
+      if (!response.ok) {
+        const body: unknown = error;
+        const { message, code } =
+          typeof body === 'object' && body !== null
+            ? (body as { message?: unknown; code?: unknown })
+            : {};
+        throw new AppApiError(
+          response.status,
+          typeof message === 'string' ? message : `The app-api answered ${String(response.status)}`,
+          typeof code === 'string' ? code : undefined,
+        );
+      }
+    },
+    onSettled: (_data, _error, modelId) => {
+      client.removeQueries({ queryKey: queryKeys.model(modelId) });
+      return client.invalidateQueries({ queryKey: queryKeys.models, exact: true });
+    },
+  });
+}
+
 export function useImportModel() {
   const client = useQueryClient();
   return useMutation({

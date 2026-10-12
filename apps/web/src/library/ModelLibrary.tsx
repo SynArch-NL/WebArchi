@@ -1,13 +1,25 @@
-// The model library, the start screen: the stored models, with opening, exporting, and importing.
-// Archi's counterpart is opening and saving model files; the library replaces the file system.
+// The model library, the start screen: the stored models, with opening, exporting, importing,
+// creating an empty model, and deleting a model. Archi's counterpart is opening and saving model
+// files; the library replaces the file system. A new model opens in its workbench, which renames
+// it at once (NewArchimateModelAction). Deleting a model is not undoable, as closing a model in
+// Archi is not, so the library asks first.
 
-import { useRef, type ChangeEvent } from 'react';
+import { useRef, useState, type ChangeEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ImportError, exportUrl, useImportModel, useModels } from '../api/queries.ts';
+import {
+  ImportError,
+  exportUrl,
+  useCreateModel,
+  useDeleteModel,
+  useImportModel,
+  useModels,
+} from '../api/queries.ts';
+import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
 import { hrefOf, navigate } from '../routing.ts';
 import { StatusPanel } from '../StatusPanel.tsx';
 import styles from './ModelLibrary.module.css';
+import { markCreated } from './newModel.ts';
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
@@ -17,6 +29,10 @@ export function ModelLibrary() {
   const { t, i18n } = useTranslation();
   const models = useModels();
   const importModel = useImportModel();
+  const createModel = useCreateModel();
+  const deleteModel = useDeleteModel();
+  const [deleting, setDeleting] = useState<{ id: string; name: string } | undefined>(undefined);
+  const [deleted, setDeleted] = useState<{ id: string; name: string } | undefined>(undefined);
   const fileInput = useRef<HTMLInputElement>(null);
   const dateFormat = new Intl.DateTimeFormat(i18n.language, {
     dateStyle: 'medium',
@@ -57,6 +73,21 @@ export function ModelLibrary() {
             <h2 id="library-heading">{t('library.heading')}</h2>
             <button
               type="button"
+              className={styles.secondary}
+              disabled={createModel.isPending}
+              onClick={() => {
+                createModel.mutate(undefined, {
+                  onSuccess: (result) => {
+                    markCreated(result.id);
+                    navigate({ screen: 'workbench', modelId: result.id });
+                  },
+                });
+              }}
+            >
+              {t('library.newModel')}
+            </button>
+            <button
+              type="button"
               className={styles.primary}
               disabled={importModel.isPending}
               onClick={() => fileInput.current?.click()}
@@ -75,6 +106,23 @@ export function ModelLibrary() {
           <p className={styles.intro}>{t('library.intro')}</p>
 
           <div role="status" aria-live="polite" className={styles.importStatus}>
+            {createModel.isPending ? t('library.creating') : null}
+            {createModel.isError ? (
+              <p className={styles.error}>
+                {t('library.createFailed', { message: errorMessage(createModel.error) })}
+              </p>
+            ) : null}
+            {deleteModel.isPending && deleted !== undefined
+              ? t('library.deleting', { name: deleted.name })
+              : null}
+            {deleteModel.isError && deleted !== undefined ? (
+              <p className={styles.error}>
+                {t('library.deleteFailed', {
+                  name: deleted.name,
+                  message: errorMessage(deleteModel.error),
+                })}
+              </p>
+            ) : null}
             {importModel.isPending ? t('library.importing', { fileName: importFileName }) : null}
             {importModel.isError ? (
               <div className={styles.error}>
@@ -147,6 +195,17 @@ export function ModelLibrary() {
                       >
                         {t('library.export')}
                       </a>
+                      <button
+                        type="button"
+                        className={styles.link}
+                        aria-label={t('library.deleteModel', { name: model.name })}
+                        disabled={deleteModel.isPending}
+                        onClick={() => {
+                          setDeleting({ id: model.id, name: model.name });
+                        }}
+                      >
+                        {t('library.delete')}
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -156,6 +215,20 @@ export function ModelLibrary() {
         </section>
         <StatusPanel />
       </main>
+      {deleting === undefined ? null : (
+        <ConfirmDialog
+          title={t('library.deleteTitle')}
+          question={t('library.deleteQuestion', { name: deleting.name })}
+          onConfirm={() => {
+            setDeleting(undefined);
+            setDeleted(deleting);
+            deleteModel.mutate(deleting.id);
+          }}
+          onCancel={() => {
+            setDeleting(undefined);
+          }}
+        />
+      )}
     </div>
   );
 }

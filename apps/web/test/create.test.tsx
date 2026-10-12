@@ -17,6 +17,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 
 import { Notices, UndoRedo } from '../src/editing/EditingControls.tsx';
 import { startI18n } from '../src/i18n/index.ts';
+import { markCreated, wasCreated } from '../src/library/newModel.ts';
 import type { MenuEntry } from '../src/menu/ContextMenu.tsx';
 import { ModelTree } from '../src/workbench/tree/ModelTree.tsx';
 import { newEntries } from '../src/workbench/tree/treeMenu.ts';
@@ -271,5 +272,25 @@ describe('creating in the model tree', { timeout: 20_000 }, () => {
     const menu = screen.getByRole('menu', { name: 'Model tree menu' });
     expect(within(menu).queryByRole('menuitem', { name: /^New/ })).toBeNull();
     expect(row('Archisurance')).toBeTruthy();
+  });
+});
+
+describe('a model just created in the library', { timeout: 20_000 }, () => {
+  it('opens its Default View behind the tree and renames the model in place', async () => {
+    markCreated(fixtures.MODEL_ID);
+    const openView = renderTree();
+    const field = await screen.findByRole('textbox', { name: 'New name' });
+    expect(field).toHaveProperty('value', 'Archisurance');
+    await waitFor(() => {
+      expect(openView).toHaveBeenCalled();
+    });
+    const [first] = views.items;
+    expect(openView.mock.calls[0]?.[0]).toEqual({
+      id: first?.id,
+      label: first?.label,
+      inactive: true,
+    });
+    // The mark holds once.
+    expect(wasCreated(fixtures.MODEL_ID)).toBe(false);
   });
 });

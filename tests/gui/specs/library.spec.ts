@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 
 import { expect, test } from '@playwright/test';
 
-import { DEMO_MODEL } from '../support.ts';
+import { DEMO_MODEL, deleteModel } from '../support.ts';
 
 const KITCHEN_SINK = new URL(
   '../../../packages/archimate-io/test/fixtures/kitchen-sink/kitchen-sink.saved.archimate',
@@ -30,7 +30,7 @@ test('lists the models, opens one, and exports it as Archi saves it', async ({ p
   await expect(page.getByRole('heading', { level: 1, name: 'WebArchi' })).toBeVisible();
 });
 
-test('imports an .archimate file and opens the new model', async ({ page }) => {
+test('imports an .archimate file and opens the new model', async ({ page, request }) => {
   await page.goto('/');
   await page.getByLabel('Import .archimate file…').setInputFiles({
     name: 'kitchen-sink.saved.archimate',
@@ -38,7 +38,48 @@ test('imports an .archimate file and opens the new model', async ({ page }) => {
     buffer: readFileSync(KITCHEN_SINK),
   });
   await expect(page).toHaveURL(/#\/models\/[^/]+$/, { timeout: 60_000 });
-  await expect(
-    page.getByRole('heading', { level: 1, name: 'WebArchi kitchen sink' }),
-  ).toBeVisible();
+  // The imported model is deleted again, so that every run does not leave a copy behind.
+  const modelId = decodeURIComponent(new URL(page.url()).hash.split('/')[2] ?? '');
+  try {
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'WebArchi kitchen sink' }),
+    ).toBeVisible();
+  } finally {
+    await deleteModel(request, modelId);
+  }
+});
+
+test('creates an empty model, renames it in its workbench, and deletes it from the library', async ({
+  page,
+  request,
+}) => {
+  const name = `Created by the GUI tests ${String(Date.now())}`;
+  try {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'New Empty Model' }).click();
+    await expect(page).toHaveURL(/#\/models\/[^/]+$/);
+    // The model is renamed in the tree at once, and its Default View opens behind the tree.
+    const field = page.getByRole('textbox', { name: 'New name' });
+    await expect(field).toHaveValue('(new model)');
+    await field.fill(name);
+    await field.press('Enter');
+    await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+    await expect(
+      page.locator('.dv-default-tab-content').filter({ hasText: 'Default View' }),
+    ).toHaveCount(1);
+
+    await page.getByRole('link', { name: 'All models' }).click();
+    await page.getByRole('button', { name: `Delete ${name}` }).click();
+    const dialog = page.getByRole('dialog', { name: 'Delete Model' });
+    await expect(dialog).toContainText('This cannot be undone.');
+    await dialog.getByRole('button', { name: 'Yes' }).click();
+    await expect(page.getByRole('link', { name: `Open ${name}` })).toHaveCount(0);
+  } finally {
+    // A model left behind by a failure is deleted, so that the smoke stack keeps few models.
+    const response = await request.get('/api/models');
+    const { items } = (await response.json()) as { items: { id: string; name: string }[] };
+    for (const model of items.filter((each) => each.name === name || each.name === '(new model)')) {
+      await request.delete(`/api/models/${model.id}`);
+    }
+  }
 });

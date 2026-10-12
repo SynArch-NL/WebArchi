@@ -395,6 +395,8 @@ interface TreeRowsProps {
   readonly matched?: ReadonlySet<string>;
   /** Opens items, as a double click or Enter does. */
   readonly openItems: (items: readonly TreeItem[]) => void;
+  /** A row to rename once it is there, as the model just created in the library. */
+  readonly initialRename?: string;
 }
 
 export function TreeRows({
@@ -404,6 +406,7 @@ export function TreeRows({
   failed = {},
   matched,
   openItems,
+  initialRename,
 }: TreeRowsProps) {
   const { t } = useTranslation();
   const { modelId, activeView, showPanel } = useWorkbench();
@@ -465,6 +468,22 @@ export function TreeRows({
       folder: { id: folder.getId(), path: chain.slice(0, -1).map((each) => each.getId()) },
     };
   };
+
+  // A model just created is renamed in place once its row is there (NewArchimateModelAction).
+  const initialRenamed = useRef(false);
+  useEffect(() => {
+    if (initialRename === undefined || initialRenamed.current) {
+      return;
+    }
+    const data = tree
+      .getItems()
+      .find((each) => each.getId() === initialRename)
+      ?.getItemData();
+    if (data !== undefined && data.kind !== 'loading') {
+      initialRenamed.current = true;
+      rename.start(data, initialRename);
+    }
+  });
 
   // A new object is renamed in place once its row is there.
   useEffect(() => {

@@ -1,10 +1,11 @@
 // @vitest-environment happy-dom
 
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { ModelLibrary } from '../src/library/ModelLibrary.tsx';
+import { forgetCreated, wasCreated } from '../src/library/newModel.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 import { renderWithProviders, server, useFixtureServer } from './render.tsx';
 
@@ -129,5 +130,80 @@ describe('the model library', () => {
     ).toBeTruthy();
     expect(screen.getByText('Relationship r1 has no target')).toBeTruthy();
     expect(window.location.hash).toBe('');
+  });
+});
+
+describe('creating and deleting models in the library', () => {
+  it('creates an empty model and opens its workbench, marked for its rename', async () => {
+    const bodies: unknown[] = [];
+    server.use(
+      http.post('*/api/models', async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json(
+          {
+            id: 'new-model',
+            iri: 'https://synarch.nl/id/model/new-model',
+            name: '(new model)',
+            importedAt: '2026-10-12T12:00:00.000Z',
+            counts: { elements: 0, relationships: 0, views: 1, triples: 40 },
+            warnings: [],
+            compatibilityHandlers: [],
+          },
+          { status: 201 },
+        );
+      }),
+    );
+    renderWithProviders(<ModelLibrary />);
+    fireEvent.click(await screen.findByRole('button', { name: 'New Empty Model' }));
+    await waitFor(() => {
+      expect(window.location.hash).toBe('#/models/new-model');
+    });
+    expect(bodies).toEqual([{}]);
+    expect(wasCreated('new-model')).toBe(true);
+    forgetCreated('new-model');
+  });
+
+  it('deletes a model after the question, and keeps it on No', async () => {
+    const deleted: string[] = [];
+    server.use(
+      http.delete('*/api/models/:modelId', ({ params }) => {
+        deleted.push(String(params.modelId));
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    renderWithProviders(<ModelLibrary />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete Archisurance' }));
+    let dialog = screen.getByRole('dialog', { name: 'Delete Model' });
+    expect(dialog.textContent).toContain(
+      'Delete the model "Archisurance" with everything it holds? This cannot be undone.',
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'No' }));
+    expect(deleted).toEqual([]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Archisurance' }));
+    dialog = screen.getByRole('dialog', { name: 'Delete Model' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Yes' }));
+    await waitFor(() => {
+      expect(deleted).toEqual([fixtures.MODEL_ID]);
+    });
+  });
+
+  it('says why a model could not be deleted', async () => {
+    server.use(
+      http.delete('*/api/models/:modelId', () =>
+        HttpResponse.json(
+          { statusCode: 503, message: 'HealthyData is unavailable', code: 'StorageUnavailable' },
+          { status: 503 },
+        ),
+      ),
+    );
+    renderWithProviders(<ModelLibrary />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete Archisurance' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes' }));
+    expect(
+      await screen.findByText(
+        'The model Archisurance could not be deleted: HealthyData is unavailable',
+      ),
+    ).toBeTruthy();
   });
 });
