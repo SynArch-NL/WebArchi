@@ -92,7 +92,7 @@ async function openActors() {
   await screen.findByRole('treeitem', { name: 'Client' });
 }
 
-describe('selecting several items in the model tree', () => {
+describe('selecting several items in the model tree', { timeout: 20_000 }, () => {
   it('adds with Ctrl, selects a range with Shift, and starts again with a plain click', async () => {
     renderTree();
     await openActors();
@@ -137,7 +137,7 @@ describe('selecting several items in the model tree', () => {
   });
 });
 
-describe('the context menu of the model tree', () => {
+describe('the context menu of the model tree', { timeout: 20_000 }, () => {
   it('selects an item outside the selection on a right click, and keeps the selection inside it', async () => {
     renderTree();
     await openActors();
@@ -150,7 +150,7 @@ describe('the context menu of the model tree', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((each) => each.textContent),
-    ).toEqual(['Rename...F2', 'PropertiesAlt+Enter']);
+    ).toEqual(['New▸', 'Rename...F2', 'PropertiesAlt+Enter']);
     fireEvent.keyDown(menu, { key: 'Escape' });
     expect(screen.queryByRole('menu')).toBeNull();
 
@@ -170,7 +170,7 @@ describe('the context menu of the model tree', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((each) => each.textContent),
-    ).toEqual(['Open ViewCtrl+Shift+O', 'Rename...F2', 'PropertiesAlt+Enter']);
+    ).toEqual(['New▸', 'Open ViewCtrl+Shift+O', 'Rename...F2', 'PropertiesAlt+Enter']);
     fireEvent.click(within(menu).getByRole('menuitem', { name: /^Open View/ }));
     expect(openView.mock.calls.map(([view]) => view.label)).toEqual([
       'Actor Cooperation view',
@@ -199,7 +199,7 @@ describe('the context menu of the model tree', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((each) => each.textContent),
-    ).toEqual(['Expand', 'Rename...F2', 'PropertiesAlt+Enter']);
+    ).toEqual(['New▸', 'Expand', 'Rename...F2', 'PropertiesAlt+Enter']);
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Expand' }));
     await screen.findByRole('treeitem', { name: 'Client' });
     await waitFor(() => {

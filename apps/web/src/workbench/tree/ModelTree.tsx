@@ -26,7 +26,7 @@ import { useTree } from '@headless-tree/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 
-import { folderQuery, modelQuery, treeQuery } from '../../api/queries.ts';
+import { folderQuery, modelQuery, treeQuery, uncancelled } from '../../api/queries.ts';
 import { useEditing } from '../../editing/EditingContext.tsx';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import {
@@ -54,7 +54,7 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
   const client = useQueryClient();
   const [expandedItems, setExpandedItems] = useState<string[]>([MODEL_ITEM]);
   const treeState = useTreeState(MODEL_ITEM, true);
-  const { state, setFocusedItem, setSelectedItems, selectOnly } = treeState;
+  const { state, setFocusedItem, setSelectedItems, selectOnly, prune } = treeState;
   const [failed, setFailed] = useState<Readonly<Record<string, string>>>({});
   const { virtualizer, scrollToItem } = useScrollToItem();
   const { open, question } = useOpenItems();
@@ -62,7 +62,7 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
   const read = useRef(new Map<string, TreeItem>());
   const wasExpanded = useRef<readonly string[]>(expandedItems);
 
-  const model = async () => modelItem(await client.query(modelQuery(modelId)));
+  const model = async () => modelItem(await uncancelled(() => client.query(modelQuery(modelId))));
 
   const children = async (itemId: string): Promise<{ id: string; data: TreeItem }[]> => {
     try {
@@ -71,8 +71,8 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
       }
       const items =
         itemId === MODEL_ITEM
-          ? (await client.query(treeQuery(modelId))).items
-          : (await client.query(folderQuery(modelId, itemId))).items;
+          ? (await uncancelled(() => client.query(treeQuery(modelId)))).items
+          : (await uncancelled(() => client.query(folderQuery(modelId, itemId)))).items;
       for (const item of items) {
         read.current.set(item.id, item);
       }
@@ -152,14 +152,32 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
     seenRevision.current = revision;
     const loaded = tree.getDataRef<AsyncDataLoaderDataRef<TreeItem>>().current.childrenIds;
     const open = new Set([ROOT_ITEM, MODEL_ITEM, ...expandedItems]);
+    // The folder of each selected item, to select when the item leaves the model.
+    const parents = new Map(
+      state.selected.map((id) => [id, tree.getItemInstance(id).getParent()?.getId()] as const),
+    );
+    const reads: Promise<void>[] = [];
     for (const id of Object.keys(loaded)) {
       if (open.has(id)) {
-        void tree.getItemInstance(id).invalidateChildrenIds(true);
+        reads.push(tree.getItemInstance(id).invalidateChildrenIds(true));
       } else {
         // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
         delete loaded[id];
       }
     }
+    // A selected item that its open folder no longer holds has left the model.
+    void Promise.all(reads).then(() => {
+      const removed = new Set(
+        [...parents].flatMap(([id, parent]) =>
+          parent !== undefined && open.has(parent) && loaded[parent]?.includes(id) === false
+            ? [id]
+            : [],
+        ),
+      );
+      if (removed.size > 0) {
+        prune(removed, (id) => parents.get(id));
+      }
+    });
     // A new revision reads again; the open folders of the moment are what it reads.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [revision]);

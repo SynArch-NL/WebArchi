@@ -61,3 +61,50 @@ test('cancels a rename with Escape, and keeps the name of a top-level folder', a
   await expect(treeRow(page, 'Layered View', 3)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
 });
+
+test('creates an element and a view from New ▸, renames them in place, and undoes and redoes', async ({
+  page,
+}) => {
+  await openFolders(page, ['Business', 2]);
+  await treeRow(page, 'Actors', 3).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /^New/ }).click();
+  await page
+    .getByRole('menu', { name: 'New' })
+    .getByRole('menuitem', { name: 'Business Actor' })
+    .click();
+  const field = page.getByRole('textbox', { name: 'New name' });
+  await expect(field).toHaveValue('Business Actor');
+  await field.fill('Policyholder');
+  await page.keyboard.press('Enter');
+  await expect(treeRow(page, 'Policyholder', 4)).toBeVisible();
+  await expect(treeRow(page, 'Policyholder', 4)).toHaveAttribute('aria-selected', 'true');
+
+  await page.getByRole('button', { name: 'Undo Rename' }).click();
+  await expect(treeRow(page, 'Business Actor', 4)).toBeVisible();
+  await page.getByRole('button', { name: 'Undo New Element' }).click();
+  await expect(treeRow(page, 'Business Actor', 4)).toHaveCount(0);
+  // The folder is selected, as Archi selects it when the new element goes.
+  await expect(treeRow(page, 'Actors', 3)).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('button', { name: 'Redo New Element' }).click();
+  await expect(treeRow(page, 'Business Actor', 4)).toHaveAttribute('aria-selected', 'true');
+
+  // The tree is virtualised: with Business closed again, the Views folder is in sight.
+  await treeRow(page, 'Business', 2).dblclick();
+  await treeRow(page, 'Views', 2).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: /^New/ }).click();
+  await page
+    .getByRole('menu', { name: 'New' })
+    .getByRole('menuitem', { name: 'ArchiMate View' })
+    .click();
+  await expect(field).toHaveValue('New ArchiMate View');
+  await page.keyboard.press('Enter');
+  await expect(treeRow(page, 'New ArchiMate View', 3)).toBeVisible();
+  await expect(
+    page.locator('.dv-default-tab-content').filter({ hasText: 'New ArchiMate View' }),
+  ).toHaveCount(1);
+  await page.getByRole('button', { name: 'Undo New ArchiMate View' }).click();
+  await expect(treeRow(page, 'New ArchiMate View', 3)).toHaveCount(0);
+  await expect(
+    page.locator('.dv-default-tab-content').filter({ hasText: 'New ArchiMate View' }),
+  ).toHaveCount(0);
+});

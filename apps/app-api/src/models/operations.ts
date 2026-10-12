@@ -459,22 +459,24 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       );
       // Every write replaces triples of the model that it read, so that a write built on an
       // earlier read meets a missing triple and is built again (ADR-0014). A model without a last
-      // change yet, just imported or installed, offers none: the write then replaces its class.
-      const lock =
-        stored.length > 0
-          ? []
-          : modelOwn.filter(
-              (triple) =>
-                triple.predicate === RDF_TERMS.type && triple.object === RDF_TERMS.modelClass,
-            );
+      // change yet, just imported or installed, offers none: the write then replaces its Archi
+      // ID, unchanged. Not its class: every resource of the model refers to the model with
+      // `sh:class mdl:Model` (shape:ModelResource-model), so a new class triple makes HealthyData
+      // validate the whole model again, about 3 s for Archisurance at each dry run and commit
+      // (iteration 10, workset 6). Only a model without an Archi ID replaces its class.
+      const archiId = modelOwn.find((triple) => triple.predicate === ARCHI_ID);
+      const classTriple = modelOwn.find(
+        (triple) => triple.predicate === RDF_TERMS.type && triple.object === RDF_TERMS.modelClass,
+      );
+      const lock = stored.length > 0 ? undefined : (archiId ?? classTriple);
       return {
-        deleteIds: [...stored, ...lock].map((triple) => triple.id),
+        deleteIds: [...stored, ...(lock === undefined ? [] : [lock])].map((triple) => triple.id),
         insert: [
-          ...lock.map(() => ({
-            subject: model,
-            predicate: RDF_TERMS.type,
-            object: iri(RDF_TERMS.modelClass),
-          })),
+          ...(lock === undefined
+            ? []
+            : lock === archiId
+              ? [{ subject: model, predicate: ARCHI_ID, object: literal(lock.object, XSD_STRING) }]
+              : [{ subject: model, predicate: RDF_TERMS.type, object: iri(RDF_TERMS.modelClass) }]),
           { subject: model, predicate: RDF_TERMS.lastChangedBy, object: iri(change.by) },
           {
             subject: model,

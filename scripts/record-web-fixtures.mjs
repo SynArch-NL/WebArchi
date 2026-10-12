@@ -214,6 +214,16 @@ try {
     { type: 'delete', targets: [{ target: { kind: 'concept', id: client }, expected: version }] },
     { dryRun: true },
   );
+  const actorsFolder = Object.values(folders).find(
+    (folder) => folder.folder.text === 'Actors' && folder.items.some((item) => item.id === client),
+  );
+  const created = await operate('create', {
+    type: 'createElement',
+    folder: actorsFolder.folder.id,
+    elementType: 'BusinessActor',
+    id: 'id-recorded-actor',
+  });
+  await operate('createUndo', created.inverse);
   operations.versions = await get(
     `${copy}/versions?ids=${client}&ids=${encodeURIComponent(business)}&ids=missing`,
   );
@@ -240,6 +250,9 @@ const operationsSource = [
   constant('fixedFolderError', 'OperationErrorResponse', operations.fixedFolder),
   '/** The dry run of a delete of Client, with its impact. */',
   constant('deleteDryRun', 'OperationResult', operations.deleteDryRun),
+  '/** A Business Actor created in the Actors folder, and the answer to its inverse. */',
+  constant('createResult', 'OperationResult', operations.create),
+  constant('createUndoResult', 'OperationResult', operations.createUndo),
   '/** The versions of Client, the Business folder, and a missing ID. */',
   constant('versions', 'VersionsResponse', operations.versions),
 ].join('\n');

@@ -60,6 +60,8 @@ export interface OpenView {
   readonly id: string;
   readonly label: string;
   readonly select?: string;
+  /** Opens the view behind the active tab, as Archi opens a new view without activating it. */
+  readonly inactive?: boolean;
 }
 
 /** The panels of the workbench that an action can show. */
@@ -83,6 +85,8 @@ export interface Workbench {
   readonly openView: (view: OpenView) => void;
   /** Shows a panel, as Archi's Properties action shows the Properties view. */
   readonly showPanel: (panel: ShownPanel) => void;
+  /** Closes the tabs of views, as Archi closes the editor of a view that leaves the model. */
+  readonly closeViews: (ids: readonly string[]) => void;
   /** Archi's "Link to Editor" of the model tree: off by default (`LINK_VIEW`). */
   readonly linked: boolean;
   readonly setLinked: (linked: boolean) => void;
@@ -108,6 +112,7 @@ export function WorkbenchProvider({
   activeView: initialView,
   openView = NO_EDITOR_AREA,
   showPanel = NO_EDITOR_AREA,
+  closeViews = NO_EDITOR_AREA,
   children,
 }: {
   modelId: string;
@@ -117,6 +122,8 @@ export function WorkbenchProvider({
   openView?: (view: OpenView) => void;
   /** How the workbench shows a panel; without a dock, nothing shows. */
   showPanel?: (panel: ShownPanel) => void;
+  /** How the workbench closes the tabs of views; without an editor area, nothing closes. */
+  closeViews?: (ids: readonly string[]) => void;
   children: ReactNode;
 }) {
   const [selection, setSelection] = useState<readonly Selected[]>([]);
@@ -151,6 +158,7 @@ export function WorkbenchProvider({
       reveal,
       openView,
       showPanel,
+      closeViews,
       linked,
       setLinked,
       diagrams,
@@ -165,6 +173,7 @@ export function WorkbenchProvider({
       reveal,
       openView,
       showPanel,
+      closeViews,
       linked,
       setLinked,
       diagrams,

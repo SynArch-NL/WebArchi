@@ -25,10 +25,21 @@ export type Executor<Operation, Result extends Applied<Operation>> = (
   operation: Operation,
 ) => Promise<Result>;
 
-/** A command in the history: its label and the operation that reverses it. */
-interface Entry<Operation> {
+/**
+ * What the screen does after a command is undone or redone, as Archi's commands select and open
+ * what they bring back (NewElementCommand.redo selects the element; NewDiagramCommand.undo closes
+ * the editor of the view).
+ */
+export interface CommandHooks<Result> {
+  readonly undone?: (result: Result) => void;
+  readonly redone?: (result: Result) => void;
+}
+
+/** A command in the history: its label, the operation that reverses it, and its hooks. */
+interface Entry<Operation, Result> {
   readonly label: string;
   readonly reverse: Operation;
+  readonly hooks: CommandHooks<Result> | undefined;
 }
 
 /** What the controls of the stack show. */
@@ -68,8 +79,8 @@ const EMPTY: StackState = {
 
 export class CommandStack<Operation, Result extends Applied<Operation> = Applied<Operation>> {
   private readonly execute: Executor<Operation, Result>;
-  private readonly undos: Entry<Operation>[] = [];
-  private readonly redos: Entry<Operation>[] = [];
+  private readonly undos: Entry<Operation, Result>[] = [];
+  private readonly redos: Entry<Operation, Result>[] = [];
   private readonly listeners = new Set<() => void>();
   private pending = 0;
   private tail: Promise<unknown> = Promise.resolve();
@@ -93,11 +104,11 @@ export class CommandStack<Operation, Result extends Applied<Operation> = Applied
    * Applies an edit and keeps it under its label. Rejects with the app-api's error when the edit
    * is refused; nothing is kept then.
    */
-  run(label: string, operation: Operation): Promise<Result> {
+  run(label: string, operation: Operation, hooks?: CommandHooks<Result>): Promise<Result> {
     return this.queue(async () => {
       const result = await this.execute(operation);
       if (result.changed) {
-        this.undos.push({ label, reverse: result.inverse });
+        this.undos.push({ label, reverse: result.inverse, hooks });
         this.redos.length = 0;
       }
       return result;
@@ -126,8 +137,8 @@ export class CommandStack<Operation, Result extends Applied<Operation> = Applied
   }
 
   private async step(
-    from: Entry<Operation>[],
-    to: Entry<Operation>[],
+    from: Entry<Operation, Result>[],
+    to: Entry<Operation, Result>[],
     step: 'undo' | 'redo',
   ): Promise<Result | undefined> {
     const entry = from.pop();
@@ -140,7 +151,13 @@ export class CommandStack<Operation, Result extends Applied<Operation> = Applied
     } catch (error: unknown) {
       throw new HistoryStepFailed(step, entry.label, error);
     }
-    to.push({ label: entry.label, reverse: result.inverse });
+    to.push({ label: entry.label, reverse: result.inverse, hooks: entry.hooks });
+    const hook = step === 'undo' ? entry.hooks?.undone : entry.hooks?.redone;
+    try {
+      hook?.(result);
+    } catch {
+      // What the screen does afterwards does not take back the step.
+    }
     return result;
   }
 

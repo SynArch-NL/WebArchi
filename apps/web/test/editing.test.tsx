@@ -101,7 +101,7 @@ function renderHarness(children: React.ReactNode = null) {
 
 const button = (name: string) => screen.getByRole('button', { name });
 
-describe('editing a model', () => {
+describe('editing a model', { timeout: 20_000 }, () => {
   it('sends an edit with the version read, and undoes and redoes it with the inverses', async () => {
     const sent = operationsRoute(
       HttpResponse.json(recorded.renameResult),

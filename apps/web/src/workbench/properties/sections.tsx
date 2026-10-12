@@ -9,7 +9,7 @@ import type { ConceptViewsResponse, RelationsResponse } from '@webarchi/app-api-
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { treePathQuery } from '../../api/queries.ts';
+import { treePathQuery, uncancelled } from '../../api/queries.ts';
 import { useEditing } from '../../editing/EditingContext.tsx';
 import { nameText } from '../../editing/text.ts';
 import { ClassIcon } from '../../icons.tsx';
@@ -198,7 +198,7 @@ export function useRevealInTree(): (id: string) => Promise<void> {
   const { modelId, reveal } = useWorkbench();
   const client = useQueryClient();
   return async (id) => {
-    const { path } = await client.query(treePathQuery(modelId, id));
+    const { path } = await uncancelled(() => client.query(treePathQuery(modelId, id)));
     reveal(id, path);
   };
 }

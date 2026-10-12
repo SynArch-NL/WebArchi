@@ -1,17 +1,123 @@
 // The context menu of the model tree for a selection, in the order and with the enablement of
 // Archi's TreeModelView.fillContextMenu
 // (archi-master/com.archimatetool.editor/src/com/archimatetool/editor/views/tree/TreeModelView.java):
-// Open View when a view is selected, Expand and Collapse when they apply, and Properties. The
-// edits of the tree join the menu in their places as they come: New ▸ first; Cut, Paste, and
+// New ▸ for the folder of the first selected item (TreeModelViewActionFactory.getNewObjectActions),
+// Open View when a view is selected, Expand and Collapse when they apply, Rename..., and
+// Properties. The edits of the tree join the menu in their places as they come: Cut, Paste, and
 // Delete after Open View; Duplicate before Rename....
 
+import { defaultName, ELEMENT_CATEGORIES, type ElementCategoryId } from '@webarchi/core';
 import type { TFunction } from 'i18next';
 
 import type { MenuEntry } from '../../menu/ContextMenu.tsx';
 import { canRename, type TreeItem } from './items.ts';
 
 /** What the menu can do; the tree carries it out. */
-export type TreeActionId = 'openViews' | 'expand' | 'collapse' | 'rename' | 'properties';
+export type TreeActionId = 'openViews' | 'expand' | 'collapse' | 'rename' | 'properties' | NewId;
+
+/** What New ▸ creates: a folder, an element of a class or of a specialization, or a view. */
+export type NewId =
+  | 'new:folder'
+  | `new:element:${string}`
+  | `new:profile:${string}`
+  | 'new:view:ArchimateDiagramModel'
+  | 'new:view:SketchModel';
+
+/** A specialization of the model, as New ▸ offers it. */
+export interface MenuProfile {
+  readonly id: string;
+  readonly name: string;
+  readonly conceptType: string;
+}
+
+/** Where New ▸ creates: the folder of the first selected item, below its top-level folder. */
+export interface NewIn {
+  /** The folder type of the top-level folder, such as business or diagrams. */
+  readonly topType: string;
+  readonly profiles: readonly MenuProfile[];
+}
+
+/** The categories of elements that each top-level folder offers, in Archi's groups. */
+const LAYERS: Readonly<Record<string, readonly (readonly ElementCategoryId[])[]>> = {
+  strategy: [['strategy']],
+  business: [['business']],
+  application: [['application']],
+  technology: [['technology'], ['physical']],
+  motivation: [['motivation']],
+  implementation_migration: [['implementationMigration']],
+  other: [['other'], ['connector']],
+};
+
+const CLASSES: ReadonlyMap<ElementCategoryId, readonly string[]> = new Map(
+  ELEMENT_CATEGORIES.map((category) => [category.id, category.elementTypes]),
+);
+
+/** Archi sorts the specializations with a Collator. */
+const BY_NAME = new Intl.Collator('en');
+
+/** The entries of New ▸, as TreeModelViewActionFactory.getNewObjectActions builds them. */
+export function newEntries(place: NewIn, t: TFunction): MenuEntry[] {
+  const groups: MenuEntry[][] = [
+    [{ kind: 'action', id: 'new:folder', label: t('workbench.tree.newFolder'), icon: 'Folder' }],
+  ];
+  if (place.topType === 'diagrams') {
+    groups.push([
+      {
+        kind: 'action',
+        id: 'new:view:ArchimateDiagramModel',
+        label: t('workbench.tree.newArchimateView'),
+        icon: 'ArchimateDiagramModel',
+      },
+      {
+        kind: 'action',
+        id: 'new:view:SketchModel',
+        label: t('workbench.tree.newSketch'),
+        icon: 'SketchModel',
+      },
+    ]);
+  }
+  const layer = LAYERS[place.topType] ?? [];
+  for (const categories of layer) {
+    groups.push(
+      categories.flatMap((category) =>
+        (CLASSES.get(category) ?? []).map((type): MenuEntry => ({
+          kind: 'action',
+          id: `new:element:${type}`,
+          label: defaultName(type),
+          icon: type,
+        })),
+      ),
+    );
+  }
+  // The specializations of the layer's classes, sorted by name, group by group.
+  const sorted = [...place.profiles].sort((a, b) => BY_NAME.compare(a.name, b.name));
+  groups.push(
+    layer.flatMap((categories) => {
+      const classes = new Set(categories.flatMap((category) => CLASSES.get(category) ?? []));
+      return sorted
+        .filter((profile) => classes.has(profile.conceptType))
+        .map((profile): MenuEntry => ({
+          kind: 'action',
+          id: `new:profile:${profile.id}`,
+          label: profile.name,
+          icon: profile.conceptType,
+        }));
+    }),
+  );
+  return joined(groups);
+}
+
+/** Groups with a separator between them, without empty groups. */
+function joined(groups: readonly (readonly MenuEntry[])[]): MenuEntry[] {
+  const entries: MenuEntry[] = [];
+  for (const group of groups.filter((each) => each.length > 0)) {
+    if (entries.length > 0) {
+      entries.push({ kind: 'separator' });
+    }
+    entries.push(...group);
+  }
+  return entries;
+}
 
 /** What the menu needs to know about the items of the selection, beyond their data. */
 export interface MenuItemState {
@@ -23,9 +129,19 @@ export interface MenuItemState {
 }
 
 /** The entries of the menu, without separators at the ends or next to each other. */
-export function treeMenu(selection: readonly MenuItemState[], t: TFunction): MenuEntry[] {
+export function treeMenu(
+  selection: readonly MenuItemState[],
+  t: TFunction,
+  place?: NewIn,
+): MenuEntry[] {
   const groups: MenuEntry[][] = [];
   const items = selection.map((state) => state.item);
+  // New ▸ is left out when it has nothing, such as for the model (NewMenuContributionItem).
+  if (place !== undefined) {
+    groups.push([
+      { kind: 'submenu', id: 'new', label: t('workbench.tree.new'), entries: newEntries(place, t) },
+    ]);
+  }
   // OpenDiagramAction is added when it is enabled: a view is among the selection.
   if (items.some((item) => item.kind === 'view')) {
     groups.push([
@@ -66,12 +182,5 @@ export function treeMenu(selection: readonly MenuItemState[], t: TFunction): Men
       },
     ]);
   }
-  const entries: MenuEntry[] = [];
-  for (const group of groups.filter((each) => each.length > 0)) {
-    if (entries.length > 0) {
-      entries.push({ kind: 'separator' });
-    }
-    entries.push(...group);
-  }
-  return entries;
+  return joined(groups);
 }

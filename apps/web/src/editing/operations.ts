@@ -14,7 +14,7 @@ import {
 
 import type { QueryClient } from '@tanstack/react-query';
 
-import { api, modelQuery } from '../api/queries.ts';
+import { api, modelQuery, uncancelled } from '../api/queries.ts';
 import { targetOf, type Addressable, type Target } from './targets.ts';
 
 /** An operation that the app-api refused, with its reason and, for a conflict, the objects. */
@@ -128,7 +128,7 @@ export async function readExpected(
   const [versions, model] = await Promise.all([
     ids.length === 0 ? new Map<string, ObjectVersion>() : readVersions(modelId, ids),
     targets.some((target) => target.kind === 'model')
-      ? client.query({ ...modelQuery(modelId), staleTime: 0 })
+      ? uncancelled(() => client.query({ ...modelQuery(modelId), staleTime: 0 }))
       : undefined,
   ]);
   return targets.map((target) => {

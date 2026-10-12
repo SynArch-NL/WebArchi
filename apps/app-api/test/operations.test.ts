@@ -5,7 +5,14 @@
 import { readFileSync } from 'node:fs';
 
 import { loadArchimateFile } from '@webarchi/archimate-io';
-import { relationshipsMatrix, VIEWPOINTS, visitModel, type ModelObject } from '@webarchi/core';
+import {
+  RDF_FEATURES,
+  RDF_TERMS,
+  relationshipsMatrix,
+  VIEWPOINTS,
+  visitModel,
+  type ModelObject,
+} from '@webarchi/core';
 import { modelIri, modelToTriples } from '@webarchi/model-rdf';
 import { describe, expect, it } from 'vitest';
 
@@ -33,6 +40,7 @@ import { UNUSED_IMPORTER } from './unused-editor.ts';
 
 const BASE_IRI = 'https://synarch.nl/id/';
 const MODEL = modelIri(BASE_IRI, 'm1');
+const ARCHI_ID = (RDF_FEATURES['Identifier.id'] as { readonly predicate: string }).predicate;
 const NOW = new Date('2026-10-11T12:00:00.000Z');
 const TOKEN = 'token';
 const ARCHISURANCE = new URL(
@@ -169,6 +177,40 @@ describe('the operations route', { timeout: 20_000 }, () => {
     expect((await concept(app, idOf(actor))).name).toBe('Insurant');
     const details = (await app.inject({ url: '/api/models/m1' })).json<ModelDetails>();
     expect(details.lastChange).toEqual(result.lastChange);
+  });
+
+  it("replaces the model's Archi ID, not its class, at the first edit of a model", async () => {
+    // Every resource refers to the model with sh:class mdl:Model, so a new class triple of the
+    // model makes HealthyData validate the whole model again (iteration 10, workset 6).
+    const { app, healthyData } = await setUp();
+    const own = (predicate: string) =>
+      healthyData
+        .stored()
+        .filter(({ triple }) => triple.subject === MODEL && triple.predicate === predicate);
+    const [classBefore] = own(RDF_TERMS.type);
+    const [idBefore] = own(ARCHI_ID);
+    expect(own(RDF_TERMS.lastOperation)).toHaveLength(0);
+    const response = await operate(app, {
+      type: 'rename',
+      target: actorTarget,
+      name: 'First edit',
+      expected: await versionOf(app, actorTarget),
+    });
+    expect(response.statusCode).toBe(200);
+    expect(own(RDF_TERMS.type)).toEqual([classBefore]);
+    const ids = own(ARCHI_ID);
+    expect(ids).toHaveLength(1);
+    expect(ids[0]?.triple).toEqual(idBefore?.triple);
+    expect(ids[0]?.id).not.toBe(idBefore?.id);
+    // The next edit replaces the last change, and leaves both alone.
+    await operate(app, {
+      type: 'rename',
+      target: actorTarget,
+      name: 'Second edit',
+      expected: await versionOf(app, actorTarget),
+    });
+    expect(own(RDF_TERMS.type)).toEqual([classBefore]);
+    expect(own(ARCHI_ID)).toEqual(ids);
   });
 
   it('undoes an operation with its inverse, which gives the earlier version back', async () => {

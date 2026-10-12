@@ -71,7 +71,9 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
       const open = api.getPanel(id);
       if (open !== undefined) {
         open.api.updateParameters(params);
-        open.api.setActive();
+        if (view.inactive !== true) {
+          open.api.setActive();
+        }
         return;
       }
       const editor =
@@ -86,10 +88,18 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
         title: view.label,
         params,
         ...(editor === undefined ? {} : { position: { referencePanel: editor.id } }),
+        ...(view.inactive === true ? { inactive: true } : {}),
       });
     },
     [modelId],
   );
+
+  const closeViews = useCallback((ids: readonly string[]) => {
+    const api = dockview.current;
+    for (const id of ids) {
+      api?.getPanel(viewPanelId(id))?.api.close();
+    }
+  }, []);
 
   // A panel comes to the front; a closed one comes back where the default layout has it.
   const showPanel = useCallback((id: ShownPanel) => {
@@ -126,7 +136,12 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
   };
 
   return (
-    <WorkbenchProvider modelId={modelId} openView={openView} showPanel={showPanel}>
+    <WorkbenchProvider
+      modelId={modelId}
+      openView={openView}
+      showPanel={showPanel}
+      closeViews={closeViews}
+    >
       <UndoKeys />
       <div className={styles.workbench}>
         <header className={styles.header}>

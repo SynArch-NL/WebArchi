@@ -20,7 +20,12 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { CommandStack, HistoryStepFailed, type StackState } from './commandStack.ts';
+import {
+  CommandStack,
+  HistoryStepFailed,
+  type CommandHooks,
+  type StackState,
+} from './commandStack.ts';
 import { applyOperation, OperationFailure } from './operations.ts';
 
 /** A message about an edit that was not made. */
@@ -35,7 +40,11 @@ export interface Editing {
    * Applies an edit under its label (Archi's command label) and keeps it for Undo. A refused edit
    * shows its reason as a notice and resolves to nothing.
    */
-  readonly run: (label: string, operation: Operation) => Promise<OperationResult | undefined>;
+  readonly run: (
+    label: string,
+    operation: Operation,
+    hooks?: CommandHooks<OperationResult>,
+  ) => Promise<OperationResult | undefined>;
   readonly undo: () => Promise<void>;
   readonly redo: () => Promise<void>;
   /**
@@ -139,9 +148,9 @@ export function EditingProvider({ modelId, children }: { modelId: string; childr
   }, []);
 
   const run = useCallback(
-    async (label: string, operation: Operation) => {
+    async (label: string, operation: Operation, hooks?: CommandHooks<OperationResult>) => {
       try {
-        return await stack.run(label, operation);
+        return await stack.run(label, operation, hooks);
       } catch (error: unknown) {
         notify(failureText(label, error, translate.current));
         return undefined;

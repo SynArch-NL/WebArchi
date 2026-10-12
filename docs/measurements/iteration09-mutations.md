@@ -56,6 +56,15 @@ The copy adds about 700 triples. Every write is validated twice: once in the dry
 
 **The import of the large model** took 106 to 116 s in three runs, close to the app-api's write timeout of 120 s. One earlier attempt failed after 122 s with 503 `StorageUnavailable`; nothing of it was stored. The measurement script falls back to a model of half the size when the import fails. This confirms the backlog item about the import near the timeout.
 
+## Correction (iteration 10): the first edit of a model
+
+The GUI flows of iteration 10 (workset 6) found that the first edit of a model that has no last change yet, just imported or installed, took about 6 s; every later edit took about 0.6 s.
+
+- **The cause:** such a write replaced the model's class triple as its lock (ADR-0014, review fixes of iteration 9). Every resource of a model refers to it with `sh:class mdl:Model` (`shape:ModelResource-model`), so a new class triple made HealthyData validate the whole model again: about 3 s for Archisurance at the dry run, and again at the commit. Dry runs before that first commit took about 3 s each.
+- **The measurement above** ran each operation after a first edit of the same model, so its medians did not show it; the first run of the first operation did.
+- **The fix:** the write replaces the model's Archi ID triple, unchanged, which no other shape depends on. Only a model without an Archi ID still replaces its class.
+- **Measured after the fix,** on the smoke stack with HealthyData `main` `119a9b2`, five imports of Archisurance: the first rename took 0.55 to 0.62 s once the stack had warmed up, the same as the renames after it; before the fix, 5.97 to 6.24 s.
+
 ## Opening a view of 500 objects again
 
 The check of a read against the model's last change (workset 15) adds two HealthyData calls to every read. `pnpm measure:view` ([iteration08-view-open.md](iteration08-view-open.md)), three measurements one after another on the same stack:

@@ -8,10 +8,33 @@ import {
   type ImportErrorResponse,
   type ImportResponse,
 } from '@webarchi/app-api-client';
-import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  CancelledError,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import type { SceneImage } from '@webarchi/notation';
 
 export const api = createAppApi();
+
+/**
+ * Reads a query outside a component, as the model tree reads its folders. A read that a newer
+ * read of the same query cancelled, such as the refetch of a panel after an edit, is read again:
+ * it was replaced, not refused.
+ */
+export async function uncancelled<T>(read: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await read();
+    } catch (error: unknown) {
+      if (!(error instanceof CancelledError) || attempt === 3) {
+        throw error;
+      }
+    }
+  }
+}
 
 export const queryKeys = {
   models: ['models'] as const,

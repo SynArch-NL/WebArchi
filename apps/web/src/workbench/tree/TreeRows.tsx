@@ -30,14 +30,24 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useModel } from '../../api/queries.ts';
 import { ConfirmDialog } from '../../dialog/ConfirmDialog.tsx';
 import { ClassIcon } from '../../icons.tsx';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
+import type { Expected } from '../../editing/operations.ts';
+import { useCreate, type CreateIn } from './create.ts';
 import { useInlineRename } from './inlineRename.ts';
 import { isOutsideViewpoint, isUnused, MODEL_ITEM, selectionOf, type TreeItem } from './items.ts';
 import styles from './ModelTree.module.css';
-import { treeMenu, type MenuItemState, type TreeActionId } from './treeMenu.ts';
+import {
+  treeMenu,
+  type MenuItemState,
+  type MenuProfile,
+  type NewId,
+  type NewIn,
+  type TreeActionId,
+} from './treeMenu.ts';
 
 export const ROW_HEIGHT = 22;
 const INDENT = 16;
@@ -136,6 +146,32 @@ export function useTreeState(initial: string | null, selectInitial: boolean) {
   const selectOnly = useCallback((id: string) => {
     setState((current) => ({ focus: id, selected: [id], serial: current.serial + 1 }));
   }, []);
+  /**
+   * Takes items that left the model out of the selection. When nothing stays selected, the item
+   * that `fallback` gives for the first of them is selected, as Archi selects the folder of an
+   * object whose creation is undone (NewElementCommand.undo).
+   */
+  const prune = useCallback(
+    (removed: ReadonlySet<string>, fallback: (id: string) => string | undefined) => {
+      setState((current) => {
+        const kept = current.selected.filter((id) => !removed.has(id));
+        if (kept.length === current.selected.length) {
+          return current;
+        }
+        if (kept.length > 0) {
+          const focus =
+            current.focus !== null && kept.includes(current.focus)
+              ? current.focus
+              : (kept[0] ?? null);
+          return { focus, selected: kept, serial: current.serial + 1 };
+        }
+        const [first] = current.selected;
+        const parent = (first === undefined ? undefined : fallback(first)) ?? MODEL_ITEM;
+        return { focus: parent, selected: [parent], serial: current.serial + 1 };
+      });
+    },
+    [],
+  );
   const inputHandlers = useMemo(
     () => ({
       onKeyDownCapture: (event: ReactKeyboardEvent) => {
@@ -147,7 +183,7 @@ export function useTreeState(initial: string | null, selectInitial: boolean) {
     }),
     [],
   );
-  return { state, setFocusedItem, setSelectedItems, selectOnly, inputHandlers };
+  return { state, setFocusedItem, setSelectedItems, selectOnly, prune, inputHandlers };
 }
 
 export type TreeStateHandle = ReturnType<typeof useTreeState>;
@@ -346,7 +382,11 @@ export function TreeRows({
   openItems,
 }: TreeRowsProps) {
   const { t } = useTranslation();
-  const { activeView, showPanel } = useWorkbench();
+  const { modelId, activeView, showPanel } = useWorkbench();
+  const model = useModel(modelId);
+  const profiles: readonly MenuProfile[] = model.data?.profiles ?? [];
+  const [pendingRename, setPendingRename] = useState<Expected | undefined>(undefined);
+  const create = useCreate({ profiles, onCreated: setPendingRename });
   const viewpoint =
     activeView?.viewpoint === undefined ? undefined : getViewpoint(activeView.viewpoint);
   const scrollElement = useRef<HTMLDivElement>(null);
@@ -364,8 +404,64 @@ export function TreeRows({
   const selectedItems = () =>
     inTreeOrder(tree, treeState.state.selected).map((id) => tree.getItemInstance(id));
 
+  /**
+   * The folder that New ▸ creates in: the first selected folder, or the folder of the first
+   * selected concept or view; none for the model (TreeModelViewActionFactory.getNewObjectActions).
+   */
+  const newPlace = (): { place: NewIn; folder: CreateIn } | undefined => {
+    const [first] = selectedItems();
+    if (first === undefined) {
+      return undefined;
+    }
+    const kind = first.getItemData().kind;
+    const folder =
+      kind === 'folder'
+        ? first
+        : kind === 'element' || kind === 'relationship' || kind === 'view'
+          ? first.getParent()
+          : undefined;
+    const chain: ItemInstance<TreeItem>[] = [];
+    for (
+      let current = folder;
+      current !== undefined && current.getId() !== MODEL_ITEM;
+      current = current.getParent()
+    ) {
+      chain.unshift(current);
+    }
+    const top = chain[0]?.getItemData();
+    if (folder === undefined || top?.kind !== 'folder' || top.folderType === undefined) {
+      return undefined;
+    }
+    return {
+      place: { topType: top.folderType, profiles },
+      folder: { id: folder.getId(), path: chain.slice(0, -1).map((each) => each.getId()) },
+    };
+  };
+
+  // A new object is renamed in place once its row is there.
+  useEffect(() => {
+    const target = pendingRename?.target;
+    if (pendingRename === undefined || target === undefined || target.kind === 'model') {
+      return;
+    }
+    const row = tree.getItems().find((each) => each.getId() === target.id);
+    const data = row?.getItemData();
+    if (row === undefined || data === undefined || data.kind === 'loading') {
+      return;
+    }
+    setPendingRename(undefined);
+    rename.start(data, target.id, pendingRename);
+  }, [pendingRename, items, rename, tree]);
+
   const act = (action: TreeActionId) => {
     const selection = selectedItems();
+    if (action.startsWith('new:')) {
+      const target = newPlace();
+      if (target !== undefined) {
+        create(action as NewId, target.folder);
+      }
+      return;
+    }
     switch (action) {
       case 'openViews':
         openItems(
@@ -565,7 +661,7 @@ export function TreeRows({
       {menuAt === undefined ? null : (
         <ContextMenu
           label={t('workbench.tree.menu')}
-          entries={treeMenu(menuState, t)}
+          entries={treeMenu(menuState, t, newPlace()?.place)}
           at={menuAt}
           icon={(type) => <ClassIcon type={type} />}
           onChoose={(id) => {

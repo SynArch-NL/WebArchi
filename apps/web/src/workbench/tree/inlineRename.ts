@@ -38,11 +38,13 @@ export function useInlineRename() {
   };
 
   const start = useCallback(
-    (item: TreeItem, rowId: string) => {
+    /** `known`: the version as an edit just answered it, such as the create of a new object. */
+    (item: TreeItem, rowId: string, known?: Expected) => {
       if (!canRename(item)) {
         return;
       }
-      const expected = readExpected(modelId, client, [item]);
+      const expected =
+        known === undefined ? readExpected(modelId, client, [item]) : Promise.resolve([known]);
       // A failed read shows when the rename is applied.
       expected.catch(() => undefined);
       const name = nameOf(item);
