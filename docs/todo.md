@@ -6,43 +6,39 @@ Last updated: 2026-10-12
 
 ## Current
 
-- **Iteration:** 9, model edits API (phase C, milestone M2), done on 2026-10-12; the pull request and its review follow ([development-plan.md](development-plan.md))
-- **Branch:** `iteration09`, from `main` at `cc93d35` (2026-10-11, asked for by the user)
+- **Iteration:** 10, editing in the model tree and properties (phase C, milestone M2), started on 2026-10-12 ([development-plan.md](development-plan.md))
+- **Branch:** `iteration10`, from `main` at `65964bb` (2026-10-12, asked for by the user)
 - **HealthyData:** `main` `a323979`, with pages of up to 1000 items, incremental validation, and a worker heap of 2048 MB in both stacks
 - **Preview:** install profile `demo` (Archisurance), since 2026-10-10 at the user's request
 
-Iteration 8 is merged through pull request [#11](https://github.com/SynArch-NL/WebArchi/pull/11) (`41540dc`), and HealthyData's pages of 1000 through [#12](https://github.com/SynArch-NL/WebArchi/pull/12) (`cc93d35`). Their worksets are described in the development plan and in `commit-summaries/commit-summary-iteration08-*.md` and `commit-summary-healthydata-page-size*.md`.
+Iteration 9 is merged through pull request [#13](https://github.com/SynArch-NL/WebArchi/pull/13) (`65964bb`). Its worksets are described in the development plan and in `commit-summaries/commit-summary-iteration09-*.md`.
 
-## Worksets of iteration 9
+## Worksets of iteration 10
 
-All commit summaries are in [commit-summaries/](commit-summaries/). Work data-first: the operations and their contracts in the app-api, with tests and smoke tests; the editing GUI follows in iteration 10. Every operation gets an OpenAPI contract, its 400/404/409 paths, a smoke step, and a round-trip check (the export after the edit is valid). Deleting comes before creating (workset 6, changed on 2026-10-11): the inverse of a create is a delete. Smoke steps edit models they import themselves, never the demo model. Workset 14 was split into worksets 14 to 16 on 2026-10-12, because the read check changes every read route and its bounds; the close moved to workset 17.
-
-**The user's decisions at the start (2026-10-11):**
-
-- the demo model is installed only when it is missing, so edits to it are kept (workset 5);
-- iteration 9 also duplicates elements, and creates and deletes models (worksets 12 and 13);
-- a conflict (409) concerns the same object only: an edit that expects an older version of an element, folder, or view than the stored one;
-- the last change is recorded per model: who, when, and which operation, replaced by every edit, without history in the dataset (ADR-0009).
+All commit summaries are in [commit-summaries/](commit-summaries/). The read-only workbench of iteration 7 becomes editable with the operations of iteration 9. Every screen part follows the GUI slice protocol (development agreements §11): screen intent with Archi's behaviour, information architecture, contract matrix, app-api slice, fixtures, GUI slice, and validation. The contracts that the GUI still misses come first (workset 2). Every workset that changes the GUI adds its Playwright flow on the smoke stack, on a model that the test creates or imports itself and deletes afterwards, never on the demo model.
 
 | # | Workset | Status | Commit summary |
 | --- | --- | --- | --- |
-| 1 | Refine iteration 9 into worksets: the Archi commands and their tests, the write path to HealthyData, the agreements and ADRs that apply, and the decisions of the user | done | `commit-summary-iteration09-refinement.md` |
-| 2 | The write path and ADR-0014: the mutation token in the app-api, a transaction with dry run in its HealthyData client, reads with triple IDs, the error mapping (400, 404, 409, 503, 507), and the transaction in the test fake of HealthyData; ADR-0014 records the operations API | done | `commit-summary-iteration09-write-path.md` |
-| 3 | Partial mapping in `model-rdf`: a set of objects to triples, with references outside the set, and the difference with the stored triples as the deletes and inserts of a transaction; new positions and property indexes; values back to their default | done | `commit-summary-iteration09-partial-mapping.md` |
-| 4 | The operations route with the first operations: `POST /api/models/:modelId/operations` with a dry run, a version per object in the read models, the last change of the model, the check of a read against it, and renaming and documenting concepts, folders, views, and the model; the inverse operation, 409, and smoke steps | done | `commit-summary-iteration09-operations-route.md` |
-| 5 | The demo model is installed only when it is missing, as the user decided; the installer, the smoke steps, the stack scripts, `AGENTS.md`, and `docs/testing.md` follow | done | `commit-summary-iteration09-demo-model.md` |
-| 6 | Deleting from the model with its impact: the dry run of the impact (relationships, diagram components and their nested children and connections in every view, references to deleted views, folder contents), the delete, and the restore as its inverse; checked against `DeleteCommandHandlerTests` and its model | done | `commit-summary-iteration09-delete.md` |
-| 7 | Creating: an element in a folder of its layer, a folder, an ArchiMate view, and a sketch view, with Archi's default names, an Archi ID from the client for a stable redo, and the position at the end | done | `commit-summary-iteration09-create.md` |
-| 8 | Properties of concepts, folders, views, and the model: add at an index or at the end, change key and value, delete, move, and sort by key | done | `commit-summary-iteration09-properties.md` |
-| 9 | Moving concepts, views, and folders to a folder within the same top-level folder, never into their own subtree; sorting a folder is dropped, because Archi never offers its `SortFolderAction` and its tree sorts the display itself | done | `commit-summary-iteration09-moves.md` |
-| 10 | Relationships: creating one under the installed rules, the junction rules against the stored relationships, and `hasDirectRelationship`; changing access type, direction, strength, and junction type, with the defaults stored as absent | done | `commit-summary-iteration09-relationships.md` |
-| 11 | Specializations: assigning an existing profile of the same concept type, or none | done | `commit-summary-iteration09-specializations.md` |
-| 12 | Duplicating an element and a view, as Archi does: " (copy)", new IDs, the connections and references of a view remapped; checked against `DuplicateCommandHandlerTests` | done | `commit-summary-iteration09-duplicate.md` |
-| 13 | Models: creating an empty model with Archi's default folders and "Default View", and deleting a model; the smoke suite removes the models it imports | done | `commit-summary-iteration09-models.md` |
-| 14 | Compound operations for a selection of several objects, in one transaction with the inverse in reverse order, and the conflict of two concurrent edits as a smoke scenario | done | `commit-summary-iteration09-compound.md` |
-| 15 | The check of a read of several calls against the last change of the model (ADR-0011, ADR-0014): the read models read it before and after, and repeat once when it changed; the bounds of the route table follow | done | `commit-summary-iteration09-read-check.md` |
-| 16 | A property-based test of random operations and their inverses, and the mutation budget measured on the smoke stack, a large delete and the duplicate of a large view included | done | `commit-summary-iteration09-inverse-property-and-budget.md` |
-| 17 | Iteration close: OpenAPI contracts and round-trip checks of every operation, the full smoke suite, plan update, acceptance, pull request with GitHub review | done | `commit-summary-iteration09-close.md` |
+| 1 | Refine iteration 10 into worksets: Archi's model tree, properties, and undo/redo, the contracts that the GUI still misses, and the choices where a web application differs from Archi's desktop | done | `commit-summary-iteration10-refinement.md` |
+| 2 | The contracts that the editing GUI still misses: the versions of a selection of objects, the values used with a property key, the viewpoint of a view as an operation (`ViewpointSection`), and a specialization for a new element (the New menu); OpenAPI, 400/404/409 paths, smoke steps, and the round trip | open | `commit-summary-iteration10-contracts.md` |
+| 3 | The editing foundation of the web app: the operations client and its errors, a command stack per model with undo and redo by inverse operations and Archi's labels, a property-based test of random command sequences, reading again after an edit, Undo and Redo in the workbench with Ctrl+Z, Ctrl+Y, and Ctrl+Shift+Z (not inside a text field), messages for refused edits and conflicts, and recorded operation answers in the fixtures | open | `commit-summary-iteration10-foundation.md` |
+| 4 | Selection and the context menu of the model tree: several objects with Ctrl and Shift, Select All, the selection of several objects in the workbench ("(Multiple Selection)"), Archi's context menu per kind of object with its enablement and keys, Open View for several views, and Properties | open | `commit-summary-iteration10-tree-menu.md` |
+| 5 | Creating in the model tree: the New menu per top-level folder (the elements of the layer, Folder, ArchiMate View, Sketch View, and the layer's specializations), the new object selected and renamed inline, a new view opened; undo and redo | open | `commit-summary-iteration10-create.md` |
+| 6 | Renaming: inline in the model tree (F2 and Rename..., Enter, Escape, focus out, line breaks stripped, one object, no top-level folders), and the name field of the Main tab, for every selected object | open | `commit-summary-iteration10-rename.md` |
+| 7 | Moving: dragging to a folder with Archi's drop rules, and Cut and Paste as a move, for a selection of several objects | open | `commit-summary-iteration10-move.md` |
+| 8 | Deleting and duplicating: Delete with the impact of the dry run in a dialog with Archi's questions, the selection after a delete, and the tabs of deleted views closed; Duplicate (Ctrl+D) of elements and views, with the copies selected | open | `commit-summary-iteration10-delete-duplicate.md` |
+| 9 | The Main tab editable: documentation and purpose (Ctrl+Enter or focus out), specialization, access type, directed, strength, junction type, and viewpoint, for every selected object as Archi applies them | open | `commit-summary-iteration10-main-tab.md` |
+| 10 | The Properties tab editable: names and values inline with the model's suggestions, New after the selected row, New Multiple..., Remove, reordering by dragging, sorting by the Name header, links in values, and the properties of several selected objects | open | `commit-summary-iteration10-properties.md` |
+| 11 | The model library: a new empty model, opened with its name renamed inline, and deleting a model after a confirmation | open | `commit-summary-iteration10-library.md` |
+| 12 | The acceptance flows: create, rename, move, undo, redo, and delete in one Playwright flow; the conflict of two browser sessions, for an edit and for an undo; the visual check | open | `commit-summary-iteration10-flows.md` |
+| 13 | Iteration close: plan update, the full smoke and GUI suites, acceptance, pull request with GitHub review | open | `commit-summary-iteration10-close.md` |
+
+**Choices of the refinement, with a default until the user decides otherwise** (the refinement of iteration 10 in the development plan):
+
+- every edit is stored when it is made, so there is no Save, dirty marker, or Close Model; the undo stack lives per model in the browser tab, without a limit, as in Archi;
+- an undo or redo that the app-api refuses (a conflict, or a rule) leaves the stack with a message, because the state it would restore no longer fits;
+- a delete always shows its impact before it happens, as Archi's default preference does;
+- Set Concept Type, drill-down, and dropping files on the tree are not part of this iteration (backlog).
 
 ## Waiting for the user
 
@@ -50,7 +46,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Work data-fi
 
 ## Next step
 
-The [additional Codex review](https://github.com/SynArch-NL/WebArchi/pull/13#pullrequestreview-5488124428), requested on 2026-10-12, is complete alongside the existing Claude review. Its three findings are fixed in a separate workset with [its commit summary](commit-summaries/commit-summary-iteration09-codex-review-fixes.md), regression tests, and two new smoke steps. The complete unit suite passed 1168 tests with two workers after a worker startup timeout in the default run; the smoke suite passed 67/67 steps on HealthyData `main` `a323979`. Generation, typecheck, lint, formatting, architecture, and build passed. The preview is updated with its data kept. One unchanged performance test still misses its local budget: RDF reconstruction took 3004.5 ms against 3000 ms on the repeat; five of six performance tests passed. The summary records both performance runs without changing the budgets. Next: wait for green CI on the fix commit and the user's merge; investigate the local timing if it persists. The review comments receive replies naming the fix commit and the fixed threads are resolved after the push. The user accepted the mutation budget as it stands (2026-10-12). Iteration 10 starts after the merge.
+Workset 2: the contracts that the editing GUI still misses. Start with the versions of a selection of objects (a read route, bounded as ADR-0011 bounds the read models), then the values used with a property key, the `setViewpoint` operation, and the specialization of `createElement`, each with its OpenAPI contract, unit tests, smoke step, and round-trip check.
 
 ## Decisions taken
 
@@ -77,6 +73,9 @@ The [additional Codex review](https://github.com/SynArch-NL/WebArchi/pull/13#pul
 Known follow-up work from earlier commit summaries, not yet scheduled in an iteration:
 
 - **Legends** (`LegendFigure`, `LegendGraphics`, the Legend tab of the properties): a note with a `legend` feature drawn as Archi 5.10 draws it, checked against an image from Archi 5.10 (deferred in iteration 8, `commit-summary-iteration08-images.md`).
+
+- **Set Concept Type** in the model tree (`SetConceptTypeCommandFactory`, `SetConceptTypeExtensionContributionFactory`): changes the class of elements or relationships, and turns relationships that become invalid into associations after a question. No iteration of the plan names it yet; it needs an operation of its own (refinement of iteration 10).
+- **The model tree's drill-down** (Go Into, Go Back, Go Home) and **dropping `.archimate` files on the tree** (Archi opens them as models; WebArchi imports in the model library). Not planned yet (refinement of iteration 10).
 
 - Branch protection for `main` in GitHub (pull request required, CI green).
 - Switch to Node 26 LTS once it is available; Node 25+ no longer ships corepack (ADR-0002).
