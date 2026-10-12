@@ -229,6 +229,29 @@ shape:Image-imageSvg
     sh:maxCount 1 ;
     sh:nodeKind sh:Literal .
 
+shape:Model
+    a sh:NodeShape ;
+    sh:targetClass mdl:Model ;
+    sh:property shape:Model-lastChangedBy, shape:Model-lastChangedAt, shape:Model-lastOperation .
+
+shape:Model-lastChangedBy
+    a sh:PropertyShape ;
+    sh:path mdl:lastChangedBy ;
+    sh:maxCount 1 ;
+    sh:nodeKind sh:IRI .
+
+shape:Model-lastChangedAt
+    a sh:PropertyShape ;
+    sh:path mdl:lastChangedAt ;
+    sh:maxCount 1 ;
+    sh:datatype xsd:dateTime .
+
+shape:Model-lastOperation
+    a sh:PropertyShape ;
+    sh:path mdl:lastOperation ;
+    sh:maxCount 1 ;
+    sh:nodeKind sh:Literal .
+
 shape:Image-withData
     a sh:NodeShape ;
     sh:property shape:Image-withData-present .

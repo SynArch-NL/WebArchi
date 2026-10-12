@@ -6,7 +6,7 @@ import { Type, type Static } from 'typebox';
 
 import { ModelSummary } from './contract.ts';
 
-const ArchiId = Type.String({
+export const ArchiId = Type.String({
   minLength: 1,
   maxLength: 200,
   description: 'An Archi ID, unique within its model.',
@@ -125,6 +125,24 @@ export const ViewRef = Type.Object(
 );
 export type ViewRef = Static<typeof ViewRef>;
 
+/** The version of an object (ADR-0014). */
+export const Version = Type.String({
+  description:
+    "The object's version (ADR-0014): an operation that changes the object sends it back as " +
+    'expected, and gets 409 ConflictingChange when the object has changed since.',
+});
+
+/** Who changed a model last, when, and with which operation (ADR-0009, ADR-0014). */
+export const LastChange = Type.Object(
+  {
+    by: Type.String({ description: 'The actor, as an IRI.' }),
+    at: Type.String({ format: 'date-time' }),
+    operation: Type.String({ description: 'The type of the operation, such as rename.' }),
+  },
+  { description: 'The last change of a model.' },
+);
+export type LastChange = Static<typeof LastChange>;
+
 export const Profile = Type.Object({
   id: Type.String(),
   name: Type.String(),
@@ -140,6 +158,8 @@ export const ModelDetails = Type.Object(
     properties: Type.Array(KeyValue, { description: 'The user properties, in order.' }),
     metadata: Type.Array(KeyValue, { description: "The model's metadata entries, in order." }),
     profiles: Type.Array(Profile, { description: 'The specializations, in order.' }),
+    version: Version,
+    lastChange: Type.Optional(LastChange),
   },
   { description: 'A stored model with its properties.' },
 );
@@ -159,6 +179,7 @@ export const FolderResponse = Type.Object({
   items: Type.Array(TreeNode, {
     description: "The contents of the folder, in the order of Archi's model tree.",
   }),
+  version: Version,
 });
 export type FolderResponse = Static<typeof FolderResponse>;
 
@@ -190,6 +211,7 @@ export const ConceptDetails = Type.Object(
     strength: Type.Optional(Type.String({ description: 'Of an influence relationship.' })),
     directed: NotationFields.directed,
     junctionType: NotationFields.junctionType,
+    version: Version,
   },
   { description: 'A concept with its properties.' },
 );
@@ -275,6 +297,7 @@ export const ViewContent = Type.Object(
         "The text of every diagram component with a label expression, as Archi's text renderers " +
         'render it, by component ID. A component without one shows its name or content.',
     }),
+    version: Version,
   },
   { description: 'The whole content of a view, ready to render.' },
 );

@@ -10,6 +10,7 @@ import {
 } from '../models/catalog.ts';
 import type { ModelSummary } from '../models/contract.ts';
 import {
+  ModelCreateRequest,
   ModelFileResponse,
   ModelImportErrorResponse,
   ModelImportQuery,
@@ -53,6 +54,10 @@ export const IMPORT_ERROR_STATUS: Readonly<
   DatasetFull: 507,
   ValidationTimeout: 503,
   StorageUnavailable: 503,
+  // An import writes in one batch, which needs no mutation token and touches no stored triples, so
+  // neither occurs; should one, HealthyData cannot do the write.
+  ConflictingChange: 503,
+  WritesDisabled: 503,
 };
 
 const CATALOG_ERROR_STATUS: Readonly<Record<ModelCatalogErrorCode, 404 | 500 | 503>> = {
@@ -148,6 +153,61 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
         .header('content-type', 'application/octet-stream')
         .header('content-disposition', attachment(file.fileName))
         .send(file.bytes);
+    },
+  );
+
+  app.post(
+    '/api/models',
+    {
+      schema: {
+        summary: 'Create a new, empty model',
+        description:
+          'Stores a new model as Archi creates one (EditorModelManager.createNewModel): the given ' +
+          'name or "(new model)", the nine top-level folders, and one view, "Default View", with ' +
+          'its provenance. There is no file, so the answer has no source.',
+        tags: ['models'],
+        body: ModelCreateRequest,
+        response: {
+          201: ModelImportResponse,
+          400: ModelImportErrorResponse,
+          413: ModelImportErrorResponse,
+          500: ModelImportErrorResponse,
+          503: ModelImportErrorResponse,
+          507: ModelImportErrorResponse,
+        },
+      },
+    },
+    async (request, reply) => {
+      let result: ImportResult;
+      try {
+        result = await deps.importer.createModel(
+          request.body.name === undefined ? {} : { name: request.body.name },
+        );
+      } catch (error: unknown) {
+        if (!(error instanceof ModelImportError)) {
+          throw error;
+        }
+        const statusCode = IMPORT_ERROR_STATUS[error.code];
+        if (statusCode === 500) {
+          request.log.error({ err: error }, 'HealthyData refused the new model');
+        }
+        const response: ModelImportErrorResponse = {
+          ...errorBody(request, statusCode, error.message, error.code),
+          ...(error.violations.length > 0 ? { violations: [...error.violations] } : {}),
+        };
+        return reply.code(statusCode).send(response);
+      }
+      request.log.info({ modelId: result.id }, 'model created');
+      const response: ModelImportResponse = {
+        id: result.id,
+        iri: result.iri,
+        name: result.name,
+        importedAt: result.importedAt,
+        counts: result.counts,
+        warnings: [],
+        compatibilityHandlers: [],
+      };
+      return reply.code(201).header('location', `/api/models/${result.id}`).send(response);
     },
   );
 

@@ -1,0 +1,792 @@
+// The operations smoke (ADR-0014): edits of an imported model through the operations route of the
+// app-api, against a stack with HealthyData's real transaction and validation. It never edits the
+// demo model, whose steps expect it as installed. Runs after the read smoke, outside its window of
+// a dataset fingerprint.
+
+/**
+ * @param {object} options
+ * @param {(name: string, run: () => Promise<string | void> | string | void) => Promise<void>} options.step
+ * @param {(condition: unknown, message: string) => void} options.assert
+ * @param {string} options.appApiUrl
+ * @param {number} options.writeBudgetMs the hard limit of one operation
+ * @param {string} options.modelId the imported Archisurance
+ * @param {import('@webarchi/core').ArchimateModel} options.model its file
+ * @param {(bytes: Uint8Array) => import('@webarchi/core').ArchimateModel} options.load
+ * @param {(bytes: Uint8Array, fileName: string) => Promise<{ response: Response, json: any }>} options.importModel
+ * @param {(model: import('@webarchi/core').ArchimateModel) => Uint8Array} options.save
+ */
+export async function operationsSmoke({
+  step,
+  assert,
+  appApiUrl,
+  writeBudgetMs,
+  modelId,
+  model,
+  load,
+  importModel,
+  save,
+}) {
+  const base = `${appApiUrl}/api/models/${modelId}`;
+  const find = (className) => {
+    /** @type {any[]} */
+    const found = [];
+    const visit = (object) => {
+      if (object?.eClass === className) {
+        found.push(object);
+      }
+      for (const value of Object.values(object ?? {})) {
+        if (Array.isArray(value)) {
+          value.forEach(visit);
+        } else if (value !== null && typeof value === 'object' && 'eClass' in value) {
+          visit(value);
+        }
+      }
+    };
+    visit(model);
+    return found;
+  };
+  const [actor] = find('BusinessActor');
+  const actorTarget = { kind: 'concept', id: actor.id };
+
+  async function readJson(url) {
+    const response = await fetch(url, { signal: AbortSignal.timeout(writeBudgetMs) });
+    assert(response.ok, `GET ${url} answered HTTP ${response.status}`);
+    return response.json();
+  }
+
+  async function operate(operation, dryRun, modelBase = base) {
+    const started = performance.now();
+    const response = await fetch(`${modelBase}/operations`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ operation, ...(dryRun === undefined ? {} : { dryRun }) }),
+      signal: AbortSignal.timeout(writeBudgetMs),
+    });
+    return { response, json: await response.json(), durationMs: performance.now() - started };
+  }
+
+  const concept = () => readJson(`${base}/concepts/${encodeURIComponent(actor.id)}`);
+  /** @type {{ version: string, inverse: unknown } | undefined} */
+  let renamed;
+  let before = '';
+
+  await step('app-api renames a concept, with its new version and inverse', async () => {
+    before = (await concept()).version;
+    const { response, json, durationMs } = await operate({
+      type: 'rename',
+      target: actorTarget,
+      name: 'Renamed by the smoke suite',
+      expected: before,
+    });
+    assert(response.status === 200, `rename answered HTTP ${response.status}: ${json.code ?? ''}`);
+    assert(json.changed === true && json.dryRun === false, 'the rename changed nothing');
+    const after = await concept();
+    assert(after.name === 'Renamed by the smoke suite', `the concept is named ${after.name}`);
+    assert(after.version === json.versions[0]?.version, 'the read gives another version');
+    assert(after.version !== before, 'the version did not change');
+    const details = await readJson(base);
+    assert(details.lastChange?.operation === 'rename', 'the model has no last change');
+    renamed = { version: after.version, inverse: json.inverse };
+    return `${Math.round(durationMs)} ms`;
+  });
+
+  await step('app-api answers 409 to an edit that expects an outdated version', async () => {
+    const { response, json } = await operate({
+      type: 'setDocumentation',
+      target: actorTarget,
+      documentation: 'Lost update',
+      expected: before,
+    });
+    assert(response.status === 409, `answered HTTP ${response.status}`);
+    assert(json.code === 'ConflictingChange', `answered ${json.code}`);
+    assert(json.conflicts?.[0]?.version === renamed?.version, 'the conflict lacks the version');
+    assert((await concept()).documentation !== 'Lost update', 'the outdated edit was written');
+  });
+
+  await step('a dry run of an operation writes nothing', async () => {
+    const { response, json } = await operate(
+      { type: 'rename', target: actorTarget, name: 'Dry run', expected: renamed?.version },
+      true,
+    );
+    assert(response.status === 200 && json.dryRun === true, `answered HTTP ${response.status}`);
+    assert(json.valid === true, `the dry run found ${JSON.stringify(json.violations)}`);
+    const current = await concept();
+    assert(current.name === 'Renamed by the smoke suite', 'the dry run wrote the name');
+    assert(current.version === renamed?.version, 'the dry run changed the version');
+  });
+
+  await step('the inverse of an operation undoes it, with the earlier version', async () => {
+    const { response, json } = await operate(renamed?.inverse);
+    assert(
+      response.status === 200,
+      `the undo answered HTTP ${response.status}: ${json.code ?? ''}`,
+    );
+    const current = await concept();
+    assert(current.name === actor.name, `the concept is named ${current.name}`);
+    assert(current.version === before, 'the undo did not give the earlier version back');
+  });
+
+  await step('app-api refuses to rename a top-level folder, and an unknown object', async () => {
+    const tree = await readJson(`${base}/tree`);
+    const [top] = tree.items;
+    const folder = await readJson(`${base}/tree/${encodeURIComponent(top.id)}`);
+    const fixed = await operate({
+      type: 'rename',
+      target: { kind: 'folder', id: top.id },
+      name: 'Other',
+      expected: folder.version,
+    });
+    assert(fixed.response.status === 400, `the folder answered HTTP ${fixed.response.status}`);
+    assert(fixed.json.code === 'FixedFolder', `the folder answered ${fixed.json.code}`);
+    const missing = await operate({
+      type: 'rename',
+      target: { kind: 'concept', id: 'no-such-concept' },
+      name: 'X',
+      expected: 'none',
+    });
+    assert(missing.response.status === 404, `answered HTTP ${missing.response.status}`);
+    assert(missing.json.code === 'ObjectNotFound', `answered ${missing.json.code}`);
+  });
+
+  await step('the edited model exports with the edit', async () => {
+    const details = await readJson(base);
+    const { response, json } = await operate({
+      type: 'setPurpose',
+      purpose: 'Edited by the smoke suite',
+      expected: details.version,
+    });
+    assert(
+      response.status === 200,
+      `setPurpose answered HTTP ${response.status}: ${json.code ?? ''}`,
+    );
+    const exported = await fetch(`${base}/export`, { signal: AbortSignal.timeout(writeBudgetMs) });
+    assert(exported.ok, `the export answered HTTP ${exported.status}`);
+    const file = load(new Uint8Array(await exported.arrayBuffer()));
+    assert(
+      file.purpose === 'Edited by the smoke suite',
+      `the export has the purpose ${file.purpose}`,
+    );
+  });
+
+  await step('a dry run of a delete reports what it takes along, and writes nothing', async () => {
+    const current = await concept();
+    const { response, json } = await operate(
+      { type: 'delete', targets: [{ target: actorTarget, expected: current.version }] },
+      true,
+    );
+    assert(
+      response.status === 200,
+      `the dry run answered HTTP ${response.status}: ${json.code ?? ''}`,
+    );
+    assert(json.valid === true, `the dry run found ${JSON.stringify(json.violations)}`);
+    assert(
+      json.impact?.concepts.some((item) => item.id === actor.id),
+      'the impact lacks the concept',
+    );
+    assert((await concept()).version === current.version, 'the dry run deleted');
+    return `${json.impact.concepts.length} concepts, ${json.impact.components.length} diagram components`;
+  });
+
+  await step(
+    'app-api deletes a concept with what shows it, and the restore brings it back',
+    async () => {
+      const current = await concept();
+      const deleted = await operate({
+        type: 'delete',
+        targets: [{ target: actorTarget, expected: current.version }],
+      });
+      assert(
+        deleted.response.status === 200,
+        `the delete answered HTTP ${deleted.response.status}: ${deleted.json.code ?? ''}`,
+      );
+      const gone = await fetch(`${base}/concepts/${encodeURIComponent(actor.id)}`, {
+        signal: AbortSignal.timeout(writeBudgetMs),
+      });
+      assert(gone.status === 404, `the deleted concept answered HTTP ${gone.status}`);
+      const exported = await fetch(`${base}/export`, {
+        signal: AbortSignal.timeout(writeBudgetMs),
+      });
+      assert(exported.ok, `the export after the delete answered HTTP ${exported.status}`);
+      const restored = await operate(deleted.json.inverse);
+      assert(
+        restored.response.status === 200,
+        `the restore answered HTTP ${restored.response.status}: ${restored.json.code ?? ''}`,
+      );
+      const back = await concept();
+      assert(
+        back.version === current.version,
+        'the restore did not give the concept back as it was',
+      );
+      return `delete ${Math.round(deleted.durationMs)} ms, restore ${Math.round(restored.durationMs)} ms`;
+    },
+  );
+
+  await step(
+    'app-api creates an element at the end of its folder, and its inverse deletes it',
+    async () => {
+      const tree = await readJson(`${base}/tree`);
+      const business = tree.items.find((item) => item.folderType === 'business');
+      assert(business !== undefined, 'the model has no Business folder');
+      const { response, json, durationMs } = await operate({
+        type: 'createElement',
+        folder: business.id,
+        elementType: 'BusinessActor',
+      });
+      assert(
+        response.status === 200,
+        `the create answered HTTP ${response.status}: ${json.code ?? ''}`,
+      );
+      const id = json.versions[0]?.target.id;
+      const created = await readJson(`${base}/concepts/${encodeURIComponent(id)}`);
+      assert(created.name === 'Business Actor', `the new element is named ${created.name}`);
+      assert(created.folderId === business.id, 'the new element is in another folder');
+      const undone = await operate(json.inverse);
+      assert(undone.response.status === 200, `the undo answered HTTP ${undone.response.status}`);
+      const gone = await fetch(`${base}/concepts/${encodeURIComponent(id)}`, {
+        signal: AbortSignal.timeout(writeBudgetMs),
+      });
+      assert(gone.status === 404, `the undone element answered HTTP ${gone.status}`);
+      return `create ${Math.round(durationMs)} ms`;
+    },
+  );
+
+  await step('app-api adds a property to a concept, and its inverse removes it', async () => {
+    const before = await concept();
+    const { response, json, durationMs } = await operate({
+      type: 'addProperty',
+      target: actorTarget,
+      key: 'smoke',
+      value: 'added',
+      expected: before.version,
+    });
+    assert(response.status === 200, `the add answered HTTP ${response.status}: ${json.code ?? ''}`);
+    const after = await concept();
+    const last = after.properties.at(-1);
+    assert(last?.key === 'smoke' && last.value === 'added', 'the property is not at the end');
+    const undone = await operate(json.inverse);
+    assert(undone.response.status === 200, `the undo answered HTTP ${undone.response.status}`);
+    assert((await concept()).version === before.version, 'the undo did not give the version back');
+    return `add ${Math.round(durationMs)} ms`;
+  });
+
+  await step(
+    'app-api moves a concept to another folder, and its inverse moves it back',
+    async () => {
+      const before = await concept();
+      const tree = await readJson(`${base}/tree`);
+      const business = tree.items.find((item) => item.folderType === 'business');
+      assert(business !== undefined, 'the model has no Business folder');
+      const folder = await operate({ type: 'createFolder', parent: business.id, name: 'Smoke' });
+      assert(
+        folder.response.status === 200,
+        `the folder create answered HTTP ${folder.response.status}`,
+      );
+      const folderId = folder.json.versions[0]?.target.id;
+      const { response, json, durationMs } = await operate({
+        type: 'move',
+        moves: [{ target: actorTarget, expected: before.version, folder: folderId }],
+      });
+      assert(
+        response.status === 200,
+        `the move answered HTTP ${response.status}: ${json.code ?? ''}`,
+      );
+      assert((await concept()).folderId === folderId, 'the concept is not in the new folder');
+      const undone = await operate(json.inverse);
+      assert(undone.response.status === 200, `the undo answered HTTP ${undone.response.status}`);
+      const after = await concept();
+      assert(after.folderId === before.folderId, 'the undo did not move the concept back');
+      assert(after.version === before.version, 'the undo did not give the version back');
+      const removed = await operate(folder.json.inverse);
+      assert(
+        removed.response.status === 200,
+        `the folder delete answered HTTP ${removed.response.status}`,
+      );
+      return `move ${Math.round(durationMs)} ms`;
+    },
+  );
+
+  await step('app-api undoes and redoes a reversal of nested folders', async () => {
+    const tree = await readJson(`${base}/tree`);
+    const business = tree.items.find((item) => item.folderType === 'business')?.id;
+    const apply = async (operation) => {
+      const result = await operate(operation);
+      assert(
+        result.response.status === 200,
+        `${operation.type}: HTTP ${result.response.status}, ${result.json.code ?? ''}`,
+      );
+      return result.json;
+    };
+    await apply({ type: 'createFolder', parent: business, id: 'smoke-parent' });
+    await apply({ type: 'createFolder', parent: 'smoke-parent', id: 'smoke-child' });
+    const parent = { kind: 'folder', id: 'smoke-parent' };
+    const child = { kind: 'folder', id: 'smoke-child' };
+    const details = (id) => readJson(`${base}/tree/${id}`);
+    const before = [(await details(parent.id)).version, (await details(child.id)).version];
+    const moved = await apply({
+      type: 'move',
+      moves: [
+        { target: child, expected: before[1], folder: business },
+        { target: parent, expected: before[0], folder: child.id },
+      ],
+    });
+    const undone = await apply(moved.inverse);
+    assert(
+      (await details(parent.id)).version === before[0] &&
+        (await details(child.id)).version === before[1],
+      'undo did not restore the folder versions',
+    );
+    await apply(undone.inverse);
+    assert(
+      (await details(child.id)).items.some((item) => item.id === parent.id),
+      'redo did not reverse the nesting',
+    );
+    await apply({
+      type: 'delete',
+      targets: [{ target: child, expected: (await details(child.id)).version }],
+    });
+  });
+
+  await step('app-api refuses an undo whose relationship endpoint was deleted', async () => {
+    const tree = await readJson(`${base}/tree`);
+    const business = tree.items.find((item) => item.folderType === 'business')?.id;
+    const apply = async (operation) => {
+      const result = await operate(operation);
+      assert(
+        result.response.status === 200,
+        `${operation.type}: HTTP ${result.response.status}, ${result.json.code ?? ''}`,
+      );
+      return result.json;
+    };
+    const first = { kind: 'concept', id: 'smoke-undo-actor' };
+    const second = { kind: 'concept', id: 'smoke-undo-role' };
+    const details = (target) => readJson(`${base}/concepts/${target.id}`);
+    const remove = async (target) =>
+      apply({ type: 'delete', targets: [{ target, expected: (await details(target)).version }] });
+    await apply({
+      type: 'createElement',
+      folder: business,
+      id: first.id,
+      elementType: 'BusinessActor',
+    });
+    await apply({
+      type: 'createElement',
+      folder: business,
+      id: second.id,
+      elementType: 'BusinessRole',
+    });
+    await apply({
+      type: 'createRelationship',
+      id: 'smoke-undo-assignment',
+      relationshipType: 'AssignmentRelationship',
+      source: first.id,
+      target: second.id,
+    });
+    const deletedFirst = await remove(first);
+    const deletedSecond = await remove(second);
+    for (const operation of [
+      deletedFirst.inverse,
+      { type: 'compound', operations: [deletedFirst.inverse] },
+    ]) {
+      const refused = await operate(operation);
+      assert(
+        refused.response.status === 409 && refused.json.code === 'ConflictingChange',
+        `restore: HTTP ${refused.response.status}, ${refused.json.code ?? ''}`,
+      );
+    }
+    const exported = await fetch(`${base}/export`, { signal: AbortSignal.timeout(writeBudgetMs) });
+    assert(exported.ok, `export after the refused undo: HTTP ${exported.status}`);
+    await apply(deletedSecond.inverse);
+    await apply(deletedFirst.inverse);
+    await remove(first);
+    await remove(second);
+  });
+
+  await step(
+    'app-api creates a relationship under the installed rules, edits it, and undoes both',
+    async () => {
+      const [role] = find('BusinessRole');
+      assert(role !== undefined, 'the model has no business role');
+      const refused = await operate({
+        type: 'createRelationship',
+        relationshipType: 'CompositionRelationship',
+        source: actor.id,
+        target: role.id,
+      });
+      assert(
+        refused.response.status === 400 && refused.json.code === 'InvalidRelationship',
+        `a composition from an actor to a role answered HTTP ${refused.response.status}`,
+      );
+      const { response, json, durationMs } = await operate({
+        type: 'createRelationship',
+        relationshipType: 'AssociationRelationship',
+        source: actor.id,
+        target: role.id,
+      });
+      assert(
+        response.status === 200,
+        `the create answered HTTP ${response.status}: ${json.code ?? ''}`,
+      );
+      const target = json.versions[0]?.target;
+      const url = `${base}/concepts/${encodeURIComponent(target.id)}`;
+      const created = await readJson(url);
+      assert(
+        created.source?.id === actor.id && created.target?.id === role.id,
+        'the relationship has other ends',
+      );
+      const directed = await operate({
+        type: 'setDirected',
+        target,
+        directed: true,
+        expected: created.version,
+      });
+      assert(
+        directed.response.status === 200,
+        `the edit answered HTTP ${directed.response.status}`,
+      );
+      assert((await readJson(url)).directed === true, 'the association is not directed');
+      const undone = await operate(directed.json.inverse);
+      assert(undone.response.status === 200, `the undo answered HTTP ${undone.response.status}`);
+      assert(
+        (await readJson(url)).version === created.version,
+        'the undo did not give the version back',
+      );
+      const removed = await operate(json.inverse);
+      assert(
+        removed.response.status === 200,
+        `the delete answered HTTP ${removed.response.status}`,
+      );
+      const gone = await fetch(url, { signal: AbortSignal.timeout(writeBudgetMs) });
+      assert(gone.status === 404, `the deleted relationship answered HTTP ${gone.status}`);
+      return `create ${Math.round(durationMs)} ms`;
+    },
+  );
+
+  await step(
+    'app-api gives a concept a specialization, and its inverse takes it away',
+    async () => {
+      // No reference model that Archi's checker accepts has a profile, and profiles are managed in
+      // iteration 15: the step imports Archisurance with one.
+      const profiled = {
+        ...model,
+        profiles: [
+          { eClass: 'Profile', id: 'smoke-profile', name: 'Smoke', conceptType: 'BusinessActor' },
+        ],
+      };
+      const imported = await importModel(save(profiled), 'specializations.archimate');
+      assert(
+        imported.response.status === 201,
+        `the import answered HTTP ${imported.response.status}: ${imported.json.code ?? ''}`,
+      );
+      const modelBase = `${appApiUrl}/api/models/${imported.json.id}`;
+      const url = `${modelBase}/concepts/${encodeURIComponent(actor.id)}`;
+      const before = await readJson(url);
+      assert(before.specializations.length === 0, 'the actor has a specialization already');
+      const { response, json, durationMs } = await operate(
+        {
+          type: 'setSpecialization',
+          target: actorTarget,
+          profile: 'smoke-profile',
+          expected: before.version,
+        },
+        undefined,
+        modelBase,
+      );
+      assert(
+        response.status === 200,
+        `the change answered HTTP ${response.status}: ${json.code ?? ''}`,
+      );
+      assert(
+        (await readJson(url)).specializations[0]?.id === 'smoke-profile',
+        'the actor has no specialization',
+      );
+      const undone = await operate(json.inverse, undefined, modelBase);
+      assert(undone.response.status === 200, `the undo answered HTTP ${undone.response.status}`);
+      const after = await readJson(url);
+      assert(after.specializations.length === 0, 'the undo left the specialization');
+      assert(after.version === before.version, 'the undo did not give the version back');
+      return `change ${Math.round(durationMs)} ms`;
+    },
+  );
+
+  await step(
+    'app-api duplicates a view with its contents, and its inverse deletes the copy',
+    async () => {
+      const [view] = find('ArchimateDiagramModel').filter((candidate) =>
+        JSON.stringify(candidate).includes('DiagramModelArchimateConnection'),
+      );
+      assert(view !== undefined, 'the model has no view with connections');
+      const original = await readJson(`${base}/views/${encodeURIComponent(view.id)}`);
+      const { response, json, durationMs } = await operate({
+        type: 'duplicate',
+        targets: [{ target: { kind: 'view', id: view.id } }],
+      });
+      assert(
+        response.status === 200,
+        `the duplicate answered HTTP ${response.status}: ${json.code ?? ''}`,
+      );
+      const copyId = json.versions[0]?.target.id;
+      const url = `${base}/views/${encodeURIComponent(copyId)}`;
+      const copy = await readJson(url);
+      assert(
+        copy.view.name === `${original.view.name ?? ''} (copy)`,
+        `the copy is named ${copy.view.name}`,
+      );
+      assert(
+        copy.concepts.length === original.concepts.length,
+        `the copy shows ${copy.concepts.length} concepts, the original ${original.concepts.length}`,
+      );
+      const removed = await operate(json.inverse);
+      assert(
+        removed.response.status === 200,
+        `the delete answered HTTP ${removed.response.status}`,
+      );
+      const gone = await fetch(url, { signal: AbortSignal.timeout(writeBudgetMs) });
+      assert(gone.status === 404, `the deleted copy answered HTTP ${gone.status}`);
+      return `duplicate ${Math.round(durationMs)} ms`;
+    },
+  );
+
+  await step(
+    'app-api applies a compound of renames in one edit, and its inverse undoes it',
+    async () => {
+      const targets = find('BusinessActor')
+        .slice(0, 3)
+        .map((item) => ({ kind: 'concept', id: item.id }));
+      const urls = targets.map((target) => `${base}/concepts/${encodeURIComponent(target.id)}`);
+      const before = await Promise.all(urls.map((url) => readJson(url)));
+      const { response, json, durationMs } = await operate({
+        type: 'compound',
+        operations: targets.map((target, index) => ({
+          type: 'rename',
+          target,
+          name: `Compound ${index}`,
+          expected: before[index].version,
+        })),
+      });
+      assert(
+        response.status === 200,
+        `the compound answered HTTP ${response.status}: ${json.code ?? ''}`,
+      );
+      assert(
+        json.lastChange?.operation === 'compound',
+        'the last change does not name the compound',
+      );
+      const renamed = await Promise.all(urls.map((url) => readJson(url)));
+      assert(
+        renamed.every((item, index) => item.name === `Compound ${index}`),
+        'not every concept is renamed',
+      );
+      const undone = await operate(json.inverse);
+      assert(undone.response.status === 200, `the undo answered HTTP ${undone.response.status}`);
+      const after = await Promise.all(urls.map((url) => readJson(url)));
+      assert(
+        after.every((item, index) => item.version === before[index].version),
+        'the undo did not give every version back',
+      );
+      return `${targets.length} renames in ${Math.round(durationMs)} ms`;
+    },
+  );
+
+  await step(
+    'two edits at the same moment: one of the same version wins, the other gets 409',
+    async () => {
+      const before = await concept();
+      const responses = await Promise.all(
+        ['Left', 'Right'].map((name) =>
+          operate({ type: 'rename', target: actorTarget, name, expected: before.version }),
+        ),
+      );
+      const statuses = responses.map(({ response }) => response.status).sort();
+      assert(
+        statuses[0] === 200 && statuses[1] === 409,
+        `the two edits answered HTTP ${statuses.join(' and ')}`,
+      );
+      const winner = responses.find(({ response }) => response.status === 200);
+      const loser = responses.find(({ response }) => response.status === 409);
+      assert(loser.json.code === 'ConflictingChange', `the other edit answered ${loser.json.code}`);
+      const undone = await operate(winner.json.inverse);
+      assert(undone.response.status === 200, `the undo answered HTTP ${undone.response.status}`);
+      assert(
+        (await concept()).version === before.version,
+        'the undo did not give the version back',
+      );
+
+      // Edits of different objects both go through, although both replace the model's last change.
+      const [other] = find('BusinessRole');
+      const otherUrl = `${base}/concepts/${encodeURIComponent(other.id)}`;
+      const otherBefore = await readJson(otherUrl);
+      const both = await Promise.all([
+        operate({ type: 'rename', target: actorTarget, name: 'At once', expected: before.version }),
+        operate({
+          type: 'rename',
+          target: { kind: 'concept', id: other.id },
+          name: 'At once',
+          expected: otherBefore.version,
+        }),
+      ]);
+      assert(
+        both.every(({ response }) => response.status === 200),
+        `edits of two objects answered HTTP ${both.map(({ response }) => response.status).join(' and ')}`,
+      );
+      for (const { json } of both) {
+        const reverted = await operate(json.inverse);
+        assert(
+          reverted.response.status === 200,
+          `an undo answered HTTP ${reverted.response.status}`,
+        );
+      }
+      return `HTTP ${statuses.join(' and ')}; two objects at once both 200`;
+    },
+  );
+
+  await step(
+    'the other operations and their inverses, with a valid export of the model between them',
+    async () => {
+      const tree = await readJson(`${base}/tree`);
+      const top = (type) => tree.items.find((item) => item.folderType === type)?.id;
+      const versionOf = async (target) =>
+        (
+          await readJson(
+            `${base}/${target.kind === 'view' ? 'views' : 'concepts'}/${encodeURIComponent(target.id)}`,
+          )
+        ).version;
+      const inverses = [];
+      const apply = async (operation) => {
+        const { response, json } = await operate(operation);
+        assert(
+          response.status === 200,
+          `${operation.type} answered HTTP ${response.status}: ${json.code ?? ''}`,
+        );
+        inverses.unshift(json.inverse);
+        return json;
+      };
+      const goal = (id) => ({ kind: 'concept', id });
+      await apply({
+        type: 'createView',
+        folder: top('diagrams'),
+        viewType: 'ArchimateDiagramModel',
+        id: 'smoke-view',
+        name: 'Smoke view',
+      });
+      await apply({
+        type: 'createView',
+        folder: top('diagrams'),
+        viewType: 'SketchModel',
+        id: 'smoke-sketch',
+        name: 'Smoke sketch',
+      });
+      await apply({
+        type: 'createElement',
+        folder: top('motivation'),
+        elementType: 'Goal',
+        id: 'smoke-goal-1',
+      });
+      await apply({
+        type: 'createElement',
+        folder: top('motivation'),
+        elementType: 'Goal',
+        id: 'smoke-goal-2',
+      });
+      await apply({
+        type: 'createRelationship',
+        relationshipType: 'InfluenceRelationship',
+        source: 'smoke-goal-1',
+        target: 'smoke-goal-2',
+        id: 'smoke-influence',
+      });
+      await apply({
+        type: 'setStrength',
+        target: goal('smoke-influence'),
+        strength: '++',
+        expected: await versionOf(goal('smoke-influence')),
+      });
+      await apply({
+        type: 'createElement',
+        folder: top('other'),
+        elementType: 'Junction',
+        id: 'smoke-junction',
+      });
+      await apply({
+        type: 'setJunctionType',
+        target: goal('smoke-junction'),
+        junctionType: 'or',
+        expected: await versionOf(goal('smoke-junction')),
+      });
+      const [access] = find('AccessRelationship');
+      assert(access !== undefined, 'the model has no access relationship');
+      const accessTarget = { kind: 'concept', id: access.id };
+      await apply({
+        type: 'setAccessType',
+        target: accessTarget,
+        accessType: 'readWrite',
+        expected: await versionOf(accessTarget),
+      });
+      const properties = (await concept()).properties.length;
+      await apply({
+        type: 'addProperty',
+        target: actorTarget,
+        key: 'b',
+        value: '2',
+        expected: (await concept()).version,
+      });
+      await apply({
+        type: 'addProperty',
+        target: actorTarget,
+        key: 'a',
+        value: '1',
+        expected: (await concept()).version,
+      });
+      await apply({
+        type: 'setProperty',
+        target: actorTarget,
+        index: properties,
+        value: 'two',
+        expected: (await concept()).version,
+      });
+      await apply({
+        type: 'moveProperty',
+        target: actorTarget,
+        from: properties + 1,
+        to: properties,
+        expected: (await concept()).version,
+      });
+      await apply({
+        type: 'sortProperties',
+        target: actorTarget,
+        expected: (await concept()).version,
+      });
+
+      // The model with every edit exports as a file that Archi's checker accepts.
+      const exported = await fetch(`${base}/export`, {
+        signal: AbortSignal.timeout(writeBudgetMs),
+      });
+      assert(exported.ok, `the export answered HTTP ${exported.status}`);
+      const file = load(new Uint8Array(await exported.arrayBuffer()));
+      const names = [];
+      const visit = (object) => {
+        if (typeof object?.name === 'string') {
+          names.push(object.name);
+        }
+        for (const value of Object.values(object ?? {})) {
+          if (Array.isArray(value)) {
+            value.forEach(visit);
+          }
+        }
+      };
+      visit(file);
+      assert(
+        names.includes('Smoke view') && names.includes('Smoke sketch'),
+        'the export lacks the new views',
+      );
+
+      for (const inverse of inverses) {
+        const { response } = await operate(inverse);
+        assert(
+          response.status === 200,
+          `the inverse ${inverse.type} answered HTTP ${response.status}`,
+        );
+      }
+      return `${inverses.length} operations and their inverses`;
+    },
+  );
+}

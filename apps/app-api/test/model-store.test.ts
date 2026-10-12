@@ -12,20 +12,23 @@ import {
   triplesToModel,
   type RdfTriple,
 } from '@webarchi/model-rdf';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   HealthyDataError,
+  createHealthyDataClient,
   type HealthyDataClient,
   type TripleInput,
 } from '../src/healthydata/client.ts';
 import {
+  CHANGE_ATTEMPTS,
   ModelStoreError,
   createModelStore,
   toTripleInput,
   type ModelStoreErrorCode,
 } from '../src/models/model-store.ts';
 import { FAKE_CAPABILITIES, fakeHealthyData } from './fake-healthydata.ts';
+import { memoryHealthyData, type MemoryHealthyData } from './memory-healthydata.ts';
 
 const BASE = 'https://synarch.nl/id/';
 const OPTIONS = { writeTimeoutMs: 1000, maxBodyBytes: 64 * 1024 * 1024, tripleBudget: 120_000 };
@@ -223,5 +226,120 @@ describe('the reasons why a model is not stored', () => {
       OPTIONS,
     );
     await expect(store.write(triples)).rejects.toMatchObject({ violations: [violation] });
+  });
+});
+
+describe('changing a model (ADR-0014)', () => {
+  const S = 'https://example.org/s';
+  const NAME = 'http://www.w3.org/2000/01/rdf-schema#label';
+  const XSD_STRING = 'http://www.w3.org/2001/XMLSchema#string';
+  const named = (value: string): RdfTriple => ({
+    subject: S,
+    predicate: NAME,
+    object: { termType: 'literal', value, datatype: XSD_STRING },
+  });
+  const storeOver = (memory: MemoryHealthyData, mutationToken: string | null = 'token') =>
+    createModelStore(
+      createHealthyDataClient({
+        baseUrl: new URL('http://healthydata.test:3000'),
+        timeoutMs: 1000,
+        fetch: memory.fetch,
+        ...(mutationToken === null ? {} : { mutationToken }),
+      }),
+      OPTIONS,
+    );
+  /** Renames S to the value, from the name stored when the change is built. */
+  const rename = (memory: MemoryHealthyData, value: string) => () =>
+    Promise.resolve({
+      deleteTripleIds: memory
+        .stored()
+        .filter((item) => item.triple.subject === S)
+        .map((item) => item.id),
+      insert: [toTripleInput(named(value))],
+    });
+
+  it('writes a change after its dry run', async () => {
+    const memory = memoryHealthyData([named('old')], { mutationToken: 'token' });
+    expect(await storeOver(memory).change(rename(memory, 'new'))).toEqual({
+      deletedCount: 1,
+      insertedCount: 1,
+    });
+    expect(memory.stored().map((item) => item.triple)).toEqual([named('new')]);
+  });
+
+  it('builds a change again and retries it when another write touched it in between', async () => {
+    let collisions = 1;
+    const memory: MemoryHealthyData = memoryHealthyData([named('old')], {
+      mutationToken: 'token',
+      afterDryRun: () => {
+        if (collisions-- > 0) {
+          memory.insert([named('concurrent')]);
+        }
+      },
+    });
+    const attempts: number[] = [];
+    const build = rename(memory, 'new');
+    await storeOver(memory).change((attempt) => {
+      attempts.push(attempt);
+      return build();
+    });
+    expect(attempts).toEqual([1, 2]);
+    expect(memory.stored().map((item) => item.triple)).toEqual([named('new')]);
+  });
+
+  it(`gives up with ConflictingChange after ${String(CHANGE_ATTEMPTS)} collisions`, async () => {
+    let writes = 0;
+    const memory: MemoryHealthyData = memoryHealthyData([named('old')], {
+      mutationToken: 'token',
+      afterDryRun: () => {
+        memory.insert([named(`concurrent ${String(++writes)}`)]);
+      },
+    });
+    const build = vi.fn(rename(memory, 'new'));
+    await expect(storeOver(memory).change(build)).rejects.toMatchObject({
+      name: 'ModelStoreError',
+      code: 'ConflictingChange',
+    });
+    expect(build).toHaveBeenCalledTimes(CHANGE_ATTEMPTS);
+  });
+
+  it('refuses a change that breaks the shapes, with the violations, without writing', async () => {
+    const violation = { message: 'Less than 1 values', focusNode: S };
+    const memory = memoryHealthyData([named('old')], {
+      mutationToken: 'token',
+      validate: () => [violation],
+    });
+    await expect(storeOver(memory).change(rename(memory, 'new'))).rejects.toMatchObject({
+      code: 'ValidationFailed',
+      violations: [violation],
+    });
+    expect(memory.stored().map((item) => item.triple)).toEqual([named('old')]);
+  });
+
+  it('checks a change without writing it', async () => {
+    const memory = memoryHealthyData([named('old')], {
+      mutationToken: 'token',
+      validate: (triples) => (triples.length === 0 ? [{ message: 'empty' }] : []),
+    });
+    const store = storeOver(memory);
+    expect(await store.check({ deleteTripleIds: ['1'], insert: [] })).toEqual({
+      valid: false,
+      violations: [{ message: 'empty' }],
+    });
+    expect(await store.check(await rename(memory, 'new')())).toEqual({
+      valid: true,
+      violations: [],
+    });
+    expect(memory.stored().map((item) => item.triple)).toEqual([named('old')]);
+  });
+
+  it.each([
+    ['without a mutation token', null],
+    ['with a token that HealthyData refuses', 'other'],
+  ])('answers WritesDisabled %s', async (_case, token) => {
+    const memory = memoryHealthyData([named('old')], { mutationToken: 'token' });
+    await expect(storeOver(memory, token).change(rename(memory, 'new'))).rejects.toMatchObject({
+      code: 'WritesDisabled',
+    });
   });
 });

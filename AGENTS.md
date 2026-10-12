@@ -143,7 +143,7 @@ pnpm stack:preview:update
 
 This flow syncs HealthyData to the current `main` and rebuilds the HealthyData API, app-api, and web, but must not reset or delete the preview PostgreSQL data.
 
-The preview has two install variants: `empty` (the semantic assets) and `demo` (also the demo model Archisurance). When the user asks for one, run `pnpm stack:preview:update -- --profile demo` or `-- --profile empty`. The preview keeps the chosen variant for later updates. Switching to `empty` removes the demo model; imported models stay. Under `demo`, every update restores the demo model to the file, so changes to it do not survive an update.
+The preview has two install variants: `empty` (the semantic assets) and `demo` (also the demo model Archisurance). When the user asks for one, run `pnpm stack:preview:update -- --profile demo` or `-- --profile empty`. The preview keeps the chosen variant for later updates. Switching to `empty` removes the demo model; imported models stay. Under `demo`, an update installs the demo model only when it is missing, so edits to it are kept (decided by the user on 2026-10-11); switching to `empty` and back to `demo` restores it from its file.
 
 Do not use these for normal changes:
 

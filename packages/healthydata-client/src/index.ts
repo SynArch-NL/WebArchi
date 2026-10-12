@@ -8,6 +8,7 @@ export {
   createHealthyDataApi,
   describeError,
   send,
+  toViolations,
   type HealthyDataApi,
   type HealthyDataApiOptions,
   type HealthyDataErrorDetails,

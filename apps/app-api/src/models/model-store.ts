@@ -1,8 +1,8 @@
 /**
  * The storage of models in OneDB (ADR-0007): one model is written in one all-or-nothing batch and
  * read back as the triples of the model resource and of every resource with `mdl:model` set to
- * it. The triples come from and go to `@webarchi/model-rdf`; HealthyData stays behind the generic
- * client.
+ * it. An edit changes triples in one transaction, after a dry run (ADR-0014). The triples come
+ * from and go to `@webarchi/model-rdf`; HealthyData stays behind the generic client.
  */
 
 import { RDF_TERMS } from '@webarchi/core';
@@ -10,10 +10,12 @@ import { storedObject, type RdfObject, type RdfTriple } from '@webarchi/model-rd
 
 import {
   HealthyDataError,
+  MUTATION_TOKEN_MISSING,
   type HealthyDataClient,
   type HealthyDataViolation,
   type StoredTriple,
   type TermInput,
+  type TripleChange,
   type TripleInput,
 } from '../healthydata/client.ts';
 
@@ -33,6 +35,13 @@ export type ModelStoreErrorCode =
   | 'StorageRejected'
   /** The SHACL validation did not finish within HealthyData's time limit. */
   | 'ValidationTimeout'
+  /**
+   * The subject graphs that a change touches changed between its dry run and its commit, or a
+   * triple to delete is gone, also after the change was built again from a new read.
+   */
+  | 'ConflictingChange'
+  /** The app-api has no mutation token, or HealthyData refused it (ADR-0014). */
+  | 'WritesDisabled'
   /** HealthyData could not be reached, or failed otherwise. */
   | 'StorageUnavailable';
 
@@ -66,6 +75,24 @@ export interface ModelStoreOptions {
   readonly tripleBudget: number;
 }
 
+/**
+ * How often a change is built and tried, when another write touched its subject graphs between
+ * its read and its commit (ADR-0014).
+ */
+export const CHANGE_ATTEMPTS = 3;
+
+/** What a change wrote. */
+export interface ChangeResult {
+  readonly deletedCount: number;
+  readonly insertedCount: number;
+}
+
+/** What a dry run of a change found. */
+export interface ChangeCheck {
+  readonly valid: boolean;
+  readonly violations: readonly HealthyDataViolation[];
+}
+
 export interface ModelStore {
   /**
    * Writes the triples of one model all or nothing. Throws {@link ModelStoreError} with a reason
@@ -81,6 +108,17 @@ export interface ModelStore {
     modelIri: string,
     extra?: (predicate: string, raw: string) => RdfObject | undefined,
   ): Promise<RdfTriple[]>;
+  /**
+   * Writes a change in one transaction: a dry run, then the commit with its hash. When another
+   * write touched the same subject graphs in between, the change is built again from a new read
+   * and tried again, up to {@link CHANGE_ATTEMPTS} times; `build` gets the number of the attempt,
+   * and answers `undefined` when there is nothing to write (any more), which writes nothing.
+   * Throws {@link ModelStoreError}: `ValidationFailed` with the violations when the dataset after
+   * the change would not conform to the shapes, `ConflictingChange` when every attempt collided.
+   */
+  change(build: (attempt: number) => Promise<TripleChange | undefined>): Promise<ChangeResult>;
+  /** Validates a change without writing it (a dry run). */
+  check(change: TripleChange): Promise<ChangeCheck>;
 }
 
 const XSD = 'http://www.w3.org/2001/XMLSchema#';
@@ -114,6 +152,12 @@ function storeError(error: unknown): ModelStoreError {
   if (error.status === 413) {
     return new ModelStoreError('RequestTooLarge', error.message);
   }
+  if (error.status === 409) {
+    return new ModelStoreError('ConflictingChange', error.message);
+  }
+  if (error.status === 403 || error.code === MUTATION_TOKEN_MISSING) {
+    return new ModelStoreError('WritesDisabled', error.message);
+  }
   if (error.status === 400) {
     return error.violations.length > 0
       ? new ModelStoreError('ValidationFailed', error.message, error.violations)
@@ -126,6 +170,12 @@ function storeError(error: unknown): ModelStoreError {
     return new ModelStoreError('ValidationTimeout', error.message);
   }
   return new ModelStoreError('StorageUnavailable', error.message);
+}
+
+/** Whether two reads of a subject hold the same triples, by their IDs. */
+function sameTriples(a: readonly StoredTriple[], b: readonly StoredTriple[]): boolean {
+  const ids = new Set(a.map((triple) => triple.id));
+  return a.length === b.length && b.every((triple) => ids.has(triple.id));
 }
 
 export function createModelStore(
@@ -159,15 +209,22 @@ export function createModelStore(
     async read(modelIri, extra) {
       let stored: StoredTriple[];
       try {
-        const [own, graphs] = await Promise.all([
-          client.triplesOfSubject(modelIri),
-          client.subjectGraphsWith(RDF_TERMS.model, modelIri),
-        ]);
-        stored = own;
-        for (const graph of graphs) {
-          for (const triple of graph.triples) {
-            stored.push(triple);
+        // The model's own triples before and after its pages, as the read models check a read
+        // (ADR-0011, ADR-0014): when a write came in between, the read is repeated once.
+        let before = await client.triplesOfSubject(modelIri);
+        for (let attempt = 1; ; attempt++) {
+          const graphs = await client.subjectGraphsWith(RDF_TERMS.model, modelIri);
+          const own = await client.triplesOfSubject(modelIri);
+          stored = [...own];
+          for (const graph of graphs) {
+            for (const triple of graph.triples) {
+              stored.push(triple);
+            }
           }
+          if (sameTriples(before, own) || attempt === 2) {
+            break;
+          }
+          before = own;
         }
       } catch (error: unknown) {
         throw storeError(error);
@@ -180,6 +237,40 @@ export function createModelStore(
         }
       }
       return triples;
+    },
+
+    async change(build) {
+      for (let attempt = 1; ; attempt++) {
+        const change = await build(attempt);
+        if (change === undefined) {
+          return { deletedCount: 0, insertedCount: 0 };
+        }
+        try {
+          const dryRun = await client.dryRun(change);
+          if (!dryRun.valid) {
+            throw new ModelStoreError(
+              'ValidationFailed',
+              'The change does not conform to the shapes',
+              dryRun.violations,
+            );
+          }
+          return await client.commit(change, dryRun.stateHash);
+        } catch (error: unknown) {
+          const failure = error instanceof ModelStoreError ? error : storeError(error);
+          if (failure.code !== 'ConflictingChange' || attempt >= CHANGE_ATTEMPTS) {
+            throw failure;
+          }
+        }
+      }
+    },
+
+    async check(change) {
+      try {
+        const { valid, violations } = await client.dryRun(change);
+        return { valid, violations };
+      } catch (error: unknown) {
+        throw storeError(error);
+      }
     },
   };
 }

@@ -60,6 +60,10 @@ The same models make round trips through the stored form in `packages/model-rdf`
 
 `@webarchi/core/testing` exports fast-check arbitraries of complete, valid models (`archimateModel`), which pass the model checker and have random values for every attribute, with text that XML has to escape. Property tests compare models with `compareModels`, which names the path of every difference. They get an explicit timeout of 30 s, because a loaded machine can exceed the default 5 s.
 
+`apps/app-api/test/operations.property.test.ts` applies random sequences of operations to Archisurance in memory (renames, documentation, properties, moves, creates, relationships, deletes, duplicates of views, and compounds), and then their inverses in reverse order: the stored triples of the mapping are the original ones, the model's last change aside. Operations that a rule refuses are left out, as a client would not send them. It runs 20 sequences of up to six operations in about 40 s.
+
+The additional iteration 9 review regressions cover undo and redo of moves that reverse folder nesting, restores whose relationship endpoints or diagram concepts disappeared, and missing references in connections, view references, and specializations. Compound restores follow the same checks. The operations smoke checks the nested move and the refused restore against real HealthyData, then checks that export still works. The read-check tests also interrupt a relation read with a deletion: reconstruction errors trigger the same bounded consistency retry, while genuinely invalid stored data still reports its error.
+
 Route tests for the app-api build the Fastify instance once per file in `beforeAll` (with an explicit hook timeout), not inside each test: a cold start of Fastify with swagger can exceed the 5 s test timeout on a loaded machine. `afterAll` closes the instance only if it was built (`app?.close()`), so a failing `beforeAll` is reported on its own instead of being masked by a teardown error.
 
 ### Large model and import performance budget
@@ -120,7 +124,7 @@ The one-off service `semantic-install` runs `node packages/semantic-install/src/
 | `webarchi-preview` | `empty` until another is chosen | `pnpm stack:preview:update -- --profile demo` or `-- --profile empty`. The preview keeps the chosen variant in `.cache/preview-install-profile`, so a plain `pnpm stack:preview:update` installs it again. |
 | `webarchi-smoke` | always `demo` | The smoke suite relies on the demo model; `--profile empty` is refused. |
 
-The demo model is part of the installation, not user data: under `demo`, every update restores it to the file, so changes to it do not survive an update. A model that is to keep its changes is imported; imported models are never part of a profile.
+The demo model belongs to the installation (its fixed ID `demo-archisurance`), but its content is kept as stored: under `demo`, an installation adds it from its file only when it is missing, and keeps a stored one as it is, edits included (decided by the user on 2026-10-11, ADR-0014). Switching to `empty` removes it, and switching back to `demo` installs it again from its file. A stored demo model is therefore not migrated by an installation: when a new mapping needs other triples, it is migrated as an imported model would be, as an explicit step. Imported models are never part of a profile.
 
 The same command checks or installs against any HealthyData from the host. Pass the profile of that stack: under another profile, the check reports the demo model as stale, and an installation with the token removes it.
 
@@ -194,7 +198,7 @@ PostgreSQL does not follow automatically: a PostgreSQL major upgrade requires an
 | HealthyData contract | the OpenAPI document of the running HealthyData, without its prose, equals the snapshot that `packages/healthydata-client` is generated from |
 | semantic assets | the viewpoints, a relationship rule, the `mdl:` vocabulary, and the model shapes are installed |
 | installation profile | the installer's read-only comparison (`readInstallationState`) finds the assets and the demo model of the profile `demo` current |
-| dataset audit | `POST /validation/dataset` is valid, before and after the imports |
+| dataset audit | `POST /validation/dataset` is valid before the imports, after the imports and edits, and after the deletes of the cleanup |
 | app-api | `GET /api/health`: `status: ok`, HealthyData `up`, `Server-Timing` header present |
 | OpenAPI | `GET /api/docs/openapi.json` contains `/api/health`, the model routes, and the read routes of ADR-0011 |
 | metamodel | `GET /api/metamodel`: 72 concept types, 25 viewpoints, a relationship rule |
@@ -208,14 +212,17 @@ PostgreSQL does not follow automatically: a PostgreSQL major upgrade requires an
 | unknown model | an export of an unknown ID answers `404` `ModelNotFound` |
 | read smoke | `tests/integration/read-smoke.mjs`, on the demo model and on the imported kitchen sink, each against the in-memory model of its file (ADR-0011):<br>- the tree and every folder: its nodes, their order, labels, relationship texts, the texts of folders' label expressions, `usedInViews`, `hasChildren`, and specializations;<br>- every concept, with its relations, whether a view shows each relation, and the views that use it with their labels;<br>- the tree path of every folder, concept, and view;<br>- every view: its components, bounds, connections, and bendpoints, the concepts it shows with the images of their specializations, and the labels of its components with a label expression;<br>- every image, byte for byte as in the file, in at most one call, and `404` `ImageNotFound` for a missing one;<br>- a search on names, with the folder path of every match, and the matches and folders in the order of the model tree;<br>- a regular expression, with every folder;<br>- the property keys, against every property in the file.<br>The HealthyData calls in `Server-Timing` stay within the bounds of ADR-0011, and every read within 10 seconds. |
 | reading writes nothing | a dataset fingerprint before and after the read smoke: the number of triples, the highest triple ID, and a SHA-256 of all triple IDs, paged through `GET /triples` |
+| operations smoke | `tests/integration/operations-smoke.mjs`, on the imported Archisurance, never on the demo model, after the read smoke (ADR-0014):<br>- a rename answers the new version and the inverse, and the model its last change;<br>- an edit with an outdated version answers `409` `ConflictingChange` and writes nothing;<br>- a dry run writes nothing;<br>- the inverse undoes the rename and gives the earlier version back;<br>- a top-level folder keeps its name (`400` `FixedFolder`), and an unknown object answers `404` `ObjectNotFound`;<br>- the edited model exports with the edit;<br>- a dry run of a delete reports its impact and writes nothing; a delete and its restore give the earlier versions back;<br>- a created element is at the end of its folder, and its inverse deletes it;<br>- a property is added and removed through its inverse;<br>- a concept moves to a new folder and back through its inverse;<br>- the relationship rules installed in OneDB refuse a composition from an actor to a role; an association between them is created, made directed, and undone;<br>- a specialization is given and taken away, on Archisurance imported with one profile;<br>- a view is duplicated with its contents, and its inverse deletes the copy;<br>- a compound of three renames is one edit, with the compound as the last change, and its inverse gives every version back;<br>- two renames of the same version at the same moment answer `200` and `409` `ConflictingChange`; two renames of different concepts at the same moment both answer `200`;<br>- the other types: a view and a sketch, an influence with a strength, a junction of type or, an access type, and changed, moved, and sorted properties; the model with all of them exports, and their inverses undo them.<br>The dataset audit after it covers the edits. `apps/app-api/test/round-trip.test.ts` applies one operation of every type of the contract in memory and compares the export with the stored model. |
+| models | a new model has the nine top-level folders and "Default View", exports as a file that Archi's checker accepts, and is deleted (`204`, then `404`) |
 | web | the application shell is served |
 | web workbench | the main script names the chunk of the workbench, and it is served |
 | web icons | Archi's icons of the model tree are served as PNG, with their @2x images |
 | proxy | `GET /api/health` through the web container reaches the app-api |
 | proxy image | an image of the kitchen sink through the web container: its bytes, its media type, and its sandbox |
 | proxy body limit | an import body of 2 MiB through the web container reaches the app-api, which refuses it with `400` `InvalidFile` (nginx allows up to 32 MiB and 180 s for `/api/`, above the app-api's import limit and write timeout) |
+| cleanup | `DELETE /api/models/:id` of every model that the suite stored; the list no longer has them and still has the demo model, and the dataset audit is valid after the deletes |
 
-The smoke stack installs the profile `demo` (`WEBARCHI_INSTALL_PROFILE` in `infra/docker/docker-compose.test.yml`); the preview installs the variant chosen for it (see "Install variants"). The model steps write: the smoke stack keeps the imported models, which its data may hold (`AGENTS.md`), and the suite also passes on a stack that has them. A run before a merge starts from a clean stack (`pnpm stack:test:down` and `pnpm stack:test:up`). An import has 30 seconds, including HealthyData's validation of the dataset; every read request has a hard limit of 10 seconds. The result is written to `test-results/smoke/stack-smoke.json`. Set other base URLs with `WEBARCHI_SMOKE_WEB_URL`, `WEBARCHI_SMOKE_APP_API_URL`, and `WEBARCHI_SMOKE_HEALTHYDATA_URL`.
+The smoke stack installs the profile `demo` (`WEBARCHI_INSTALL_PROFILE` in `infra/docker/docker-compose.test.yml`); the preview installs the variant chosen for it (see "Install variants"). The model steps write, and the last steps delete every model that the suite stored, so a run leaves the stack with the demo model only. A run that stops halfway leaves its models; the suite also passes on a stack that has them (`AGENTS.md`). A run before a merge starts from a clean stack (`pnpm stack:test:down` and `pnpm stack:test:up`). An import has 30 seconds, including HealthyData's validation of the dataset; every read request has a hard limit of 10 seconds. The result is written to `test-results/smoke/stack-smoke.json`. Set other base URLs with `WEBARCHI_SMOKE_WEB_URL`, `WEBARCHI_SMOKE_APP_API_URL`, and `WEBARCHI_SMOKE_HEALTHYDATA_URL`.
 
 ## Storage measurements
 
@@ -247,6 +254,25 @@ Per model, it reads, one route at a time, with the duration and the HealthyData 
 
 The results are written to `test-results/measurements/reads.json`. The report of iteration 5 is [measurements/iteration05-reads.md](measurements/iteration05-reads.md).
 
+## Mutation measurements
+
+`tests/integration/measure-mutations.mjs` (`pnpm measure:mutations`) measures the operations of ADR-0014 on the smoke stack, against the editor's mutation budget (below 1 s). It imports a copy of Archisurance, never editing the demo model, and then the largest generated model within the capacity budget, one after the other, and deletes each when it is done. Like the other measurements, it is not part of the smoke suite or CI, and needs a clean smoke stack before and after:
+
+```bash
+pnpm stack:test:down && pnpm stack:test:up && pnpm measure:mutations
+```
+
+Per model, one operation at a time, each followed by its inverse (ten times on Archisurance, five on the large model):
+
+- a rename, documentation, and a new property of one element;
+- a new element, a new relationship, and a move to another folder;
+- a duplicate of an element, and of the largest view;
+- a compound of ten renames;
+- a delete of the element with the most relationships, and its restore;
+- the delete of the model.
+
+The results are written to `test-results/measurements/mutations.json`. The report of iteration 9 is [measurements/iteration09-mutations.md](measurements/iteration09-mutations.md).
+
 ## Diagram engine measurements
 
 The diagram engines of iteration 6 (ADR-0012) were measured on the spike page of the web app, with `pnpm measure:engines`. The page and the script left in iteration 7, when the workbench began to show views; their report stays in [measurements/iteration06-engines.md](measurements/iteration06-engines.md). Iteration 8 measures opening views in the workbench, for its budget of a view with 500 objects.
@@ -267,7 +293,10 @@ By default the app-api uses the HealthyData of the smoke stack (3011), never the
 The app-api only reads variables with their own names:
 
 - `WEBARCHI_APP_API_HOST`, `WEBARCHI_APP_API_PORT`, and `WEBARCHI_APP_API_LOG_LEVEL`;
-- `HEALTHYDATA_API_BASE_URL` and `HEALTHYDATA_TIMEOUT_MS`;
+- `HEALTHYDATA_API_BASE_URL` and `HEALTHYDATA_TIMEOUT_MS` (a read, 5 s by default);
+- `HEALTHYDATA_WRITE_TIMEOUT_MS` (an import or a change, with its validation; 120 s by default) and `HEALTHYDATA_BODY_LIMIT_BYTES`;
+- `HEALTHYDATA_MUTATION_TOKEN`, HealthyData's mutation token, which edits need (ADR-0014). It has no default: without it, reads work and operations answer `WritesDisabled`. The stacks set it for their app-api. For `pnpm dev`, give it in the environment when the development app-api should write to the smoke stack;
+- `WEBARCHI_SEMANTIC_BASE_IRI`, `WEBARCHI_IMPORT_MAX_BYTES`, and `WEBARCHI_DATASET_TRIPLE_BUDGET`;
 - `WEBARCHI_REVISION`.
 
 It deliberately ignores generic names such as `PORT` or `LOG_LEVEL`. Dev runners set those for other processes, and `pnpm --parallel` passes them on to every app.

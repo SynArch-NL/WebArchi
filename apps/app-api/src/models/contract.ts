@@ -22,6 +22,16 @@ export const ModelImportQuery = Type.Object({
   ),
 });
 
+export const ModelCreateRequest = Type.Object({
+  name: Type.Optional(
+    Type.String({
+      maxLength: 10_000,
+      description: 'The name of the new model; Archi\'s "(new model)" without it.',
+    }),
+  ),
+});
+export type ModelCreateRequest = Static<typeof ModelCreateRequest>;
+
 export const ModelImportResponse = Type.Object({
   id: Type.String({ description: 'The ID of the stored model.' }),
   iri: Type.String({ description: 'The IRI of the stored model.' }),
@@ -45,6 +55,16 @@ export const ModelImportResponse = Type.Object({
 
 export type ModelImportResponse = Static<typeof ModelImportResponse>;
 
+/** A SHACL violation of a refused write, as HealthyData reports it. */
+export const Violation = Type.Object({
+  code: Type.Optional(Type.String()),
+  message: Type.Optional(Type.String()),
+  focusNode: Type.Optional(Type.String()),
+  path: Type.Optional(Type.String()),
+  sourceShape: Type.Optional(Type.String()),
+});
+export type Violation = Static<typeof Violation>;
+
 export const ModelImportErrorResponse = Type.Object(
   {
     ...ErrorResponse.properties,
@@ -54,16 +74,7 @@ export const ModelImportErrorResponse = Type.Object(
       }),
     ),
     violations: Type.Optional(
-      Type.Array(
-        Type.Object({
-          code: Type.Optional(Type.String()),
-          message: Type.Optional(Type.String()),
-          focusNode: Type.Optional(Type.String()),
-          path: Type.Optional(Type.String()),
-          sourceShape: Type.Optional(Type.String()),
-        }),
-        { description: "HealthyData's SHACL violations (ValidationFailed)." },
-      ),
+      Type.Array(Violation, { description: "HealthyData's SHACL violations (ValidationFailed)." }),
     ),
   },
   { description: 'The error shape of the app-api, with the details of a refused import.' },

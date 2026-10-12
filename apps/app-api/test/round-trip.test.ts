@@ -1,0 +1,285 @@
+// The round trip of every operation (acceptance of iteration 9): after one operation of every type
+// of the contract, the model exports as a file that Archi's checker accepts, and that file reads as
+// the stored model. A new type of operation fails this test until it is added here.
+
+import { readFileSync } from 'node:fs';
+
+import { loadArchimateFile } from '@webarchi/archimate-io';
+import {
+  ARCHI_MODEL_VERSION,
+  compareModels,
+  visitModel,
+  type ArchimateModel,
+  type ModelObject,
+} from '@webarchi/core';
+import { modelIri, triplesToModel } from '@webarchi/model-rdf';
+import { describe, expect, it } from 'vitest';
+
+import type { AppInstance } from '../src/app-instance.ts';
+import {
+  SingleOperation,
+  type ConceptTarget,
+  type Operation,
+  type OperationResult,
+} from '../src/models/operations-contract.ts';
+import { BASE_IRI, operate, operationsApp, versionOf } from './operations-app.ts';
+
+const ARCHISURANCE = new URL(
+  '../../../archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
+  import.meta.url,
+);
+const archisurance = loadArchimateFile(new Uint8Array(readFileSync(ARCHISURANCE))).model;
+const model = {
+  ...archisurance,
+  profiles: [
+    { eClass: 'Profile', id: 'p-customer', name: 'Customer', conceptType: 'BusinessActor' },
+  ],
+} as unknown as ArchimateModel;
+
+function firstOf(className: string): string {
+  let found = '';
+  visitModel(archisurance, (object: ModelObject) => {
+    if (found === '' && object.eClass === className) {
+      found = (object as unknown as { id: string }).id;
+    }
+  });
+  return found;
+}
+
+const topFolder = (type: string) =>
+  (archisurance.folders.find((folder) => folder.type === type) as { id: string } | undefined)?.id ??
+  '';
+const concept = (id: string): ConceptTarget => ({ kind: 'concept', id });
+const actor = concept(firstOf('BusinessActor'));
+const role = concept(firstOf('BusinessRole'));
+const access = concept(firstOf('AccessRelationship'));
+const association = concept(firstOf('AssociationRelationship'));
+
+/** The types of the contract: every single operation, and the compound. */
+const CONTRACT_TYPES = [
+  ...SingleOperation.anyOf.map((schema) => schema.properties.type.const),
+  'compound',
+].sort();
+
+/** One operation of every type, each built against the versions read just before it. */
+const steps: ((app: AppInstance) => Promise<Operation>)[] = [
+  async (app) => ({
+    type: 'rename',
+    target: actor,
+    name: 'Round trip',
+    expected: await versionOf(app, actor),
+  }),
+  async (app) => ({
+    type: 'setDocumentation',
+    target: actor,
+    documentation: 'Documented',
+    expected: await versionOf(app, actor),
+  }),
+  async (app) => ({
+    type: 'setPurpose',
+    purpose: 'A purpose',
+    expected: await versionOf(app, { kind: 'model' }),
+  }),
+  async (app) => ({
+    type: 'addProperty',
+    target: actor,
+    key: 'b',
+    value: '2',
+    expected: await versionOf(app, actor),
+  }),
+  async (app) => ({
+    type: 'addProperty',
+    target: actor,
+    key: 'a',
+    value: '1',
+    expected: await versionOf(app, actor),
+  }),
+  async (app) => ({
+    type: 'setProperty',
+    target: actor,
+    index: 0,
+    value: 'two',
+    expected: await versionOf(app, actor),
+  }),
+  async (app) => ({
+    type: 'moveProperty',
+    target: actor,
+    from: 1,
+    to: 0,
+    expected: await versionOf(app, actor),
+  }),
+  async (app) => ({ type: 'sortProperties', target: actor, expected: await versionOf(app, actor) }),
+  async (app) => ({
+    type: 'setProperties',
+    target: actor,
+    properties: [
+      { key: 'k', value: 'v' },
+      { key: 'x', value: 'y' },
+    ],
+    expected: await versionOf(app, actor),
+  }),
+  async (app) => ({
+    type: 'removeProperty',
+    target: actor,
+    index: 1,
+    expected: await versionOf(app, actor),
+  }),
+  () =>
+    Promise.resolve({
+      type: 'createFolder',
+      parent: topFolder('business'),
+      id: 'id-folder',
+      name: 'Folder',
+    }),
+  () =>
+    Promise.resolve({
+      type: 'createElement',
+      folder: 'id-folder',
+      elementType: 'BusinessActor',
+      id: 'id-new',
+    }),
+  () =>
+    Promise.resolve({
+      type: 'createView',
+      folder: topFolder('diagrams'),
+      viewType: 'ArchimateDiagramModel',
+      id: 'id-view',
+    }),
+  () =>
+    Promise.resolve({
+      type: 'createView',
+      folder: topFolder('diagrams'),
+      viewType: 'SketchModel',
+      id: 'id-sketch',
+    }),
+  () =>
+    Promise.resolve({
+      type: 'createRelationship',
+      relationshipType: 'AssignmentRelationship',
+      source: actor.id,
+      target: role.id,
+      id: 'id-assignment',
+    }),
+  () =>
+    Promise.resolve({
+      type: 'createElement',
+      folder: topFolder('motivation'),
+      elementType: 'Goal',
+      id: 'id-goal-1',
+    }),
+  () =>
+    Promise.resolve({
+      type: 'createElement',
+      folder: topFolder('motivation'),
+      elementType: 'Goal',
+      id: 'id-goal-2',
+    }),
+  () =>
+    Promise.resolve({
+      type: 'createRelationship',
+      relationshipType: 'InfluenceRelationship',
+      source: 'id-goal-1',
+      target: 'id-goal-2',
+      id: 'id-influence',
+    }),
+  async (app) => ({
+    type: 'setStrength',
+    target: concept('id-influence'),
+    strength: '+',
+    expected: await versionOf(app, concept('id-influence')),
+  }),
+  async (app) => ({
+    type: 'setAccessType',
+    target: access,
+    accessType: 'read',
+    expected: await versionOf(app, access),
+  }),
+  async (app) => ({
+    type: 'setDirected',
+    target: association,
+    directed: true,
+    expected: await versionOf(app, association),
+  }),
+  () =>
+    Promise.resolve({
+      type: 'createElement',
+      folder: topFolder('other'),
+      elementType: 'Junction',
+      id: 'id-junction',
+    }),
+  async (app) => ({
+    type: 'setJunctionType',
+    target: concept('id-junction'),
+    junctionType: 'or',
+    expected: await versionOf(app, concept('id-junction')),
+  }),
+  async (app) => ({
+    type: 'setSpecialization',
+    target: actor,
+    profile: 'p-customer',
+    expected: await versionOf(app, actor),
+  }),
+  async (app) => ({
+    type: 'move',
+    moves: [{ target: actor, expected: await versionOf(app, actor), folder: 'id-folder' }],
+  }),
+  () =>
+    Promise.resolve({
+      type: 'duplicate',
+      targets: [
+        { target: actor },
+        { target: { kind: 'view', id: firstOf('ArchimateDiagramModel') } },
+      ],
+    }),
+  async (app) => ({
+    type: 'compound',
+    operations: [
+      { type: 'rename', target: role, name: 'Compound', expected: await versionOf(app, role) },
+      {
+        type: 'createElement',
+        folder: 'id-folder',
+        elementType: 'BusinessRole',
+        id: 'id-in-compound',
+      },
+    ],
+  }),
+  async (app) => ({
+    type: 'delete',
+    targets: [{ target: concept('id-new'), expected: await versionOf(app, concept('id-new')) }],
+  }),
+];
+
+describe('the round trip of every operation', { timeout: 60_000 }, () => {
+  it('exports the model after every type of operation as the stored model', async () => {
+    const { app, healthyData } = await operationsApp([['m1', model]]);
+    const applied = new Set<string>();
+    let lastDelete: Operation | undefined;
+    for (const step of steps) {
+      const operation = await step(app);
+      const response = await operate(app, operation);
+      expect(response.statusCode, `${operation.type}: ${response.body}`).toBe(200);
+      applied.add(operation.type);
+      if (operation.type === 'delete') {
+        lastDelete = response.json<OperationResult>().inverse;
+      }
+    }
+    // The restore, as the inverse of the delete.
+    if (lastDelete !== undefined) {
+      expect((await operate(app, lastDelete)).statusCode).toBe(200);
+      applied.add(lastDelete.type);
+    }
+    expect([...applied].sort()).toEqual(CONTRACT_TYPES);
+
+    const exported = await app.inject({ url: '/api/models/m1/export' });
+    expect(exported.statusCode).toBe(200);
+    const file = loadArchimateFile(new Uint8Array(exported.rawPayload));
+    expect(file.modelCheck).toEqual([]);
+    const stored = triplesToModel(
+      healthyData.stored().map(({ triple }) => triple),
+      modelIri(BASE_IRI, 'm1'),
+    );
+    expect(compareModels({ ...file.model, version: ARCHI_MODEL_VERSION }, stored.model)).toEqual(
+      [],
+    );
+  });
+});

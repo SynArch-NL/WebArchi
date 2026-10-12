@@ -76,6 +76,11 @@ export class FakeHealthyData {
     }
   }
 
+  /** Deletes a triple by its ID, as another client would. */
+  remove(tripleId: string): void {
+    this.#delete(tripleId);
+  }
+
   #delete(tripleId: string): void {
     const triple = this.triples.get(tripleId);
     if (!triple) {

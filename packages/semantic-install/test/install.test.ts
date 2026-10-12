@@ -167,9 +167,10 @@ describe('installProfile with the demo model', { timeout: 60_000 }, () => {
     expect(writes(healthyData)).toEqual(['POST /triples/batch']);
   });
 
-  it('replaces a stale demo model and stale assets in one transaction', async () => {
+  it('keeps a stored demo model as it is, also an older one, and replaces only stale assets', async () => {
     // An older installation: the model had another name, one of its resources a property that
-    // the mapping no longer writes, and the assets a viewpoint that no longer exists.
+    // the mapping no longer writes, and the assets a viewpoint that no longer exists. The demo
+    // model is installed only when it is missing (the user, 2026-10-11), so it stays as stored.
     const label = DEMO.find(
       (quad) => quad.subject.value === DEMO_MODEL && quad.predicate.value === RDFS_LABEL,
     );
@@ -197,7 +198,7 @@ describe('installProfile with the demo model', { timeout: 60_000 }, () => {
     const withoutToken = setup();
     older(withoutToken.healthyData);
     await expect(installProfile(withoutToken.client, 'demo')).rejects.toThrow(
-      '3 installed triples are stale',
+      '1 installed triples are stale',
     );
     expect(writes(withoutToken.healthyData)).toEqual([]);
 
@@ -205,12 +206,74 @@ describe('installProfile with the demo model', { timeout: 60_000 }, () => {
     older(healthyData);
     const state = await readInstallationState(client, 'demo');
     expect(state.assets).toMatchObject({ missing: [], stale: [expect.anything()] });
-    expect(state.demoModel?.missing).toEqual([label]);
-    expect(state.demoModel?.stale).toHaveLength(2);
+    expect(state.demoModelKept).toBe(true);
+    expect(state.demoModel).toMatchObject({ missing: [], stale: [] });
 
     const result = await installProfile(client, 'demo');
-    expect(result).toMatchObject({ outcome: 'updated', inserted: 1, deleted: 3 });
-    expect(writes(healthyData)).toEqual(['POST /triples/transaction', 'POST /triples/transaction']);
+    expect(result).toMatchObject({ outcome: 'updated', inserted: 0, deleted: 1 });
+    expect(isCurrent(await readInstallationState(client, 'demo'))).toBe(true);
+    // The older demo model is still there, with its name and the property.
+    expect(healthyData.triples.size).toBe(EXPECTED.length + DEMO.length + 1);
+    expect(
+      [...healthyData.triples.values()].some(
+        (triple) => triple.object.rawValue === 'Archisurance (old)',
+      ),
+    ).toBe(true);
+  });
+
+  it('keeps an edit of the demo model through a repeated installation', async () => {
+    const { healthyData, client } = setup({}, TOKEN);
+    await installProfile(client, 'demo');
+    const label = [...healthyData.triples.entries()].find(
+      ([, triple]) =>
+        triple.subject.rawValue === DEMO_MODEL && triple.predicate.rawValue === RDFS_LABEL,
+    );
+    expect(label).toBeDefined();
+    healthyData.remove(label?.[0] ?? '');
+    healthyData.add([
+      {
+        subject: { termType: 'iri', value: DEMO_MODEL },
+        predicate: { termType: 'iri', value: RDFS_LABEL },
+        object: { termType: 'literal', value: 'Archisurance, edited', datatype: 'xsd:string' },
+      },
+    ]);
+    const before = writes(healthyData).length;
+
+    const result = await installProfile(client, 'demo');
+
+    expect(result.outcome).toBe('current');
+    expect(writes(healthyData)).toHaveLength(before);
+    expect(
+      [...healthyData.triples.values()].some(
+        (triple) => triple.object.rawValue === 'Archisurance, edited',
+      ),
+    ).toBe(true);
+  });
+
+  it('installs the demo model when only remnants of it are stored', async () => {
+    // Resources of the demo model without its model resource: no demo model, so the file's is
+    // installed and the remnants are replaced.
+    const { healthyData, client } = setup({}, TOKEN);
+    healthyData.add(EXPECTED.map(toTripleInput));
+    healthyData.add(
+      DEMO.filter((quad) => quad.subject.value !== DEMO_MODEL)
+        .slice(0, 3)
+        .map(toTripleInput),
+    );
+    healthyData.add([
+      {
+        subject: { termType: 'iri', value: `${DEMO_MODEL}/concept/remnant` },
+        predicate: { termType: 'iri', value: RDF_TERMS.model },
+        object: { termType: 'iri', value: DEMO_MODEL },
+      },
+    ]);
+    const state = await readInstallationState(client, 'demo');
+    expect(state.demoModelKept).toBeUndefined();
+    expect(state.demoModel?.stale).toHaveLength(1);
+
+    const result = await installProfile(client, 'demo');
+
+    expect(result.outcome).toBe('updated');
     expect(isCurrent(await readInstallationState(client, 'demo'))).toBe(true);
     expect(healthyData.triples.size).toBe(EXPECTED.length + DEMO.length);
   });

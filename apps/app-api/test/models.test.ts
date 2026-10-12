@@ -25,6 +25,7 @@ import { createModelStore } from '../src/models/model-store.ts';
 import { createModelReader } from '../src/models/reader.ts';
 import { attachment } from '../src/routes/models.ts';
 import { fakeHealthyData } from './fake-healthydata.ts';
+import { UNUSED_EDITOR } from './unused-editor.ts';
 
 const BASE = 'https://synarch.nl/id/';
 const NOW = '2026-10-09T10:00:00.000Z';
@@ -84,6 +85,7 @@ beforeAll(async () => {
     }),
     catalog: createModelCatalog({ client, store, baseIri: BASE }),
     reader: createModelReader({ client, baseIri: BASE }),
+    editor: UNUSED_EDITOR,
   });
   await app.ready();
 }, 30_000);
@@ -329,7 +331,9 @@ describe('stored models', () => {
     expect(response.statusCode).toBe(200);
     const { id } = created.json<{ id: string }>();
     const { model } = loadArchimateFile(new Uint8Array(readFileSync(ARCHISURANCE)));
-    expect(response.json()).toEqual({
+    const { version, ...details } = response.json<{ version: string }>();
+    expect(version).toMatch(/^[0-9a-f]{32}$/);
+    expect(details).toEqual({
       id,
       iri: modelIri(BASE, id),
       name: 'Archisurance',

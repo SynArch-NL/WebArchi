@@ -1,0 +1,1910 @@
+/**
+ * The editor of stored models (ADR-0014): every edit is one operation, applied as one transaction.
+ *
+ * An operation reads the object it changes with what it owns (its properties, features, and
+ * metadata), checks the version that the client expected, changes the object, writes it with the
+ * partial mapping of `model-rdf`, and replaces the last change of the model in the same
+ * transaction. When another write touched the same resources in between, the model store builds
+ * the change again from a new read (ADR-0014). The answer carries the new versions and the inverse
+ * operation, which a client sends for an undo.
+ *
+ * Archi sources (Archi's own code, MIT): `RenameCommandHandler` (what can be renamed: no top-level
+ * folder), `EObjectFeatureCommand` (an unchanged value is no change), the Main tab of the properties
+ * (`AbstractECorePropertySection`: name and documentation), and `ArchimateModelSection` (purpose).
+ * Relationships: `ArchimateModelUtils.isValidRelationship` (ported in `core`),
+ * `ArchimateModel.getDefaultFolderForObject`, and the sections `AccessRelationshipSection`,
+ * `AssociationRelationshipSection`, `InfluenceRelationshipSection`, and `JunctionTypeSection`.
+ * Specializations: `SetProfileCommand` (`canExecute`: a specialization of exactly the concept's
+ * class, at most one). Duplicates: `DuplicateCommandHandler` (see `duplicate.ts`).
+ * Moves: `MoveFolderCommand` and `MoveObjectCommand` (undo at the previous parent and place).
+ */
+
+import {
+  RDF_CLASSES,
+  RDF_FEATURES,
+  RDF_TERMS,
+  allFeatures,
+  createArchiId,
+  createRelationshipGraph,
+  defaultFolderType,
+  defaultName,
+  getValidRelationships,
+  isSubtypeOf,
+  isValidRelationship,
+  visitModel,
+  type ConceptRef,
+  type ConceptType,
+  type ModelObject,
+  type RdfClassMapping,
+  type RelationshipRef,
+  type RelationshipType,
+  type RelationshipsMatrix,
+} from '@webarchi/core';
+import {
+  ModelRdfError,
+  XSD_DATE_TIME,
+  XSD_STRING,
+  iri,
+  isModelId,
+  literal,
+  modelIri,
+  objectsToTriples,
+  resourceIri,
+  triplesToObjects,
+  tripleChange,
+  type RdfTriple,
+  type StoredRdfTriple,
+} from '@webarchi/model-rdf';
+
+import type {
+  HealthyDataClient,
+  HealthyDataViolation,
+  StoredTriple,
+  SubjectGraph,
+  TripleChange,
+} from '../healthydata/client.ts';
+import {
+  classOf,
+  gatherDeletion,
+  impactOf,
+  listOf,
+  refOf,
+  restorableOf,
+  type DeleteImpact,
+} from './deletion.ts';
+import {
+  ModelStoreError,
+  toTripleInput,
+  type ModelStore,
+  type ModelStoreErrorCode,
+} from './model-store.ts';
+import type {
+  Conflict,
+  CreateElementOperation,
+  CreateFolderOperation,
+  CreateRelationshipOperation,
+  CompoundOperation,
+  CreateViewOperation,
+  DeleteOperation,
+  DuplicateOperation,
+  MoveOperation,
+  Operation,
+  OperationRequest,
+  OperationResult,
+  RestoreOperation,
+  SingleOperation,
+  Target,
+  TargetVersion,
+} from './operations-contract.ts';
+import type { LastChange } from './read-contract.ts';
+import { copyObject } from './duplicate.ts';
+import { CLASS_BY_IRI, chunked, predicateOf } from './mapping.ts';
+import { overlayClient } from './overlay.ts';
+import { belongsTo, objectVersion, storedRdf, storedVersion } from './versions.ts';
+import { firstNonXmlCharacter } from './xml-text.ts';
+
+export type OperationErrorCode =
+  /** No model with the ID is stored. */
+  | 'ModelNotFound'
+  /** The model has no object of the kind with the ID. */
+  | 'ObjectNotFound'
+  /** A top-level folder keeps its name (Archi: RenameCommandHandler). */
+  | 'FixedFolder'
+  /** The text holds characters that an .archimate file (XML 1.0) cannot hold. */
+  | 'InvalidText'
+  /** A restored object is not one that the model can hold. */
+  | 'InvalidObject'
+  /** An object to restore or create is stored already. */
+  | 'ObjectExists'
+  /** A folder that cannot hold the object: not of the top-level folder of its class. */
+  | 'WrongFolder'
+  /** A class that the operation cannot create, such as a relationship for createElement. */
+  | 'UnknownType'
+  /** A place in a list that the list does not have. */
+  | 'InvalidIndex'
+  /** A folder that would move into itself or into a folder below it. */
+  | 'IntoOwnSubtree'
+  /** A relationship that the installed relationship rules do not allow. */
+  | 'InvalidRelationship'
+  /**
+   * An attribute or a profile that does not apply to the class of the object, such as the
+   * strength of a serving or a profile of another concept type.
+   */
+  | 'NotApplicable'
+  /** The relationship rules are not loaded from OneDB yet. */
+  | 'MetamodelUnavailable'
+  /** The stored model is not one Archi would save, such as a folder outside the top folders. */
+  | 'StoredModelInvalid'
+  | ModelStoreErrorCode;
+
+export class OperationError extends Error {
+  override readonly name = 'OperationError';
+  readonly code: OperationErrorCode;
+  /** The objects that changed since the client read them (ConflictingChange). */
+  readonly conflicts: readonly Conflict[];
+  /** HealthyData's SHACL violations (ValidationFailed). */
+  readonly violations: readonly HealthyDataViolation[];
+
+  constructor(
+    code: OperationErrorCode,
+    message: string,
+    details: {
+      readonly conflicts?: readonly Conflict[];
+      readonly violations?: readonly HealthyDataViolation[];
+    } = {},
+  ) {
+    super(message);
+    this.code = code;
+    this.conflicts = details.conflicts ?? [];
+    this.violations = details.violations ?? [];
+  }
+}
+
+export interface ModelEditor {
+  /** Applies one operation to a stored model, or only validates it with `dryRun`. */
+  apply(modelId: string, request: OperationRequest): Promise<OperationResult>;
+  /**
+   * Deletes a stored model with everything it holds, in one transaction. Archi closes a model and
+   * leaves its file, so there is no inverse.
+   */
+  deleteModel(modelId: string): Promise<void>;
+}
+
+export interface ModelEditorOptions {
+  readonly client: HealthyDataClient;
+  readonly store: ModelStore;
+  /** The base of instance IRIs (`SEMANTIC_BASE_IRI`). */
+  readonly baseIri: string;
+  /** The time of a change; the clock by default. */
+  readonly now?: () => Date;
+  /** The relationship rules installed in OneDB (ADR-0003), from the metamodel. */
+  readonly rules: () => Promise<RelationshipsMatrix>;
+}
+
+/** The classes of the objects without an Archi ID: properties, features, bendpoints, metadata. */
+const OWNED_CLASSES = Object.values(RDF_CLASSES as Readonly<Record<string, RdfClassMapping>>)
+  .filter((mapping) => mapping.iriKind === undefined)
+  .map((mapping) => mapping.iri);
+
+/** The expected class of each stored reference, from the generated metamodel and mapping. */
+const REFERENCE_TYPES: ReadonlyMap<string, string> = new Map(
+  Object.keys(RDF_CLASSES).flatMap((className) =>
+    allFeatures(className).flatMap((feature) => {
+      const mapping = RDF_FEATURES[`${feature.owner}.${feature.name}`];
+      return feature.kind === 'reference' && mapping?.kind === 'reference'
+        ? [[mapping.predicate, feature.type] as const]
+        : [];
+    }),
+  ),
+);
+
+const ARCHI_ID = (() => {
+  const mapping = RDF_FEATURES['Identifier.id'];
+  if (mapping === undefined || !('predicate' in mapping)) {
+    throw new Error('The RDF mapping stores no Archi ID');
+  }
+  return mapping.predicate;
+})();
+
+const LAST_CHANGE = [
+  RDF_TERMS.lastChangedBy,
+  RDF_TERMS.lastChangedAt,
+  RDF_TERMS.lastOperation,
+] as const;
+
+function assertXmlText(text: string, what: string): void {
+  const character = firstNonXmlCharacter(text);
+  if (character !== undefined) {
+    throw new OperationError(
+      'InvalidText',
+      `The ${what} holds the character ${character}, which an .archimate file cannot hold`,
+    );
+  }
+}
+
+/**
+ * Checks every text of a restored object and of what it contains: a restore takes its objects from
+ * the client, as every other write takes its texts.
+ */
+function assertXmlTexts(value: unknown, where: string): void {
+  if (typeof value === 'string') {
+    assertXmlText(value, where);
+  } else if (Array.isArray(value)) {
+    value.forEach((item, index) => {
+      assertXmlTexts(item, `${where}[${String(index)}]`);
+    });
+  } else if (typeof value === 'object' && value !== null) {
+    for (const [name, item] of Object.entries(value)) {
+      assertXmlTexts(item, `${where}.${name}`);
+    }
+  }
+}
+
+/** The operations that change a text feature of one object. */
+type TextOperation = Exclude<
+  Operation,
+  | DeleteOperation
+  | RestoreOperation
+  | CreateElementOperation
+  | CreateFolderOperation
+  | CreateViewOperation
+  | CreateRelationshipOperation
+  | DuplicateOperation
+  | MoveOperation
+  | CompoundOperation
+>;
+
+/** The order of keys when properties are sorted, as Archi's Collator sorts them. */
+const KEY_ORDER = new Intl.Collator('en');
+
+interface PropertyItem {
+  readonly key: string;
+  readonly value: string;
+}
+
+/** The properties of an object as key and value. */
+function propertiesOf(object: ModelObject): PropertyItem[] {
+  const { properties } = object as { readonly properties?: unknown };
+  return Array.isArray(properties)
+    ? (properties as readonly Record<string, unknown>[]).map((item) => ({
+        key: typeof item.key === 'string' ? item.key : '',
+        value: typeof item.value === 'string' ? item.value : '',
+      }))
+    : [];
+}
+
+/** The object with the given properties. */
+function withProperties(object: ModelObject, items: readonly PropertyItem[]): ModelObject {
+  return {
+    ...object,
+    properties: items.map(({ key, value }) => ({ eClass: 'Property', key, value })),
+  } as unknown as ModelObject;
+}
+
+function assertIndex(index: number, size: number, what: string): void {
+  if (index >= size) {
+    throw new OperationError(
+      'InvalidIndex',
+      `The ${what} ${String(index)} lies beyond the list of ${String(size)} properties`,
+    );
+  }
+}
+
+/** The operations that create an object at the end of a folder. */
+type CreateOperation =
+  | CreateElementOperation
+  | CreateFolderOperation
+  | CreateViewOperation
+  | CreateRelationshipOperation;
+
+/** The access types of the operations and the read model, by their stored value. */
+const ACCESS_VALUES = { write: 0, read: 1, access: 2, readWrite: 3 } as const;
+type AccessName = keyof typeof ACCESS_VALUES;
+
+const RELATIONSHIP_SOURCE = predicateOf('ArchimateRelationship.source');
+const RELATIONSHIP_TARGET = predicateOf('ArchimateRelationship.target');
+
+/** The names of new objects in Archi's model tree (TreeModelViewActionFactory, messages). */
+const NEW_NAMES: Readonly<Record<string, string>> = {
+  Folder: 'New Folder',
+  ArchimateDiagramModel: 'New ArchiMate View',
+  SketchModel: 'New Sketch',
+};
+
+/** The folder types by the IRI of their value. */
+const FOLDER_TYPES: ReadonlyMap<string, string> = (() => {
+  const mapping = RDF_FEATURES['Folder.type'];
+  if (mapping?.kind !== 'value') {
+    throw new Error('The RDF mapping stores no folder types');
+  }
+  return new Map(Object.entries(mapping.values).map(([name, iri]) => [iri, name]));
+})();
+
+const CONCEPT_CLASSES = new Set(
+  Object.entries(RDF_CLASSES as Readonly<Record<string, RdfClassMapping>>)
+    .filter(([, mapping]) => mapping.iriKind === 'concept')
+    .map(([name]) => name),
+);
+
+function targetOf(operation: TextOperation): Target {
+  return operation.type === 'setPurpose' ? { kind: 'model' } : operation.target;
+}
+
+const FOLDER_TYPE = (() => {
+  const mapping = RDF_FEATURES['Folder.type'];
+  if (mapping === undefined || !('predicate' in mapping)) {
+    throw new Error('The RDF mapping stores no folder type');
+  }
+  return mapping.predicate;
+})();
+
+/** The IDs of an object and of everything it contains. */
+function idsIn(object: ModelObject): string[] {
+  const ids: string[] = [];
+  visitModel(object, (item) => {
+    const { id } = item as { readonly id?: unknown };
+    if (typeof id === 'string') {
+      ids.push(id);
+    }
+  });
+  return ids;
+}
+
+function describe(target: Target): string {
+  return target.kind === 'model' ? 'the model' : `${target.kind} ${target.id}`;
+}
+
+/** What an operation reads of its target. */
+interface Snapshot {
+  readonly subject: string;
+  /** The triples of the mapping of the target and what it owns, with their IDs. */
+  readonly stored: readonly StoredRdfTriple[];
+  /** The raw triples of the target's own resource. */
+  readonly own: readonly StoredTriple[];
+  /** The raw triples of the model resource, for its last change. */
+  readonly modelOwn: readonly StoredTriple[];
+  readonly version: string;
+}
+
+/** What an operation changes, and what it answers. */
+interface Built {
+  /** The change to write; none when the operation changes nothing. */
+  readonly change: TripleChange | undefined;
+  readonly versions: OperationResult['versions'];
+  readonly inverse: Operation;
+  /** What a delete takes along. */
+  readonly impact?: DeleteImpact;
+}
+
+export function createModelEditor(options: ModelEditorOptions): ModelEditor {
+  const { store } = options;
+  const now = options.now ?? (() => new Date());
+  const actor = `${options.baseIri}actor/local`;
+
+  /** The builders of the operations over a client: HealthyData, or the overlay of a compound. */
+  function builderFor(client: HealthyDataClient) {
+    function subjectOf(model: string, target: Target): string {
+      return target.kind === 'model' ? model : resourceIri(model, target.kind, target.id);
+    }
+
+    function classesOf(triples: readonly StoredTriple[]): RdfClassMapping[] {
+      return triples.flatMap((triple) => {
+        const mapping =
+          triple.predicate === RDF_TERMS.type ? CLASS_BY_IRI.get(triple.object)?.[1] : undefined;
+        return mapping === undefined ? [] : [mapping];
+      });
+    }
+
+    async function read<T>(task: () => Promise<T>): Promise<T> {
+      try {
+        return await task();
+      } catch (error: unknown) {
+        throw new OperationError(
+          'StorageUnavailable',
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+    }
+
+    async function snapshot(model: string, modelId: string, target: Target): Promise<Snapshot> {
+      const subject = subjectOf(model, target);
+      const [own, owned, modelTriples] = await read(() =>
+        Promise.all([
+          client.triplesOfSubject(subject),
+          client.subjectGraphsMatching([
+            {
+              predicate: RDF_TERMS.container,
+              objects: [subject, `${subject}/metadata`].map((value) => ({
+                termType: 'iri' as const,
+                value,
+              })),
+            },
+            {
+              predicate: RDF_TERMS.type,
+              objects: OWNED_CLASSES.map((value) => ({ termType: 'iri' as const, value })),
+            },
+          ]),
+          target.kind === 'model' ? Promise.resolve(undefined) : client.triplesOfSubject(model),
+        ]),
+      );
+      const modelOwn = modelTriples ?? own;
+      if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
+        throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
+      }
+      if (!classesOf(own).some((mapping) => mapping.iriKind === target.kind)) {
+        throw new OperationError('ObjectNotFound', `The model has no ${describe(target)}`);
+      }
+      const stored = storedRdf([...own, ...owned.flatMap((graph) => graph.triples)]).filter(
+        ({ triple }) => belongsTo(subject, triple.subject),
+      );
+      return {
+        subject,
+        stored,
+        own,
+        modelOwn,
+        version: objectVersion(
+          subject,
+          stored.map(({ triple }) => triple),
+        ),
+      };
+    }
+
+    /** The new last change of the model, replacing the stored one. */
+    function lastChange(
+      model: string,
+      modelOwn: readonly StoredTriple[],
+      change: LastChange,
+    ): { readonly deleteIds: string[]; readonly insert: RdfTriple[] } {
+      const stored = modelOwn.filter((triple) =>
+        (LAST_CHANGE as readonly string[]).includes(triple.predicate),
+      );
+      // Every write replaces triples of the model that it read, so that a write built on an
+      // earlier read meets a missing triple and is built again (ADR-0014). A model without a last
+      // change yet, just imported or installed, offers none: the write then replaces its class.
+      const lock =
+        stored.length > 0
+          ? []
+          : modelOwn.filter(
+              (triple) =>
+                triple.predicate === RDF_TERMS.type && triple.object === RDF_TERMS.modelClass,
+            );
+      return {
+        deleteIds: [...stored, ...lock].map((triple) => triple.id),
+        insert: [
+          ...lock.map(() => ({
+            subject: model,
+            predicate: RDF_TERMS.type,
+            object: iri(RDF_TERMS.modelClass),
+          })),
+          { subject: model, predicate: RDF_TERMS.lastChangedBy, object: iri(change.by) },
+          {
+            subject: model,
+            predicate: RDF_TERMS.lastChangedAt,
+            object: literal(change.at, XSD_DATE_TIME),
+          },
+          {
+            subject: model,
+            predicate: RDF_TERMS.lastOperation,
+            object: literal(change.operation, XSD_STRING),
+          },
+        ],
+      };
+    }
+
+    /** The object with a text feature changed, with the inverse that sets it back. */
+    function changeText(
+      object: ModelObject,
+      operation: TextOperation,
+    ): { readonly changed: ModelObject; readonly inverse: (version: string) => Operation } {
+      const values = object as unknown as Readonly<Record<string, unknown>>;
+      const old = (name: string) => {
+        const value = values[name];
+        return typeof value === 'string' ? value : '';
+      };
+      const requireClass = (eClass: string, attribute: string) => {
+        if (object.eClass !== eClass) {
+          throw new OperationError(
+            'NotApplicable',
+            `${describe(targetOf(operation))} is a ${object.eClass}, which has no ${attribute}`,
+          );
+        }
+      };
+      switch (operation.type) {
+        case 'setAccessType': {
+          requireClass('AccessRelationship', 'access type');
+          const stored = typeof values.accessType === 'number' ? values.accessType : 0;
+          const previous =
+            (Object.keys(ACCESS_VALUES) as AccessName[]).find(
+              (name) => ACCESS_VALUES[name] === stored,
+            ) ?? 'write';
+          return {
+            changed: { ...object, accessType: ACCESS_VALUES[operation.accessType] } as ModelObject,
+            inverse: (version) => ({
+              type: 'setAccessType',
+              target: operation.target,
+              accessType: previous,
+              expected: version,
+            }),
+          };
+        }
+        case 'setDirected': {
+          requireClass('AssociationRelationship', 'direction');
+          const previous = values.directed === true;
+          return {
+            changed: { ...object, directed: operation.directed } as ModelObject,
+            inverse: (version) => ({
+              type: 'setDirected',
+              target: operation.target,
+              directed: previous,
+              expected: version,
+            }),
+          };
+        }
+        case 'setStrength': {
+          requireClass('InfluenceRelationship', 'strength');
+          assertXmlText(operation.strength, 'strength');
+          const previous = old('strength');
+          return {
+            changed: { ...object, strength: operation.strength } as ModelObject,
+            inverse: (version) => ({
+              type: 'setStrength',
+              target: operation.target,
+              strength: previous,
+              expected: version,
+            }),
+          };
+        }
+        case 'setSpecialization': {
+          const [previous] = Array.isArray(values.profiles)
+            ? (values.profiles as unknown[]).filter((id): id is string => typeof id === 'string')
+            : [];
+          return {
+            changed: {
+              ...object,
+              profiles: operation.profile === undefined ? [] : [operation.profile],
+            } as ModelObject,
+            inverse: (version) => ({
+              type: 'setSpecialization',
+              target: operation.target,
+              ...(previous === undefined ? {} : { profile: previous }),
+              expected: version,
+            }),
+          };
+        }
+        case 'setJunctionType': {
+          requireClass('Junction', 'junction type');
+          const previous = values.type === 'or' ? 'or' : 'and';
+          return {
+            changed: {
+              ...object,
+              type: operation.junctionType === 'or' ? 'or' : '',
+            } as ModelObject,
+            inverse: (version) => ({
+              type: 'setJunctionType',
+              target: operation.target,
+              junctionType: previous,
+              expected: version,
+            }),
+          };
+        }
+        case 'rename': {
+          assertXmlText(operation.name, 'name');
+          if (object.eClass === 'Folder' && values.type !== undefined && values.type !== 'user') {
+            throw new OperationError(
+              'FixedFolder',
+              `The top-level folder ${describe(operation.target)} keeps its name`,
+            );
+          }
+          const previous = old('name');
+          return {
+            changed: { ...object, name: operation.name } as ModelObject,
+            inverse: (version) => ({
+              type: 'rename',
+              target: operation.target,
+              name: previous,
+              expected: version,
+            }),
+          };
+        }
+        case 'setDocumentation': {
+          assertXmlText(operation.documentation, 'documentation');
+          const previous = old('documentation');
+          return {
+            changed: { ...object, documentation: operation.documentation } as ModelObject,
+            inverse: (version) => ({
+              type: 'setDocumentation',
+              target: operation.target,
+              documentation: previous,
+              expected: version,
+            }),
+          };
+        }
+        case 'addProperty': {
+          assertXmlText(operation.key, 'key');
+          assertXmlText(operation.value, 'value');
+          const items = propertiesOf(object);
+          const index = operation.index ?? items.length;
+          assertIndex(index, items.length + 1, 'index');
+          items.splice(index, 0, { key: operation.key, value: operation.value });
+          return {
+            changed: withProperties(object, items),
+            inverse: (version) => ({
+              type: 'removeProperty',
+              target: operation.target,
+              index,
+              expected: version,
+            }),
+          };
+        }
+        case 'setProperty': {
+          const items = propertiesOf(object);
+          assertIndex(operation.index, items.length, 'index');
+          const previous = items[operation.index] ?? { key: '', value: '' };
+          const key = operation.key ?? previous.key;
+          const value = operation.value ?? previous.value;
+          assertXmlText(key, 'key');
+          assertXmlText(value, 'value');
+          items[operation.index] = { key, value };
+          return {
+            changed: withProperties(object, items),
+            inverse: (version) => ({
+              type: 'setProperty',
+              target: operation.target,
+              index: operation.index,
+              key: previous.key,
+              value: previous.value,
+              expected: version,
+            }),
+          };
+        }
+        case 'removeProperty': {
+          const items = propertiesOf(object);
+          assertIndex(operation.index, items.length, 'index');
+          const [removed] = items.splice(operation.index, 1);
+          return {
+            changed: withProperties(object, items),
+            inverse: (version) => ({
+              type: 'addProperty',
+              target: operation.target,
+              index: operation.index,
+              key: removed?.key ?? '',
+              value: removed?.value ?? '',
+              expected: version,
+            }),
+          };
+        }
+        case 'moveProperty': {
+          const items = propertiesOf(object);
+          assertIndex(operation.from, items.length, 'place');
+          assertIndex(operation.to, items.length, 'place');
+          const [moved] = items.splice(operation.from, 1);
+          if (moved !== undefined) {
+            items.splice(operation.to, 0, moved);
+          }
+          return {
+            changed: withProperties(object, items),
+            inverse: (version) => ({
+              type: 'moveProperty',
+              target: operation.target,
+              from: operation.to,
+              to: operation.from,
+              expected: version,
+            }),
+          };
+        }
+        case 'sortProperties':
+        case 'setProperties': {
+          const previous = propertiesOf(object);
+          const items =
+            operation.type === 'sortProperties'
+              ? [...previous].sort((a, b) => KEY_ORDER.compare(a.key, b.key))
+              : operation.properties.map(({ key, value }) => ({ key, value }));
+          for (const { key, value } of items) {
+            assertXmlText(key, 'key');
+            assertXmlText(value, 'value');
+          }
+          return {
+            changed: withProperties(object, items),
+            inverse: (version) => ({
+              type: 'setProperties',
+              target: operation.target,
+              properties: previous,
+              expected: version,
+            }),
+          };
+        }
+        case 'setPurpose': {
+          assertXmlText(operation.purpose, 'purpose');
+          const previous = old('purpose');
+          return {
+            changed: { ...object, purpose: operation.purpose } as ModelObject,
+            inverse: (version) => ({ type: 'setPurpose', purpose: previous, expected: version }),
+          };
+        }
+      }
+    }
+
+    async function buildText(
+      model: string,
+      modelId: string,
+      operation: TextOperation,
+      at: string,
+    ): Promise<Built> {
+      const target = targetOf(operation);
+      const read = await snapshot(model, modelId, target);
+      if (read.version !== operation.expected) {
+        throw new OperationError(
+          'ConflictingChange',
+          `${describe(target)} has changed since it was read`,
+          { conflicts: [{ target, expected: operation.expected, version: read.version }] },
+        );
+      }
+      const object = triplesToObjects(
+        read.stored.map(({ triple }) => triple),
+        model,
+        [read.subject],
+      ).get(read.subject);
+      if (object === undefined) {
+        throw new OperationError('ObjectNotFound', `The model has no ${describe(target)}`);
+      }
+      if (operation.type === 'setSpecialization' && operation.profile !== undefined) {
+        await checkProfile(model, operation.profile, object.eClass);
+      }
+      const { changed, inverse } = changeText(object, operation);
+      const value = (predicate: string) =>
+        read.own.find((triple) => triple.predicate === predicate)?.object;
+      const container = value(RDF_TERMS.container);
+      const position = value(RDF_TERMS.position);
+      const next = objectsToTriples(
+        [
+          {
+            object: changed,
+            ...(container === undefined ? {} : { container }),
+            ...(position === undefined ? {} : { position: Number(position) }),
+          },
+        ],
+        { baseIri: options.baseIri, modelId },
+      );
+      const version = objectVersion(read.subject, next);
+      const set = tripleChange(read.stored, next);
+      const versions = [{ target, version }];
+      if (set.deleteIds.length === 0 && set.insert.length === 0) {
+        return { change: undefined, versions, inverse: inverse(version) };
+      }
+      const last = lastChange(model, read.modelOwn, { by: actor, at, operation: operation.type });
+      return {
+        change: {
+          deleteTripleIds: [...set.deleteIds, ...last.deleteIds],
+          insert: [...set.insert, ...last.insert].map(toTripleInput),
+        },
+        versions,
+        inverse: inverse(version),
+      };
+    }
+
+    /** Deletes the targets with everything they take along (deletion.ts). */
+    async function buildDelete(
+      model: string,
+      operation: DeleteOperation,
+      at: string,
+    ): Promise<Built> {
+      const { targets } = operation;
+      const [owns, modelOwn] = await read(() =>
+        Promise.all([
+          Promise.all(
+            targets.map(({ target }) => client.triplesOfSubject(subjectOf(model, target))),
+          ),
+          client.triplesOfSubject(model),
+        ]),
+      );
+      if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
+        throw new OperationError('ModelNotFound', 'No such model is stored');
+      }
+      const roots: SubjectGraph[] = targets.map(({ target }, index) => {
+        const own = owns[index] ?? [];
+        if (classOf(own)?.[1].iriKind !== target.kind) {
+          throw new OperationError('ObjectNotFound', `The model has no ${describe(target)}`);
+        }
+        // Archi deletes user folders only (DeleteCommandHandler.canDelete); a top-level folder has
+        // its folder type stored, a user folder none.
+        if (target.kind === 'folder' && own.some((triple) => triple.predicate === FOLDER_TYPE)) {
+          throw new OperationError('FixedFolder', `The top-level ${describe(target)} stays`);
+        }
+        return { subject: subjectOf(model, target), triples: own };
+      });
+      const deletion = await read(() => gatherDeletion(client, model, roots));
+      const deleted = [...deletion.values()].flat();
+      const conflicts: Conflict[] = [];
+      for (const { target, expected } of targets) {
+        const version = storedVersion(subjectOf(model, target), deleted);
+        if (version !== expected) {
+          conflicts.push({ target, expected, version });
+        }
+      }
+      if (conflicts.length > 0) {
+        throw new OperationError(
+          'ConflictingChange',
+          'An object to delete has changed since it was read',
+          {
+            conflicts,
+          },
+        );
+      }
+      const restorable = restorableOf(model, deletion);
+      const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+      return {
+        change: {
+          deleteTripleIds: [...new Set(deleted.map((triple) => triple.id)), ...last.deleteIds],
+          insert: last.insert.map(toTripleInput),
+        },
+        versions: [],
+        inverse: {
+          type: 'restore',
+          targets: targets.map(({ target }) => target),
+          objects: restorable.objects.map(({ container, position, object }) => ({
+            container,
+            ...(position === undefined ? {} : { position }),
+            object: object as unknown as Record<string, unknown>,
+          })) as RestoreOperation['objects'],
+          targetPositions: restorable.targetPositions,
+          positions: restorable.positions,
+        },
+        impact: impactOf(model, deletion),
+      };
+    }
+
+    /** Restores what a delete deleted: the inverse of a delete. */
+    async function buildRestore(
+      model: string,
+      modelId: string,
+      operation: RestoreOperation,
+      at: string,
+    ): Promise<Built> {
+      operation.objects.forEach((item, index) => {
+        assertXmlTexts(item.object, `restored object ${String(index)}`);
+      });
+      const objects = operation.objects.map((item) => ({
+        ...item,
+        object: item.object as unknown as ModelObject,
+      }));
+      const ids = objects.flatMap((item) => idsIn(item.object));
+      const restored = new Set(ids);
+      const containers = [
+        ...new Map(
+          objects.map((item) => [
+            resourceIri(model, item.container.kind, item.container.id),
+            item.container,
+          ]),
+        ),
+      ];
+      const outside = containers.filter(([, ref]) => !restored.has(ref.id));
+      const [modelOwn, existing, containerGraphs, siblings] = await read(() =>
+        Promise.all([
+          client.triplesOfSubject(model),
+          Promise.all(
+            chunked([...restored]).map((chunk) =>
+              client.subjectGraphsMatching([
+                { predicate: RDF_TERMS.model, objects: [{ termType: 'iri', value: model }] },
+                {
+                  predicate: ARCHI_ID,
+                  objects: chunk.map((value) => ({
+                    termType: 'literal' as const,
+                    value,
+                    datatype: 'xsd:string',
+                  })),
+                },
+              ]),
+            ),
+          ),
+          Promise.all(outside.map(([subject]) => client.triplesOfSubject(subject))),
+          outside.length === 0
+            ? Promise.resolve([])
+            : client.subjectGraphsMatching([
+                {
+                  predicate: RDF_TERMS.container,
+                  objects: outside.map(([subject]) => ({
+                    termType: 'iri' as const,
+                    value: subject,
+                  })),
+                },
+              ]),
+        ]),
+      );
+      if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
+        throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
+      }
+      const stored = existing.flat();
+      if (stored.length > 0) {
+        const found = stored.flatMap((graph) => {
+          const ref = refOf(model, graph.subject);
+          return ref === undefined ? [] : [ref.id];
+        });
+        throw new OperationError(
+          'ObjectExists',
+          `The model has ${found.join(', ')} already, which the restore would add`,
+        );
+      }
+      outside.forEach(([subject, ref], index) => {
+        if (classOf(containerGraphs[index] ?? [])?.[1].iriKind !== ref.kind) {
+          throw new OperationError(
+            'ConflictingChange',
+            `The ${ref.kind} ${ref.id} that held a deleted object is gone; ${subject} cannot take it back`,
+          );
+        }
+      });
+      // An object goes back to its place, or to the end of its list when another object took it.
+      const taken = new Map<string, Set<number>>();
+      const listKey = (container: string, className: string) => `${container} ${listOf(className)}`;
+      for (const graph of siblings) {
+        const container = graph.triples.find((triple) => triple.predicate === RDF_TERMS.container);
+        const position = graph.triples.find((triple) => triple.predicate === RDF_TERMS.position);
+        const className = classOf(graph.triples)?.[0];
+        if (container !== undefined && position !== undefined && className !== undefined) {
+          const key = listKey(container.object, className);
+          taken.set(key, (taken.get(key) ?? new Set()).add(Number(position.object)));
+        }
+      }
+      const placed = objects.map(({ container, position, object }) => {
+        const containerIri = resourceIri(model, container.kind, container.id);
+        const key = listKey(containerIri, object.eClass);
+        const used = taken.get(key) ?? new Set<number>();
+        const place =
+          position !== undefined && !used.has(position)
+            ? position
+            : used.size === 0
+              ? 0
+              : Math.max(...used) + 1;
+        taken.set(key, used.add(place));
+        return { object, container: containerIri, position: place };
+      });
+      let next: RdfTriple[];
+      try {
+        next = objectsToTriples(placed, {
+          baseIri: options.baseIri,
+          modelId,
+          targetPositions: new Map(Object.entries(operation.targetPositions)),
+          positions: new Map(Object.entries(operation.positions ?? {})),
+        });
+      } catch (error: unknown) {
+        if (error instanceof ModelRdfError) {
+          throw new OperationError('InvalidObject', error.message);
+        }
+        throw error;
+      }
+      await checkRestoredReferences(model, next);
+      const versions = operation.targets.map((target) => ({
+        target,
+        version: objectVersion(subjectOf(model, target), next),
+      }));
+      const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+      return {
+        change: {
+          deleteTripleIds: last.deleteIds,
+          insert: [...next, ...last.insert].map(toTripleInput),
+        },
+        versions,
+        inverse: {
+          type: 'delete',
+          targets: versions.map(({ target, version }) => ({
+            target,
+            expected: version,
+          })),
+        },
+      };
+    }
+
+    /**
+     * The partial mapper resolves outside references by IRI only. A restore must check them
+     * against the current model: another edit may have deleted an endpoint since the delete.
+     * This covers every stored reference, also those within restored views and user folders.
+     */
+    async function checkRestoredReferences(
+      model: string,
+      next: readonly RdfTriple[],
+    ): Promise<void> {
+      const classes = new Map<string, string>();
+      for (const triple of next) {
+        if (triple.predicate === RDF_TERMS.type) {
+          const found = CLASS_BY_IRI.get(triple.object.value);
+          if (found !== undefined) {
+            classes.set(triple.subject, found[0]);
+          }
+        }
+      }
+      const references = next.filter((triple) => REFERENCE_TYPES.has(triple.predicate));
+      const outside = [...new Set(references.map((triple) => triple.object.value))].filter(
+        (subject) => !classes.has(subject),
+      );
+      for (const chunk of chunked(outside)) {
+        const graphs = await read(() =>
+          client.subjectGraphsMatching([
+            { predicate: RDF_TERMS.model, objects: [{ termType: 'iri', value: model }] },
+            {
+              predicate: ARCHI_ID,
+              objects: chunk.map((subject) => ({
+                termType: 'literal' as const,
+                value: refOf(model, subject)?.id ?? '',
+                datatype: 'xsd:string',
+              })),
+            },
+          ]),
+        );
+        for (const graph of graphs) {
+          const found = classOf(graph.triples);
+          if (found !== undefined) {
+            classes.set(graph.subject, found[0]);
+          }
+        }
+      }
+      for (const triple of references) {
+        const actual = classes.get(triple.object.value);
+        const expected = REFERENCE_TYPES.get(triple.predicate) ?? '';
+        if (actual === undefined) {
+          throw new OperationError(
+            'ConflictingChange',
+            `The restored object ${triple.subject} refers to ${triple.object.value}, which is gone`,
+          );
+        }
+        if (actual !== expected && !isSubtypeOf(actual, expected)) {
+          throw new OperationError(
+            'InvalidObject',
+            `The restored object ${triple.subject} refers to a ${actual} where a ${expected} is required`,
+          );
+        }
+      }
+    }
+
+    /** The folder and the type of the top-level folder that it is in, or is. */
+    async function folderOf(
+      model: string,
+      folderId: string,
+    ): Promise<{
+      readonly subject: string;
+      readonly topType: string;
+      /** The folder and the folders above it, up to and with its top-level folder. */
+      readonly chain: readonly string[];
+    }> {
+      const subject = resourceIri(model, 'folder', folderId);
+      const chain: string[] = [];
+      let current = subject;
+      for (let depth = 0; depth < 100; depth++) {
+        chain.push(current);
+        const own = await read(() => client.triplesOfSubject(current));
+        if (classOf(own)?.[0] !== 'Folder') {
+          if (current === subject) {
+            throw new OperationError('ObjectNotFound', `The model has no folder ${folderId}`);
+          }
+          break;
+        }
+        const type = own.find((triple) => triple.predicate === FOLDER_TYPE)?.object;
+        if (type !== undefined) {
+          return { subject, topType: FOLDER_TYPES.get(type) ?? '', chain };
+        }
+        const container = own.find((triple) => triple.predicate === RDF_TERMS.container)?.object;
+        if (container === undefined) {
+          break;
+        }
+        current = container;
+      }
+      throw new OperationError(
+        'StoredModelInvalid',
+        `The folder ${folderId} is not within a top-level folder`,
+      );
+    }
+
+    /** Checks that a profile is a specialization of the class (SetProfileCommand.canExecute). */
+    async function checkProfile(
+      model: string,
+      profileId: string,
+      className: string,
+    ): Promise<void> {
+      const own = await read(() =>
+        client.triplesOfSubject(resourceIri(model, 'profile', profileId)),
+      );
+      if (classOf(own)?.[0] !== 'Profile') {
+        throw new OperationError('ObjectNotFound', `The model has no profile ${profileId}`);
+      }
+      const value = (feature: string) =>
+        own.find((triple) => triple.predicate === predicateOf(feature))?.object;
+      if (value('Profile.specialization') === 'false') {
+        throw new OperationError('NotApplicable', `The profile ${profileId} is no specialization`);
+      }
+      const conceptType = value('Profile.conceptType');
+      if (conceptType !== className) {
+        throw new OperationError(
+          'NotApplicable',
+          `The profile ${profileId} specializes ${conceptType ?? 'no type'}, not ${className}`,
+        );
+      }
+    }
+
+    /** The relationship rules installed in OneDB. */
+    async function rules(): Promise<RelationshipsMatrix> {
+      try {
+        return await options.rules();
+      } catch (error) {
+        throw new OperationError(
+          'MetamodelUnavailable',
+          `The relationship rules are not loaded: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+
+    /** The Archi ID of a top-level folder of the model, by its folder type. */
+    async function topFolderId(model: string, modelId: string, type: string): Promise<string> {
+      const value = [...FOLDER_TYPES].find(([, name]) => name === type)?.[0] ?? '';
+      const [found] = await read(() =>
+        client.subjectGraphsMatching([
+          { predicate: RDF_TERMS.container, objects: [{ termType: 'iri', value: model }] },
+          { predicate: FOLDER_TYPE, objects: [{ termType: 'iri', value }] },
+        ]),
+      );
+      const ref = found === undefined ? undefined : refOf(model, found.subject);
+      if (ref?.kind === 'folder') {
+        return ref.id;
+      }
+      const modelOwn = await read(() => client.triplesOfSubject(model));
+      if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
+        throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
+      }
+      throw new OperationError('StoredModelInvalid', `The model has no ${type} folder`);
+    }
+
+    /**
+     * Checks a new relationship against the installed rules, as Archi's isValidRelationship does
+     * (ported in core): with the relationships at both ends, for the junction rules and
+     * hasDirectRelationship.
+     */
+    async function checkRelationship(
+      model: string,
+      type: RelationshipType,
+      sourceId: string,
+      targetId: string,
+    ): Promise<void> {
+      const ends = [sourceId, targetId].map((id) => resourceIri(model, 'concept', id));
+      const endObjects = ends.map((value) => ({ termType: 'iri' as const, value }));
+      const [sourceOwn, targetOwn, outgoing, incoming, matrix] = await Promise.all([
+        read(() => client.triplesOfSubject(ends[0] ?? '')),
+        read(() => client.triplesOfSubject(ends[1] ?? '')),
+        read(() =>
+          client.subjectGraphsMatching([{ predicate: RELATIONSHIP_SOURCE, objects: endObjects }]),
+        ),
+        read(() =>
+          client.subjectGraphsMatching([{ predicate: RELATIONSHIP_TARGET, objects: endObjects }]),
+        ),
+        rules(),
+      ]);
+      const conceptOf = (id: string, own: readonly StoredTriple[]): ConceptRef => {
+        const found = classOf(own);
+        if (found?.[1].iriKind !== 'concept') {
+          throw new OperationError('ObjectNotFound', `The model has no concept ${id}`);
+        }
+        return { id, type: found[0] as ConceptType };
+      };
+      const source = conceptOf(sourceId, sourceOwn);
+      const target = conceptOf(targetId, targetOwn);
+      // The relationships at both ends, and the types of the concepts at their other ends.
+      const relationships = new Map(
+        [...outgoing, ...incoming].map((graph) => [graph.subject, graph.triples]),
+      );
+      const types = new Map<string, ConceptType>([
+        [ends[0] ?? '', source.type],
+        [ends[1] ?? '', target.type],
+      ]);
+      const endOf = (triples: readonly StoredTriple[], predicate: string) =>
+        triples.find((triple) => triple.predicate === predicate)?.object;
+      const others = new Set<string>();
+      for (const triples of relationships.values()) {
+        for (const end of [
+          endOf(triples, RELATIONSHIP_SOURCE),
+          endOf(triples, RELATIONSHIP_TARGET),
+        ]) {
+          if (end !== undefined && !types.has(end)) {
+            others.add(end);
+          }
+        }
+      }
+      for (const chunk of chunked([...others])) {
+        const graphs = await read(() =>
+          client.subjectGraphsMatching([
+            { predicate: RDF_TERMS.model, objects: [{ termType: 'iri', value: model }] },
+            {
+              predicate: ARCHI_ID,
+              objects: chunk.map((subject) => ({
+                termType: 'literal' as const,
+                value: refOf(model, subject)?.id ?? '',
+                datatype: 'xsd:string',
+              })),
+            },
+          ]),
+        );
+        for (const graph of graphs) {
+          const found = classOf(graph.triples);
+          if (found !== undefined) {
+            types.set(graph.subject, found[0] as ConceptType);
+          }
+        }
+      }
+      const refs = [...relationships].flatMap(([subject, triples]): RelationshipRef[] => {
+        const relationship = classOf(triples)?.[0];
+        const ref = refOf(model, subject);
+        const [from, to] = [
+          endOf(triples, RELATIONSHIP_SOURCE),
+          endOf(triples, RELATIONSHIP_TARGET),
+        ];
+        const fromType = from === undefined ? undefined : types.get(from);
+        const toType = to === undefined ? undefined : types.get(to);
+        const fromId = from === undefined ? undefined : refOf(model, from)?.id;
+        const toId = to === undefined ? undefined : refOf(model, to)?.id;
+        if (
+          relationship === undefined ||
+          ref === undefined ||
+          fromType === undefined ||
+          toType === undefined ||
+          fromId === undefined ||
+          toId === undefined
+        ) {
+          return [];
+        }
+        return [
+          {
+            id: ref.id,
+            type: relationship as RelationshipType,
+            source: { id: fromId, type: fromType },
+            target: { id: toId, type: toType },
+          },
+        ];
+      });
+      const graph = createRelationshipGraph(refs);
+      if (!isValidRelationship(graph, source, target, type, matrix)) {
+        const valid = getValidRelationships(graph, source, target, matrix);
+        throw new OperationError(
+          'InvalidRelationship',
+          `A ${type} from ${source.type} ${sourceId} to ${target.type} ${targetId} is not allowed; ` +
+            `allowed: ${valid.length === 0 ? 'none' : valid.join(', ')}`,
+        );
+      }
+    }
+
+    /** Creates an element, a relationship, a folder, or a view at the end of a folder. */
+    async function buildCreate(
+      model: string,
+      modelId: string,
+      operation: CreateOperation,
+      at: string,
+    ): Promise<Built> {
+      const className =
+        operation.type === 'createElement'
+          ? operation.elementType
+          : operation.type === 'createRelationship'
+            ? operation.relationshipType
+            : operation.type === 'createFolder'
+              ? 'Folder'
+              : operation.viewType;
+      const kind =
+        operation.type === 'createElement' || operation.type === 'createRelationship'
+          ? 'concept'
+          : operation.type === 'createFolder'
+            ? 'folder'
+            : 'view';
+      if (
+        operation.type === 'createElement' &&
+        (!CONCEPT_CLASSES.has(className) || isSubtypeOf(className, 'ArchimateRelationship'))
+      ) {
+        throw new OperationError('UnknownType', `${className} is no type of element`);
+      }
+      if (
+        operation.type === 'createRelationship' &&
+        (!CONCEPT_CLASSES.has(className) || !isSubtypeOf(className, 'ArchimateRelationship'))
+      ) {
+        throw new OperationError('UnknownType', `${className} is no type of relationship`);
+      }
+      const id = operation.id ?? createArchiId();
+      // Archi gives a new relationship no name (CreateDiagramArchimateConnectionWithDialogCommand).
+      const name =
+        operation.name ??
+        (operation.type === 'createRelationship'
+          ? ''
+          : (NEW_NAMES[className] ?? defaultName(className)));
+      assertXmlText(id, 'ID');
+      assertXmlText(name, 'name');
+      const folderId =
+        operation.type === 'createFolder'
+          ? operation.parent
+          : operation.type === 'createRelationship'
+            ? (operation.folder ?? (await topFolderId(model, modelId, 'relations')))
+            : operation.folder;
+      const [folder, modelOwn, existing, siblings] = await Promise.all([
+        folderOf(model, folderId),
+        read(() => client.triplesOfSubject(model)),
+        read(() =>
+          client.subjectGraphsMatching([
+            { predicate: RDF_TERMS.model, objects: [{ termType: 'iri', value: model }] },
+            {
+              predicate: ARCHI_ID,
+              objects: [{ termType: 'literal', value: id, datatype: 'xsd:string' }],
+            },
+          ]),
+        ),
+        read(() =>
+          client.subjectGraphsMatching([
+            {
+              predicate: RDF_TERMS.container,
+              objects: [{ termType: 'iri', value: resourceIri(model, 'folder', folderId) }],
+            },
+          ]),
+        ),
+      ]);
+      if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
+        throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
+      }
+      if (existing.length > 0) {
+        throw new OperationError('ObjectExists', `The model has an object ${id} already`);
+      }
+      // Archi offers elements and views in the top-level folder of their class only
+      // (TreeModelViewActionFactory, ArchimateModel.getDefaultFolderForObject); folders anywhere.
+      const expectedType = className === 'Folder' ? undefined : defaultFolderType(className);
+      if (expectedType !== undefined && expectedType !== folder.topType) {
+        throw new OperationError(
+          'WrongFolder',
+          `A ${className} belongs in the ${expectedType} folder, not in the ${folder.topType} folder`,
+        );
+      }
+      if (operation.type === 'createRelationship') {
+        await checkRelationship(
+          model,
+          className as RelationshipType,
+          operation.source,
+          operation.target,
+        );
+      }
+      const list = listOf(className);
+      const positions = siblings.flatMap((graph) => {
+        const sibling = classOf(graph.triples)?.[0];
+        const position = graph.triples.find((triple) => triple.predicate === RDF_TERMS.position);
+        return sibling !== undefined && listOf(sibling) === list && position !== undefined
+          ? [Number(position.object)]
+          : [];
+      });
+      const object = {
+        eClass: className,
+        id,
+        name,
+        ...(operation.type === 'createRelationship'
+          ? { source: operation.source, target: operation.target }
+          : {}),
+      } as unknown as ModelObject;
+      const next = objectsToTriples(
+        [
+          {
+            object,
+            container: folder.subject,
+            position: positions.length === 0 ? 0 : Math.max(...positions) + 1,
+          },
+        ],
+        { baseIri: options.baseIri, modelId },
+      );
+      const target = { kind, id } as const;
+      const version = objectVersion(resourceIri(model, kind, id), next);
+      const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+      return {
+        change: {
+          deleteTripleIds: last.deleteIds,
+          insert: [...next, ...last.insert].map(toTripleInput),
+        },
+        versions: [{ target, version }],
+        inverse: { type: 'delete', targets: [{ target, expected: version }] },
+      };
+    }
+
+    /**
+     * The stored triples of an object and of everything it contains, one search per level, as the
+     * reader reads a view. Resources without an Archi ID (bendpoints, properties, features) contain
+     * nothing, so they end the descent.
+     */
+    async function subtreeOf(model: string, subject: string): Promise<StoredTriple[]> {
+      const triples = [...(await read(() => client.triplesOfSubject(subject)))];
+      let level = [subject];
+      while (level.length > 0) {
+        const graphs = (
+          await Promise.all(
+            chunked(level).map((chunk) =>
+              read(() =>
+                client.subjectGraphsMatching([
+                  {
+                    predicate: RDF_TERMS.container,
+                    objects: chunk.map((value) => ({ termType: 'iri' as const, value })),
+                  },
+                ]),
+              ),
+            ),
+          )
+        ).flat();
+        triples.push(...graphs.flatMap((graph) => graph.triples));
+        level = graphs
+          .map((graph) => graph.subject)
+          .filter((child) => refOf(model, child) !== undefined);
+      }
+      return triples;
+    }
+
+    /** Duplicates elements and views at the end of the folders of their originals. */
+    async function buildDuplicate(
+      model: string,
+      modelId: string,
+      operation: DuplicateOperation,
+      at: string,
+    ): Promise<Built> {
+      const roots = operation.targets.map(({ target }) =>
+        resourceIri(model, target.kind, target.id),
+      );
+      const [modelOwn, subtrees] = await Promise.all([
+        read(() => client.triplesOfSubject(model)),
+        Promise.all(roots.map((root) => subtreeOf(model, root))),
+      ]);
+      if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
+        throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
+      }
+      const copies = operation.targets.map(({ target, id }, index) => {
+        const root = roots[index] ?? '';
+        const triples = subtrees[index] ?? [];
+        const own = triples.filter((triple) => triple.subject === root);
+        const found = classOf(own);
+        if (found?.[1].iriKind !== target.kind) {
+          throw new OperationError('ObjectNotFound', `The model has no ${describe(target)}`);
+        }
+        // Archi duplicates elements and views only (DuplicateCommandHandler.canDuplicate).
+        if (isSubtypeOf(found[0], 'ArchimateRelationship')) {
+          throw new OperationError(
+            'NotApplicable',
+            `${describe(target)} is a relationship; only elements and views are duplicated`,
+          );
+        }
+        const container = own.find((triple) => triple.predicate === RDF_TERMS.container)?.object;
+        const original = triplesToObjects(
+          storedRdf(triples).map(({ triple }) => triple),
+          model,
+          [root],
+        ).get(root);
+        if (container === undefined || original === undefined) {
+          throw new OperationError('ObjectNotFound', `The model has no ${describe(target)}`);
+        }
+        const copyId = id ?? createArchiId();
+        assertXmlText(copyId, 'ID');
+        return {
+          kind: target.kind,
+          copyId,
+          container,
+          className: found[0],
+          object: copyObject(original, copyId),
+        };
+      });
+      const copyIds = copies.map((copy) => copy.copyId);
+      if (new Set(copyIds).size !== copyIds.length) {
+        throw new OperationError('InvalidObject', 'Two copies have the same ID');
+      }
+      for (const chunk of chunked(copyIds)) {
+        const existing = await read(() =>
+          client.subjectGraphsMatching([
+            { predicate: RDF_TERMS.model, objects: [{ termType: 'iri', value: model }] },
+            {
+              predicate: ARCHI_ID,
+              objects: chunk.map((value) => ({
+                termType: 'literal' as const,
+                value,
+                datatype: 'xsd:string',
+              })),
+            },
+          ]),
+        );
+        if (existing.length > 0) {
+          throw new OperationError(
+            'ObjectExists',
+            `The model has an object ${refOf(model, existing[0]?.subject ?? '')?.id ?? ''} already`,
+          );
+        }
+      }
+      // Archi appends each copy to the folder of its original (fParent.getElements().add).
+      const taken = await takenPositions([...new Set(copies.map((copy) => copy.container))]);
+      const placed = copies.map((copy) => {
+        const key = `${copy.container} ${listOf(copy.className)}`;
+        const used = taken.get(key) ?? new Set<number>();
+        let position = 0;
+        for (const value of used) {
+          position = Math.max(position, value + 1);
+        }
+        taken.set(key, used.add(position));
+        return { object: copy.object, container: copy.container, position };
+      });
+      let next: RdfTriple[];
+      try {
+        next = objectsToTriples(placed, { baseIri: options.baseIri, modelId });
+      } catch (error) {
+        if (error instanceof ModelRdfError) {
+          throw new OperationError('StoredModelInvalid', error.message);
+        }
+        throw error;
+      }
+      const targets = copies.map((copy) => {
+        const target = { kind: copy.kind, id: copy.copyId } as const;
+        return {
+          target,
+          expected: objectVersion(resourceIri(model, copy.kind, copy.copyId), next),
+        };
+      });
+      const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+      return {
+        change: {
+          deleteTripleIds: last.deleteIds,
+          insert: [...next, ...last.insert].map(toTripleInput),
+        },
+        versions: targets.map(({ target, expected }) => ({ target, version: expected })),
+        inverse: { type: 'delete', targets },
+      };
+    }
+
+    /** The positions taken in each list of the given folders, by `<folder> <list>`. */
+    async function takenPositions(folders: readonly string[]): Promise<Map<string, Set<number>>> {
+      const taken = new Map<string, Set<number>>();
+      if (folders.length === 0) {
+        return taken;
+      }
+      const children = await read(() =>
+        client.subjectGraphsMatching([
+          {
+            predicate: RDF_TERMS.container,
+            objects: folders.map((value) => ({ termType: 'iri' as const, value })),
+          },
+        ]),
+      );
+      for (const graph of children) {
+        const container = graph.triples.find((triple) => triple.predicate === RDF_TERMS.container);
+        const position = graph.triples.find((triple) => triple.predicate === RDF_TERMS.position);
+        const className = classOf(graph.triples)?.[0];
+        if (container !== undefined && position !== undefined && className !== undefined) {
+          const key = `${container.object} ${listOf(className)}`;
+          taken.set(key, (taken.get(key) ?? new Set()).add(Number(position.object)));
+        }
+      }
+      return taken;
+    }
+
+    /** Moves objects to folders within their top-level folder (MoveObjectCommand). */
+    async function buildMove(
+      model: string,
+      modelId: string,
+      operation: MoveOperation,
+      at: string,
+    ): Promise<Built> {
+      const named = new Set<string>();
+      for (const { target } of operation.moves) {
+        if (named.has(describe(target))) {
+          throw new OperationError('InvalidObject', `The move names ${describe(target)} twice`);
+        }
+        named.add(describe(target));
+      }
+      const reads = await Promise.all(
+        operation.moves.map((move) => snapshot(model, modelId, move.target)),
+      );
+      const conflicts: Conflict[] = [];
+      operation.moves.forEach((move, index) => {
+        const version = reads[index]?.version ?? '';
+        if (version !== move.expected) {
+          conflicts.push({ target: move.target, expected: move.expected, version });
+        }
+      });
+      if (conflicts.length > 0) {
+        throw new OperationError(
+          'ConflictingChange',
+          'An object to move has changed since it was read',
+          {
+            conflicts,
+          },
+        );
+      }
+      const sources = reads.map((read, index) => {
+        const target = operation.moves[index]?.target ?? { kind: 'model' };
+        const container = read.own.find(
+          (triple) => triple.predicate === RDF_TERMS.container,
+        )?.object;
+        const ref = container === undefined ? undefined : refOf(model, container);
+        if (read.own.some((triple) => triple.predicate === FOLDER_TYPE) || ref?.kind !== 'folder') {
+          throw new OperationError('FixedFolder', `The top-level ${describe(target)} stays`);
+        }
+        return {
+          folder: ref.id,
+          position: read.own.find((t) => t.predicate === RDF_TERMS.position),
+        };
+      });
+      const destinations = new Map(
+        await Promise.all(
+          [...new Set(operation.moves.map((move) => move.folder))].map(
+            async (id) => [id, await folderOf(model, id)] as const,
+          ),
+        ),
+      );
+      const origins = new Map(
+        await Promise.all(
+          [...new Set(sources.map((source) => source.folder))].map(
+            async (id) => [id, await folderOf(model, id)] as const,
+          ),
+        ),
+      );
+      const taken = await takenPositions(
+        [...destinations.values()].map((folder) => folder.subject),
+      );
+      // The folder above each folder on the chains read, and above each folder moved so far: a
+      // folder never moves below itself, also not through an earlier move of the same operation.
+      const above = new Map<string, string>();
+      for (const folder of [...destinations.values(), ...origins.values()]) {
+        folder.chain.forEach((subject, index) => {
+          const parent = folder.chain[index + 1];
+          if (parent !== undefined) {
+            above.set(subject, parent);
+          }
+        });
+      }
+      const intoOwnSubtree = (moved: string, destination: string): boolean => {
+        let current: string | undefined = destination;
+        for (let depth = 0; current !== undefined && depth < 1000; depth++) {
+          if (current === moved) {
+            return true;
+          }
+          current = above.get(current);
+        }
+        return false;
+      };
+      const placed: { subject: string; next: RdfTriple[]; stored: readonly StoredRdfTriple[] }[] =
+        [];
+      const inverse: MoveOperation['moves'] = [];
+      const versions: OperationResult['versions'] = [];
+      operation.moves.forEach((move, index) => {
+        const read = reads[index];
+        const source = sources[index];
+        const destination = destinations.get(move.folder);
+        const origin = source === undefined ? undefined : origins.get(source.folder);
+        if (
+          read === undefined ||
+          source === undefined ||
+          destination === undefined ||
+          origin === undefined
+        ) {
+          return;
+        }
+        if (move.target.kind === 'folder') {
+          if (intoOwnSubtree(read.subject, destination.subject)) {
+            throw new OperationError(
+              'IntoOwnSubtree',
+              `${describe(move.target)} cannot move into itself or a folder below it`,
+            );
+          }
+          above.set(read.subject, destination.subject);
+        }
+        if (destination.topType !== origin.topType) {
+          throw new OperationError(
+            'WrongFolder',
+            `${describe(move.target)} lies in the ${origin.topType} folder and cannot move to the ${destination.topType} folder`,
+          );
+        }
+        const object =
+          source.folder === move.folder
+            ? undefined
+            : triplesToObjects(
+                read.stored.map(({ triple }) => triple),
+                model,
+                [read.subject],
+              ).get(read.subject);
+        if (object === undefined) {
+          // Archi leaves an object that is in the folder already where it is.
+          versions.push({ target: move.target, version: read.version });
+          return;
+        }
+        const key = `${destination.subject} ${listOf(object.eClass)}`;
+        const used = taken.get(key) ?? new Set<number>();
+        let position = 0;
+        if (move.position !== undefined && !used.has(move.position)) {
+          position = move.position;
+        } else {
+          for (const value of used) {
+            position = Math.max(position, value + 1);
+          }
+        }
+        taken.set(key, used.add(position));
+        const next = objectsToTriples([{ object, container: destination.subject, position }], {
+          baseIri: options.baseIri,
+          modelId,
+        });
+        placed.push({ subject: read.subject, next, stored: read.stored });
+        const version = objectVersion(read.subject, next);
+        versions.push({ target: move.target, version });
+        inverse.push({
+          target: move.target,
+          expected: version,
+          folder: source.folder,
+          ...(source.position === undefined ? {} : { position: Number(source.position.object) }),
+        });
+      });
+      if (placed.length === 0) {
+        return { change: undefined, versions, inverse: operation };
+      }
+      const modelOwn = reads[0]?.modelOwn ?? [];
+      const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+      const sets = placed.map(({ stored, next }) => tripleChange(stored, next));
+      return {
+        change: {
+          deleteTripleIds: [...sets.flatMap((set) => set.deleteIds), ...last.deleteIds],
+          insert: [...sets.flatMap((set) => set.insert), ...last.insert].map(toTripleInput),
+        },
+        versions,
+        inverse: { type: 'move', moves: inverse.reverse() },
+      };
+    }
+
+    function build(
+      model: string,
+      modelId: string,
+      operation: SingleOperation,
+      at: string,
+    ): Promise<Built> {
+      switch (operation.type) {
+        case 'delete':
+          return buildDelete(model, operation, at);
+        case 'restore':
+          return buildRestore(model, modelId, operation, at);
+        case 'createElement':
+        case 'createRelationship':
+        case 'createFolder':
+        case 'createView':
+          return buildCreate(model, modelId, operation, at);
+        case 'move':
+          return buildMove(model, modelId, operation, at);
+        case 'duplicate':
+          return buildDuplicate(model, modelId, operation, at);
+        default:
+          return buildText(model, modelId, operation, at);
+      }
+    }
+
+    return { build, read, classesOf, lastChange };
+  }
+
+  const base = builderFor(options.client);
+
+  /**
+   * Builds the operations of a compound one after another, each against the state that the ones
+   * before it leave (see overlay.ts), as one change with one last change of the model.
+   */
+  async function buildCompound(
+    model: string,
+    modelId: string,
+    operation: CompoundOperation,
+    at: string,
+  ): Promise<Built> {
+    const overlay = overlayClient(options.client);
+    const builder = builderFor(overlay.client);
+    const inverses: SingleOperation[] = [];
+    const versions = new Map<string, TargetVersion>();
+    for (const item of operation.operations) {
+      const built = await builder.build(model, modelId, item, at);
+      if (built.change !== undefined) {
+        overlay.apply(built.change);
+      }
+      // A compound holds single operations only, so their inverses are single operations too.
+      inverses.unshift(built.inverse as SingleOperation);
+      for (const version of built.versions) {
+        versions.set(JSON.stringify(version.target), version);
+      }
+    }
+    const inverse: Operation = { type: 'compound', operations: inverses };
+    const sum = overlay.change();
+    if (sum.deleteTripleIds.length === 0 && sum.insert.length === 0) {
+      return { change: undefined, versions: [...versions.values()], inverse };
+    }
+    // One last change for the compound, in place of the one of its last operation.
+    const modelOwn = await builder.read(() => overlay.client.triplesOfSubject(model));
+    const last = builder.lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+    overlay.apply({ deleteTripleIds: last.deleteIds, insert: last.insert.map(toTripleInput) });
+    return { change: overlay.change(), versions: [...versions.values()], inverse };
+  }
+
+  function build(model: string, modelId: string, operation: Operation, at: string) {
+    return operation.type === 'compound'
+      ? buildCompound(model, modelId, operation, at)
+      : base.build(model, modelId, operation, at);
+  }
+
+  function storeFailure(error: unknown): unknown {
+    return error instanceof ModelStoreError
+      ? new OperationError(error.code, error.message, { violations: error.violations })
+      : error;
+  }
+
+  return {
+    async deleteModel(modelId) {
+      if (!isModelId(modelId)) {
+        throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
+      }
+      const model = modelIri(options.baseIri, modelId);
+      try {
+        // Every resource of a model names it with mdl:model (ADR-0007), the model itself aside.
+        await store.change(async () => {
+          const [own, graphs] = await Promise.all([
+            base.read(() => options.client.triplesOfSubject(model)),
+            base.read(() => options.client.subjectGraphsWith(RDF_TERMS.model, model)),
+          ]);
+          if (!base.classesOf(own).some((mapping) => mapping.iriKind === 'model')) {
+            throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
+          }
+          return {
+            deleteTripleIds: [...own, ...graphs.flatMap((graph) => graph.triples)].map(
+              (triple) => triple.id,
+            ),
+            insert: [],
+          };
+        });
+      } catch (error: unknown) {
+        throw storeFailure(error);
+      }
+    },
+
+    async apply(modelId, request) {
+      if (!isModelId(modelId)) {
+        throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
+      }
+      const model = modelIri(options.baseIri, modelId);
+      const { operation } = request;
+      const at = now().toISOString();
+      const first = await build(model, modelId, operation, at);
+      if (request.dryRun === true) {
+        const check =
+          first.change === undefined
+            ? { valid: true, violations: [] }
+            : await store.check(first.change).catch((error: unknown) => {
+                throw storeFailure(error);
+              });
+        return {
+          dryRun: true,
+          changed: first.change !== undefined,
+          valid: check.valid,
+          violations: [...check.violations],
+          versions: first.versions,
+          inverse: first.inverse,
+          ...(first.impact === undefined ? {} : { impact: first.impact }),
+        };
+      }
+      if (first.change === undefined) {
+        return {
+          dryRun: false,
+          changed: false,
+          valid: true,
+          violations: [],
+          versions: first.versions,
+          inverse: first.inverse,
+        };
+      }
+      let latest = first;
+      try {
+        await store.change(async (attempt) => {
+          if (attempt > 1) {
+            latest = await build(model, modelId, operation, at);
+          }
+          return latest.change;
+        });
+      } catch (error: unknown) {
+        throw storeFailure(error);
+      }
+      return {
+        dryRun: false,
+        changed: latest.change !== undefined,
+        valid: true,
+        violations: [],
+        versions: latest.versions,
+        inverse: latest.inverse,
+        ...(latest.impact === undefined ? {} : { impact: latest.impact }),
+        ...(latest.change === undefined
+          ? {}
+          : { lastChange: { by: actor, at, operation: operation.type } }),
+      };
+    },
+  };
+}

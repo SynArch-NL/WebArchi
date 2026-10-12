@@ -1,7 +1,8 @@
 // Installs the semantic assets of a profile in HealthyData and verifies that the installed triples
-// equal the assets (ADR-0003, ADR-0006). The profile `demo` also stores the demo model (ADR-0007).
-// A repeated installation changes nothing; an installation over older assets or an older demo
-// model replaces the stale triples in one transaction.
+// equal the assets (ADR-0003, ADR-0006). The profile `demo` also stores the demo model (ADR-0007)
+// when it is missing, and keeps a stored one as it is, edits included (ADR-0014). A repeated
+// installation changes nothing; an installation over older assets replaces the stale triples in one
+// transaction.
 
 import type { Quad } from '@rdfjs/types';
 import { DEFAULT_SEMANTIC_BASE_IRI, RDF_TERMS, VOCABULARY_BASE, amIri } from '@webarchi/core';
@@ -92,6 +93,11 @@ export interface InstallationState {
    * which is then stale. `undefined` for another profile when none is stored.
    */
   readonly demoModel: PartState | undefined;
+  /**
+   * For the profile `demo`: the demo model is stored, and is kept as it is, edits included. It is
+   * installed from its file only when it is missing (the user, 2026-10-11; ADR-0014).
+   */
+  readonly demoModelKept?: boolean;
 }
 
 function partsOf(state: InstallationState): PartState[] {
@@ -167,12 +173,21 @@ async function readInstalledAssetTriples(
 async function readInstalledDemoModel(
   client: HealthyDataClient,
   model: string,
-): Promise<StoredTriple[]> {
+): Promise<{ readonly all: StoredTriple[]; readonly stored: boolean }> {
   const [own, resources] = await Promise.all([
     client.triplesOfSubject(model),
     client.triplesOfSubjectsWith(RDF_TERMS.model, model, MODEL_OBJECT_KIND),
   ]);
-  return [...own, ...resources];
+  return {
+    all: [...own, ...resources],
+    // The model resource with its class: the only triple of it whose object is mdl:Model.
+    stored: own.some((triple) => triple.objectIri === RDF_TERMS.modelClass),
+  };
+}
+
+/** A part that is kept as it is stored: nothing missing, nothing stale. */
+function kept(installed: readonly StoredTriple[]): PartState {
+  return { expected: installed.length, installed: installed.length, missing: [], stale: [] };
 }
 
 function compare(expected: readonly Quad[], installed: readonly StoredTriple[]): PartState {
@@ -201,7 +216,9 @@ function demoModelQuads(baseIri: string): readonly Quad[] {
 /**
  * Compares the triples in HealthyData with the triples of a profile. The demo model belongs to
  * the installation (its fixed ID), so a profile without it finds a stored demo model stale, and
- * the installation of that profile removes it. Imported models are never part of a profile.
+ * the installation of that profile removes it. The profile `demo` keeps a stored demo model as it
+ * is, edits included, and expects the file's only when none is stored; remnants of a demo model
+ * without its model resource are then stale. Imported models are never part of a profile.
  */
 export async function readInstallationState(
   client: HealthyDataClient,
@@ -216,12 +233,14 @@ export async function readInstallationState(
   ]);
   const assets = compare(expectedAssets, installedAssets);
   if (profile === 'demo') {
-    return { profile, assets, demoModel: compare(demoModelQuads(baseIri), installedModel) };
+    return installedModel.stored
+      ? { profile, assets, demoModel: kept(installedModel.all), demoModelKept: true }
+      : { profile, assets, demoModel: compare(demoModelQuads(baseIri), installedModel.all) };
   }
   return {
     profile,
     assets,
-    demoModel: installedModel.length === 0 ? undefined : compare([], installedModel),
+    demoModel: installedModel.all.length === 0 ? undefined : compare([], installedModel.all),
   };
 }
 
@@ -278,9 +297,16 @@ export function describeState(state: InstallationState): string[] {
   const line = (name: string, part: PartState) =>
     `Profile ${state.profile}, ${name}: ${part.expected} triples expected, ` +
     `${part.installed} installed, ${part.missing.length} missing, ${part.stale.length} stale.`;
-  return state.demoModel === undefined
-    ? [line('assets', state.assets)]
-    : [line('assets', state.assets), line('demo model', state.demoModel)];
+  if (state.demoModel === undefined) {
+    return [line('assets', state.assets)];
+  }
+  return [
+    line('assets', state.assets),
+    state.demoModelKept === true
+      ? `Profile ${state.profile}, demo model: kept as stored, ${state.demoModel.installed} triples; ` +
+        'it is installed from its file only when it is missing.'
+      : line('demo model', state.demoModel),
+  ];
 }
 
 /**

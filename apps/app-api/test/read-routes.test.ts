@@ -19,8 +19,9 @@ import type {
   TreeResponse,
   ViewContent,
 } from '../src/models/read-contract.ts';
-import { createModelReader } from '../src/models/reader.ts';
+import { READ_CHECK_CALLS, createModelReader } from '../src/models/reader.ts';
 import { memoryHealthyData } from './memory-healthydata.ts';
+import { UNUSED_EDITOR, UNUSED_IMPORTER } from './unused-editor.ts';
 
 const BASE_IRI = 'https://synarch.nl/id/';
 const ARCHISURANCE = new URL(
@@ -38,12 +39,13 @@ async function appOver(fetch: typeof globalThis.fetch): Promise<AppInstance> {
     config: { logLevel: 'silent', revision: 'test', importMaxBytes: 1024 * 1024 },
     healthyData: client,
     metamodel: createMetamodelService(() => Promise.reject(new Error('unused'))),
-    models: { importFile: () => Promise.reject(new Error('unused')) },
+    models: UNUSED_IMPORTER,
     catalog: {
       list: () => Promise.reject(new Error('unused')),
       exportFile: () => Promise.reject(new Error('unused')),
     },
     reader: createModelReader({ client, baseIri: BASE_IRI }),
+    editor: UNUSED_EDITOR,
   });
 }
 
@@ -198,16 +200,17 @@ describe('the read routes', () => {
     const body = located.response.json<{ id: string; kind: string; path: string[] }>();
     expect(body).toMatchObject({ id: actor?.id, kind: 'element' });
     expect(body.path).toHaveLength(2);
-    expect(reportedCalls(located.response.headers['server-timing'])).toBe(3);
+    expect(reportedCalls(located.response.headers['server-timing'])).toBe(3 + READ_CHECK_CALLS);
   });
 
   it('answers the property keys of a model', async () => {
     const keys = await get('/api/models/m1/property-keys');
     expect(keys.response.statusCode).toBe(200);
-    // Archisurance has no user properties: one search, and one check that the model exists.
+    // Archisurance has no user properties: one search, one check that the model exists, and the
+    // check of the read against the model's last change.
     expect(keys.response.json()).toEqual({ keys: [] });
-    expect(keys.calls).toBe(2);
-    expect(reportedCalls(keys.response.headers['server-timing'])).toBe(2);
+    expect(keys.calls).toBe(2 + READ_CHECK_CALLS);
+    expect(reportedCalls(keys.response.headers['server-timing'])).toBe(2 + READ_CHECK_CALLS);
   });
 
   it('answers an image with its type from its bytes, in one call, to cache and never to run', async () => {

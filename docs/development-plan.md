@@ -676,12 +676,78 @@ At the start of an iteration, the contents are refined into worksets and recorde
   - Two concurrent edits of the same concept produce a predictable conflict.
 - **Depends on:** 5.
 - **Size:** L.
+- **Refinement (2026-10-11):** fifteen worksets in `docs/todo.md`. What shapes them:
+  - **The user's decisions:**
+    - the demo model is installed only when it is missing, so edits to it are kept;
+    - iteration 9 also duplicates elements, as Archi does, and creates and deletes models;
+    - a conflict concerns the same object: an edit carries the versions of the objects it changes, and gets 409 when one of them has changed since it was read;
+    - the last change is recorded per model (who, when, which operation) and replaced by every edit, without history in the dataset (ADR-0009).
+  - **The write path does not exist yet:**
+    - the app-api has no mutation token, no transaction in its HealthyData client, and reads without triple IDs;
+    - HealthyData's `expectedStateHash` covers the triples whose subject a transaction touches, and only between the app-api's own dry run and its commit. A client needs a version per object from the read models, which none returns yet;
+    - a dry run that breaks the shapes answers 200 with `valid: false`; a commit without a hash, 400; a stale hash or a missing triple, 409;
+    - the shapes do not check that a container exists or has the right class, nor that positions are unique: the app-api guards both (ADR-0007).
+  - **`model-rdf` maps whole models only.** The operations need a part of a model mapped to triples, with references outside it, and the difference with the stored triples as the deletes and inserts of one transaction.
+  - **One route for all operations,** `POST /api/models/:modelId/operations`, with one schema per operation in the OpenAPI contract and a dry run:
+    - an operation answers the versions of what it changed and its inverse, so the client undoes and redoes with new operations;
+    - created objects take an Archi ID from the client (`createArchiId` in `core`), so that a redo creates the same object again, as Archi's commands keep their instance;
+    - a selection of several objects is one compound operation, as Archi's `CompoundCommand`.
+  - **Archi's behaviour** (`views/tree/commands/**`, `model/commands/**`, `ArchimateModelUtils`, `DiagramModelUtils`, `propertysections/**`; Archi's own code, MIT; GEF's command classes are EPL and only their behaviour is rebuilt):
+    - **delete** (`DeleteCommandHandler`): concepts, views, and user folders only, with every relationship attached (recursively, also to relationships), every diagram component that references a deleted concept in every view with its nested children and attached connections, every view reference to a deleted view, and the contents of a folder; profiles stay;
+    - **duplicate** (`DuplicateCommandHandler`): elements and views; the name gets " (copy)"; an element keeps its documentation, properties, features, and specialization but no relationships; a view is copied with new IDs and its connections remapped, and its components keep their concepts;
+    - **move** (`MoveObjectCommand`, `TreeModelViewerDragDropHandler`): to the end of a folder within the same top-level folder, never into its own subtree; top-level folders do not move;
+    - **create** (`TreeModelViewActionFactory`, `ArchimateModel.getDefaultFolderForObject`): the default name of the type, at the end of the folder; elements only within the top-level folder of their layer; a new model gets the nine top-level folders and "Default View";
+    - **rename** (`RenameCommandHandler`): no validation, so empty names are allowed; top-level folders keep their names;
+    - **properties** (`UserPropertiesSection`): ordered, keys may repeat, inserted after the selected property or at the end, moved, and sorted by key;
+    - **specializations** (`SetProfileCommand`): only a profile of exactly the concept's type, at most one;
+    - **relationships** (`ArchimateModelUtils.isValidRelationship`): the matrix, the junction rules, and `hasDirectRelationship`; several relationships of one type between the same ends are allowed; a relationship gets no default name;
+    - **metadata** has no command in Archi (only the Open Exchange format writes it), so it stays read-only.
+  - **The reference tests:** `DeleteCommandHandlerTests` with its model `testDeleteHandler.archimate`, `DuplicateCommandHandlerTests`, `TreeModelViewerDragDropHandlerTests`, `CommandsTests`, `ArchimateModelUtilsTests`, and `RelationshipsMatrixTests`.
+  - **Not in this iteration:** copy and paste (iteration 14), managing profiles and images (iteration 15), view operations (iteration 11), and canvas views (iteration 19).
+- **Result (done 2026-10-12, seventeen worksets, commit summaries `commit-summary-iteration09-*.md`):**
+  - **Delivered:**
+    - **One operations route** (ADR-0014), `POST /api/models/:modelId/operations`, with a dry run, a version per object in the read models, the model's last change, and an inverse for every operation. A collision in HealthyData is repeated up to three times; only a conflict on the client's own versions answers 409.
+    - **The operations:**
+      - rename, documentation, and the model's purpose;
+      - the properties of concepts, folders, views, and the model: add, change, remove, move, sort, and replace;
+      - create an element, a folder, a view, a sketch, and a relationship, with the client's Archi ID for a stable redo;
+      - relationships under the rules installed in OneDB: the matrix, the junction rules against the stored relationships, and `hasDirectRelationship`; their attributes (access type, direction, strength) and the type of a junction;
+      - specializations: an existing profile of exactly the concept's class, or none;
+      - move to a folder within the same top-level folder, never into its own subtree;
+      - duplicate elements and views;
+      - delete with its impact in a dry run, and restore as its inverse;
+      - compound operations for a selection of several objects, each built on the ones before it.
+    - **Models:** `POST /api/models` creates one as Archi does, `DELETE /api/models/:modelId` deletes one with everything it holds; the smoke suite deletes the models it stores.
+    - **The demo model** is installed only when it is missing, so edits to it are kept (the user, 2026-10-11).
+    - **Reads of several calls** are checked against the model's last change, and repeated once when a write came in between (ADR-0011).
+    - **`pnpm measure:mutations`** measures every operation and its inverse.
+  - **Acceptance:**
+    - **Every operation has an OpenAPI contract, 400/404/409 paths, a smoke test, and a round-trip check.**
+      - The union of the contract is generated into the client.
+      - Each operation has unit tests of its refusals.
+      - The operations smoke applies every type on the stack.
+      - `apps/app-api/test/round-trip.test.ts` applies one operation of every type of the contract, and the export reads as the stored model, without problems for Archi's checker.
+    - **The deletion impact matches `DeleteCommandHandlerTests`,** on its own model `testDeleteHandler.archimate` (workset 6).
+    - **Two concurrent edits of the same concept produce a predictable conflict:**
+      - one answers 200 and the other 409 `ConflictingChange`, in unit tests and on the smoke stack;
+      - edits of different objects at the same moment both go through.
+    - **A mutation meets the mutation budget (below 1 s): for operations on one object, not for writes that add many triples** ([measurements/iteration09-mutations.md](measurements/iteration09-mutations.md)):
+      - met by every operation on one object (0.21 to 0.68 s, the largest model included) and by a compound of ten renames (0.38 and 0.70 s);
+      - not met by the duplicate of a view (2.2 to 2.4 s), the restore after a delete with many relationships (1.4 to 2.0 s), and such a delete on the largest model (1.1 s);
+      - most of their time is HealthyData's validation, which every write runs twice. Meeting it needs a change in HealthyData;
+      - the user accepted this for now on 2026-10-12, and the large writes stay in the backlog.
+  - **Findings that the refinement did not foresee:**
+    - **Archi never offers its `SortFolderAction`;** its model tree sorts the display itself. A stored sort of a folder was dropped (workset 9).
+    - **The storage keeps at most one profile per concept** (the shapes, after Archi's model checker), so a specialization is one profile or none.
+    - **A property-based test of random operations and their inverses found an error in the restore,** which wrote the objects within a restored object at the places of their order instead of their stored places (workset 16, fixed).
+    - **A compound read the subjects that its earlier operations changed again and again:** 87 HealthyData calls for ten renames, now 23 (workset 16).
+    - **The import of a model near the capacity budget** takes 106 to 116 s, close to the write timeout of 120 s (backlog).
 
 #### Iteration 10: Editing in the model tree and properties
 
 - **Goal:** the read-only workbench from iteration 7 becomes editable.
 - **Contents:**
-  - **Model tree:** new element, folder, or view through the context menu, inline renaming, dragging to another folder, deleting with an impact dialog, duplicating, and sorting.
+  - **Model tree:** new element, folder, or view through the context menu, inline renaming, dragging to another folder, deleting with an impact dialog, and duplicating. The tree sorts its display itself, as Archi's does; Archi's `SortFolderAction` is never offered in its menus, so a stored sort is not part of the API (iteration 9, workset 9).
   - **Properties:** editable Main tab, the properties table (key suggestions from the model, reordering, multi-select), and relationship attributes.
   - **Undo/redo** with the client command stack, keyboard shortcuts, and conflict messages.
 - **Archi sources:** `views/tree/actions/**`, `TreeModelViewerDragDropHandler`, `propertysections/{UserPropertiesSection,AccessRelationshipSection,…}`, `ui/dialog/UserPropertiesKeySelectionDialog`.

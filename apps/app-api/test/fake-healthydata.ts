@@ -1,13 +1,16 @@
 // A HealthyData client over triples in memory, for route and storage tests. The quads usually come
 // from the real semantic assets (`profileTriples` of @webarchi/semantic-install). Writes are kept
-// with their raw values, as HealthyData returns them without metadata; the fake does not validate.
+// with their raw values and an ID, as HealthyData returns them without metadata; the fake does not
+// validate. Its transaction checks a version of the whole store instead of HealthyData's hash of
+// the touched subject graphs: tests of conflicts use the HTTP-level memoryHealthyData.
 
-import type {
-  HealthyDataCapabilities,
-  HealthyDataClient,
-  HealthyDataProbe,
-  StoredTriple,
-  SubjectGraph,
+import {
+  HealthyDataError,
+  type HealthyDataCapabilities,
+  type HealthyDataClient,
+  type HealthyDataProbe,
+  type StoredTriple,
+  type SubjectGraph,
 } from '../src/healthydata/client.ts';
 
 const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
@@ -37,12 +40,15 @@ export function fakeHealthyData(
   probe: HealthyDataProbe = { status: 'up', durationMs: 1 },
   capabilities: HealthyDataCapabilities = FAKE_CAPABILITIES,
 ): FakeHealthyData {
-  const triples: StoredTriple[] = quads.map((quad) => ({
+  let nextId = 1;
+  let version = 0;
+  let triples: StoredTriple[] = quads.map((quad) => ({
+    id: String(nextId++),
     subject: quad.subject.value,
     predicate: quad.predicate.value,
     object: quad.object.value,
   }));
-  const bySubject = new Map<string, StoredTriple[]>();
+  let bySubject = new Map<string, StoredTriple[]>();
   const index = (triple: StoredTriple) => {
     const list = bySubject.get(triple.subject);
     if (list === undefined) {
@@ -103,11 +109,55 @@ export function fakeHealthyData(
     },
     insertAll(items) {
       for (const { subject, predicate, object } of items) {
-        const triple = { subject: subject.value, predicate: predicate.value, object: object.value };
+        const triple = {
+          id: String(nextId++),
+          subject: subject.value,
+          predicate: predicate.value,
+          object: object.value,
+        };
         triples.push(triple);
         index(triple);
       }
+      version++;
       return Promise.resolve(items.length);
+    },
+    dryRun(change) {
+      return Promise.resolve({
+        stateHash: String(version),
+        valid: true,
+        violations: [],
+        deletedCount: change.deleteTripleIds.length,
+        insertedCount: change.insert.length,
+      });
+    },
+    commit(change, stateHash) {
+      const ids = new Set(change.deleteTripleIds);
+      const missing = triples.filter((triple) => ids.has(triple.id)).length !== ids.size;
+      if (stateHash !== String(version) || missing) {
+        return Promise.reject(
+          new HealthyDataError('HealthyData POST /triples/transaction answered HTTP 409', {
+            status: 409,
+          }),
+        );
+      }
+      triples = triples.filter((triple) => !ids.has(triple.id));
+      bySubject = new Map();
+      triples.forEach(index);
+      for (const { subject, predicate, object } of change.insert) {
+        const triple = {
+          id: String(nextId++),
+          subject: subject.value,
+          predicate: predicate.value,
+          object: object.value,
+        };
+        triples.push(triple);
+        index(triple);
+      }
+      version++;
+      return Promise.resolve({
+        deletedCount: change.deleteTripleIds.length,
+        insertedCount: change.insert.length,
+      });
     },
   };
 }

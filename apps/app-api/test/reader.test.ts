@@ -40,7 +40,13 @@ import { currentCallLog, withCallLog } from '../src/healthydata/call-log.ts';
 import { createHealthyDataClient } from '../src/healthydata/client.ts';
 import { markdownText } from '../src/models/markdown-text.ts';
 import type { TreeNode } from '../src/models/read-contract.ts';
-import { ModelReadError, createModelReader, type ModelReader } from '../src/models/reader.ts';
+import {
+  ModelReadError,
+  READ_CHECK_CALLS,
+  createModelReader,
+  type ModelReader,
+} from '../src/models/reader.ts';
+import { objectVersion } from '../src/models/versions.ts';
 import { memoryHealthyData } from './memory-healthydata.ts';
 
 const BASE_IRI = 'https://synarch.nl/id/';
@@ -263,7 +269,7 @@ describe('the read models over Archisurance', () => {
     expect(result.profiles.map((profile) => profile.id)).toEqual(
       list(model, 'profiles').map((profile) => str(profile, 'id')),
     );
-    expect(calls).toBe(2);
+    expect(calls).toBe(2 + READ_CHECK_CALLS);
   });
 
   it('reads the top-level folders in model order, with whether they have contents', async () => {
@@ -271,7 +277,7 @@ describe('the read models over Archisurance', () => {
     expect(result.items).toEqual(
       model.folders.map((folder) => expectedNode(folder as unknown as ModelObject, index, true)),
     );
-    expect(calls).toBe(1 + model.folders.length);
+    expect(calls).toBe(1 + model.folders.length + READ_CHECK_CALLS);
   });
 
   it('reads every folder with its contents in the order of the model tree', async () => {
@@ -299,7 +305,10 @@ describe('the read models over Archisurance', () => {
       // ADR-0011: five, plus one per subfolder, plus two per folder above it for the label
       // expressions of folders; Archisurance has no folder of over 100 items.
       expect(calls, str(folder, 'name')).toBeLessThanOrEqual(
-        5 + list(folder, 'folders').length + 2 * foldersAbove(index, str(folder, 'id')),
+        5 +
+          list(folder, 'folders').length +
+          2 * foldersAbove(index, str(folder, 'id')) +
+          READ_CHECK_CALLS,
       );
     }
   });
@@ -320,7 +329,16 @@ describe('the read models over Archisurance', () => {
       };
       const fields = fieldsOf(concept);
       const accessType = ACCESS_TYPES.find((type) => type.value === fields.accessType)?.name;
+      const conceptIri = resourceIri(modelIri(BASE_IRI, 'm1'), 'concept', id);
       expect(result, id).toEqual({
+        // The hash of the concept's own triples and its properties' (ADR-0014).
+        version: objectVersion(
+          conceptIri,
+          triples.filter(
+            (triple) =>
+              triple.subject === conceptIri || triple.subject.startsWith(`${conceptIri}/`),
+          ),
+        ),
         id,
         kind: kindOf(concept.eClass) === 'relationship' ? 'relationship' : 'element',
         type: concept.eClass,
@@ -351,9 +369,9 @@ describe('the read models over Archisurance', () => {
           ? { junctionType: str(concept, 'type') === 'or' ? 'or' : 'and' }
           : {}),
       });
-      expect(calls, id).toBeLessThanOrEqual(3);
+      expect(calls, id).toBeLessThanOrEqual(3 + READ_CHECK_CALLS);
     }
-  });
+  }, 20_000);
 
   it('reads the relations of every concept, as Archi collects them', async () => {
     for (const concept of concepts) {
@@ -379,7 +397,7 @@ describe('the read models over Archisurance', () => {
       }
       // Two searches, and two more in parallel: the ends of the relationships and their use in
       // views; or, without relationships, whether the concept exists.
-      expect(calls, id).toBeLessThanOrEqual(4);
+      expect(calls, id).toBeLessThanOrEqual(4 + READ_CHECK_CALLS);
     }
   });
 
@@ -399,7 +417,7 @@ describe('the read models over Archisurance', () => {
       const { result, calls } = await counted(() => reader.treePath('m1', id));
       expect(result, id).toEqual({ id, kind: kindOf(object.eClass), path });
       // The object, and one read per folder above it.
-      expect(calls, id).toBe(1 + path.length);
+      expect(calls, id).toBe(1 + path.length + READ_CHECK_CALLS);
     }
     await expect(reader.treePath('m1', 'nope')).rejects.toMatchObject({ code: 'ObjectNotFound' });
     await expect(reader.treePath('nope', 'x')).rejects.toMatchObject({ code: 'ModelNotFound' });
@@ -429,7 +447,7 @@ describe('the read models over Archisurance', () => {
         0,
         ...[...(index.viewsOf.get(id) ?? [])].map((viewId) => foldersAbove(index, viewId)),
       );
-      expect(calls, id).toBeLessThanOrEqual(3 + index.depth + 2 * folderLevels);
+      expect(calls, id).toBeLessThanOrEqual(3 + index.depth + 2 * folderLevels + READ_CHECK_CALLS);
     }
   }, 20_000);
 
@@ -479,7 +497,10 @@ describe('the read models over Archisurance', () => {
       // The view, its first level, and the profiles; one search per further level that holds
       // resources with an Archi ID; and one for what it refers to.
       expect(calls, id).toBe(
-        3 + furtherLevels(modelIri(BASE_IRI, 'm1'), id) + (referenced.size > 0 ? 1 : 0),
+        3 +
+          furtherLevels(modelIri(BASE_IRI, 'm1'), id) +
+          (referenced.size > 0 ? 1 : 0) +
+          READ_CHECK_CALLS,
       );
     }
   });

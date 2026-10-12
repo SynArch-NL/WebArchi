@@ -17,6 +17,7 @@ import { MetamodelError, loadInstalledMetamodel } from '../src/metamodel/install
 import { createMetamodelService, type MetamodelService } from '../src/metamodel/service.ts';
 import { createModelReader } from '../src/models/reader.ts';
 import { fakeHealthyData, type QuadLike } from './fake-healthydata.ts';
+import { UNUSED_EDITOR, UNUSED_IMPORTER } from './unused-editor.ts';
 
 const AM = 'https://synarch.nl/ns/archimate#';
 const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
@@ -59,13 +60,14 @@ function useHealthyData(healthyData: HealthyDataClient): MetamodelService {
 beforeAll(async () => {
   app = await buildApp({
     config: { logLevel: 'silent', revision: 'test-revision', importMaxBytes: 1024 * 1024 },
-    models: { importFile: () => Promise.reject(new Error('unused')) },
+    models: UNUSED_IMPORTER,
     catalog: {
       list: () => Promise.reject(new Error('unused')),
       exportFile: () => Promise.reject(new Error('unused')),
     },
     healthyData: fakeHealthyData(),
     reader: createModelReader({ client: fakeHealthyData(), baseIri: 'https://synarch.nl/id/' }),
+    editor: UNUSED_EDITOR,
     metamodel: {
       get: () => service.get(),
       current: () => service.current(),

@@ -20,6 +20,7 @@ describe('the app-api client', () => {
       documentation: '',
       properties: [],
       items: [],
+      version: '0123456789abcdef0123456789abcdef',
     };
     const api = createAppApi({
       baseUrl: 'http://app-api.test/',

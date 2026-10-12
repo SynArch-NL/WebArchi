@@ -35,6 +35,7 @@ export const model: ModelDetails = {
   properties: [],
   metadata: [],
   profiles: [],
+  version: '48c3ae4a04098cb0885e56a06caccee5',
   source: 'Archisurance.archimate',
 };
 
@@ -148,6 +149,7 @@ export const folders: Readonly<Record<string, FolderResponse>> = {
     documentation: '',
     properties: [],
     items: [],
+    version: '8c8bea55f1c9d9b506335b72685b9025',
   },
   '8c90fdfa': {
     folder: {
@@ -214,6 +216,7 @@ export const folders: Readonly<Record<string, FolderResponse>> = {
         hasChildren: true,
       },
     ],
+    version: 'ea1ed388057221d377731ec9062d8332',
   },
   '4a8e833a': {
     folder: {
@@ -250,6 +253,7 @@ export const folders: Readonly<Record<string, FolderResponse>> = {
         hasChildren: true,
       },
     ],
+    version: 'c1dc775c36d1c7439e26b65fa09ecea4',
   },
   '197807fa': {
     folder: {
@@ -455,6 +459,7 @@ export const folders: Readonly<Record<string, FolderResponse>> = {
         usedInViews: true,
       },
     ],
+    version: 'aff8bc21da9205d94a3c526b798ce4fd',
   },
   fc275161: {
     folder: {
@@ -561,6 +566,7 @@ export const folders: Readonly<Record<string, FolderResponse>> = {
         usedInViews: true,
       },
     ],
+    version: '92e9a082afdf6e9b3813ef84beeb6857',
   },
   '0e121c60': {
     folder: {
@@ -576,6 +582,7 @@ export const folders: Readonly<Record<string, FolderResponse>> = {
     documentation: '',
     properties: [],
     items: [],
+    version: 'e3369a9d61625619492b28760d5d34bd',
   },
   'a6bcb2c7-3510-43ac-97da-0bea4f36ddf5': {
     folder: {
@@ -591,6 +598,7 @@ export const folders: Readonly<Record<string, FolderResponse>> = {
     documentation: '',
     properties: [],
     items: [],
+    version: '1a8b61b28ca1bce6dce98492c116e7fc',
   },
   '408ff6d3': {
     folder: {
@@ -637,6 +645,7 @@ export const folders: Readonly<Record<string, FolderResponse>> = {
         hasChildren: true,
       },
     ],
+    version: 'd759b50ac4dcc223e604d509ab92bdf9',
   },
   e64e9b49: {
     folder: {
@@ -806,6 +815,7 @@ export const folders: Readonly<Record<string, FolderResponse>> = {
         viewpoint: 'technology',
       },
     ],
+    version: 'e8d3480e67737973228afa5b6431f219',
   },
   fa63373b: {
     folder: {
@@ -1092,6 +1102,7 @@ export const folders: Readonly<Record<string, FolderResponse>> = {
         usedInViews: true,
       },
     ],
+    version: '20a3b2e24ca0acdc16d726ffb29d5841',
   },
   '403e5717': {
     folder: {
@@ -1162,6 +1173,7 @@ export const folders: Readonly<Record<string, FolderResponse>> = {
         usedInViews: true,
       },
     ],
+    version: 'f49ce8d438cb0db40dd386ddac8e2795',
   },
   '3eb047a9': {
     folder: {
@@ -1277,6 +1289,7 @@ export const folders: Readonly<Record<string, FolderResponse>> = {
         usedInViews: true,
       },
     ],
+    version: 'fcc1ccdf818bcfdeb51a8f8202d4efc4',
   },
   '2966482c': {
     folder: {
@@ -1410,6 +1423,7 @@ export const folders: Readonly<Record<string, FolderResponse>> = {
         usedInViews: true,
       },
     ],
+    version: '20ff0bea135fb9303b61358be915cf8e',
   },
   c3cfb87f: {
     folder: {
@@ -1489,6 +1503,7 @@ export const folders: Readonly<Record<string, FolderResponse>> = {
         usedInViews: true,
       },
     ],
+    version: '12bbe46d2f468becc856221cbcc2cf1d',
   },
   '02643cbc': {
     folder: {
@@ -1667,6 +1682,7 @@ export const folders: Readonly<Record<string, FolderResponse>> = {
         usedInViews: true,
       },
     ],
+    version: 'be8a889c1e98ef6e93f235b958c2af30',
   },
   ecb5797e: {
     folder: {
@@ -1719,6 +1735,7 @@ export const folders: Readonly<Record<string, FolderResponse>> = {
         usedInViews: true,
       },
     ],
+    version: 'a1b1a66c0cdc42f0b842aa70bb9fc538',
   },
   '4c3245b7': {
     folder: {
@@ -1755,6 +1772,7 @@ export const folders: Readonly<Record<string, FolderResponse>> = {
         hasChildren: true,
       },
     ],
+    version: 'c5bd160c74413cef1ba8d5eed8ecdf6b',
   },
   '10ad9578': {
     folder: {
@@ -1821,6 +1839,7 @@ export const folders: Readonly<Record<string, FolderResponse>> = {
         hasChildren: true,
       },
     ],
+    version: '975bc47a511dacdbe1f0abf8c8111daa',
   },
   '9e73d08e': {
     folder: {
@@ -2057,6 +2076,7 @@ export const folders: Readonly<Record<string, FolderResponse>> = {
         targetType: 'ApplicationComponent',
       },
     ],
+    version: '740752b388b9a88044bbd56b2a565eef',
   },
   '74944b84': {
     folder: {
@@ -2381,6 +2401,7 @@ export const folders: Readonly<Record<string, FolderResponse>> = {
         targetType: 'ApplicationFunction',
       },
     ],
+    version: 'fc208496022703360a68406c4296d155',
   },
   f8fb6af9: {
     folder: {
@@ -2485,6 +2506,7 @@ export const folders: Readonly<Record<string, FolderResponse>> = {
         targetType: 'BusinessObject',
       },
     ],
+    version: '91c6dc6ae63717c84fec57c19b2f92a1',
   },
   '61671e51': {
     folder: {
@@ -3128,6 +3150,7 @@ export const folders: Readonly<Record<string, FolderResponse>> = {
         targetType: 'BusinessRole',
       },
     ],
+    version: 'fbfcc30fefa68744d759683b6d839af3',
   },
   '3de37d5c': {
     folder: {
@@ -3298,6 +3321,7 @@ export const folders: Readonly<Record<string, FolderResponse>> = {
         targetType: 'BusinessRole',
       },
     ],
+    version: '55dc537b446017d9f4ed558382e862fd',
   },
   '5964e3f5': {
     folder: {
@@ -3446,6 +3470,7 @@ export const folders: Readonly<Record<string, FolderResponse>> = {
         targetType: 'BusinessObject',
       },
     ],
+    version: 'ba72a339e69dacfea3fc2f6a9b0d4c96',
   },
   aedae54a: {
     folder: {
@@ -3726,6 +3751,7 @@ export const folders: Readonly<Record<string, FolderResponse>> = {
         targetType: 'BusinessObject',
       },
     ],
+    version: 'b50f5273f444b301ecba7a29de670490',
   },
   c122a424: {
     folder: {
@@ -3885,6 +3911,7 @@ export const folders: Readonly<Record<string, FolderResponse>> = {
         targetType: 'BusinessProcess',
       },
     ],
+    version: 'cfe9e256a01489fc6af0bcf2eade23a0',
   },
 };
 
@@ -3899,6 +3926,7 @@ export const concepts: Readonly<Record<string, ConceptDetails>> = {
     folderId: 'fa63373b',
     properties: [],
     specializations: [],
+    version: '24df12a1f323b63dc9f0a813d8199e05',
   },
   '556': {
     id: '556',
@@ -3910,6 +3938,7 @@ export const concepts: Readonly<Record<string, ConceptDetails>> = {
     folderId: '2966482c',
     properties: [],
     specializations: [],
+    version: '495b46d2204c08a6863f508b92bbd434',
   },
   '1337': {
     id: '1337',
@@ -3921,6 +3950,7 @@ export const concepts: Readonly<Record<string, ConceptDetails>> = {
     folderId: 'fa63373b',
     properties: [],
     specializations: [],
+    version: '77f2cd57b2e320cb7efd85d601fcd401',
   },
   '1381': {
     id: '1381',
@@ -3932,6 +3962,7 @@ export const concepts: Readonly<Record<string, ConceptDetails>> = {
     folderId: '61671e51',
     properties: [],
     specializations: [],
+    version: '9c2eede9b2f3f6cb9cba44c53c3f5800',
     source: { id: '1337', kind: 'element', type: 'BusinessActor', name: 'Client', label: 'Client' },
     target: {
       id: '1368',
@@ -6173,6 +6204,7 @@ export const views: Readonly<Record<string, ViewContent>> = {
     ],
     views: [],
     labels: {},
+    version: '5286c3e69fde9aad2dc235695fbd3f2b',
   },
 };
 
