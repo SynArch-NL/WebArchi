@@ -122,10 +122,13 @@ interface Editing {
   /** The place of the row, for Tab to go on from. */
   readonly row: number;
   /**
-   * The row as it was when the edit started, which the edit applies to: the rows may be read
-   * again meanwhile, and a key that an edit gave another object can merge two rows.
+   * The row and its objects as they were when the edit started, which the edit applies to, at
+   * their versions then: the rows may be read again meanwhile, and a key that an edit gave
+   * another object can merge two rows. A change by someone else since then conflicts, rather
+   * than the remembered place naming another property at the newer version.
    */
   readonly shown: PropertyRow;
+  readonly owners: readonly Owner[];
   readonly column: Column;
   readonly text: string;
 }
@@ -186,10 +189,10 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
       setPendingNew(undefined);
       setSelected(new Set([pendingNew.at]));
       if (row !== undefined) {
-        setEditing({ row: pendingNew.at, shown: row, column: 'key', text: row.key });
+        setEditing({ row: pendingNew.at, shown: row, owners, column: 'key', text: row.key });
       }
     }
-  }, [pendingNew, rows]);
+  }, [pendingNew, rows, owners]);
 
   const startEdit = (row: number, column: Column) => {
     const shown = rows[row];
@@ -197,6 +200,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
       setEditing({
         row,
         shown,
+        owners,
         column,
         text: column === 'key' ? shown.key : (shown.value ?? ''),
       });
@@ -219,7 +223,7 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
         current.column === 'key'
           ? t('editing.labels.setPropertyName')
           : t('editing.labels.setProperty'),
-        setRow(owners, row, change),
+        setRow(current.owners, row, change),
       );
     }
     if (step !== undefined) {

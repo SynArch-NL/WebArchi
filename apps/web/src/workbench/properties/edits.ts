@@ -1,8 +1,8 @@
 // The edits of the properties panel, as Archi's property sections make them
 // (AbstractECorePropertySection): an edit applies to every selected object that the section
-// shows, under the command's label. One object expects the version of the read that the panel
-// shows; several objects expect their versions as they are when the edit is made, because the
-// panel shows only the first.
+// shows, under the command's label. The object that the panel shows, the first, expects the
+// version of the read that the panel shows, so that a change by someone else since conflicts; the
+// others, which the panel does not show, expect their versions as they are when the edit is made.
 
 import { useQueryClient } from '@tanstack/react-query';
 import type { Operation } from '@webarchi/app-api-client';
@@ -48,8 +48,14 @@ export function useEditSelection() {
         }
         return;
       }
-      readExpected(modelId, client, objects).then(
-        (expected) => {
+      // The object that the panel shows expects the version it was shown at, so that a change by
+      // someone else since then conflicts; the others, which the panel does not show, expect
+      // their versions as they are now.
+      const shown = first !== undefined && first === selection[0] ? firstTarget : undefined;
+      readExpected(modelId, client, shown === undefined ? objects : objects.slice(1)).then(
+        (read) => {
+          const expected =
+            shown === undefined ? read : [{ target: shown, expected: version }, ...read];
           const operations = expected.flatMap((each, index) => {
             const selected = objects[index];
             const operation = selected === undefined ? undefined : build(each, selected);

@@ -5,6 +5,7 @@
 // concept's class, the fields of a relationship's class and of a junction, and the viewpoint of a
 // view, each applied to every selected object that it applies to, with the versions as read.
 
+import { focusManager } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { ConceptDetails, OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
@@ -23,6 +24,7 @@ import { renderWithProviders, server, useFixtureServer } from './render.tsx';
 useFixtureServer();
 afterEach(() => {
   cleanup();
+  focusManager.setFocused(undefined);
 });
 
 const client = fixtures.concepts['1337'];
@@ -163,15 +165,19 @@ describe('the Main tab', () => {
     await waitFor(() => {
       expect(sent).toHaveLength(1);
     });
-    // The role is of another class, so the specialization leaves it alone.
+    // The role is of another class, so the specialization leaves it alone. Client, which the
+    // panel shows, expects the version it was shown at; the other its version as read now.
     expect(sent[0]).toEqual({
       operation: {
         type: 'compound',
-        operations: [client, other].map((each) => ({
+        operations: [
+          { id: client.id, expected: client.version },
+          { id: other.id, expected: `v-${other.id}` },
+        ].map(({ id, expected }) => ({
           type: 'setSpecialization',
-          target: { kind: 'concept', id: each.id },
+          target: { kind: 'concept', id },
           profile: 'p-a',
-          expected: `v-${each.id}`,
+          expected,
         })),
       },
     });
@@ -275,6 +281,71 @@ describe('the Main tab', () => {
       target: { kind: 'view', id: '4056' },
       viewpoint: '',
       expected: fixtures.views['4056']?.version,
+    });
+  });
+
+  it('renames several objects with the first at the version it was shown at, so that a change by someone else conflicts', async () => {
+    // The versions route answers what is stored now: someone else changed Client since the panel
+    // read it.
+    const sent = editingRoutes();
+    renderPanel([asSelected(client), asSelected(customer)]);
+    await screen.findByRole('heading', { name: '(Multiple Selection)' });
+    const name = await screen.findByRole('textbox', { name: 'Name:' });
+    fireEvent.change(name, { target: { value: 'Party' } });
+    fireEvent.keyDown(name, { key: 'Enter' });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toEqual({
+      type: 'compound',
+      operations: [
+        {
+          type: 'rename',
+          target: { kind: 'concept', id: client.id },
+          name: 'Party',
+          expected: client.version,
+        },
+        {
+          type: 'rename',
+          target: { kind: 'concept', id: customer.id },
+          name: 'Party',
+          expected: `v-${customer.id}`,
+        },
+      ],
+    });
+  });
+
+  it('applies a typed text at the version it was typed on, also when the object is read again meanwhile', async () => {
+    const sent = editingRoutes();
+    let reads = 0;
+    server.use(
+      http.get(`*/api/models/:modelId/concepts/${client.id}`, () => {
+        reads += 1;
+        // Someone else changed the documentation; a read after the first shows it.
+        return HttpResponse.json(
+          reads === 1 ? client : { ...client, documentation: 'Theirs', version: 'theirs' },
+        );
+      }),
+    );
+    renderPanel([asSelected(client)]);
+    const documentation = await screen.findByRole('textbox', { name: 'Documentation:' });
+    fireEvent.change(documentation, { target: { value: 'Mine' } });
+    // The browser tab comes back into focus: the panel reads Client again while it is typed in.
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await waitFor(() => {
+      expect(reads).toBeGreaterThan(1);
+    });
+    fireEvent.keyDown(documentation, { key: 'Enter', ctrlKey: true });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'setDocumentation',
+      documentation: 'Mine',
+      expected: client.version,
     });
   });
 });

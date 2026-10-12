@@ -248,7 +248,7 @@ describe('the Name field of the Main tab', () => {
     });
   });
 
-  it('renames every selected object in one edit, with their versions as they are', async () => {
+  it('renames every selected object in one edit: the shown one at its shown version, the others as they are', async () => {
     const { sent, versionReads } = editingRoutes();
     renderPanel([asSelected(client), asSelected(customer)]);
     const name = await screen.findByRole('textbox', { name: 'Name:' });
@@ -257,15 +257,19 @@ describe('the Name field of the Main tab', () => {
     await waitFor(() => {
       expect(sent).toHaveLength(1);
     });
-    expect(versionReads).toEqual([[client.id, customer.id]]);
+    // Only the object that the panel does not show is read (Codex review of iteration 10).
+    expect(versionReads).toEqual([[customer.id]]);
     expect(sent[0]).toEqual({
       operation: {
         type: 'compound',
-        operations: [client, customer].map((each) => ({
+        operations: [
+          { id: client.id, expected: client.version },
+          { id: customer.id, expected: `v-${customer.id}` },
+        ].map(({ id, expected }) => ({
           type: 'rename',
-          target: { kind: 'concept', id: each.id },
+          target: { kind: 'concept', id },
           name: 'Party',
-          expected: `v-${each.id}`,
+          expected,
         })),
       },
     });

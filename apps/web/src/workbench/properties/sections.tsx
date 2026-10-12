@@ -30,22 +30,28 @@ export function Field({ label, children }: { label: string; children: ReactNode 
  * An editable single-line field, as Archi's PropertySectionTextControl: Enter or leaving the field
  * applies the text when it differs from the stored value; line breaks and characters that XML
  * cannot hold are left out. A new stored value replaces the text unless it is being typed; so does
- * a reading again after an edit that was not made.
+ * a reading again after an edit that was not made. The text applies at the version that the field
+ * showed when the typing started, so that a change by someone else read meanwhile conflicts rather
+ * than being overwritten.
  */
 export function TextField({
   label,
   value,
+  version,
   readOnly = false,
   onCommit,
 }: {
   label: string;
   value: string;
+  /** The version of the object whose value the field shows. */
+  version: string;
   readOnly?: boolean;
-  onCommit: (value: string) => void;
+  onCommit: (value: string, version: string) => void;
 }) {
   const { revision } = useEditing();
   const [text, setText] = useState(value);
   const typing = useRef(false);
+  const typedAt = useRef(version);
   useEffect(() => {
     if (!typing.current) {
       setText(value);
@@ -54,7 +60,7 @@ export function TextField({
   const commit = () => {
     typing.current = false;
     if (text !== value) {
-      onCommit(text);
+      onCommit(text, typedAt.current);
     }
   };
   return (
@@ -65,6 +71,9 @@ export function TextField({
         readOnly={readOnly}
         aria-label={label}
         onChange={(event) => {
+          if (!typing.current) {
+            typedAt.current = version;
+          }
           typing.current = true;
           setText(nameText(event.currentTarget.value));
         }}
@@ -167,21 +176,26 @@ function savedPreview(): boolean {
 export function Documentation({
   label,
   text,
+  version = '',
   onCommit,
 }: {
   label: string;
   text: string;
+  /** The version of the object whose text the field shows, for an editable field. */
+  version?: string;
   /**
    * Applies an edited text, as Archi's StyledTextControl: on Ctrl+Enter (Cmd+Enter) or when the
-   * field loses the focus, when the text changed; Enter is a new line. Without it, read-only.
+   * field loses the focus, when the text changed; Enter is a new line. Without it, read-only. The
+   * text applies at the version that the field showed when the typing started, as in TextField.
    */
-  onCommit?: (text: string) => void;
+  onCommit?: (text: string, version: string) => void;
 }) {
   const { t } = useTranslation();
   const { revision } = useEditing();
   const [preview, setPreview] = useState(savedPreview);
   const [draft, setDraft] = useState(text);
   const typing = useRef(false);
+  const typedAt = useRef(version);
   useEffect(() => {
     if (!typing.current) {
       setDraft(text);
@@ -190,7 +204,7 @@ export function Documentation({
   const commit = () => {
     typing.current = false;
     if (draft !== text) {
-      onCommit?.(draft);
+      onCommit?.(draft, typedAt.current);
     }
   };
   // markdown-it and DOMPurify load only when a preview is asked for.
@@ -229,6 +243,9 @@ export function Documentation({
             value={draft}
             aria-label={label}
             onChange={(event) => {
+              if (!typing.current) {
+                typedAt.current = version;
+              }
               typing.current = true;
               setDraft(xmlText(event.currentTarget.value));
             }}

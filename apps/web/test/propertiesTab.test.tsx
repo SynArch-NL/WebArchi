@@ -5,6 +5,7 @@
 // once; New Multiple...; Remove; dragging and sorting; links; and the keys that several selected
 // objects share.
 
+import { focusManager } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { ConceptDetails, OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
@@ -24,6 +25,7 @@ import { renderWithProviders, server, useFixtureServer } from './render.tsx';
 useFixtureServer();
 afterEach(() => {
   cleanup();
+  focusManager.setFocused(undefined);
 });
 
 const client = fixtures.concepts['1337'];
@@ -422,6 +424,75 @@ describe('the Properties tab', { timeout: 20_000 }, () => {
         { type: 'setProperty', index: 1, value: 'two' },
         { type: 'setProperty', index: 1, value: 'two' },
       ],
+    });
+  });
+
+  it('sends a list built before an own edit was read at the version it was built on, so it conflicts', async () => {
+    // The panel is not read again in between, as when its read is slow: the list of New
+    // Multiple... is built from the properties before the value was changed.
+    withProperties({ ...client, properties });
+    const sent = editingRoutes();
+    server.use(
+      http.get('*/api/models/:modelId/property-keys', () =>
+        HttpResponse.json({ keys: ['owner', 'priority'] }),
+      ),
+    );
+    renderTab([asSelected(client)]);
+    await screen.findByRole('table', { name: 'User properties' });
+    fireEvent.doubleClick(cell(0, 2));
+    const value = screen.getByRole('combobox', { name: 'Property value' });
+    fireEvent.change(value, { target: { value: 'Bob' } });
+    fireEvent.keyDown(value, { key: 'Enter' });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'New Multiple...' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add Multiple Properties' });
+    await within(dialog).findByRole('checkbox', { name: 'priority' });
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'priority' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add Selected' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    // Moved on to the version after the value, the list would put Ann back.
+    expect(sent[1]?.operation).toMatchObject({
+      type: 'setProperties',
+      properties: [...properties, { key: 'priority', value: '' }],
+      expected: client.version,
+    });
+  });
+
+  it('applies a cell at the version it was opened on, also when the properties are reordered meanwhile', async () => {
+    const current = withProperties({ ...client, properties });
+    const sent = editingRoutes();
+    renderTab([asSelected(client)]);
+    await screen.findByRole('table', { name: 'User properties' });
+    fireEvent.doubleClick(cell(0, 2));
+    const value = screen.getByRole('combobox', { name: 'Property value' });
+    fireEvent.change(value, { target: { value: 'Bob' } });
+    // Someone else reorders the properties, and the panel reads them again while the cell is open.
+    current.set(client.id, {
+      ...client,
+      properties: [...properties].reverse(),
+      version: 'theirs',
+    });
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await waitFor(() => {
+      expect(cell(0, 1).textContent).toBe('status');
+    });
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Property value' }), { key: 'Enter' });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    // Index 0 at their version would be status: at the version it was opened on, it conflicts.
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'setProperty',
+      index: 0,
+      value: 'Bob',
+      expected: client.version,
     });
   });
 });

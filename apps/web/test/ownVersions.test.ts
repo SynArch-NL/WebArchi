@@ -68,4 +68,52 @@ describe("the versions of this client's own edits", () => {
       'w2',
     ]);
   });
+
+  it('moves on only an edit that does not depend on what the own edits changed', () => {
+    const at = (expected: string) => ({ target: actor, expected });
+    const setValue: Operation = { type: 'setProperty', ...at('v1'), index: 0, value: 'new' };
+    const replaceList: Operation = {
+      type: 'setProperties',
+      ...at('v1'),
+      properties: [
+        { key: 'a', value: 'old' },
+        { key: 'b', value: '' },
+      ],
+    };
+    const addAt: Operation = { type: 'addProperty', ...at('v1'), index: 1, key: '', value: '' };
+    const addAtEnd: Operation = { type: 'addProperty', ...at('v1'), key: '', value: '' };
+    const sort: Operation = { type: 'sortProperties', ...at('v1') };
+    const answered = [{ target: actor, version: 'v2' }];
+
+    // After an own value: a list built from the read would put the old value back.
+    const values = new OwnVersions();
+    values.record(setValue, answered);
+    expect(values.rebase(replaceList)).toEqual(replaceList);
+    expect(values.rebase({ ...setValue, value: 'newer' })).toMatchObject({ expected: 'v2' });
+    expect(values.rebase(addAt)).toMatchObject({ expected: 'v2' });
+    expect(values.rebase(rename('v1'))).toEqual(rename('v2'));
+
+    // After an own change of the list: a place may name another property now.
+    const list = new OwnVersions();
+    list.record(addAtEnd, answered);
+    expect(list.rebase(setValue)).toEqual(setValue);
+    expect(list.rebase(addAt)).toEqual(addAt);
+    expect(list.rebase(replaceList)).toEqual(replaceList);
+    expect(list.rebase(addAtEnd)).toMatchObject({ expected: 'v2' });
+    expect(list.rebase(sort)).toMatchObject({ expected: 'v2' });
+    expect(list.rebase(rename('v1'))).toEqual(rename('v2'));
+
+    // After an own rename: the properties are as they were read.
+    const fields = new OwnVersions();
+    fields.record(rename('v1'), answered);
+    expect(fields.rebase(replaceList)).toMatchObject({ expected: 'v2' });
+    expect(fields.rebase(setValue)).toMatchObject({ expected: 'v2' });
+
+    // What led to a version adds up over edits in a row.
+    const both = new OwnVersions();
+    both.record(rename('v1'), answered);
+    both.record({ ...setValue, expected: 'v2' }, [{ target: actor, version: 'v3' }]);
+    expect(both.rebase(replaceList)).toEqual(replaceList);
+    expect(both.rebase(rename('v1'))).toEqual(rename('v3'));
+  });
 });

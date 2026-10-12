@@ -446,9 +446,10 @@ function NameField({ value, version }: { value: string; version: string }) {
     <TextField
       label={t('properties.nameField')}
       value={value}
+      version={version}
       readOnly={selection.some(keepsName)}
-      onCommit={(name) => {
-        rename(name, version);
+      onCommit={(name, typedAt) => {
+        rename(name, typedAt);
       }}
     />
   );
@@ -462,8 +463,9 @@ function DocumentationField({ text, version }: { text: string; version: string }
     <Documentation
       label={t('properties.documentation')}
       text={text}
-      onCommit={(documentation) => {
-        edit(t('editing.labels.setDocumentation'), version, ({ target, expected }) =>
+      version={version}
+      onCommit={(documentation, typedAt) => {
+        edit(t('editing.labels.setDocumentation'), typedAt, ({ target, expected }) =>
           target.kind === 'model'
             ? undefined
             : { type: 'setDocumentation', target, documentation, expected },
@@ -481,8 +483,9 @@ function PurposeField({ text, version }: { text: string; version: string }) {
     <Documentation
       label={t('properties.purpose')}
       text={text}
-      onCommit={(purpose) => {
-        edit(t('editing.labels.setPurpose'), version, ({ target, expected }) =>
+      version={version}
+      onCommit={(purpose, typedAt) => {
+        edit(t('editing.labels.setPurpose'), typedAt, ({ target, expected }) =>
           target.kind === 'model' ? { type: 'setPurpose', purpose, expected } : undefined,
         );
       }}
@@ -592,8 +595,9 @@ function StrengthField({ value, version }: { value: string; version: string }) {
     <TextField
       label={t('properties.strength')}
       value={value}
-      onCommit={(strength) => {
-        edit(t('editing.labels.setStrength'), version, ({ target, expected }, selected) =>
+      version={version}
+      onCommit={(strength, typedAt) => {
+        edit(t('editing.labels.setStrength'), typedAt, ({ target, expected }, selected) =>
           target.kind === 'concept' && selected.type === 'InfluenceRelationship'
             ? {
                 type: 'setStrength',
