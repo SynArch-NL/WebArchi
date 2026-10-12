@@ -1,5 +1,7 @@
 // The workbench of a model: Archi's familiar layout of dockable panels around the editor area
-// (archi-analysis §6). Read-only in iteration 7. A link to a view opens that view in it.
+// (archi-analysis §6). A link to a view opens that view in it. Its header has Undo and Redo of the
+// model's edits (EditingContext.tsx), with their keys, and the messages of edits that were not
+// made.
 
 import { DockviewReact, themeDark, themeLight, type DockviewApi } from 'dockview-react';
 import 'dockview-react/dist/styles/dockview.css';
@@ -7,6 +9,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useModel } from '../api/queries.ts';
+import { useEditing, useUndoKeys } from '../editing/EditingContext.tsx';
+import { Notices, UndoRedo } from '../editing/EditingControls.tsx';
 import { hrefOf } from '../routing.ts';
 import {
   defaultLayout,
@@ -106,6 +110,7 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
 
   return (
     <WorkbenchProvider modelId={modelId} openView={openView}>
+      <UndoKeys />
       <div className={styles.workbench}>
         <header className={styles.header}>
           <a href={hrefOf({ screen: 'library' })} className={styles.back}>
@@ -118,10 +123,12 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
                 ? t('app.title')
                 : t('workbench.loading')}
           </h1>
+          <UndoRedo />
           <button type="button" className={styles.button} onClick={resetLayout}>
             {t('workbench.resetLayout')}
           </button>
         </header>
+        <Notices />
         {model.isError ? (
           <p role="alert" className={styles.error}>
             {t('workbench.failed', { message: model.error.message })}
@@ -162,4 +169,10 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
       </div>
     </WorkbenchProvider>
   );
+}
+
+/** Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) anywhere in the workbench, outside text fields. */
+function UndoKeys() {
+  useUndoKeys(useEditing());
+  return null;
 }

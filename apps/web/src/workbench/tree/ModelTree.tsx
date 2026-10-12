@@ -10,16 +10,23 @@
 // - a click selects, a double click or Enter opens or closes a folder, and the arrow keys move
 //   the selection, as in a native tree (TreeRows.tsx);
 // - an item revealed by another panel or by the search gets its folders opened, is selected, and
-//   is scrolled to, as Archi's `setSelection(selection, true)`.
+//   is scrolled to, as Archi's `setSelection(selection, true)`;
+// - after an edit of the model, every folder read so far is read again: an open one at once,
+//   keeping its rows until the new answer is there, a closed one when it opens again.
 // The selection is a single item: Archi's multiple selection serves its edit actions, which follow
 // with the editing iterations.
 
-import { asyncDataLoaderFeature, hotkeysCoreFeature } from '@headless-tree/core';
+import {
+  asyncDataLoaderFeature,
+  hotkeysCoreFeature,
+  type AsyncDataLoaderDataRef,
+} from '@headless-tree/core';
 import { useTree } from '@headless-tree/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 
 import { folderQuery, modelQuery, treeQuery } from '../../api/queries.ts';
+import { useEditing } from '../../editing/EditingContext.tsx';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import {
   isExpandable,
@@ -123,6 +130,28 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
     // Only the opening of a folder reads it again, not a new failure.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [expandedItems]);
+
+  // After an edit, the tree reads again what it has read.
+  const { revision } = useEditing();
+  const seenRevision = useRef(revision);
+  useEffect(() => {
+    if (revision === seenRevision.current) {
+      return;
+    }
+    seenRevision.current = revision;
+    const loaded = tree.getDataRef<AsyncDataLoaderDataRef<TreeItem>>().current.childrenIds;
+    const open = new Set([ROOT_ITEM, MODEL_ITEM, ...expandedItems]);
+    for (const id of Object.keys(loaded)) {
+      if (open.has(id)) {
+        void tree.getItemInstance(id).invalidateChildrenIds(true);
+      } else {
+        // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
+        delete loaded[id];
+      }
+    }
+    // A new revision reads again; the open folders of the moment are what it reads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revision]);
 
   useReveal(tree, {
     inSight: !hidden,

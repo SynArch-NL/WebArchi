@@ -1,7 +1,8 @@
 // What the panels of the workbench share: the open model, what is selected in it, the view that is
 // active in the editor area and its diagram, the item that the model tree has to show, opening a
 // view, and whether the tree is linked to the views. The panels read the app-api themselves; this
-// context only says which objects they are about.
+// context only says which objects they are about. The editing of the model (its command stack)
+// comes with it, one per model.
 
 import {
   createContext,
@@ -14,6 +15,7 @@ import {
   type SetStateAction,
 } from 'react';
 
+import { EditingProvider } from '../editing/EditingContext.tsx';
 import { createDiagramHub, type DiagramHub } from './diagrams.ts';
 
 /** An object of the model as the tree shows it: enough to read its details. */
@@ -133,7 +135,13 @@ export function WorkbenchProvider({
     }),
     [modelId, selected, activeView, revealed, reveal, openView, linked, setLinked, diagrams],
   );
-  return <WorkbenchContext.Provider value={value}>{children}</WorkbenchContext.Provider>;
+  return (
+    <WorkbenchContext.Provider value={value}>
+      <EditingProvider key={modelId} modelId={modelId}>
+        {children}
+      </EditingProvider>
+    </WorkbenchContext.Provider>
+  );
 }
 
 export function useWorkbench(): Workbench {

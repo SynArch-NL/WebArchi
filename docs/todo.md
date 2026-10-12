@@ -8,7 +8,7 @@ Last updated: 2026-10-12
 
 - **Iteration:** 10, editing in the model tree and properties (phase C, milestone M2), started on 2026-10-12 ([development-plan.md](development-plan.md))
 - **Branch:** `iteration10`, from `main` at `65964bb` (2026-10-12, asked for by the user)
-- **HealthyData:** `main` `a323979`, with pages of up to 1000 items, incremental validation, and a worker heap of 2048 MB in both stacks
+- **HealthyData:** `main` `119a9b2` (since workset 3, at the user's request), with pages of up to 1000 items, incremental validation, and a worker heap of 2048 MB in both stacks
 - **Preview:** install profile `demo` (Archisurance), since 2026-10-10 at the user's request
 
 Iteration 9 is merged through pull request [#13](https://github.com/SynArch-NL/WebArchi/pull/13) (`65964bb`). Its worksets are described in the development plan and in `commit-summaries/commit-summary-iteration09-*.md`.
@@ -21,7 +21,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The read-onl
 | --- | --- | --- | --- |
 | 1 | Refine iteration 10 into worksets: Archi's model tree, properties, and undo/redo, the contracts that the GUI still misses, and the choices where a web application differs from Archi's desktop | done | `commit-summary-iteration10-refinement.md` |
 | 2 | The contracts that the editing GUI still misses: the versions of a selection of objects, the values used with a property key, the viewpoint of a view as an operation (`ViewpointSection`), and a specialization for a new element (the New menu); OpenAPI, 400/404/409 paths, smoke steps, and the round trip | done | `commit-summary-iteration10-contracts.md` |
-| 3 | The editing foundation of the web app: the operations client and its errors, a command stack per model with undo and redo by inverse operations and Archi's labels, a property-based test of random command sequences, reading again after an edit, Undo and Redo in the workbench with Ctrl+Z, Ctrl+Y, and Ctrl+Shift+Z (not inside a text field), messages for refused edits and conflicts, and recorded operation answers in the fixtures | open | `commit-summary-iteration10-foundation.md` |
+| 3 | The editing foundation of the web app: the operations client and its errors, a command stack per model with undo and redo by inverse operations and Archi's labels, a property-based test of random command sequences, reading again after an edit, Undo and Redo in the workbench with Ctrl+Z, Ctrl+Y, and Ctrl+Shift+Z (not inside a text field), messages for refused edits and conflicts, and recorded operation answers in the fixtures | done | `commit-summary-iteration10-foundation.md` |
 | 4 | Selection and the context menu of the model tree: several objects with Ctrl and Shift, Select All, the selection of several objects in the workbench ("(Multiple Selection)"), Archi's context menu per kind of object with its enablement and keys, Open View for several views, and Properties | open | `commit-summary-iteration10-tree-menu.md` |
 | 5 | Creating in the model tree: the New menu per top-level folder (the elements of the layer, Folder, ArchiMate View, Sketch View, and the layer's specializations), the new object selected and renamed inline, a new view opened; undo and redo | open | `commit-summary-iteration10-create.md` |
 | 6 | Renaming: inline in the model tree (F2 and Rename..., Enter, Escape, focus out, line breaks stripped, one object, no top-level folders), and the name field of the Main tab, for every selected object | open | `commit-summary-iteration10-rename.md` |
@@ -46,7 +46,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The read-onl
 
 ## Next step
 
-Workset 3: the editing foundation of the web app. The operations client over the generated contract, with the app-api's errors; a command stack per model with undo and redo by the inverse of every answer, Archi's labels, and a property-based test of random command sequences; the read models read again after an edit; Undo and Redo in the workbench header with their keys, not inside a text field; messages for refused edits and conflicts; and recorded operation answers in the web fixtures (`scripts/record-web-fixtures.mjs`, on a temporary import of Archisurance, never the demo model).
+Workset 4: selection and the context menu of the model tree. Several objects selected with Ctrl and Shift (and Shift with the arrows, Ctrl+A), with the arrows still selecting the item they move to; the workbench's selection of several objects, with the properties of the first and Archi's "(Multiple Selection)"; Archi's context menu per kind of object, opened by the right mouse button, Shift+F10, or the menu key, with its enablement and keys; Open View for several views (with Archi's question from 100 views on); and Properties (Alt+Enter), which shows the properties panel. The items of later worksets join the menu as they come.
 
 ## Decisions taken
 

@@ -28,6 +28,21 @@ test("shows the model's folders in Archi's order, with Archi's icons", async ({ 
   expect(await icon.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
 });
 
+test('offers Undo and Redo of the edits of the model, with nothing to undo yet', async ({
+  page,
+}) => {
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  await expect(undo).toBeDisabled();
+  await expect(undo).toHaveAttribute('title', 'Nothing to undo');
+  await expect(page.getByRole('button', { name: 'Redo', exact: true })).toBeDisabled();
+  // The keys do nothing without history, and the tree keeps working.
+  await treeRow(page, 'Strategy', 2).click();
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+y');
+  await expect(page.getByRole('region', { name: 'Messages' })).toHaveCount(0);
+  await expect(treeRow(page, 'Strategy', 2)).toHaveAttribute('aria-selected', 'true');
+});
+
 test('moves the selection with the keyboard and opens folders with it', async ({ page }) => {
   await treeRow(page, 'Strategy', 2).click();
   await page.keyboard.press('ArrowDown');

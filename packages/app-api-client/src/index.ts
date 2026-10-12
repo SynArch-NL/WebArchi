@@ -111,6 +111,23 @@ export async function expectData<Data>(
   );
 }
 
+type OperationsRoute = paths['/api/models/{modelId}/operations']['post'];
+
+/** A request to the operations route: an edit of a model, or its dry run (ADR-0014). */
+export type OperationRequest = NonNullable<
+  OperationsRoute['requestBody']
+>['content']['application/json'];
+/** An edit of a model: one operation of the contract, or a compound of several. */
+export type Operation = OperationRequest['operation'];
+/** What an operation changed, the versions after it, and its inverse for an undo. */
+export type OperationResult = Json<OperationsRoute['responses'][200]>;
+/** A refused operation, with the objects that changed since they were read (409). */
+export type OperationErrorResponse = Json<OperationsRoute['responses'][409]>;
+/** A conflict of a refused operation: an object, the version expected, and the one it has. */
+export type OperationConflict = NonNullable<OperationErrorResponse['conflicts']>[number];
+/** What a delete takes along, from its dry run. */
+export type DeleteImpact = NonNullable<OperationResult['impact']>;
+
 type ImportOperation = paths['/api/models/import']['post'];
 
 /** The answer to an import: the stored model with its counts and warnings. */
