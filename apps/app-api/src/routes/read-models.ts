@@ -19,12 +19,16 @@ import {
   RelationsResponse,
   ObjectParams,
   PropertyKeysResponse,
+  PropertyValuesQuery,
+  PropertyValuesResponse,
   SearchQuery,
   SearchResponse,
   TreePathResponse,
   TreeResponse,
   ViewContent,
   ViewParams,
+  VersionsQuery,
+  VersionsResponse,
 } from '../models/read-contract.ts';
 import {
   ModelReadError,
@@ -325,5 +329,44 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
       },
     },
     (request, reply) => answer(request, reply, () => reader.propertyKeys(request.params.modelId)),
+  );
+
+  app.get(
+    '/api/models/:modelId/property-values',
+    {
+      schema: {
+        summary: 'The values used with a property key',
+        description:
+          "The values of the user properties with the key in the model, which Archi's " +
+          'properties table offers when a value is edited.',
+        tags: ['properties'],
+        params: ModelParams,
+        querystring: PropertyValuesQuery,
+        response: { 200: PropertyValuesResponse, ...ERRORS },
+      },
+    },
+    (request, reply) =>
+      answer(request, reply, () =>
+        reader.propertyValues(request.params.modelId, request.query.key),
+      ),
+  );
+
+  app.get(
+    '/api/models/:modelId/versions',
+    {
+      schema: {
+        summary: 'The versions of a selection of objects',
+        description:
+          'The versions of folders, concepts, and views by their Archi IDs, for an edit of a ' +
+          'selection that names them as expected (ADR-0014), such as a move or a delete from the ' +
+          'model tree, whose nodes carry no version. IDs that name no such object are missing.',
+        tags: ['operations'],
+        params: ModelParams,
+        querystring: VersionsQuery,
+        response: { 200: VersionsResponse, ...ERRORS },
+      },
+    },
+    (request, reply) =>
+      answer(request, reply, () => reader.versions(request.params.modelId, request.query.ids)),
   );
 }

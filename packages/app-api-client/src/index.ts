@@ -62,6 +62,10 @@ export type SearchResponse = GetResponse<'/api/models/{modelId}/search'>;
 /** A node of the filtered tree: a match or a folder, with the folders above it. */
 export type SearchNode = SearchResponse['matches'][number];
 export type PropertyKeysResponse = GetResponse<'/api/models/{modelId}/property-keys'>;
+export type PropertyValuesResponse = GetResponse<'/api/models/{modelId}/property-values'>;
+export type VersionsResponse = GetResponse<'/api/models/{modelId}/versions'>;
+/** The version of a folder, concept, or view, as an operation expects it. */
+export type ObjectVersion = VersionsResponse['items'][number];
 export type TreePathResponse = GetResponse<'/api/models/{modelId}/tree-path/{objectId}'>;
 /** A relationship of "Model Relations", with its ends. */
 export type Relation = RelationsResponse['items'][number];

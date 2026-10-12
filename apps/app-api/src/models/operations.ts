@@ -98,7 +98,7 @@ import type {
 } from './operations-contract.ts';
 import type { LastChange } from './read-contract.ts';
 import { copyObject } from './duplicate.ts';
-import { CLASS_BY_IRI, chunked, predicateOf } from './mapping.ts';
+import { CLASS_BY_IRI, OWNED_CLASSES, chunked, predicateOf } from './mapping.ts';
 import { overlayClient } from './overlay.ts';
 import { belongsTo, objectVersion, storedRdf, storedVersion } from './versions.ts';
 import { firstNonXmlCharacter } from './xml-text.ts';
@@ -131,7 +131,9 @@ export type OperationErrorCode =
    * strength of a serving or a profile of another concept type.
    */
   | 'NotApplicable'
-  /** The relationship rules are not loaded from OneDB yet. */
+  /** A viewpoint that is not installed in OneDB. */
+  | 'UnknownViewpoint'
+  /** The relationship rules or the viewpoints are not loaded from OneDB yet. */
   | 'MetamodelUnavailable'
   /** The stored model is not one Archi would save, such as a folder outside the top folders. */
   | 'StoredModelInvalid'
@@ -179,12 +181,9 @@ export interface ModelEditorOptions {
   readonly now?: () => Date;
   /** The relationship rules installed in OneDB (ADR-0003), from the metamodel. */
   readonly rules: () => Promise<RelationshipsMatrix>;
+  /** The IDs of the viewpoints installed in OneDB (ADR-0006), from the metamodel. */
+  readonly viewpoints: () => Promise<readonly string[]>;
 }
-
-/** The classes of the objects without an Archi ID: properties, features, bendpoints, metadata. */
-const OWNED_CLASSES = Object.values(RDF_CLASSES as Readonly<Record<string, RdfClassMapping>>)
-  .filter((mapping) => mapping.iriKind === undefined)
-  .map((mapping) => mapping.iri);
 
 /** The expected class of each stored reference, from the generated metamodel and mapping. */
 const REFERENCE_TYPES: ReadonlyMap<string, string> = new Map(
@@ -571,6 +570,19 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
             }),
           };
         }
+        case 'setViewpoint': {
+          requireClass('ArchimateDiagramModel', 'viewpoint');
+          const previous = old('viewpoint');
+          return {
+            changed: { ...object, viewpoint: operation.viewpoint } as ModelObject,
+            inverse: (version) => ({
+              type: 'setViewpoint',
+              target: operation.target,
+              viewpoint: previous,
+              expected: version,
+            }),
+          };
+        }
         case 'setJunctionType': {
           requireClass('Junction', 'junction type');
           const previous = values.type === 'or' ? 'or' : 'and';
@@ -749,6 +761,17 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       }
       if (operation.type === 'setSpecialization' && operation.profile !== undefined) {
         await checkProfile(model, operation.profile, object.eClass);
+      }
+      if (
+        operation.type === 'setViewpoint' &&
+        operation.viewpoint !== '' &&
+        object.eClass === 'ArchimateDiagramModel' &&
+        !(await viewpoints()).includes(operation.viewpoint)
+      ) {
+        throw new OperationError(
+          'UnknownViewpoint',
+          `No viewpoint ${operation.viewpoint} is installed`,
+        );
       }
       const { changed, inverse } = changeText(object, operation);
       const value = (predicate: string) =>
@@ -1092,12 +1115,15 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       );
     }
 
-    /** Checks that a profile is a specialization of the class (SetProfileCommand.canExecute). */
+    /**
+     * Checks that a profile is a specialization of the class (SetProfileCommand.canExecute), and
+     * answers its name.
+     */
     async function checkProfile(
       model: string,
       profileId: string,
       className: string,
-    ): Promise<void> {
+    ): Promise<string> {
       const own = await read(() =>
         client.triplesOfSubject(resourceIri(model, 'profile', profileId)),
       );
@@ -1114,6 +1140,19 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         throw new OperationError(
           'NotApplicable',
           `The profile ${profileId} specializes ${conceptType ?? 'no type'}, not ${className}`,
+        );
+      }
+      return value('Nameable.name') ?? '';
+    }
+
+    /** The IDs of the viewpoints installed in OneDB. */
+    async function viewpoints(): Promise<readonly string[]> {
+      try {
+        return await options.viewpoints();
+      } catch (error) {
+        throw new OperationError(
+          'MetamodelUnavailable',
+          `The viewpoints are not loaded: ${error instanceof Error ? error.message : String(error)}`,
         );
       }
     }
@@ -1300,14 +1339,11 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         throw new OperationError('UnknownType', `${className} is no type of relationship`);
       }
       const id = operation.id ?? createArchiId();
-      // Archi gives a new relationship no name (CreateDiagramArchimateConnectionWithDialogCommand).
-      const name =
-        operation.name ??
-        (operation.type === 'createRelationship'
-          ? ''
-          : (NEW_NAMES[className] ?? defaultName(className)));
+      const profile = operation.type === 'createElement' ? operation.profile : undefined;
       assertXmlText(id, 'ID');
-      assertXmlText(name, 'name');
+      if (operation.name !== undefined) {
+        assertXmlText(operation.name, 'name');
+      }
       const folderId =
         operation.type === 'createFolder'
           ? operation.parent
@@ -1358,6 +1394,18 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           operation.target,
         );
       }
+      // Archi's New menu names an element of a specialization after it, and adds it
+      // (TreeModelViewActionFactory.createNewSpecializationAction).
+      const profileName =
+        profile === undefined ? undefined : await checkProfile(model, profile, className);
+      // Archi gives a new relationship no name (CreateDiagramArchimateConnectionWithDialogCommand).
+      const name =
+        operation.name ??
+        profileName ??
+        (operation.type === 'createRelationship'
+          ? ''
+          : (NEW_NAMES[className] ?? defaultName(className)));
+      assertXmlText(name, 'name');
       const list = listOf(className);
       const positions = siblings.flatMap((graph) => {
         const sibling = classOf(graph.triples)?.[0];
@@ -1373,6 +1421,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         ...(operation.type === 'createRelationship'
           ? { source: operation.source, target: operation.target }
           : {}),
+        ...(profile === undefined ? {} : { profiles: [profile] }),
       } as unknown as ModelObject;
       const next = objectsToTriples(
         [

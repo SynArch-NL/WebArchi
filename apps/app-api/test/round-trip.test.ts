@@ -219,6 +219,20 @@ const steps: ((app: AppInstance) => Promise<Operation>)[] = [
     profile: 'p-customer',
     expected: await versionOf(app, actor),
   }),
+  () =>
+    Promise.resolve({
+      type: 'createElement',
+      folder: topFolder('business'),
+      elementType: 'BusinessActor',
+      id: 'id-new-customer',
+      profile: 'p-customer',
+    }),
+  async (app) => ({
+    type: 'setViewpoint',
+    target: { kind: 'view', id: 'id-view' },
+    viewpoint: 'layered',
+    expected: await versionOf(app, { kind: 'view', id: 'id-view' }),
+  }),
   async (app) => ({
     type: 'move',
     moves: [{ target: actor, expected: await versionOf(app, actor), folder: 'id-folder' }],

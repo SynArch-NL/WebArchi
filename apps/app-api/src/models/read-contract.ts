@@ -395,3 +395,61 @@ export const PropertyKeysResponse = Type.Object({
   }),
 });
 export type PropertyKeysResponse = Static<typeof PropertyKeysResponse>;
+
+/** How many objects one read of versions answers at most. */
+export const MAX_VERSION_IDS = 100;
+
+export const VersionsQuery = Type.Object({
+  ids: Type.Array(ArchiId, {
+    minItems: 1,
+    maxItems: MAX_VERSION_IDS,
+    description:
+      'The Archi IDs of folders, concepts, and views, as a repeated parameter ' +
+      '(ids=a&ids=b). A client keeps the query short, as proxies limit the length of a URL.',
+  }),
+});
+export type VersionsQuery = Static<typeof VersionsQuery>;
+
+export const ObjectVersion = Type.Object(
+  {
+    target: Type.Object(
+      {
+        kind: Type.Union([Type.Literal('folder'), Type.Literal('concept'), Type.Literal('view')]),
+        id: Type.String(),
+      },
+      { description: 'The object, as an operation names it.' },
+    ),
+    version: Version,
+  },
+  { description: 'The version of a folder, concept, or view.' },
+);
+export type ObjectVersion = Static<typeof ObjectVersion>;
+
+export const VersionsResponse = Type.Object({
+  items: Type.Array(ObjectVersion, {
+    description: 'The versions of the objects that the model has, in the order of the request.',
+  }),
+  missing: Type.Array(Type.String(), {
+    description:
+      'The IDs of the request that name no folder, concept, or view of the model, such as an ' +
+      'object deleted since it was read.',
+  }),
+});
+export type VersionsResponse = Static<typeof VersionsResponse>;
+
+export const PropertyValuesQuery = Type.Object({
+  key: Type.String({
+    maxLength: 10_000,
+    description: 'The key whose values are listed, exactly; empty for properties without a key.',
+  }),
+});
+export type PropertyValuesQuery = Static<typeof PropertyValuesQuery>;
+
+export const PropertyValuesResponse = Type.Object({
+  values: Type.Array(Type.String(), {
+    description:
+      'The values used with the key in the model, each once, without values of only white ' +
+      "space, sorted ignoring case, as Archi's value cell offers them (UserPropertiesSection).",
+  }),
+});
+export type PropertyValuesResponse = Static<typeof PropertyValuesResponse>;

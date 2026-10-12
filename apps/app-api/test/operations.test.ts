@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 
 import { loadArchimateFile } from '@webarchi/archimate-io';
-import { relationshipsMatrix, visitModel, type ModelObject } from '@webarchi/core';
+import { relationshipsMatrix, VIEWPOINTS, visitModel, type ModelObject } from '@webarchi/core';
 import { modelIri, modelToTriples } from '@webarchi/model-rdf';
 import { describe, expect, it } from 'vitest';
 
@@ -105,6 +105,7 @@ async function setUp(
       baseIri: BASE_IRI,
       now: () => NOW,
       rules: () => Promise.resolve(relationshipsMatrix),
+      viewpoints: () => Promise.resolve(VIEWPOINTS.map((viewpoint) => viewpoint.id)),
     }),
   });
   return { app, healthyData };

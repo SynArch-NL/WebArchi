@@ -10,6 +10,7 @@ import {
   RDF_FEATURES,
   RDF_TERMS,
   relationshipsMatrix,
+  VIEWPOINTS,
   mapModel,
   type ModelObject,
 } from '@webarchi/core';
@@ -118,6 +119,7 @@ async function setUp(): Promise<Setup> {
       store,
       baseIri: BASE_IRI,
       rules: () => Promise.resolve(relationshipsMatrix),
+      viewpoints: () => Promise.resolve(VIEWPOINTS.map((viewpoint) => viewpoint.id)),
     }),
   });
   return { app, healthyData };

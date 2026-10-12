@@ -62,6 +62,7 @@ import {
   type SubjectPattern,
 } from '../healthydata/client.ts';
 import { summaryOf } from './catalog.ts';
+import { CLASS_BY_IRI, OWNED_CLASSES } from './mapping.ts';
 import { markdownText } from './markdown-text.ts';
 import { storedVersion } from './versions.ts';
 import type {
@@ -76,6 +77,7 @@ import type {
   Profile,
   Relation,
   PropertyKeysResponse,
+  PropertyValuesResponse,
   RelationsResponse,
   TreePathResponse,
   SearchResponse,
@@ -85,6 +87,7 @@ import type {
   ViewConcept,
   ViewContent,
   ViewRef,
+  VersionsResponse,
 } from './read-contract.ts';
 import { DEFAULT_SEARCH_LIMIT } from './read-contract.ts';
 
@@ -154,6 +157,10 @@ export interface ModelReader {
   search(modelId: string, criteria: SearchCriteria): Promise<SearchResponse>;
   /** The keys of the user properties in the model, to filter the search on. */
   propertyKeys(modelId: string): Promise<PropertyKeysResponse>;
+  /** The values used with a property key in the model, to suggest when a value is edited. */
+  propertyValues(modelId: string, key: string): Promise<PropertyValuesResponse>;
+  /** The versions of folders, concepts, and views, for an edit of a selection (ADR-0014). */
+  versions(modelId: string, ids: readonly string[]): Promise<VersionsResponse>;
   /** Where a folder, concept, or view is in the model tree. */
   treePath(modelId: string, objectId: string): Promise<TreePathResponse>;
 }
@@ -1934,7 +1941,103 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           return { keys: [...keys].sort(compareIgnoringCase) };
         }),
       ),
+
+    propertyValues: (modelId, key) =>
+      guarded(() =>
+        consistent(modelId, async () => {
+          const model = modelIriOf(modelId);
+          // A key is stored as a literal, which a search finds exactly; an empty key is not
+          // stored, so its properties are those without one.
+          const graphs = await search([
+            { predicate: RDF_TERMS.model, objects: [iriObject(model)] },
+            { predicate: RDF_TERMS.type, objects: [iriObject(classIri('Property'))] },
+            ...(key === '' ? [] : [{ predicate: PREDICATES.key, objects: [idObject(key)] }]),
+          ]);
+          if (graphs.length === 0) {
+            await assertModel(model, modelId);
+          }
+          // As Archi's UserPropertiesSection offers them: each value once, when it is more than
+          // white space, sorted ignoring case, at most MAX_SUGGESTIONS.
+          const values = new Set<string>();
+          for (const graph of graphs) {
+            if (values.size >= MAX_SUGGESTIONS) {
+              break;
+            }
+            const value = valueOf(graph, PREDICATES.value);
+            if ((valueOf(graph, PREDICATES.key) ?? '') === key && value !== undefined) {
+              if (javaTrim(value) !== '') {
+                values.add(value);
+              }
+            }
+          }
+          return { values: [...values].sort(compareIgnoringCase) };
+        }),
+      ),
+
+    versions: (modelId, ids) =>
+      guarded(() =>
+        consistent(modelId, async () => {
+          const model = modelIriOf(modelId);
+          const kinds = new Map<
+            string,
+            { readonly kind: VersionKind; readonly graph: SubjectGraph }
+          >();
+          for (const graph of await resourcesById(model, ids)) {
+            const id = valueOf(graph, PREDICATES.archiId);
+            const kind = versionKindOf(graph);
+            if (id !== undefined && kind !== undefined) {
+              kinds.set(id, { kind, graph });
+            }
+          }
+          if (kinds.size === 0) {
+            await assertModel(model, modelId);
+          }
+          // The resources that the objects own without an Archi ID: properties and features.
+          const subjects = [...kinds.values()].map(({ graph }) => graph.subject);
+          const owned = await searchByObjects(
+            [{ predicate: RDF_TERMS.type, objects: OWNED_CLASSES.map(iriObject) }],
+            RDF_TERMS.container,
+            subjects.map(iriObject),
+          );
+          const ownedTriples = triplesOf(owned);
+          const items: VersionsResponse['items'] = [];
+          const missing: string[] = [];
+          for (const id of new Set(ids)) {
+            const found = kinds.get(id);
+            if (found === undefined) {
+              missing.push(id);
+            } else {
+              items.push({
+                target: { kind: found.kind, id },
+                version: storedVersion(found.graph.subject, [
+                  ...found.graph.triples,
+                  ...ownedTriples,
+                ]),
+              });
+            }
+          }
+          return { items, missing };
+        }),
+      ),
   };
+}
+
+/** Archi offers at most this many suggestions for a key or value (MAX_ITEMS_COMBO). */
+const MAX_SUGGESTIONS = 20_000;
+
+type VersionKind = VersionsResponse['items'][number]['target']['kind'];
+
+/** Whether a resource is a folder, concept, or view, the objects that an operation versions. */
+function versionKindOf(graph: SubjectGraph): VersionKind | undefined {
+  for (const triple of graph.triples) {
+    if (triple.predicate === RDF_TERMS.type) {
+      const kind = CLASS_BY_IRI.get(triple.object)?.[1].iriKind;
+      if (kind === 'folder' || kind === 'concept' || kind === 'view') {
+        return kind;
+      }
+    }
+  }
+  return undefined;
 }
 
 const CONCEPT_TYPES: ReadonlySet<string> = new Set([...ELEMENT_TYPES, ...RELATIONSHIP_TYPES]);

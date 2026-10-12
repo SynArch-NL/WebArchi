@@ -2,7 +2,12 @@
 // (ADR-0014): models stored as the import stores them, a real client, store, reader, catalog, and
 // editor, and helpers to operate and to read versions.
 
-import { relationshipsMatrix, type ArchimateModel, type RelationshipsMatrix } from '@webarchi/core';
+import {
+  relationshipsMatrix,
+  VIEWPOINTS,
+  type ArchimateModel,
+  type RelationshipsMatrix,
+} from '@webarchi/core';
 import { modelToTriples } from '@webarchi/model-rdf';
 
 import type { AppInstance } from '../src/app-instance.ts';
@@ -75,6 +80,7 @@ export async function operationsApp(
       store,
       baseIri: BASE_IRI,
       rules: rules ?? (() => Promise.resolve(relationshipsMatrix)),
+      viewpoints: () => Promise.resolve(VIEWPOINTS.map((viewpoint) => viewpoint.id)),
       ...(now === undefined ? {} : { now }),
     }),
   });

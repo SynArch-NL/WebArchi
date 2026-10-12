@@ -293,10 +293,6 @@ const NewId = Type.Optional(
   }),
 );
 
-const NewName = Type.Optional(
-  Type.String({ description: "The name; Archi's default name of the class without it." }),
-);
-
 export const CreateElementOperation = Type.Object(
   {
     type: Type.Literal('createElement'),
@@ -305,7 +301,23 @@ export const CreateElementOperation = Type.Object(
       description: 'The class of the element, such as BusinessActor, Junction, or Grouping.',
     }),
     id: NewId,
-    name: NewName,
+    name: Type.Optional(
+      Type.String({
+        description:
+          "The name; without it, the profile's name with a profile, or Archi's default name of " +
+          'the class.',
+      }),
+    ),
+    profile: Type.Optional(
+      Type.String({
+        minLength: 1,
+        maxLength: 200,
+        description:
+          'The Archi ID of a profile of the model that specializes exactly the class, which the ' +
+          "new element gets as its specialization (Archi's New menu offers the specializations " +
+          'of the layer); 400 NotApplicable when it specializes another class.',
+      }),
+    ),
   },
   {
     description:
@@ -488,6 +500,28 @@ export const SetJunctionTypeOperation = Type.Object(
   },
 );
 
+export const SetViewpointOperation = Type.Object(
+  {
+    type: Type.Literal('setViewpoint'),
+    target: Type.Object(
+      { kind: Type.Literal('view'), id: ArchiId },
+      { description: 'An ArchiMate view, by its Archi ID.' },
+    ),
+    viewpoint: Type.String({
+      maxLength: 200,
+      description:
+        'The ID of an installed viewpoint, such as layered; empty for none, which is stored as ' +
+        'absent.',
+    }),
+    expected: Expected,
+  },
+  {
+    description:
+      'Changes the viewpoint of an ArchiMate view (Archi: ViewpointSection). A viewpoint that is ' +
+      'not installed answers 400 UnknownViewpoint; a sketch or canvas, 400 NotApplicable.',
+  },
+);
+
 export const SingleOperation = Type.Union(
   [
     RenameOperation,
@@ -504,6 +538,7 @@ export const SingleOperation = Type.Union(
     SetDirectedOperation,
     SetStrengthOperation,
     SetJunctionTypeOperation,
+    SetViewpointOperation,
     SetSpecializationOperation,
     AddPropertyOperation,
     SetPropertyOperation,

@@ -462,7 +462,7 @@ export async function operationsSmoke({
   );
 
   await step(
-    'app-api gives a concept a specialization, and its inverse takes it away',
+    'app-api gives a concept a specialization, creates an element of it, and their inverses undo them',
     async () => {
       // No reference model that Archi's checker accepts has a profile, and profiles are managed in
       // iteration 15: the step imports Archisurance with one.
@@ -504,6 +504,52 @@ export async function operationsSmoke({
       const after = await readJson(url);
       assert(after.specializations.length === 0, 'the undo left the specialization');
       assert(after.version === before.version, 'the undo did not give the version back');
+
+      // Archi's New menu offers the specializations of the layer: the new element is named after
+      // the profile and has it.
+      const tree = await readJson(`${modelBase}/tree`);
+      const business = tree.items.find((item) => item.folderType === 'business')?.id;
+      const created = await operate(
+        {
+          type: 'createElement',
+          folder: business,
+          elementType: 'BusinessActor',
+          id: 'smoke-specialized',
+          profile: 'smoke-profile',
+        },
+        undefined,
+        modelBase,
+      );
+      assert(
+        created.response.status === 200,
+        `the create answered HTTP ${created.response.status}: ${created.json.code ?? ''}`,
+      );
+      const element = await readJson(`${modelBase}/concepts/smoke-specialized`);
+      assert(element.name === 'Smoke', `the new element is named ${element.name}`);
+      assert(
+        element.specializations[0]?.id === 'smoke-profile',
+        'the new element has no specialization',
+      );
+      const wrong = await operate(
+        {
+          type: 'createElement',
+          folder: business,
+          elementType: 'BusinessRole',
+          id: 'smoke-wrong-specialization',
+          profile: 'smoke-profile',
+        },
+        undefined,
+        modelBase,
+      );
+      assert(
+        wrong.response.status === 400 && wrong.json.code === 'NotApplicable',
+        `a profile of another class answered HTTP ${wrong.response.status}: ${wrong.json.code ?? ''}`,
+      );
+      const removed = await operate(created.json.inverse, undefined, modelBase);
+      assert(
+        removed.response.status === 200,
+        `the undo of the create answered HTTP ${removed.response.status}`,
+      );
       return `change ${Math.round(durationMs)} ms`;
     },
   );
@@ -636,6 +682,96 @@ export async function operationsSmoke({
         );
       }
       return `HTTP ${statuses.join(' and ')}; two objects at once both 200`;
+    },
+  );
+
+  await step(
+    'app-api sets the viewpoint of a view to an installed one, and refuses one that is not',
+    async () => {
+      const [view] = find('ArchimateDiagramModel');
+      assert(view !== undefined, 'the model has no ArchiMate view');
+      const target = { kind: 'view', id: view.id };
+      const url = `${base}/views/${encodeURIComponent(view.id)}`;
+      const before = await readJson(url);
+      const unknown = await operate({
+        type: 'setViewpoint',
+        target,
+        viewpoint: 'no-such-viewpoint',
+        expected: before.version,
+      });
+      assert(
+        unknown.response.status === 400 && unknown.json.code === 'UnknownViewpoint',
+        `an unknown viewpoint answered HTTP ${unknown.response.status}: ${unknown.json.code ?? ''}`,
+      );
+      const viewpoint = before.view.viewpoint === 'layered' ? 'motivation' : 'layered';
+      const { response, json, durationMs } = await operate({
+        type: 'setViewpoint',
+        target,
+        viewpoint,
+        expected: before.version,
+      });
+      assert(response.status === 200, `the change answered HTTP ${response.status}`);
+      const changed = await readJson(url);
+      assert(changed.view.viewpoint === viewpoint, `the view has ${changed.view.viewpoint}`);
+      const undone = await operate(json.inverse);
+      assert(undone.response.status === 200, `the undo answered HTTP ${undone.response.status}`);
+      const after = await readJson(url);
+      assert(after.version === before.version, 'the undo did not give the version back');
+      return `change ${Math.round(durationMs)} ms`;
+    },
+  );
+
+  await step(
+    'app-api answers the versions of a selection as the read models do, and the values of a key',
+    async () => {
+      const tree = await readJson(`${base}/tree`);
+      const folder = tree.items.find((item) => item.folderType === 'business');
+      const [view] = find('ArchimateDiagramModel');
+      const expected = new Map([
+        [actor.id, (await concept()).version],
+        [folder.id, (await readJson(`${base}/tree/${encodeURIComponent(folder.id)}`)).version],
+        [view.id, (await readJson(`${base}/views/${encodeURIComponent(view.id)}`)).version],
+      ]);
+      const ids = [...expected.keys(), 'smoke-missing'];
+      const versions = await readJson(
+        `${base}/versions?${ids.map((id) => `ids=${encodeURIComponent(id)}`).join('&')}`,
+      );
+      for (const [id, version] of expected) {
+        const item = versions.items.find((each) => each.target.id === id);
+        assert(item?.version === version, `the version of ${id} differs from its read model`);
+      }
+      assert(
+        versions.missing.length === 1 && versions.missing[0] === 'smoke-missing',
+        `missing: ${JSON.stringify(versions.missing)}`,
+      );
+
+      const add = async (value) => {
+        const { response } = await operate({
+          type: 'addProperty',
+          target: actorTarget,
+          key: 'smoke-colour',
+          value,
+          expected: (await concept()).version,
+        });
+        assert(response.status === 200, `the property answered HTTP ${response.status}`);
+      };
+      const start = await concept();
+      await add('red');
+      await add('Blue');
+      await add('red');
+      const values = await readJson(`${base}/property-values?key=smoke-colour`);
+      assert(
+        JSON.stringify(values.values) === JSON.stringify(['Blue', 'red']),
+        `the values are ${JSON.stringify(values.values)}`,
+      );
+      const { response } = await operate({
+        type: 'setProperties',
+        target: actorTarget,
+        properties: start.properties,
+        expected: (await concept()).version,
+      });
+      assert(response.status === 200, `the reset answered HTTP ${response.status}`);
+      assert((await concept()).version === start.version, 'the reset left the properties');
     },
   );
 

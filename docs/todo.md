@@ -20,7 +20,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The read-onl
 | # | Workset | Status | Commit summary |
 | --- | --- | --- | --- |
 | 1 | Refine iteration 10 into worksets: Archi's model tree, properties, and undo/redo, the contracts that the GUI still misses, and the choices where a web application differs from Archi's desktop | done | `commit-summary-iteration10-refinement.md` |
-| 2 | The contracts that the editing GUI still misses: the versions of a selection of objects, the values used with a property key, the viewpoint of a view as an operation (`ViewpointSection`), and a specialization for a new element (the New menu); OpenAPI, 400/404/409 paths, smoke steps, and the round trip | open | `commit-summary-iteration10-contracts.md` |
+| 2 | The contracts that the editing GUI still misses: the versions of a selection of objects, the values used with a property key, the viewpoint of a view as an operation (`ViewpointSection`), and a specialization for a new element (the New menu); OpenAPI, 400/404/409 paths, smoke steps, and the round trip | done | `commit-summary-iteration10-contracts.md` |
 | 3 | The editing foundation of the web app: the operations client and its errors, a command stack per model with undo and redo by inverse operations and Archi's labels, a property-based test of random command sequences, reading again after an edit, Undo and Redo in the workbench with Ctrl+Z, Ctrl+Y, and Ctrl+Shift+Z (not inside a text field), messages for refused edits and conflicts, and recorded operation answers in the fixtures | open | `commit-summary-iteration10-foundation.md` |
 | 4 | Selection and the context menu of the model tree: several objects with Ctrl and Shift, Select All, the selection of several objects in the workbench ("(Multiple Selection)"), Archi's context menu per kind of object with its enablement and keys, Open View for several views, and Properties | open | `commit-summary-iteration10-tree-menu.md` |
 | 5 | Creating in the model tree: the New menu per top-level folder (the elements of the layer, Folder, ArchiMate View, Sketch View, and the layer's specializations), the new object selected and renamed inline, a new view opened; undo and redo | open | `commit-summary-iteration10-create.md` |
@@ -46,7 +46,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The read-onl
 
 ## Next step
 
-Workset 2: the contracts that the editing GUI still misses. Start with the versions of a selection of objects (a read route, bounded as ADR-0011 bounds the read models), then the values used with a property key, the `setViewpoint` operation, and the specialization of `createElement`, each with its OpenAPI contract, unit tests, smoke step, and round-trip check.
+Workset 3: the editing foundation of the web app. The operations client over the generated contract, with the app-api's errors; a command stack per model with undo and redo by the inverse of every answer, Archi's labels, and a property-based test of random command sequences; the read models read again after an edit; Undo and Redo in the workbench header with their keys, not inside a text field; messages for refused edits and conflicts; and recorded operation answers in the web fixtures (`scripts/record-web-fixtures.mjs`, on a temporary import of Archisurance, never the demo model).
 
 ## Decisions taken
 

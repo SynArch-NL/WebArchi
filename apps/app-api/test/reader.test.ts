@@ -744,6 +744,43 @@ describe('the search criteria of Archi', () => {
     await expect(keys.propertyKeys('nope')).rejects.toMatchObject({ code: 'ModelNotFound' });
   });
 
+  it("lists the values of a key as Archi's value cell does: each once, not blank, ignoring case", async () => {
+    const valued = createObject('BusinessObject', {
+      id: 'valued',
+      name: 'Valued',
+      properties: [
+        property('colour', 'red'),
+        property('colour', 'Blue'),
+        property('colour', '  '),
+        property('Colour', 'green'),
+        property('colour', 'red'),
+        property('', 'keyless'),
+        property('size', 'large'),
+      ],
+    });
+    const other = createObject('BusinessObject', {
+      id: 'other',
+      name: 'Other',
+      properties: [property('colour', 'amber')],
+    });
+    const valuesModel = {
+      ...searchModel,
+      folders: searchModel.folders.map((folder) =>
+        folder.id === business?.id ? { ...folder, elements: [valued, other] } : folder,
+      ),
+    } as ArchimateModel;
+    const { reader: values } = readerOver([['v1', valuesModel]]);
+    expect(await values.propertyValues('v1', 'colour')).toEqual({
+      values: ['amber', 'Blue', 'red'],
+    });
+    expect(await values.propertyValues('v1', 'Colour')).toEqual({ values: ['green'] });
+    expect(await values.propertyValues('v1', '')).toEqual({ values: ['keyless'] });
+    expect(await values.propertyValues('v1', 'weight')).toEqual({ values: [] });
+    await expect(values.propertyValues('nope', 'colour')).rejects.toMatchObject({
+      code: 'ModelNotFound',
+    });
+  });
+
   it('refuses a search without criteria, and an unknown concept type', async () => {
     await expect(reader.search('s1', {})).rejects.toMatchObject({ code: 'InvalidSearch' });
     await expect(reader.search('s1', { text: '' })).rejects.toMatchObject({
