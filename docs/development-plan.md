@@ -704,6 +704,43 @@ At the start of an iteration, the contents are refined into worksets and recorde
     - **metadata** has no command in Archi (only the Open Exchange format writes it), so it stays read-only.
   - **The reference tests:** `DeleteCommandHandlerTests` with its model `testDeleteHandler.archimate`, `DuplicateCommandHandlerTests`, `TreeModelViewerDragDropHandlerTests`, `CommandsTests`, `ArchimateModelUtilsTests`, and `RelationshipsMatrixTests`.
   - **Not in this iteration:** copy and paste (iteration 14), managing profiles and images (iteration 15), view operations (iteration 11), and canvas views (iteration 19).
+- **Result (done 2026-10-12, seventeen worksets, commit summaries `commit-summary-iteration09-*.md`):**
+  - **Delivered:**
+    - **One operations route** (ADR-0014), `POST /api/models/:modelId/operations`, with a dry run, a version per object in the read models, the model's last change, and an inverse for every operation. A collision in HealthyData is repeated up to three times; only a conflict on the client's own versions answers 409.
+    - **The operations:**
+      - rename, documentation, and the model's purpose;
+      - the properties of concepts, folders, views, and the model: add, change, remove, move, sort, and replace;
+      - create an element, a folder, a view, a sketch, and a relationship, with the client's Archi ID for a stable redo;
+      - relationships under the rules installed in OneDB: the matrix, the junction rules against the stored relationships, and `hasDirectRelationship`; their attributes (access type, direction, strength) and the type of a junction;
+      - specializations: an existing profile of exactly the concept's class, or none;
+      - move to a folder within the same top-level folder, never into its own subtree;
+      - duplicate elements and views;
+      - delete with its impact in a dry run, and restore as its inverse;
+      - compound operations for a selection of several objects, each built on the ones before it.
+    - **Models:** `POST /api/models` creates one as Archi does, `DELETE /api/models/:modelId` deletes one with everything it holds; the smoke suite deletes the models it stores.
+    - **The demo model** is installed only when it is missing, so edits to it are kept (the user, 2026-10-11).
+    - **Reads of several calls** are checked against the model's last change, and repeated once when a write came in between (ADR-0011).
+    - **`pnpm measure:mutations`** measures every operation and its inverse.
+  - **Acceptance:**
+    - **Every operation has an OpenAPI contract, 400/404/409 paths, a smoke test, and a round-trip check.**
+      - The union of the contract is generated into the client.
+      - Each operation has unit tests of its refusals.
+      - The operations smoke applies every type on the stack.
+      - `apps/app-api/test/round-trip.test.ts` applies one operation of every type of the contract, and the export reads as the stored model, without problems for Archi's checker.
+    - **The deletion impact matches `DeleteCommandHandlerTests`,** on its own model `testDeleteHandler.archimate` (workset 6).
+    - **Two concurrent edits of the same concept produce a predictable conflict:**
+      - one answers 200 and the other 409 `ConflictingChange`, in unit tests and on the smoke stack;
+      - edits of different objects at the same moment both go through.
+    - **A mutation meets the mutation budget (below 1 s): for operations on one object, not for writes that add many triples** ([measurements/iteration09-mutations.md](measurements/iteration09-mutations.md)):
+      - met by every operation on one object (0.21 to 0.68 s, the largest model included) and by a compound of ten renames (0.38 and 0.70 s);
+      - not met by the duplicate of a view (2.2 to 2.4 s), the restore after a delete with many relationships (1.4 to 2.0 s), and such a delete on the largest model (1.1 s);
+      - most of their time is HealthyData's validation, which every write runs twice. Meeting it needs a change in HealthyData, which is the user's decision.
+  - **Findings that the refinement did not foresee:**
+    - **Archi never offers its `SortFolderAction`;** its model tree sorts the display itself. A stored sort of a folder was dropped (workset 9).
+    - **The storage keeps at most one profile per concept** (the shapes, after Archi's model checker), so a specialization is one profile or none.
+    - **A property-based test of random operations and their inverses found an error in the restore,** which wrote the objects within a restored object at the places of their order instead of their stored places (workset 16, fixed).
+    - **A compound read the subjects that its earlier operations changed again and again:** 87 HealthyData calls for ten renames, now 23 (workset 16).
+    - **The import of a model near the capacity budget** takes 106 to 116 s, close to the write timeout of 120 s (backlog).
 
 #### Iteration 10: Editing in the model tree and properties
 

@@ -542,4 +542,155 @@ export async function operationsSmoke({
       return `HTTP ${statuses.join(' and ')}; two objects at once both 200`;
     },
   );
+
+  await step(
+    'the other operations and their inverses, with a valid export of the model between them',
+    async () => {
+      const tree = await readJson(`${base}/tree`);
+      const top = (type) => tree.items.find((item) => item.folderType === type)?.id;
+      const versionOf = async (target) =>
+        (
+          await readJson(
+            `${base}/${target.kind === 'view' ? 'views' : 'concepts'}/${encodeURIComponent(target.id)}`,
+          )
+        ).version;
+      const inverses = [];
+      const apply = async (operation) => {
+        const { response, json } = await operate(operation);
+        assert(
+          response.status === 200,
+          `${operation.type} answered HTTP ${response.status}: ${json.code ?? ''}`,
+        );
+        inverses.unshift(json.inverse);
+        return json;
+      };
+      const goal = (id) => ({ kind: 'concept', id });
+      await apply({
+        type: 'createView',
+        folder: top('diagrams'),
+        viewType: 'ArchimateDiagramModel',
+        id: 'smoke-view',
+        name: 'Smoke view',
+      });
+      await apply({
+        type: 'createView',
+        folder: top('diagrams'),
+        viewType: 'SketchModel',
+        id: 'smoke-sketch',
+        name: 'Smoke sketch',
+      });
+      await apply({
+        type: 'createElement',
+        folder: top('motivation'),
+        elementType: 'Goal',
+        id: 'smoke-goal-1',
+      });
+      await apply({
+        type: 'createElement',
+        folder: top('motivation'),
+        elementType: 'Goal',
+        id: 'smoke-goal-2',
+      });
+      await apply({
+        type: 'createRelationship',
+        relationshipType: 'InfluenceRelationship',
+        source: 'smoke-goal-1',
+        target: 'smoke-goal-2',
+        id: 'smoke-influence',
+      });
+      await apply({
+        type: 'setStrength',
+        target: goal('smoke-influence'),
+        strength: '++',
+        expected: await versionOf(goal('smoke-influence')),
+      });
+      await apply({
+        type: 'createElement',
+        folder: top('other'),
+        elementType: 'Junction',
+        id: 'smoke-junction',
+      });
+      await apply({
+        type: 'setJunctionType',
+        target: goal('smoke-junction'),
+        junctionType: 'or',
+        expected: await versionOf(goal('smoke-junction')),
+      });
+      const [access] = find('AccessRelationship');
+      assert(access !== undefined, 'the model has no access relationship');
+      const accessTarget = { kind: 'concept', id: access.id };
+      await apply({
+        type: 'setAccessType',
+        target: accessTarget,
+        accessType: 'readWrite',
+        expected: await versionOf(accessTarget),
+      });
+      const properties = (await concept()).properties.length;
+      await apply({
+        type: 'addProperty',
+        target: actorTarget,
+        key: 'b',
+        value: '2',
+        expected: (await concept()).version,
+      });
+      await apply({
+        type: 'addProperty',
+        target: actorTarget,
+        key: 'a',
+        value: '1',
+        expected: (await concept()).version,
+      });
+      await apply({
+        type: 'setProperty',
+        target: actorTarget,
+        index: properties,
+        value: 'two',
+        expected: (await concept()).version,
+      });
+      await apply({
+        type: 'moveProperty',
+        target: actorTarget,
+        from: properties + 1,
+        to: properties,
+        expected: (await concept()).version,
+      });
+      await apply({
+        type: 'sortProperties',
+        target: actorTarget,
+        expected: (await concept()).version,
+      });
+
+      // The model with every edit exports as a file that Archi's checker accepts.
+      const exported = await fetch(`${base}/export`, {
+        signal: AbortSignal.timeout(writeBudgetMs),
+      });
+      assert(exported.ok, `the export answered HTTP ${exported.status}`);
+      const file = load(new Uint8Array(await exported.arrayBuffer()));
+      const names = [];
+      const visit = (object) => {
+        if (typeof object?.name === 'string') {
+          names.push(object.name);
+        }
+        for (const value of Object.values(object ?? {})) {
+          if (Array.isArray(value)) {
+            value.forEach(visit);
+          }
+        }
+      };
+      visit(file);
+      assert(
+        names.includes('Smoke view') && names.includes('Smoke sketch'),
+        'the export lacks the new views',
+      );
+
+      for (const inverse of inverses) {
+        const { response } = await operate(inverse);
+        assert(
+          response.status === 200,
+          `the inverse ${inverse.type} answered HTTP ${response.status}`,
+        );
+      }
+      return `${inverses.length} operations and their inverses`;
+    },
+  );
 }

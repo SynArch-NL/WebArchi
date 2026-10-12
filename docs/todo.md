@@ -2,11 +2,11 @@
 
 The single source for the current state of work. Updated at the start and end of every workset (see `AGENTS.md`). To resume after an interruption: read this file, check `git status`, and continue with the next step.
 
-Last updated: 2026-10-11
+Last updated: 2026-10-12
 
 ## Current
 
-- **Iteration:** 9, model edits API (phase C, milestone M2) ([development-plan.md](development-plan.md))
+- **Iteration:** 9, model edits API (phase C, milestone M2), done on 2026-10-12; the pull request and its review follow ([development-plan.md](development-plan.md))
 - **Branch:** `iteration09`, from `main` at `cc93d35` (2026-10-11, asked for by the user)
 - **HealthyData:** `main` `a323979`, with pages of up to 1000 items, incremental validation, and a worker heap of 2048 MB in both stacks
 - **Preview:** install profile `demo` (Archisurance), since 2026-10-10 at the user's request
@@ -42,7 +42,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Work data-fi
 | 14 | Compound operations for a selection of several objects, in one transaction with the inverse in reverse order, and the conflict of two concurrent edits as a smoke scenario | done | `commit-summary-iteration09-compound.md` |
 | 15 | The check of a read of several calls against the last change of the model (ADR-0011, ADR-0014): the read models read it before and after, and repeat once when it changed; the bounds of the route table follow | done | `commit-summary-iteration09-read-check.md` |
 | 16 | A property-based test of random operations and their inverses, and the mutation budget measured on the smoke stack, a large delete and the duplicate of a large view included | done | `commit-summary-iteration09-inverse-property-and-budget.md` |
-| 17 | Iteration close: OpenAPI contracts and round-trip checks of every operation, the full smoke suite, plan update, acceptance, pull request with GitHub review | open |  |
+| 17 | Iteration close: OpenAPI contracts and round-trip checks of every operation, the full smoke suite, plan update, acceptance, pull request with GitHub review | done | `commit-summary-iteration09-close.md` |
 
 ## Waiting for the user
 
@@ -51,7 +51,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Work data-fi
 
 ## Next step
 
-Workset 17: iteration close. Check the OpenAPI contract and a round trip (the export after the edit) of every operation, run the full smoke suite on a clean smoke stack, update the development plan with the result of iteration 9, check the acceptance, open the pull request, review it with the code review skill, and ask the user about the mutation budget for writes that add many triples (see "Waiting for the user").
+Iteration 9 is done. Open the pull request from `iteration09` to `main`, review it with the code review skill and post the review, fix real findings in a separate commit with `commit-summary-iteration09-review-fixes.md`, and then ask the user about the mutation budget for writes that add many triples and about the merge. Iteration 10 (editing in the model tree and the properties) starts after the merge.
 
 ## Decisions taken
 
