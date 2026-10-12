@@ -23,29 +23,36 @@ export function keepsName(selected: Selected): boolean {
   );
 }
 
+/** Makes the operation of one selected object, or nothing when the edit does not apply to it. */
+export type BuildEdit = (expected: Expected, selected: Selected) => Operation | undefined;
+
 /**
  * Applies an edit to every selected object: `build` makes the operation of one object from its
- * target and expected version. `version` is the version of the first, as the panel read it.
+ * target, its expected version, and the object as the workbench selected it. `version` is the
+ * version of the first, as the panel read it.
  */
 export function useEditSelection() {
   const { modelId, selection } = useWorkbench();
   const client = useQueryClient();
   const { run, report } = useEditing();
   return useCallback(
-    (label: string, version: string, build: (expected: Expected) => Operation | undefined) => {
-      const [first] = selection;
+    (label: string, version: string, build: BuildEdit) => {
+      // The objects that an operation can name, in the order of the selection.
+      const objects = selection.filter((each) => targetOf(each) !== undefined);
+      const [first] = objects;
       const firstTarget = first === undefined ? undefined : targetOf(first);
-      if (selection.length === 1 && firstTarget !== undefined) {
-        const operation = build({ target: firstTarget, expected: version });
+      if (objects.length === 1 && first !== undefined && firstTarget !== undefined) {
+        const operation = build({ target: firstTarget, expected: version }, first);
         if (operation !== undefined) {
           void run(label, operation);
         }
         return;
       }
-      readExpected(modelId, client, selection).then(
+      readExpected(modelId, client, objects).then(
         (expected) => {
-          const operations = expected.flatMap((each) => {
-            const operation = build(each);
+          const operations = expected.flatMap((each, index) => {
+            const selected = objects[index];
+            const operation = selected === undefined ? undefined : build(each, selected);
             return operation === undefined ? [] : [operation];
           });
           const [only] = operations;

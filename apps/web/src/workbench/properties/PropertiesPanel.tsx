@@ -9,8 +9,10 @@
 // - a diagram component selected in a view: the tabs Appearance, Label, Figure, and Image of its
 //   own (componentSections.tsx), beside those of its concept, or with its own Main and Properties
 //   when it has no concept (iteration 8).
-// The name is edited in place (workset 6 of iteration 10); the rest is read-only so far. The tab
-// stays when the selection changes, if the new one has it.
+// The Main tab is edited in place (iteration 10): name, documentation or purpose, specialization,
+// the fields of a relationship's class and of a junction, and the viewpoint of a view, each applied
+// to every selected object that it applies to, as Archi's sections apply an edit. The tab stays
+// when the selection changes, if the new one has it.
 // Several selected objects show as Archi's property sheet shows them (PropertiesLabelProvider,
 // AbstractECorePropertySection): the title "(Multiple Selection)", the icon only when they all have
 // the same one, the values of the first, and only the sections that apply to every one of them:
@@ -18,7 +20,7 @@
 // the fields of a class (such as an access type) when they are all of that class.
 
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
-import { DEFAULT_NAMES, getViewpoint } from '@webarchi/core';
+import { DEFAULT_NAMES, getAllViewpoints, getViewpoint } from '@webarchi/core';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -34,12 +36,13 @@ import { ClassIcon } from '../../icons.tsx';
 import { useWorkbench, type Selected, type SelectedComponent } from '../WorkbenchContext.tsx';
 import { componentTabs, findComponent } from './componentSections.tsx';
 import styles from './PropertiesPanel.module.css';
-import { keepsName, useRenameSelection } from './edits.ts';
+import { keepsName, useEditSelection, useRenameSelection } from './edits.ts';
 import {
+  CheckField,
   Documentation,
-  Field,
   ModelRelations,
   PropertiesTable,
+  SelectField,
   TextField,
   TextValue,
   UsedInViews,
@@ -310,7 +313,7 @@ function useModelSheet(): SheetResult {
           <>
             <NameField value={data.name} version={data.version} />
             <TextValue label={t('properties.file')} value={data.source ?? ''} />
-            <Documentation label={t('properties.purpose')} text={data.purpose} />
+            <PurposeField text={data.purpose} version={data.version} />
           </>
         ),
         properties: <PropertiesTable properties={data.properties} />,
@@ -320,7 +323,6 @@ function useModelSheet(): SheetResult {
 }
 
 function useFolderSheet(folderId: string): SheetResult {
-  const { t } = useTranslation();
   const { modelId } = useWorkbench();
   const folder = useQuery(folderQuery(modelId, folderId));
   return settled([folder], (data) => {
@@ -330,7 +332,7 @@ function useFolderSheet(folderId: string): SheetResult {
         main: (
           <>
             <NameField value={data.folder.name} version={data.version} />
-            <Documentation label={t('properties.documentation')} text={data.documentation} />
+            <DocumentationField text={data.documentation} version={data.version} />
           </>
         ),
         properties: <PropertiesTable properties={data.properties} />,
@@ -342,15 +344,17 @@ function useFolderSheet(folderId: string): SheetResult {
 /** Archi's names of the concept types, by any class name. */
 const TYPE_NAMES: Readonly<Record<string, string | undefined>> = DEFAULT_NAMES;
 
-const ACCESS_TYPES: Readonly<Record<string, string>> = {
-  write: 'Write',
-  read: 'Read',
-  access: 'Access',
-  readWrite: 'Read/Write',
-};
+/** Archi's access types, in the order of its combo (AccessRelationshipSection). */
+const ACCESS_TYPES = [
+  { value: 'access', label: 'Access' },
+  { value: 'read', label: 'Read' },
+  { value: 'write', label: 'Write' },
+  { value: 'readWrite', label: 'Read/Write' },
+] as const;
+
+type AccessType = (typeof ACCESS_TYPES)[number]['value'];
 
 function useConceptSheet(conceptId: string, classFields: boolean): SheetResult {
-  const { t } = useTranslation();
   const { modelId } = useWorkbench();
   const concept = useQuery(conceptQuery(modelId, conceptId));
   const relations = useQuery(relationsQuery(modelId, conceptId));
@@ -369,39 +373,23 @@ function useConceptSheet(conceptId: string, classFields: boolean): SheetResult {
         main: (
           <>
             <NameField value={data.name} version={data.version} />
-            <Documentation label={t('properties.documentation')} text={data.documentation} />
-            <TextValue
-              label={t('properties.specialization')}
-              value={data.specializations[0]?.name ?? t('properties.none')}
+            <DocumentationField text={data.documentation} version={data.version} />
+            <SpecializationField
+              conceptType={data.type}
+              profile={data.specializations[0]?.id ?? ''}
+              version={data.version}
             />
             {data.accessType === undefined || !classFields ? null : (
-              <TextValue
-                label={t('properties.accessType')}
-                value={ACCESS_TYPES[data.accessType] ?? data.accessType}
-              />
+              <AccessTypeField value={data.accessType} version={data.version} />
             )}
             {data.directed === undefined || !classFields ? null : (
-              <Field label={t('properties.directed')}>
-                <input
-                  type="checkbox"
-                  checked={data.directed}
-                  readOnly
-                  aria-readonly="true"
-                  aria-label={t('properties.directed')}
-                  onClick={(event) => {
-                    event.preventDefault();
-                  }}
-                />
-              </Field>
+              <DirectedField checked={data.directed} version={data.version} />
             )}
             {data.strength === undefined || !classFields ? null : (
-              <TextValue label={t('properties.strength')} value={data.strength} />
+              <StrengthField value={data.strength} version={data.version} />
             )}
             {data.junctionType === undefined || !classFields ? null : (
-              <TextValue
-                label={t('properties.junctionType')}
-                value={data.junctionType === 'or' ? 'Or' : 'And'}
-              />
+              <JunctionTypeField value={data.junctionType} version={data.version} />
             )}
           </>
         ),
@@ -440,15 +428,9 @@ function useViewSheet(viewId: string): SheetResult {
         main: (
           <>
             <NameField value={name} version={version} />
-            <Documentation
-              label={t('properties.documentation')}
-              text={textOf(view, 'documentation')}
-            />
+            <DocumentationField text={textOf(view, 'documentation')} version={version} />
             {view.eClass === 'ArchimateDiagramModel' ? (
-              <TextValue
-                label={t('properties.viewpoint')}
-                value={getViewpoint(textOf(view, 'viewpoint')).name}
-              />
+              <ViewpointField value={textOf(view, 'viewpoint')} version={version} />
             ) : null}
           </>
         ),
@@ -473,6 +455,217 @@ function NameField({ value, version }: { value: string; version: string }) {
       readOnly={selection.some(keepsName)}
       onCommit={(name) => {
         rename(name, version);
+      }}
+    />
+  );
+}
+
+/** The documentation of the selection ("Change Documentation"). */
+function DocumentationField({ text, version }: { text: string; version: string }) {
+  const { t } = useTranslation();
+  const edit = useEditSelection();
+  return (
+    <Documentation
+      label={t('properties.documentation')}
+      text={text}
+      onCommit={(documentation) => {
+        edit(t('editing.labels.setDocumentation'), version, ({ target, expected }) =>
+          target.kind === 'model'
+            ? undefined
+            : { type: 'setDocumentation', target, documentation, expected },
+        );
+      }}
+    />
+  );
+}
+
+/** The purpose of the model (ArchimateModelSection: "Change Text"). */
+function PurposeField({ text, version }: { text: string; version: string }) {
+  const { t } = useTranslation();
+  const edit = useEditSelection();
+  return (
+    <Documentation
+      label={t('properties.purpose')}
+      text={text}
+      onCommit={(purpose) => {
+        edit(t('editing.labels.setPurpose'), version, ({ target, expected }) =>
+          target.kind === 'model' ? { type: 'setPurpose', purpose, expected } : undefined,
+        );
+      }}
+    />
+  );
+}
+
+/** Archi sorts the specializations with a Collator. */
+const BY_NAME = new Intl.Collator('en');
+
+/**
+ * The specialization (SpecializationSection): "(none)" and the specializations of the first
+ * object's class, sorted by name. It applies to every selected concept of that class, as
+ * SetProfileCommand.canExecute skips the others.
+ */
+function SpecializationField({
+  conceptType,
+  profile,
+  version,
+}: {
+  conceptType: string;
+  profile: string;
+  version: string;
+}) {
+  const { t } = useTranslation();
+  const { modelId } = useWorkbench();
+  const model = useModel(modelId);
+  const edit = useEditSelection();
+  const profiles = (model.data?.profiles ?? [])
+    .filter((each) => each.conceptType === conceptType)
+    .sort((a, b) => BY_NAME.compare(a.name, b.name));
+  return (
+    <SelectField
+      label={t('properties.specialization')}
+      value={profile}
+      options={[
+        { value: '', label: t('properties.none') },
+        ...profiles.map((each) => ({ value: each.id, label: each.name })),
+      ]}
+      onChange={(chosen) => {
+        edit(t('editing.labels.setSpecialization'), version, ({ target, expected }, selected) =>
+          target.kind === 'concept' && (chosen === '' || selected.type === conceptType)
+            ? {
+                type: 'setSpecialization',
+                target: { kind: 'concept', id: target.id },
+                ...(chosen === '' ? {} : { profile: chosen }),
+                expected,
+              }
+            : undefined,
+        );
+      }}
+    />
+  );
+}
+
+/** The access type of access relationships (AccessRelationshipSection: "Access Type"). */
+function AccessTypeField({ value, version }: { value: string; version: string }) {
+  const { t } = useTranslation();
+  const edit = useEditSelection();
+  return (
+    <SelectField
+      label={t('properties.accessType')}
+      value={value}
+      options={ACCESS_TYPES}
+      onChange={(chosen) => {
+        edit(t('editing.labels.setAccessType'), version, ({ target, expected }, selected) =>
+          target.kind === 'concept' && selected.type === 'AccessRelationship'
+            ? {
+                type: 'setAccessType',
+                target: { kind: 'concept', id: target.id },
+                accessType: chosen as AccessType,
+                expected,
+              }
+            : undefined,
+        );
+      }}
+    />
+  );
+}
+
+/** Whether association relationships are directed (AssociationRelationshipSection: "Directed"). */
+function DirectedField({ checked, version }: { checked: boolean; version: string }) {
+  const { t } = useTranslation();
+  const edit = useEditSelection();
+  return (
+    <CheckField
+      label={t('properties.directed')}
+      checked={checked}
+      onChange={(directed) => {
+        edit(t('editing.labels.setDirected'), version, ({ target, expected }, selected) =>
+          target.kind === 'concept' && selected.type === 'AssociationRelationship'
+            ? {
+                type: 'setDirected',
+                target: { kind: 'concept', id: target.id },
+                directed,
+                expected,
+              }
+            : undefined,
+        );
+      }}
+    />
+  );
+}
+
+/** The strength of influence relationships (InfluenceRelationshipSection: "Strength"). */
+function StrengthField({ value, version }: { value: string; version: string }) {
+  const { t } = useTranslation();
+  const edit = useEditSelection();
+  return (
+    <TextField
+      label={t('properties.strength')}
+      value={value}
+      onCommit={(strength) => {
+        edit(t('editing.labels.setStrength'), version, ({ target, expected }, selected) =>
+          target.kind === 'concept' && selected.type === 'InfluenceRelationship'
+            ? {
+                type: 'setStrength',
+                target: { kind: 'concept', id: target.id },
+                strength,
+                expected,
+              }
+            : undefined,
+        );
+      }}
+    />
+  );
+}
+
+/** The type of junctions (JunctionTypeSection: "Junction Type"). */
+function JunctionTypeField({ value, version }: { value: string; version: string }) {
+  const { t } = useTranslation();
+  const edit = useEditSelection();
+  return (
+    <SelectField
+      label={t('properties.junctionType')}
+      value={value}
+      options={[
+        { value: 'and', label: 'And' },
+        { value: 'or', label: 'Or' },
+      ]}
+      onChange={(chosen) => {
+        edit(t('editing.labels.setJunctionType'), version, ({ target, expected }, selected) =>
+          target.kind === 'concept' && selected.type === 'Junction'
+            ? {
+                type: 'setJunctionType',
+                target: { kind: 'concept', id: target.id },
+                junctionType: chosen === 'or' ? 'or' : 'and',
+                expected,
+              }
+            : undefined,
+        );
+      }}
+    />
+  );
+}
+
+/**
+ * The viewpoint of ArchiMate views (ViewpointSection: "Viewpoint"): None and every viewpoint,
+ * sorted by name.
+ */
+function ViewpointField({ value, version }: { value: string; version: string }) {
+  const { t } = useTranslation();
+  const edit = useEditSelection();
+  return (
+    <SelectField
+      label={t('properties.viewpoint')}
+      value={getViewpoint(value).id}
+      options={getAllViewpoints().map((viewpoint) => ({
+        value: viewpoint.id,
+        label: viewpoint.name,
+      }))}
+      onChange={(viewpoint) => {
+        edit(t('editing.labels.setViewpoint'), version, ({ target, expected }, selected) =>
+          target.kind === 'view' && selected.type === 'ArchimateDiagramModel'
+            ? { type: 'setViewpoint', target: { kind: 'view', id: target.id }, viewpoint, expected }
+            : undefined,
+        );
       }}
     />
   );

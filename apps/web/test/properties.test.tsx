@@ -77,6 +77,9 @@ const asSelected = (concept: ConceptDetails): Selected => ({
 });
 const field = (label: string) => screen.getByLabelText(label);
 const tab = (name: string) => screen.getByRole('tab', { name });
+/** The text of the option chosen in a list field. */
+const chosen = (label: string) =>
+  (field(label) as HTMLSelectElement).selectedOptions[0]?.textContent ?? '';
 const title = () => screen.getByRole('heading', { level: 2 }).textContent;
 
 describe('the properties panel', () => {
@@ -120,10 +123,7 @@ describe('the properties panel', () => {
     const client = conceptNamed('Client');
     renderPanel(asSelected(client));
     expect(await screen.findByRole('heading', { name: 'Client (Business Actor)' })).toBeTruthy();
-    expect(field('Specialization:')).toHaveProperty(
-      'value',
-      client.specializations[0]?.name ?? '(none)',
-    );
+    expect(chosen('Specialization:')).toBe(client.specializations[0]?.name ?? '(none)');
     fireEvent.click(tab('Analysis'));
     const relations = screen.getByRole('list', { name: 'Model Relations:' });
     expect(
@@ -160,7 +160,7 @@ describe('the properties panel', () => {
   it("shows a view's viewpoint", async () => {
     renderPanel({ id: '4056', kind: 'view', type: 'ArchimateDiagramModel', label: 'Layered View' });
     expect(await screen.findByRole('heading', { name: 'Layered View' })).toBeTruthy();
-    expect(field('Viewpoint:')).toHaveProperty('value', 'Layered');
+    expect(chosen('Viewpoint:')).toBe('Layered');
   });
 
   it('shows unused relationships in italics, as Archi', async () => {

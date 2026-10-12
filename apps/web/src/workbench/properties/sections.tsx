@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next';
 
 import { treePathQuery, uncancelled } from '../../api/queries.ts';
 import { useEditing } from '../../editing/EditingContext.tsx';
-import { nameText } from '../../editing/text.ts';
+import { nameText, xmlText } from '../../editing/text.ts';
 import { ClassIcon } from '../../icons.tsx';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import styles from './PropertiesPanel.module.css';
@@ -84,6 +84,62 @@ export function TextField({
   );
 }
 
+/** A choice of Archi's combo fields (access type, junction type, viewpoint, specialization). */
+export function SelectField({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: readonly { readonly value: string; readonly label: string }[];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <Field label={label}>
+      <select
+        className={styles.input}
+        value={value}
+        aria-label={label}
+        onChange={(event) => {
+          onChange(event.currentTarget.value);
+        }}
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
+}
+
+/** A check box of a section, as Archi's Directed. */
+export function CheckField({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <Field label={label}>
+      <input
+        type="checkbox"
+        checked={checked}
+        aria-label={label}
+        onChange={(event) => {
+          onChange(event.currentTarget.checked);
+        }}
+      />
+    </Field>
+  );
+}
+
 /** A read-only text field: selectable and focusable, as Archi's locked text controls. */
 export function TextValue({ label, value }: { label: string; value: string }) {
   return (
@@ -108,13 +164,39 @@ function savedPreview(): boolean {
  * (`MARKDOWN_MODE` 0) and keeps the choice for every documentation control; so does this, per
  * browser.
  */
-export function Documentation({ label, text }: { label: string; text: string }) {
+export function Documentation({
+  label,
+  text,
+  onCommit,
+}: {
+  label: string;
+  text: string;
+  /**
+   * Applies an edited text, as Archi's StyledTextControl: on Ctrl+Enter (Cmd+Enter) or when the
+   * field loses the focus, when the text changed; Enter is a new line. Without it, read-only.
+   */
+  onCommit?: (text: string) => void;
+}) {
   const { t } = useTranslation();
+  const { revision } = useEditing();
   const [preview, setPreview] = useState(savedPreview);
+  const [draft, setDraft] = useState(text);
+  const typing = useRef(false);
+  useEffect(() => {
+    if (!typing.current) {
+      setDraft(text);
+    }
+  }, [text, revision]);
+  const commit = () => {
+    typing.current = false;
+    if (draft !== text) {
+      onCommit?.(draft);
+    }
+  };
   // markdown-it and DOMPurify load only when a preview is asked for.
   const html = useQuery({
-    queryKey: ['markdown', text],
-    queryFn: async () => (await import('../../markdown.ts')).renderMarkdown(text),
+    queryKey: ['markdown', draft],
+    queryFn: async () => (await import('../../markdown.ts')).renderMarkdown(draft),
     enabled: preview,
     staleTime: Infinity,
   });
@@ -140,7 +222,28 @@ export function Documentation({ label, text }: { label: string; text: string }) 
             dangerouslySetInnerHTML={{ __html: html.data ?? '' }}
           />
         ) : (
-          <textarea id={id} className={styles.text} readOnly value={text} aria-label={label} />
+          <textarea
+            id={id}
+            className={styles.text}
+            readOnly={onCommit === undefined}
+            value={draft}
+            aria-label={label}
+            onChange={(event) => {
+              typing.current = true;
+              setDraft(xmlText(event.currentTarget.value));
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+                event.preventDefault();
+                commit();
+              }
+            }}
+            onBlur={() => {
+              if (typing.current) {
+                commit();
+              }
+            }}
+          />
         )}
         <button
           type="button"

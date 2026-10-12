@@ -27,7 +27,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The read-onl
 | 6 | Creating in the model tree: the New menu per top-level folder (the elements of the layer, Folder, ArchiMate View, Sketch View, and the layer's specializations), the new object selected and renamed inline, a new view opened; undo and redo | done | `commit-summary-iteration10-create.md` |
 | 7 | Moving: dragging to a folder with Archi's drop rules, and Cut and Paste as a move, for a selection of several objects | done | `commit-summary-iteration10-move.md` |
 | 8 | Deleting and duplicating: Delete with the impact of the dry run in a dialog with Archi's questions, the selection after a delete, and the tabs of deleted views closed; Duplicate (Ctrl+D) of elements and views, with the copies selected | done | `commit-summary-iteration10-delete-duplicate.md` |
-| 9 | The Main tab editable: documentation and purpose (Ctrl+Enter or focus out), specialization, access type, directed, strength, junction type, and viewpoint, for every selected object as Archi applies them | open | `commit-summary-iteration10-main-tab.md` |
+| 9 | The Main tab editable: documentation and purpose (Ctrl+Enter or focus out), specialization, access type, directed, strength, junction type, and viewpoint, for every selected object as Archi applies them | done | `commit-summary-iteration10-main-tab.md` |
 | 10 | The Properties tab editable: names and values inline with the model's suggestions, New after the selected row, New Multiple..., Remove, reordering by dragging, sorting by the Name header, links in values, and the properties of several selected objects | open | `commit-summary-iteration10-properties.md` |
 | 11 | The model library: a new empty model, opened with its name renamed inline, and deleting a model after a confirmation | open | `commit-summary-iteration10-library.md` |
 | 12 | The acceptance flows: create, rename, move, undo, redo, and delete in one Playwright flow; the conflict of two browser sessions, for an edit and for an undo; the visual check | open | `commit-summary-iteration10-flows.md` |
@@ -46,7 +46,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The read-onl
 
 ## Next step
 
-Workset 9: the Main tab editable. Documentation and the model's purpose (a multi-line field: Ctrl+Enter or leaving it applies; Enter is a new line), the specialization (a list of "(none)" and the profiles of the concept's class), access type, directed, strength, junction type, and the viewpoint of an ArchiMate view (`setViewpoint` of workset 2), each applied to every selected object that the section shows, with Archi's command labels. The Markdown preview stays. Component tests, and a Playwright flow on a copy of Archisurance.
+Workset 10: the Properties tab editable, as Archi's `UserPropertiesSection`. A table with inline editing of name and value (suggestions from `property-keys` and `property-values`), New after the selected row (or at the end) with its name edited at once, New Multiple... (Add Selected, Add Unique), Remove of the selected rows, reordering by dragging rows, sorting by the Name header, links in values, "(blank)" and "(multiple values)"; for several selected objects, the keys that all have, as Archi lists them. One row is one operation (`addProperty`, `setProperty`, `removeProperty`, `moveProperty`, `sortProperties`); several rows of one object one `setProperties`.
 
 ## Decisions taken
 

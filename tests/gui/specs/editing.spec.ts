@@ -184,3 +184,27 @@ test('deletes with the question and its impact, and duplicates a view, each undo
   await expect(treeRow(page, 'Layered View (copy)', 3)).toHaveCount(0);
   await expect(copyTab).toHaveCount(0);
 });
+
+test('edits documentation and a viewpoint in the Main tab, undone with their labels', async ({
+  page,
+}) => {
+  await openFolders(page, ['Business', 2], ['Actors', 3]);
+  await treeRow(page, 'Client', 4).click();
+  const documentation = page.getByRole('textbox', { name: 'Documentation:' });
+  await documentation.fill('A client of Archisurance.');
+  await documentation.press('Enter');
+  await documentation.pressSequentially('Second line.');
+  await documentation.press('Control+Enter');
+  await expect(page.getByRole('button', { name: 'Undo Change Documentation' })).toBeEnabled();
+  await expect(documentation).toHaveValue('A client of Archisurance.\nSecond line.');
+
+  await treeRow(page, 'Business', 2).dblclick();
+  await treeRow(page, 'Layered View', 3).click();
+  const viewpoint = page.getByRole('combobox', { name: 'Viewpoint:' });
+  await expect(viewpoint).toHaveValue('layered');
+  await viewpoint.selectOption({ label: 'Organization' });
+  await expect(page.getByRole('button', { name: 'Undo Viewpoint' })).toBeEnabled();
+  await expect(viewpoint).toHaveValue('organization');
+  await page.getByRole('button', { name: 'Undo Viewpoint' }).click();
+  await expect(viewpoint).toHaveValue('layered');
+});
