@@ -1,6 +1,9 @@
-// What the GUI tests share: opening the demo model's workbench and finding the rows of its tree.
+// What the GUI tests share: opening the demo model's workbench, finding the rows of its tree, and
+// a copy of Archisurance for the tests that edit, which never edit the demo model.
 
-import { expect, type Locator, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+
+import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
 export const DEMO_MODEL = 'demo-archisurance';
 
@@ -60,4 +63,35 @@ export function figure(page: Page, viewId: string, text: string): Locator {
     .locator(':scope > g > g:first-child > g')
     .filter({ hasText: new RegExp(`^${text}$`) })
     .first();
+}
+
+const ARCHISURANCE = new URL(
+  '../../archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
+  import.meta.url,
+);
+
+/** Imports a copy of Archisurance for a test that edits; the test deletes it afterwards. */
+export async function importArchisurance(request: APIRequestContext): Promise<string> {
+  const response = await request.post('/api/models/import?fileName=Archisurance.archimate', {
+    headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
+    data: readFileSync(ARCHISURANCE),
+    timeout: 60_000,
+  });
+  expect(response.status()).toBe(201);
+  return ((await response.json()) as { id: string }).id;
+}
+
+/** Deletes a model that a test stored. */
+export async function deleteModel(request: APIRequestContext, modelId: string): Promise<void> {
+  const response = await request.delete(`/api/models/${encodeURIComponent(modelId)}`, {
+    timeout: 60_000,
+  });
+  expect([204, 404]).toContain(response.status());
+}
+
+/** Opens the workbench of a copy of Archisurance, with its Views folder open. */
+export async function openModel(page: Page, modelId: string): Promise<void> {
+  await page.goto(`/#/models/${encodeURIComponent(modelId)}`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Archisurance' })).toBeVisible();
+  await expect(treeRow(page, 'Views', 2)).toHaveAttribute('aria-expanded', 'true');
 }

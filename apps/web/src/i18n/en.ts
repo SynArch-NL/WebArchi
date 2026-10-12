@@ -56,6 +56,8 @@ export const en = {
       openView: 'Open View',
       expand: 'Expand',
       collapse: 'Collapse',
+      rename: 'Rename...',
+      renameField: 'New name',
       properties: 'Properties',
       confirmOpenTitle: 'Confirm Open',
       confirmOpen:

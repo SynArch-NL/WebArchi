@@ -64,6 +64,18 @@
   text-overflow: ellipsis;
 }
 
+/* The field of a rename in the row, as Archi's cell editor with its border. */
+.rename {
+  flex: 1;
+  min-width: 80px;
+  height: 20px;
+  border: 1px solid var(--color-accent);
+  padding: 0 3px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
 .unused {
   font-style: italic;
 }

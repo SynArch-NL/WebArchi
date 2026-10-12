@@ -50,6 +50,26 @@ export function isUnused(item: TreeItem): boolean {
   return (item.kind === 'element' || item.kind === 'relationship') && item.usedInViews === false;
 }
 
+/**
+ * Whether an item can be renamed (RenameCommandHandler.canRename): the model, a concept, a view,
+ * and a user folder, not a top-level folder.
+ */
+export function canRename(item: TreeItem): boolean {
+  switch (item.kind) {
+    case 'loading':
+      return false;
+    case 'folder':
+      return item.folderType === 'user';
+    default:
+      return true;
+  }
+}
+
+/** The stored name of an item, which a rename starts from; Archi's label may differ. */
+export function nameOf(item: TreeItem): string {
+  return item.kind === 'model' ? item.text : item.kind === 'loading' ? '' : item.name;
+}
+
 /** The selection of the workbench for an item of the tree. */
 export function selectionOf(item: TreeItem): Selected | undefined {
   switch (item.kind) {
@@ -64,6 +84,7 @@ export function selectionOf(item: TreeItem): Selected | undefined {
         type: item.type,
         label: item.label,
         ...(item.viewpoint === undefined ? {} : { viewpoint: item.viewpoint }),
+        ...(item.folderType === undefined ? {} : { folderType: item.folderType }),
       };
   }
 }

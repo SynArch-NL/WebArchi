@@ -9,7 +9,8 @@
 // - a diagram component selected in a view: the tabs Appearance, Label, Figure, and Image of its
 //   own (componentSections.tsx), beside those of its concept, or with its own Main and Properties
 //   when it has no concept (iteration 8).
-// Read-only. The tab stays when the selection changes, if the new one has it.
+// The name is edited in place (workset 6 of iteration 10); the rest is read-only so far. The tab
+// stays when the selection changes, if the new one has it.
 // Several selected objects show as Archi's property sheet shows them (PropertiesLabelProvider,
 // AbstractECorePropertySection): the title "(Multiple Selection)", the icon only when they all have
 // the same one, the values of the first, and only the sections that apply to every one of them:
@@ -33,11 +34,13 @@ import { ClassIcon } from '../../icons.tsx';
 import { useWorkbench, type Selected, type SelectedComponent } from '../WorkbenchContext.tsx';
 import { componentTabs, findComponent } from './componentSections.tsx';
 import styles from './PropertiesPanel.module.css';
+import { keepsName, useRenameSelection } from './edits.ts';
 import {
   Documentation,
   Field,
   ModelRelations,
   PropertiesTable,
+  TextField,
   TextValue,
   UsedInViews,
 } from './sections.tsx';
@@ -305,7 +308,7 @@ function useModelSheet(): SheetResult {
       tabs: {
         main: (
           <>
-            <TextValue label={t('properties.nameField')} value={data.name} />
+            <NameField value={data.name} version={data.version} />
             <TextValue label={t('properties.file')} value={data.source ?? ''} />
             <Documentation label={t('properties.purpose')} text={data.purpose} />
           </>
@@ -326,7 +329,7 @@ function useFolderSheet(folderId: string): SheetResult {
       tabs: {
         main: (
           <>
-            <TextValue label={t('properties.nameField')} value={data.folder.name} />
+            <NameField value={data.folder.name} version={data.version} />
             <Documentation label={t('properties.documentation')} text={data.documentation} />
           </>
         ),
@@ -365,7 +368,7 @@ function useConceptSheet(conceptId: string, classFields: boolean): SheetResult {
       tabs: {
         main: (
           <>
-            <TextValue label={t('properties.nameField')} value={data.name} />
+            <NameField value={data.name} version={data.version} />
             <Documentation label={t('properties.documentation')} text={data.documentation} />
             <TextValue
               label={t('properties.specialization')}
@@ -423,7 +426,7 @@ function useViewSheet(viewId: string): SheetResult {
   const { t } = useTranslation();
   const { modelId } = useWorkbench();
   const content = useQuery(viewQuery(modelId, viewId));
-  return settled([content], ({ view }) => {
+  return settled([content], ({ view, version }) => {
     const properties = (Array.isArray(view.properties) ? view.properties : []).map(
       (property: Record<string, unknown>) => ({
         key: textOf(property, 'key'),
@@ -436,7 +439,7 @@ function useViewSheet(viewId: string): SheetResult {
       tabs: {
         main: (
           <>
-            <TextValue label={t('properties.nameField')} value={name} />
+            <NameField value={name} version={version} />
             <Documentation
               label={t('properties.documentation')}
               text={textOf(view, 'documentation')}
@@ -453,4 +456,24 @@ function useViewSheet(viewId: string): SheetResult {
       },
     };
   });
+}
+
+/**
+ * The name of the selection (Archi's Name field of its sections): it renames every selected
+ * object, and is read-only when a top-level folder is among them (FolderSection).
+ */
+function NameField({ value, version }: { value: string; version: string }) {
+  const { t } = useTranslation();
+  const { selection } = useWorkbench();
+  const rename = useRenameSelection();
+  return (
+    <TextField
+      label={t('properties.nameField')}
+      value={value}
+      readOnly={selection.some(keepsName)}
+      onCommit={(name) => {
+        rename(name, version);
+      }}
+    />
+  );
 }

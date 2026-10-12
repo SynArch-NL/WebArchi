@@ -39,6 +39,7 @@ test('opens several views from the context menu, and the menu with Shift+F10', a
   const menu = page.getByRole('menu', { name: 'Model tree menu' });
   await expect(menu.getByRole('menuitem')).toHaveText([
     'Open ViewCtrl+Shift+O',
+    'Rename...F2',
     'PropertiesAlt+Enter',
   ]);
   await menu.getByRole('menuitem', { name: /^Open View/ }).click();
@@ -49,7 +50,11 @@ test('opens several views from the context menu, and the menu with Shift+F10', a
 
   await treeRow(page, 'Business', 2).click();
   await page.keyboard.press('Shift+F10');
-  await expect(menu.getByRole('menuitem')).toHaveText(['Expand', 'PropertiesAlt+Enter']);
+  await expect(menu.getByRole('menuitem')).toHaveText([
+    'Expand',
+    'Rename...F2',
+    'PropertiesAlt+Enter',
+  ]);
   await page.keyboard.press('Enter');
   await expect(treeRow(page, 'Actors', 3)).toHaveAttribute('aria-expanded', 'true');
   await expect(treeRow(page, 'Client', 4)).toBeVisible();

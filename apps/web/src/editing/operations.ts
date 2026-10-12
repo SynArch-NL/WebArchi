@@ -12,7 +12,10 @@ import {
   type OperationResult,
 } from '@webarchi/app-api-client';
 
-import { api } from '../api/queries.ts';
+import type { QueryClient } from '@tanstack/react-query';
+
+import { api, modelQuery } from '../api/queries.ts';
+import { targetOf, type Addressable, type Target } from './targets.ts';
 
 /** An operation that the app-api refused, with its reason and, for a conflict, the objects. */
 export class OperationFailure extends AppApiError {
@@ -98,4 +101,44 @@ export async function readVersions(
     }),
   );
   return new Map(answers.flat().map((item) => [item.target.id, item]));
+}
+
+/** A target of an edit with the version that the edit expects. */
+export interface Expected {
+  readonly target: Target;
+  readonly expected: string;
+}
+
+/**
+ * The targets of selected objects with their versions as they are now, for an edit that starts
+ * from a selection rather than from a read that shows the object: the model's from its details,
+ * the others' from the versions route. An object that the model no longer has fails the read as
+ * ObjectNotFound, as the operation would.
+ */
+export async function readExpected(
+  modelId: string,
+  client: QueryClient,
+  objects: readonly Addressable[],
+): Promise<Expected[]> {
+  const targets = objects.flatMap((object) => {
+    const target = targetOf(object);
+    return target === undefined ? [] : [target];
+  });
+  const ids = targets.flatMap((target) => (target.kind === 'model' ? [] : [target.id]));
+  const [versions, model] = await Promise.all([
+    ids.length === 0 ? new Map<string, ObjectVersion>() : readVersions(modelId, ids),
+    targets.some((target) => target.kind === 'model')
+      ? client.query({ ...modelQuery(modelId), staleTime: 0 })
+      : undefined,
+  ]);
+  return targets.map((target) => {
+    const expected = target.kind === 'model' ? model?.version : versions.get(target.id)?.version;
+    if (expected === undefined) {
+      throw new OperationFailure(404, {
+        code: 'ObjectNotFound',
+        message: `The model has no ${target.kind} ${target.kind === 'model' ? '' : target.id}`,
+      });
+    }
+    return { target, expected };
+  });
 }

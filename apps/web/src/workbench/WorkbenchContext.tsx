@@ -27,6 +27,8 @@ export interface Selected {
   readonly label: string;
   /** The viewpoint of an ArchiMate view, for its hint. */
   readonly viewpoint?: string;
+  /** The type of a folder, such as user or business: a top-level folder keeps its name. */
+  readonly folderType?: string;
   /** The diagram component selected in a view, whose own properties show too. */
   readonly component?: SelectedComponent;
 }

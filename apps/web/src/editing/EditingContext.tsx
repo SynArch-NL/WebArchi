@@ -45,6 +45,8 @@ export interface Editing {
   readonly revision: number;
   readonly notices: readonly Notice[];
   readonly dismiss: (id: number) => void;
+  /** Shows why an edit under its label could not start, as a refused edit shows it. */
+  readonly report: (label: string, error: unknown) => void;
 }
 
 /** At most this many notices show at once; the oldest goes first. */
@@ -157,12 +159,18 @@ export function EditingProvider({ modelId, children }: { modelId: string; childr
     },
     [stack, notify],
   );
+  const report = useCallback(
+    (label: string, error: unknown) => {
+      notify(failureText(label, error, translate.current));
+    },
+    [notify],
+  );
   const undo = useCallback(() => step('undo'), [step]);
   const redo = useCallback(() => step('redo'), [step]);
 
   const value = useMemo(
-    () => ({ state, run, undo, redo, revision, notices, dismiss }),
-    [state, run, undo, redo, revision, notices, dismiss],
+    () => ({ state, run, undo, redo, revision, notices, dismiss, report }),
+    [state, run, undo, redo, revision, notices, dismiss, report],
   );
   return <EditingContext.Provider value={value}>{children}</EditingContext.Provider>;
 }

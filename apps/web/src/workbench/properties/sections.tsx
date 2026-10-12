@@ -6,10 +6,12 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ConceptViewsResponse, RelationsResponse } from '@webarchi/app-api-client';
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { treePathQuery } from '../../api/queries.ts';
+import { useEditing } from '../../editing/EditingContext.tsx';
+import { nameText } from '../../editing/text.ts';
 import { ClassIcon } from '../../icons.tsx';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import styles from './PropertiesPanel.module.css';
@@ -21,6 +23,64 @@ export function Field({ label, children }: { label: string; children: ReactNode 
       <span className={styles.label}>{label}</span>
       <div className={styles.value}>{children}</div>
     </div>
+  );
+}
+
+/**
+ * An editable single-line field, as Archi's PropertySectionTextControl: Enter or leaving the field
+ * applies the text when it differs from the stored value; line breaks and characters that XML
+ * cannot hold are left out. A new stored value replaces the text unless it is being typed; so does
+ * a reading again after an edit that was not made.
+ */
+export function TextField({
+  label,
+  value,
+  readOnly = false,
+  onCommit,
+}: {
+  label: string;
+  value: string;
+  readOnly?: boolean;
+  onCommit: (value: string) => void;
+}) {
+  const { revision } = useEditing();
+  const [text, setText] = useState(value);
+  const typing = useRef(false);
+  useEffect(() => {
+    if (!typing.current) {
+      setText(value);
+    }
+  }, [value, revision]);
+  const commit = () => {
+    typing.current = false;
+    if (text !== value) {
+      onCommit(text);
+    }
+  };
+  return (
+    <Field label={label}>
+      <input
+        className={styles.input}
+        value={text}
+        readOnly={readOnly}
+        aria-label={label}
+        onChange={(event) => {
+          typing.current = true;
+          setText(nameText(event.currentTarget.value));
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            commit();
+          }
+        }}
+        onBlur={() => {
+          if (typing.current) {
+            commit();
+          }
+        }}
+      />
+    </Field>
   );
 }
 

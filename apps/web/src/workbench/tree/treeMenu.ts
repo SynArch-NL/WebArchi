@@ -3,15 +3,15 @@
 // (archi-master/com.archimatetool.editor/src/com/archimatetool/editor/views/tree/TreeModelView.java):
 // Open View when a view is selected, Expand and Collapse when they apply, and Properties. The
 // edits of the tree join the menu in their places as they come: New ▸ first; Cut, Paste, and
-// Delete after Open View; Duplicate and Rename... before Properties.
+// Delete after Open View; Duplicate before Rename....
 
 import type { TFunction } from 'i18next';
 
 import type { MenuEntry } from '../../menu/ContextMenu.tsx';
-import type { TreeItem } from './items.ts';
+import { canRename, type TreeItem } from './items.ts';
 
 /** What the menu can do; the tree carries it out. */
-export type TreeActionId = 'openViews' | 'expand' | 'collapse' | 'properties';
+export type TreeActionId = 'openViews' | 'expand' | 'collapse' | 'rename' | 'properties';
 
 /** What the menu needs to know about the items of the selection, beyond their data. */
 export interface MenuItemState {
@@ -46,6 +46,17 @@ export function treeMenu(selection: readonly MenuItemState[], t: TFunction): Men
       collapse.push({ kind: 'action', id: 'collapse', label: t('workbench.tree.collapse') });
     }
     groups.push(collapse);
+    // RenameAction is always added; it renames one object that can be renamed.
+    const [only] = items;
+    groups.push([
+      {
+        kind: 'action',
+        id: 'rename',
+        label: t('workbench.tree.rename'),
+        keys: 'F2',
+        disabled: items.length !== 1 || only === undefined || !canRename(only),
+      },
+    ]);
     groups.push([
       {
         kind: 'action',

@@ -150,7 +150,7 @@ describe('the context menu of the model tree', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((each) => each.textContent),
-    ).toEqual(['PropertiesAlt+Enter']);
+    ).toEqual(['Rename...F2', 'PropertiesAlt+Enter']);
     fireEvent.keyDown(menu, { key: 'Escape' });
     expect(screen.queryByRole('menu')).toBeNull();
 
@@ -170,7 +170,7 @@ describe('the context menu of the model tree', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((each) => each.textContent),
-    ).toEqual(['Open ViewCtrl+Shift+O', 'PropertiesAlt+Enter']);
+    ).toEqual(['Open ViewCtrl+Shift+O', 'Rename...F2', 'PropertiesAlt+Enter']);
     fireEvent.click(within(menu).getByRole('menuitem', { name: /^Open View/ }));
     expect(openView.mock.calls.map(([view]) => view.label)).toEqual([
       'Actor Cooperation view',
@@ -199,7 +199,7 @@ describe('the context menu of the model tree', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((each) => each.textContent),
-    ).toEqual(['Expand', 'PropertiesAlt+Enter']);
+    ).toEqual(['Expand', 'Rename...F2', 'PropertiesAlt+Enter']);
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Expand' }));
     await screen.findByRole('treeitem', { name: 'Client' });
     await waitFor(() => {

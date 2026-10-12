@@ -34,6 +34,7 @@ import { ConfirmDialog } from '../../dialog/ConfirmDialog.tsx';
 import { ClassIcon } from '../../icons.tsx';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
+import { useInlineRename } from './inlineRename.ts';
 import { isOutsideViewpoint, isUnused, MODEL_ITEM, selectionOf, type TreeItem } from './items.ts';
 import styles from './ModelTree.module.css';
 import { treeMenu, type MenuItemState, type TreeActionId } from './treeMenu.ts';
@@ -350,6 +351,7 @@ export function TreeRows({
     activeView?.viewpoint === undefined ? undefined : getViewpoint(activeView.viewpoint);
   const scrollElement = useRef<HTMLDivElement>(null);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | undefined>(undefined);
+  const rename = useInlineRename();
   const items = tree.getItems();
   const rows = useVirtualizer({
     count: items.length,
@@ -384,10 +386,27 @@ export function TreeRows({
           }
         }
         break;
+      case 'rename': {
+        const [only] = selection;
+        if (selection.length === 1 && only !== undefined) {
+          rename.start(only.getItemData(), only.getId());
+        }
+        break;
+      }
       case 'properties':
         showPanel('properties');
         break;
     }
+  };
+
+  /** Ends a rename by its keys: Enter applies it, Escape cancels it; the row has the focus again. */
+  const endRename = (apply: boolean) => {
+    if (apply) {
+      rename.commit();
+    } else {
+      rename.cancel();
+    }
+    tree.updateDomFocus();
   };
 
   /** The menu at the item in focus, as Shift+F10 or the menu key open it. */
@@ -401,6 +420,8 @@ export function TreeRows({
     const control = event.ctrlKey || event.metaKey;
     if ((event.key === 'F10' && event.shiftKey) || event.key === 'ContextMenu') {
       menuAtFocus();
+    } else if (event.key === 'F2' && !control && !event.shiftKey && !event.altKey) {
+      act('rename');
     } else if (event.key === 'Enter' && event.altKey) {
       act('properties');
     } else if (event.key.toLowerCase() === 'o' && control && event.shiftKey) {
@@ -493,9 +514,42 @@ export function TreeRows({
                 {item.isFolder() ? <Chevron /> : null}
               </span>
               <ClassIcon type={data.type} className={styles.icon ?? ''} />
-              <span className={textClasses.filter(Boolean).join(' ')}>
-                {data.kind === 'loading' ? t('workbench.tree.loading') : data.text}
-              </span>
+              {rename.renaming?.id === item.getId() ? (
+                <input
+                  className={styles.rename}
+                  aria-label={t('workbench.tree.renameField')}
+                  value={rename.renaming.value}
+                  // The field takes the focus when the rename starts, as Archi's cell editor does.
+                  autoFocus
+                  onFocus={(event) => {
+                    event.currentTarget.select();
+                  }}
+                  onChange={(event) => {
+                    rename.change(event.currentTarget.value);
+                  }}
+                  onKeyDown={(event) => {
+                    event.stopPropagation();
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      endRename(true);
+                    } else if (event.key === 'Escape') {
+                      event.preventDefault();
+                      endRename(false);
+                    }
+                  }}
+                  onBlur={rename.commit}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                  }}
+                  onDoubleClick={(event) => {
+                    event.stopPropagation();
+                  }}
+                />
+              ) : (
+                <span className={textClasses.filter(Boolean).join(' ')}>
+                  {data.kind === 'loading' ? t('workbench.tree.loading') : data.text}
+                </span>
+              )}
               {item.isExpanded() && 'isLoading' in item && item.isLoading() ? (
                 <span className={styles.note}>{t('workbench.tree.loading')}</span>
               ) : null}

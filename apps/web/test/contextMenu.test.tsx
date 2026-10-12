@@ -126,14 +126,14 @@ const view = (id: string): TreeItem => ({
   label: id,
   text: id,
 });
-const folder = (id: string): TreeItem => ({
+const folder = (id: string, folderType = 'user'): TreeItem => ({
   id,
   kind: 'folder',
   type: 'Folder',
   name: id,
   label: id,
   text: id,
-  folderType: 'user',
+  folderType,
   hasChildren: true,
 });
 
@@ -147,9 +147,11 @@ describe("the model tree's menu", () => {
       expandable,
       expanded,
     });
-    expect(labels(treeMenu([state(element('a'))], t))).toEqual(['Properties']);
+    expect(labels(treeMenu([state(element('a'))], t))).toEqual(['Rename...', '-', 'Properties']);
     expect(labels(treeMenu([state(element('a')), state(view('v'))], t))).toEqual([
       'Open View',
+      '-',
+      'Rename...',
       '-',
       'Properties',
     ]);
@@ -157,15 +159,27 @@ describe("the model tree's menu", () => {
       'Expand',
       'Collapse',
       '-',
+      'Rename...',
+      '-',
       'Properties',
     ]);
     expect(labels(treeMenu([state(folder('f'), true, false)], t))).toEqual([
       'Expand',
+      '-',
+      'Rename...',
       '-',
       'Properties',
     ]);
     expect(treeMenu([], t)).toEqual([]);
     const [open] = treeMenu([state(view('v'))], t);
     expect(open).toMatchObject({ id: 'openViews', keys: 'Ctrl+Shift+O' });
+    // Rename... renames one object that can be renamed: not two, not a top-level folder.
+    const rename = (selection: Parameters<typeof treeMenu>[0]) =>
+      treeMenu(selection, t).find((entry) => entry.kind === 'action' && entry.id === 'rename');
+    expect(rename([state(element('a'))])).toMatchObject({ keys: 'F2', disabled: false });
+    expect(rename([state(element('a')), state(element('b'))])).toMatchObject({ disabled: true });
+    expect(rename([state(folder('top', 'business'))])).toMatchObject({
+      disabled: true,
+    });
   });
 });
