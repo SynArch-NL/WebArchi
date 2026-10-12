@@ -345,6 +345,8 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
       ['element', 'relationship'].includes(kindOf(object.eClass)),
     );
     const views = [...index.byId.values()].filter((object) => kindOf(object.eClass) === 'view');
+    /** The version of every folder, concept, and view, as its read model answered it. */
+    const versions = new Map();
 
     await step(`the model tree of ${label} is the tree of its file`, async () => {
       const tree = await read(`/api/models/${id}/tree`);
@@ -365,6 +367,7 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
         const { json, calls } = await read(
           `/api/models/${id}/tree/${encodeURIComponent(folder.id)}`,
         );
+        versions.set(folder.id, json.version);
         const expected = expectedContents(folder, index);
         assert(
           same(json.items, expected),
@@ -401,6 +404,7 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
         const { json, calls } = await read(
           `/api/models/${id}/concepts/${encodeURIComponent(concept.id)}`,
         );
+        versions.set(concept.id, json.version);
         const expected = {
           id: concept.id,
           type: concept.eClass,
@@ -526,6 +530,7 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
         const { json, calls, durationMs } = await read(
           `/api/models/${id}/views/${encodeURIComponent(view.id)}`,
         );
+        versions.set(view.id, json.version);
         assert(
           same(viewShape(json.view), viewShape(view)),
           `view ${view.name} differs in its components`,
@@ -684,6 +689,64 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
       assert(calls <= 2 + READ_CHECK_CALLS, `the property keys took ${calls} calls`);
       return `${json.keys.length} keys in ${calls} calls`;
     });
+
+    await step(`the values of every property key of ${label} are those of its file`, async () => {
+      // As Archi's value cell offers them: the values of the key anywhere in the model.
+      const byKey = new Map();
+      const collect = (value) => {
+        if (Array.isArray(value)) {
+          value.forEach(collect);
+        } else if (value !== null && typeof value === 'object') {
+          if (value.eClass === 'Property') {
+            const values = byKey.get(str(value, 'key')) ?? new Set();
+            if (str(value, 'value').trim() !== '') {
+              values.add(str(value, 'value'));
+            }
+            byKey.set(str(value, 'key'), values);
+          }
+          Object.values(value).forEach(collect);
+        }
+      };
+      collect(model);
+      let maxCalls = 0;
+      await mapLimit([...byKey], 8, async ([key, values]) => {
+        const { json, calls } = await read(
+          `/api/models/${id}/property-values?key=${encodeURIComponent(key)}`,
+        );
+        assert(
+          same([...json.values].sort(), [...values].sort()),
+          `the values of ${key} differ: ${JSON.stringify(json.values)}`,
+        );
+        assert(calls <= 2 + READ_CHECK_CALLS, `the values of ${key} took ${calls} calls`);
+        maxCalls = Math.max(maxCalls, calls);
+      });
+      return `${byKey.size} keys, at most ${maxCalls} calls`;
+    });
+
+    await step(
+      `the versions of every object of ${label} are those of its read models`,
+      async () => {
+        const ids = [...versions.keys()];
+        let maxCalls = 0;
+        // As a client asks for them: at most 100 IDs per read.
+        for (let start = 0; start < ids.length; start += 100) {
+          const batch = ids.slice(start, start + 100);
+          const query = batch.map((each) => `ids=${encodeURIComponent(each)}`).join('&');
+          const { json, calls } = await read(`/api/models/${id}/versions?${query}`);
+          assert(json.missing.length === 0, `versions misses ${JSON.stringify(json.missing)}`);
+          for (const item of json.items) {
+            assert(
+              item.version === versions.get(item.target.id),
+              `the version of ${item.target.id} differs from its read model`,
+            );
+          }
+          assert(json.items.length === batch.length, 'versions answers fewer objects');
+          assert(calls <= 2 + READ_CHECK_CALLS, `the versions took ${calls} calls`);
+          maxCalls = Math.max(maxCalls, calls);
+        }
+        return `${ids.length} objects, at most ${maxCalls} calls per 100`;
+      },
+    );
   }
 
   await step('reading wrote nothing: the fingerprint is unchanged', async () => {

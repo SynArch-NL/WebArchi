@@ -1,0 +1,224 @@
+// The command stack of a model (development agreements §9: random command sequences with undo).
+// The app-api is a fake here: a store of values with a version per key, whose operations answer
+// their inverse and refuse an outdated version with a conflict, as the operations route does
+// (ADR-0014).
+
+import fc from 'fast-check';
+import { describe, expect, it } from 'vitest';
+
+import { CommandStack, HistoryStepFailed, type StackState } from '../src/editing/commandStack.ts';
+
+interface SetOperation {
+  readonly key: string;
+  readonly value: string;
+  readonly expected: string;
+}
+
+interface SetResult {
+  readonly changed: boolean;
+  readonly inverse: SetOperation;
+}
+
+class Conflict extends Error {}
+
+/**
+ * A store of values with a version per key, as the app-api keeps a version per object: a hash of
+ * its content, so that a value that returns gets its earlier version back.
+ */
+class FakeStore {
+  readonly values = new Map<string, string>();
+  calls = 0;
+
+  version(key: string): string {
+    return `v:${this.values.get(key) ?? ''}`;
+  }
+
+  readonly apply = (operation: SetOperation): Promise<SetResult> => {
+    this.calls += 1;
+    const { key, value, expected } = operation;
+    if (expected !== this.version(key)) {
+      return Promise.reject(new Conflict(`${key} changed`));
+    }
+    const previous = this.values.get(key) ?? '';
+    if (previous === value) {
+      return Promise.resolve({ changed: false, inverse: { key, value, expected } });
+    }
+    this.write(key, value);
+    return Promise.resolve({
+      changed: true,
+      inverse: { key, value: previous, expected: this.version(key) },
+    });
+  };
+
+  /** A change by someone else, without the stack knowing. */
+  write(key: string, value: string): void {
+    this.values.set(key, value);
+  }
+
+  snapshot(): Record<string, string> {
+    return Object.fromEntries([...this.values].filter(([, value]) => value !== ''));
+  }
+}
+
+const set = (store: FakeStore, key: string, value: string): SetOperation => ({
+  key,
+  value,
+  expected: store.version(key),
+});
+
+describe('the command stack', () => {
+  it('keeps an edit under its label, undoes and redoes it with the inverses', async () => {
+    const store = new FakeStore();
+    const stack = new CommandStack(store.apply);
+    await stack.run('Rename', set(store, 'a', 'one'));
+    expect(stack.getState()).toMatchObject({ undo: 'Rename', redo: undefined, undoDepth: 1 });
+    await stack.undo();
+    expect(store.snapshot()).toEqual({});
+    expect(stack.getState()).toMatchObject({ undo: undefined, redo: 'Rename', redoDepth: 1 });
+    await stack.redo();
+    expect(store.snapshot()).toEqual({ a: 'one' });
+    expect(stack.getState()).toMatchObject({ undo: 'Rename', redo: undefined });
+  });
+
+  it('keeps no edit that changed nothing, and a new edit empties the redo history', async () => {
+    const store = new FakeStore();
+    const stack = new CommandStack(store.apply);
+    await stack.run('Rename', set(store, 'a', ''));
+    expect(stack.getState().undoDepth).toBe(0);
+    await stack.run('Rename', set(store, 'a', 'one'));
+    await stack.run('Change Documentation', set(store, 'b', 'two'));
+    await stack.undo();
+    expect(stack.getState().redo).toBe('Change Documentation');
+    await stack.run('Rename', set(store, 'a', 'three'));
+    expect(stack.getState()).toMatchObject({ undoDepth: 2, redoDepth: 0, redo: undefined });
+  });
+
+  it('keeps nothing of a refused edit, and passes on its error', async () => {
+    const store = new FakeStore();
+    const stack = new CommandStack(store.apply);
+    await expect(
+      stack.run('Rename', { key: 'a', value: 'x', expected: 'v:old' }),
+    ).rejects.toBeInstanceOf(Conflict);
+    expect(stack.getState()).toMatchObject({ undoDepth: 0, busy: false });
+  });
+
+  it('drops an undo that the app-api refuses, and goes on with the edits before it', async () => {
+    const store = new FakeStore();
+    const stack = new CommandStack(store.apply);
+    await stack.run('Rename', set(store, 'a', 'one'));
+    await stack.run('Change Documentation', set(store, 'b', 'two'));
+    // Someone else changes b.
+    store.write('b', 'theirs');
+    const failure = await stack.undo().catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(HistoryStepFailed);
+    expect(failure).toMatchObject({ step: 'undo', label: 'Change Documentation' });
+    expect((failure as HistoryStepFailed).cause).toBeInstanceOf(Conflict);
+    expect(stack.getState()).toMatchObject({ undo: 'Rename', undoDepth: 1, redoDepth: 0 });
+    await stack.undo();
+    expect(store.snapshot()).toEqual({ b: 'theirs' });
+  });
+
+  it('runs edits one after another, so that an undo right after an edit undoes it', async () => {
+    const store = new FakeStore();
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const stack = new CommandStack(async (operation: SetOperation) => {
+      await gate;
+      return store.apply(operation);
+    });
+    const states: StackState[] = [];
+    stack.subscribe(() => states.push(stack.getState()));
+    const edit = stack.run('Rename', set(store, 'a', 'one'));
+    const undo = stack.undo();
+    expect(stack.getState().busy).toBe(true);
+    release();
+    await edit;
+    await undo;
+    expect(store.snapshot()).toEqual({});
+    expect(stack.getState()).toMatchObject({ busy: false, redo: 'Rename' });
+    expect(states.at(-1)?.busy).toBe(false);
+  });
+
+  it('answers nothing to an undo or redo without history', async () => {
+    const store = new FakeStore();
+    const stack = new CommandStack(store.apply);
+    expect(await stack.undo()).toBeUndefined();
+    expect(await stack.redo()).toBeUndefined();
+    expect(store.calls).toBe(0);
+  });
+
+  it('keeps random sequences of edits, undos, and redos consistent with what was applied', async () => {
+    type Step =
+      | { readonly kind: 'edit'; readonly key: string; readonly value: string }
+      | { readonly kind: 'undo' }
+      | { readonly kind: 'redo' }
+      | { readonly kind: 'theirs'; readonly key: string; readonly value: string };
+    const key = fc.constantFrom('a', 'b', 'c');
+    const value = fc.constantFrom('', 'x', 'y', 'z');
+    const step: fc.Arbitrary<Step> = fc.oneof(
+      fc.record({ kind: fc.constant('edit' as const), key, value }),
+      fc.constant({ kind: 'undo' as const }),
+      fc.constant({ kind: 'redo' as const }),
+      fc.record({ kind: fc.constant('theirs' as const), key, value }),
+    );
+    await fc.assert(
+      fc.asyncProperty(fc.array(step, { maxLength: 40 }), async (steps) => {
+        const store = new FakeStore();
+        const stack = new CommandStack(store.apply);
+        // The model of the history: per kept command, the key it set and the value before and
+        // after it, so that the state the stack can restore is known.
+        const done: { key: string; before: string; after: string }[] = [];
+        const undone: { key: string; before: string; after: string }[] = [];
+        const touchedByOthers = new Set<string>();
+        for (const each of steps) {
+          if (each.kind === 'theirs') {
+            store.write(each.key, each.value);
+            touchedByOthers.add(each.key);
+          } else if (each.kind === 'edit') {
+            const before = store.values.get(each.key) ?? '';
+            await stack.run('Edit', set(store, each.key, each.value));
+            if (before !== each.value) {
+              done.push({ key: each.key, before, after: each.value });
+              undone.length = 0;
+            }
+          } else {
+            const [from, to] = each.kind === 'undo' ? [done, undone] : [undone, done];
+            const entry = from.pop();
+            const outcome = await (each.kind === 'undo' ? stack.undo() : stack.redo()).then(
+              (result) => ({ ok: true as const, result }),
+              (error: unknown) => ({ ok: false as const, error }),
+            );
+            if (entry === undefined) {
+              expect(outcome).toEqual({ ok: true, result: undefined });
+            } else if (outcome.ok) {
+              to.push(entry);
+              const expected = each.kind === 'undo' ? entry.before : entry.after;
+              expect(store.values.get(entry.key) ?? '').toBe(expected);
+            } else {
+              // Only a change by someone else makes the app-api refuse; the command is gone.
+              expect(outcome.error).toBeInstanceOf(HistoryStepFailed);
+              expect(touchedByOthers.has(entry.key)).toBe(true);
+              const expected = each.kind === 'undo' ? entry.after : entry.before;
+              expect(store.values.get(entry.key) ?? '').not.toBe(expected);
+            }
+          }
+          expect(stack.getState()).toMatchObject({
+            undoDepth: done.length,
+            redoDepth: undone.length,
+            busy: false,
+          });
+        }
+        // Without changes by others, undoing everything restores the start.
+        if (touchedByOthers.size === 0) {
+          while (stack.getState().undoDepth > 0) {
+            await stack.undo();
+          }
+          expect(store.snapshot()).toEqual({});
+        }
+      }),
+      { numRuns: 300 },
+    );
+  });
+});

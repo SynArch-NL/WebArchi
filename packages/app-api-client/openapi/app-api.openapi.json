@@ -3033,7 +3033,13 @@
                                 "type": "string"
                               },
                               "name": {
-                                "description": "The name; Archi's default name of the class without it.",
+                                "description": "The name; without it, the profile's name with a profile, or Archi's default name of the class.",
+                                "type": "string"
+                              },
+                              "profile": {
+                                "description": "The Archi ID of a profile of the model that specializes exactly the class, which the new element gets as its specialization (Archi's New menu offers the specializations of the layer); 400 NotApplicable when it specializes another class.",
+                                "maxLength": 200,
+                                "minLength": 1,
                                 "type": "string"
                               },
                               "type": { "enum": ["createElement"], "type": "string" }
@@ -3301,6 +3307,37 @@
                               "type": { "enum": ["setJunctionType"], "type": "string" }
                             },
                             "required": ["type", "target", "junctionType", "expected"],
+                            "type": "object"
+                          },
+                          {
+                            "description": "Changes the viewpoint of an ArchiMate view (Archi: ViewpointSection). A viewpoint that is not installed answers 400 UnknownViewpoint; a sketch or canvas, 400 NotApplicable.",
+                            "properties": {
+                              "expected": {
+                                "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                "type": "string"
+                              },
+                              "target": {
+                                "description": "An ArchiMate view, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": { "enum": ["view"], "type": "string" }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              },
+                              "type": { "enum": ["setViewpoint"], "type": "string" },
+                              "viewpoint": {
+                                "description": "The ID of an installed viewpoint, such as layered; empty for none, which is stored as absent.",
+                                "maxLength": 200,
+                                "type": "string"
+                              }
+                            },
+                            "required": ["type", "target", "viewpoint", "expected"],
                             "type": "object"
                           },
                           {
@@ -3963,7 +4000,13 @@
                                       "type": "string"
                                     },
                                     "name": {
-                                      "description": "The name; Archi's default name of the class without it.",
+                                      "description": "The name; without it, the profile's name with a profile, or Archi's default name of the class.",
+                                      "type": "string"
+                                    },
+                                    "profile": {
+                                      "description": "The Archi ID of a profile of the model that specializes exactly the class, which the new element gets as its specialization (Archi's New menu offers the specializations of the layer); 400 NotApplicable when it specializes another class.",
+                                      "maxLength": 200,
+                                      "minLength": 1,
                                       "type": "string"
                                     },
                                     "type": { "enum": ["createElement"], "type": "string" }
@@ -4231,6 +4274,37 @@
                                     "type": { "enum": ["setJunctionType"], "type": "string" }
                                   },
                                   "required": ["type", "target", "junctionType", "expected"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "Changes the viewpoint of an ArchiMate view (Archi: ViewpointSection). A viewpoint that is not installed answers 400 UnknownViewpoint; a sketch or canvas, 400 NotApplicable.",
+                                  "properties": {
+                                    "expected": {
+                                      "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                      "type": "string"
+                                    },
+                                    "target": {
+                                      "description": "An ArchiMate view, by its Archi ID.",
+                                      "properties": {
+                                        "id": {
+                                          "description": "An Archi ID, unique within its model.",
+                                          "maxLength": 200,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": { "enum": ["view"], "type": "string" }
+                                      },
+                                      "required": ["kind", "id"],
+                                      "type": "object"
+                                    },
+                                    "type": { "enum": ["setViewpoint"], "type": "string" },
+                                    "viewpoint": {
+                                      "description": "The ID of an installed viewpoint, such as layered; empty for none, which is stored as absent.",
+                                      "maxLength": 200,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["type", "target", "viewpoint", "expected"],
                                   "type": "object"
                                 },
                                 {
@@ -4978,7 +5052,13 @@
                                   "type": "string"
                                 },
                                 "name": {
-                                  "description": "The name; Archi's default name of the class without it.",
+                                  "description": "The name; without it, the profile's name with a profile, or Archi's default name of the class.",
+                                  "type": "string"
+                                },
+                                "profile": {
+                                  "description": "The Archi ID of a profile of the model that specializes exactly the class, which the new element gets as its specialization (Archi's New menu offers the specializations of the layer); 400 NotApplicable when it specializes another class.",
+                                  "maxLength": 200,
+                                  "minLength": 1,
                                   "type": "string"
                                 },
                                 "type": { "enum": ["createElement"], "type": "string" }
@@ -5246,6 +5326,37 @@
                                 "type": { "enum": ["setJunctionType"], "type": "string" }
                               },
                               "required": ["type", "target", "junctionType", "expected"],
+                              "type": "object"
+                            },
+                            {
+                              "description": "Changes the viewpoint of an ArchiMate view (Archi: ViewpointSection). A viewpoint that is not installed answers 400 UnknownViewpoint; a sketch or canvas, 400 NotApplicable.",
+                              "properties": {
+                                "expected": {
+                                  "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                  "type": "string"
+                                },
+                                "target": {
+                                  "description": "An ArchiMate view, by its Archi ID.",
+                                  "properties": {
+                                    "id": {
+                                      "description": "An Archi ID, unique within its model.",
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "kind": { "enum": ["view"], "type": "string" }
+                                  },
+                                  "required": ["kind", "id"],
+                                  "type": "object"
+                                },
+                                "type": { "enum": ["setViewpoint"], "type": "string" },
+                                "viewpoint": {
+                                  "description": "The ID of an installed viewpoint, such as layered; empty for none, which is stored as absent.",
+                                  "maxLength": 200,
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["type", "target", "viewpoint", "expected"],
                               "type": "object"
                             },
                             {
@@ -5908,7 +6019,13 @@
                                         "type": "string"
                                       },
                                       "name": {
-                                        "description": "The name; Archi's default name of the class without it.",
+                                        "description": "The name; without it, the profile's name with a profile, or Archi's default name of the class.",
+                                        "type": "string"
+                                      },
+                                      "profile": {
+                                        "description": "The Archi ID of a profile of the model that specializes exactly the class, which the new element gets as its specialization (Archi's New menu offers the specializations of the layer); 400 NotApplicable when it specializes another class.",
+                                        "maxLength": 200,
+                                        "minLength": 1,
                                         "type": "string"
                                       },
                                       "type": { "enum": ["createElement"], "type": "string" }
@@ -6176,6 +6293,37 @@
                                       "type": { "enum": ["setJunctionType"], "type": "string" }
                                     },
                                     "required": ["type", "target", "junctionType", "expected"],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "description": "Changes the viewpoint of an ArchiMate view (Archi: ViewpointSection). A viewpoint that is not installed answers 400 UnknownViewpoint; a sketch or canvas, 400 NotApplicable.",
+                                    "properties": {
+                                      "expected": {
+                                        "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                        "type": "string"
+                                      },
+                                      "target": {
+                                        "description": "An ArchiMate view, by its Archi ID.",
+                                        "properties": {
+                                          "id": {
+                                            "description": "An Archi ID, unique within its model.",
+                                            "maxLength": 200,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          },
+                                          "kind": { "enum": ["view"], "type": "string" }
+                                        },
+                                        "required": ["kind", "id"],
+                                        "type": "object"
+                                      },
+                                      "type": { "enum": ["setViewpoint"], "type": "string" },
+                                      "viewpoint": {
+                                        "description": "The ID of an installed viewpoint, such as layered; empty for none, which is stored as absent.",
+                                        "maxLength": 200,
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": ["type", "target", "viewpoint", "expected"],
                                     "type": "object"
                                   },
                                   {
@@ -7388,6 +7536,115 @@
         "tags": ["model tree"]
       }
     },
+    "/api/models/{modelId}/property-values": {
+      "get": {
+        "description": "The values of the user properties with the key in the model, which Archi's properties table offers when a value is edited.",
+        "parameters": [
+          {
+            "description": "The key whose values are listed, exactly; empty for properties without a key.",
+            "in": "query",
+            "name": "key",
+            "required": true,
+            "schema": { "maxLength": 10000, "type": "string" }
+          },
+          {
+            "description": "The ID of a stored model, as the import answered it.",
+            "in": "path",
+            "name": "modelId",
+            "required": true,
+            "schema": { "maxLength": 200, "pattern": "^[A-Za-z0-9._~-]+$", "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "values": {
+                      "description": "The values used with the key in the model, each once, without values of only white space, sorted ignoring case, as Archi's value cell offers them (UserPropertiesSection).",
+                      "items": { "type": "string" },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["values"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "The values used with a property key",
+        "tags": ["properties"]
+      }
+    },
     "/api/models/{modelId}/search": {
       "get": {
         "description": "The criteria of Archi's search filter: text in the name, documentation, or property values (optionally for chosen property keys), concept types, specializations, views, match case, and regular expressions (RE2 syntax). Every match has the folders above it, in the order of the filtered model tree.",
@@ -8293,6 +8550,155 @@
         },
         "summary": "One folder of the model tree with its contents",
         "tags": ["model tree"]
+      }
+    },
+    "/api/models/{modelId}/versions": {
+      "get": {
+        "description": "The versions of folders, concepts, and views by their Archi IDs, for an edit of a selection that names them as expected (ADR-0014), such as a move or a delete from the model tree, whose nodes carry no version. IDs that name no such object are missing.",
+        "parameters": [
+          {
+            "description": "The Archi IDs of folders, concepts, and views, as a repeated parameter (ids=a&ids=b). A client keeps the query short, as proxies limit the length of a URL.",
+            "in": "query",
+            "name": "ids",
+            "required": true,
+            "schema": {
+              "items": {
+                "description": "An Archi ID, unique within its model.",
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "minItems": 1,
+              "type": "array"
+            }
+          },
+          {
+            "description": "The ID of a stored model, as the import answered it.",
+            "in": "path",
+            "name": "modelId",
+            "required": true,
+            "schema": { "maxLength": 200, "pattern": "^[A-Za-z0-9._~-]+$", "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "description": "The versions of the objects that the model has, in the order of the request.",
+                      "items": {
+                        "description": "The version of a folder, concept, or view.",
+                        "properties": {
+                          "target": {
+                            "description": "The object, as an operation names it.",
+                            "properties": {
+                              "id": { "type": "string" },
+                              "kind": {
+                                "anyOf": [
+                                  { "enum": ["folder"], "type": "string" },
+                                  { "enum": ["concept"], "type": "string" },
+                                  { "enum": ["view"], "type": "string" }
+                                ]
+                              }
+                            },
+                            "required": ["kind", "id"],
+                            "type": "object"
+                          },
+                          "version": {
+                            "description": "The object's version (ADR-0014): an operation that changes the object sends it back as expected, and gets 409 ConflictingChange when the object has changed since.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["target", "version"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "missing": {
+                      "description": "The IDs of the request that name no folder, concept, or view of the model, such as an object deleted since it was read.",
+                      "items": { "type": "string" },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["items", "missing"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "The versions of a selection of objects",
+        "tags": ["operations"]
       }
     },
     "/api/models/{modelId}/views/{viewId}": {

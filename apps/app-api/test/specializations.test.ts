@@ -135,6 +135,68 @@ describe('specializations', { timeout: 20_000 }, () => {
     expect(response.statusCode).toBe(409);
   });
 
+  it("creates an element of a specialization, named after it, as Archi's New menu does", async () => {
+    const { app } = await operationsApp([['m1', model]]);
+    const business = archisurance.folders.find((folder) => folder.type === 'business');
+    const created = await operate(app, {
+      type: 'createElement',
+      folder: business?.id ?? '',
+      elementType: 'BusinessActor',
+      id: 'id-new-customer',
+      profile: 'p-customer',
+    });
+    expect(created.statusCode, created.body).toBe(200);
+    const details = (
+      await app.inject({ url: '/api/models/m1/concepts/id-new-customer' })
+    ).json<ConceptDetails>();
+    expect(details).toMatchObject({
+      name: 'Customer',
+      type: 'BusinessActor',
+      specializations: [{ id: 'p-customer', name: 'Customer' }],
+    });
+    // A name of its own wins, and the inverse deletes the new element.
+    const named = await operate(app, {
+      type: 'createElement',
+      folder: business?.id ?? '',
+      elementType: 'BusinessActor',
+      id: 'id-new-partner',
+      name: 'Acme',
+      profile: 'p-partner',
+    });
+    expect(
+      (await app.inject({ url: '/api/models/m1/concepts/id-new-partner' })).json<ConceptDetails>(),
+    ).toMatchObject({ name: 'Acme', specializations: [{ id: 'p-partner' }] });
+    const undone = await operate(app, named.json<OperationResult>().inverse);
+    expect(undone.statusCode).toBe(200);
+    expect((await app.inject({ url: '/api/models/m1/concepts/id-new-partner' })).statusCode).toBe(
+      404,
+    );
+  });
+
+  it('refuses a new element of a profile that is missing or of another class', async () => {
+    const { app } = await operationsApp([['m1', model]]);
+    const business = archisurance.folders.find((folder) => folder.type === 'business');
+    const cases: [string, number, string][] = [
+      ['p-missing', 404, 'ObjectNotFound'],
+      ['p-role', 400, 'NotApplicable'],
+      ['p-other', 400, 'NotApplicable'],
+    ];
+    for (const [profile, status, code] of cases) {
+      const response = await operate(app, {
+        type: 'createElement',
+        folder: business?.id ?? '',
+        elementType: 'BusinessActor',
+        id: `id-${profile}`,
+        profile,
+      });
+      expect(response.statusCode, profile).toBe(status);
+      expect(response.json<OperationErrorResponse>().code).toBe(code);
+      expect((await app.inject({ url: `/api/models/m1/concepts/id-${profile}` })).statusCode).toBe(
+        404,
+      );
+    }
+  });
+
   it('exports the concept with its specialization', async () => {
     const { app } = await operationsApp([['m1', model]]);
     await apply(app, specialize('p-partner'));

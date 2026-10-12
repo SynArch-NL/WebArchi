@@ -12,6 +12,13 @@ export const CLASS_BY_IRI: ReadonlyMap<string, readonly [string, RdfClassMapping
   ),
 );
 
+/** The classes of the objects without an Archi ID: properties, features, bendpoints, metadata. */
+export const OWNED_CLASSES: readonly string[] = Object.values(
+  RDF_CLASSES as Readonly<Record<string, RdfClassMapping>>,
+)
+  .filter((mapping) => mapping.iriKind === undefined)
+  .map((mapping) => mapping.iri);
+
 /** The predicate of a stored feature, such as `ArchimateRelationship.source`. */
 export function predicateOf(feature: string): string {
   const mapping = RDF_FEATURES[feature];

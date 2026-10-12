@@ -1,0 +1,227 @@
+// @vitest-environment happy-dom
+
+// The context menu (menu/ContextMenu.tsx) and the entries of the model tree's menu (treeMenu.ts),
+// as Archi's menus behave: the first enabled item in focus, the arrows past disabled items and
+// separators, submenus by the arrows, Enter to choose, Escape or a press elsewhere to close.
+
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { startI18n } from '../src/i18n/index.ts';
+import { ContextMenu, type MenuEntry } from '../src/menu/ContextMenu.tsx';
+import type { TreeItem } from '../src/workbench/tree/items.ts';
+import { treeMenu } from '../src/workbench/tree/treeMenu.ts';
+
+const i18n = startI18n();
+const t = i18n.t.bind(i18n);
+
+afterEach(() => {
+  cleanup();
+});
+
+const ENTRIES: MenuEntry[] = [
+  { kind: 'action', id: 'off', label: 'Disabled', disabled: true },
+  { kind: 'action', id: 'one', label: 'One', keys: 'Ctrl+1' },
+  { kind: 'separator' },
+  {
+    kind: 'submenu',
+    id: 'more',
+    label: 'More',
+    entries: [
+      { kind: 'action', id: 'two', label: 'Two' },
+      { kind: 'action', id: 'three', label: 'Three' },
+    ],
+  },
+  { kind: 'action', id: 'four', label: 'Four' },
+];
+
+function renderMenu() {
+  const onChoose = vi.fn();
+  const onClose = vi.fn();
+  const view = render(
+    <>
+      <button type="button">Opener</button>
+      <ContextMenu
+        label="A menu"
+        entries={ENTRIES}
+        at={{ x: 10, y: 10 }}
+        onChoose={onChoose}
+        onClose={onClose}
+      />
+    </>,
+  );
+  return { ...view, onChoose, onClose };
+}
+
+const item = (name: string) => screen.getByRole('menuitem', { name: new RegExp(`^${name}`) });
+
+describe('the context menu', () => {
+  it('keeps its keys to itself, also those it does not handle', () => {
+    const behind = vi.fn();
+    render(
+      <div onKeyDown={behind}>
+        <ContextMenu
+          label="A menu"
+          entries={ENTRIES}
+          at={{ x: 10, y: 10 }}
+          onChoose={vi.fn()}
+          onClose={vi.fn()}
+        />
+      </div>,
+    );
+    // The menu is portaled, but React passes its keys on to the component that renders it.
+    for (const key of ['Delete', 'F2', 'x', 'ArrowDown', 'Enter']) {
+      fireEvent.keyDown(screen.getByRole('menu', { name: 'A menu' }), { key });
+    }
+    expect(behind).not.toHaveBeenCalled();
+  });
+
+  it('puts the first enabled item in focus, and shows the keys of an item', () => {
+    renderMenu();
+    expect(document.activeElement).toBe(item('One'));
+    expect(item('One').textContent).toContain('Ctrl+1');
+    expect(item('Disabled').getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getAllByRole('separator')).toHaveLength(1);
+  });
+
+  it('moves past disabled items and separators, opens a submenu, and chooses with Enter', () => {
+    const { onChoose, onClose } = renderMenu();
+    const menu = screen.getByRole('menu', { name: 'A menu' });
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(item('More'));
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(item('Four'));
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(item('One'));
+    fireEvent.keyDown(menu, { key: 'ArrowUp' });
+    fireEvent.keyDown(menu, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(item('More'));
+    fireEvent.keyDown(menu, { key: 'ArrowRight' });
+    const submenu = screen.getByRole('menu', { name: 'More' });
+    expect(item('More').getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(item('Two'));
+    fireEvent.keyDown(submenu, { key: 'ArrowLeft' });
+    expect(screen.queryByRole('menu', { name: 'More' })).toBeNull();
+    expect(document.activeElement).toBe(item('More'));
+    fireEvent.keyDown(menu, { key: 'ArrowRight' });
+    fireEvent.keyDown(screen.getByRole('menu', { name: 'More' }), { key: 'ArrowDown' });
+    fireEvent.keyDown(screen.getByRole('menu', { name: 'More' }), { key: 'Enter' });
+    expect(onChoose).toHaveBeenCalledWith('three');
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('chooses with a click, never a disabled item, and closes on Escape or a press elsewhere', () => {
+    const { onChoose, onClose } = renderMenu();
+    fireEvent.click(item('Disabled'));
+    expect(onChoose).not.toHaveBeenCalled();
+    fireEvent.click(item('Four'));
+    expect(onChoose).toHaveBeenCalledWith('four');
+    cleanup();
+
+    const escaped = renderMenu();
+    fireEvent.keyDown(screen.getByRole('menu', { name: 'A menu' }), { key: 'Escape' });
+    expect(escaped.onClose).toHaveBeenCalledTimes(1);
+    cleanup();
+
+    const elsewhere = renderMenu();
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Opener' }));
+    expect(elsewhere.onClose).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+const element = (id: string): TreeItem => ({
+  id,
+  kind: 'element',
+  type: 'BusinessActor',
+  name: id,
+  label: id,
+  text: id,
+});
+const view = (id: string): TreeItem => ({
+  id,
+  kind: 'view',
+  type: 'ArchimateDiagramModel',
+  name: id,
+  label: id,
+  text: id,
+});
+const folder = (id: string, folderType = 'user'): TreeItem => ({
+  id,
+  kind: 'folder',
+  type: 'Folder',
+  name: id,
+  label: id,
+  text: id,
+  folderType,
+  hasChildren: true,
+});
+
+const labels = (entries: readonly MenuEntry[]) =>
+  entries.map((entry) => (entry.kind === 'separator' ? '-' : entry.label));
+
+describe("the model tree's menu", () => {
+  it("has Archi's items in Archi's order for what is selected", () => {
+    const state = (item: TreeItem, expandable = false, expanded = false) => ({
+      item,
+      expandable,
+      expanded,
+    });
+    expect(labels(treeMenu([state(element('a'))], t))).toEqual([
+      'Cut',
+      'Paste',
+      'Delete',
+      '-',
+      'Duplicate',
+      'Rename...',
+      '-',
+      'Properties',
+    ]);
+    expect(labels(treeMenu([state(element('a')), state(view('v'))], t))).toEqual([
+      'Open View',
+      '-',
+      'Cut',
+      'Paste',
+      'Delete',
+      '-',
+      'Duplicate',
+      'Rename...',
+      '-',
+      'Properties',
+    ]);
+    expect(labels(treeMenu([state(folder('f'), true, true)], t))).toEqual([
+      'Cut',
+      'Paste',
+      'Delete',
+      '-',
+      'Expand',
+      'Collapse',
+      '-',
+      'Rename...',
+      '-',
+      'Properties',
+    ]);
+    expect(labels(treeMenu([state(folder('f'), true, false)], t))).toEqual([
+      'Cut',
+      'Paste',
+      'Delete',
+      '-',
+      'Expand',
+      '-',
+      'Rename...',
+      '-',
+      'Properties',
+    ]);
+    expect(treeMenu([], t)).toEqual([]);
+    const [open] = treeMenu([state(view('v'))], t);
+    expect(open).toMatchObject({ id: 'openViews', keys: 'Ctrl+Shift+O' });
+    // Rename... renames one object that can be renamed: not two, not a top-level folder.
+    const rename = (selection: Parameters<typeof treeMenu>[0]) =>
+      treeMenu(selection, t).find((entry) => entry.kind === 'action' && entry.id === 'rename');
+    expect(rename([state(element('a'))])).toMatchObject({ keys: 'F2', disabled: false });
+    expect(rename([state(element('a')), state(element('b'))])).toMatchObject({ disabled: true });
+    expect(rename([state(folder('top', 'business'))])).toMatchObject({
+      disabled: true,
+    });
+  });
+});

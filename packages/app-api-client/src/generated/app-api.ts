@@ -1700,8 +1700,10 @@ export interface paths {
                       folder: string;
                       /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
                       id?: string;
-                      /** @description The name; Archi's default name of the class without it. */
+                      /** @description The name; without it, the profile's name with a profile, or Archi's default name of the class. */
                       name?: string;
+                      /** @description The Archi ID of a profile of the model that specializes exactly the class, which the new element gets as its specialization (Archi's New menu offers the specializations of the layer); 400 NotApplicable when it specializes another class. */
+                      profile?: string;
                       /** @enum {string} */
                       type: 'createElement';
                     }
@@ -1814,6 +1816,21 @@ export interface paths {
                       };
                       /** @enum {string} */
                       type: 'setJunctionType';
+                    }
+                  | {
+                      /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                      expected: string;
+                      /** @description An ArchiMate view, by its Archi ID. */
+                      target: {
+                        /** @description An Archi ID, unique within its model. */
+                        id: string;
+                        /** @enum {string} */
+                        kind: 'view';
+                      };
+                      /** @enum {string} */
+                      type: 'setViewpoint';
+                      /** @description The ID of an installed viewpoint, such as layered; empty for none, which is stored as absent. */
+                      viewpoint: string;
                     }
                   | {
                       /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
@@ -2072,8 +2089,10 @@ export interface paths {
                         folder: string;
                         /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
                         id?: string;
-                        /** @description The name; Archi's default name of the class without it. */
+                        /** @description The name; without it, the profile's name with a profile, or Archi's default name of the class. */
                         name?: string;
+                        /** @description The Archi ID of a profile of the model that specializes exactly the class, which the new element gets as its specialization (Archi's New menu offers the specializations of the layer); 400 NotApplicable when it specializes another class. */
+                        profile?: string;
                         /** @enum {string} */
                         type: 'createElement';
                       }
@@ -2186,6 +2205,21 @@ export interface paths {
                         };
                         /** @enum {string} */
                         type: 'setJunctionType';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description An ArchiMate view, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'view';
+                        };
+                        /** @enum {string} */
+                        type: 'setViewpoint';
+                        /** @description The ID of an installed viewpoint, such as layered; empty for none, which is stored as absent. */
+                        viewpoint: string;
                       }
                     | {
                         /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
@@ -2485,8 +2519,10 @@ export interface paths {
                         folder: string;
                         /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
                         id?: string;
-                        /** @description The name; Archi's default name of the class without it. */
+                        /** @description The name; without it, the profile's name with a profile, or Archi's default name of the class. */
                         name?: string;
+                        /** @description The Archi ID of a profile of the model that specializes exactly the class, which the new element gets as its specialization (Archi's New menu offers the specializations of the layer); 400 NotApplicable when it specializes another class. */
+                        profile?: string;
                         /** @enum {string} */
                         type: 'createElement';
                       }
@@ -2599,6 +2635,21 @@ export interface paths {
                         };
                         /** @enum {string} */
                         type: 'setJunctionType';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description An ArchiMate view, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'view';
+                        };
+                        /** @enum {string} */
+                        type: 'setViewpoint';
+                        /** @description The ID of an installed viewpoint, such as layered; empty for none, which is stored as absent. */
+                        viewpoint: string;
                       }
                     | {
                         /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
@@ -2857,8 +2908,10 @@ export interface paths {
                           folder: string;
                           /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
                           id?: string;
-                          /** @description The name; Archi's default name of the class without it. */
+                          /** @description The name; without it, the profile's name with a profile, or Archi's default name of the class. */
                           name?: string;
+                          /** @description The Archi ID of a profile of the model that specializes exactly the class, which the new element gets as its specialization (Archi's New menu offers the specializations of the layer); 400 NotApplicable when it specializes another class. */
+                          profile?: string;
                           /** @enum {string} */
                           type: 'createElement';
                         }
@@ -2971,6 +3024,21 @@ export interface paths {
                           };
                           /** @enum {string} */
                           type: 'setJunctionType';
+                        }
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description An ArchiMate view, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'view';
+                          };
+                          /** @enum {string} */
+                          type: 'setViewpoint';
+                          /** @description The ID of an installed viewpoint, such as layered; empty for none, which is stored as absent. */
+                          viewpoint: string;
                         }
                       | {
                           /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
@@ -3585,6 +3653,108 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/models/{modelId}/property-values': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The values used with a property key
+     * @description The values of the user properties with the key in the model, which Archi's properties table offers when a value is edited.
+     */
+    get: {
+      parameters: {
+        query: {
+          /** @description The key whose values are listed, exactly; empty for properties without a key. */
+          key: string;
+        };
+        header?: never;
+        path: {
+          /** @description The ID of a stored model, as the import answered it. */
+          modelId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description The values used with the key in the model, each once, without values of only white space, sorted ignoring case, as Archi's value cell offers them (UserPropertiesSection). */
+              values: string[];
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/models/{modelId}/search': {
     parameters: {
       query?: never;
@@ -4122,6 +4292,118 @@ export interface paths {
               }[];
               /** @description The object's version (ADR-0014): an operation that changes the object sends it back as expected, and gets 409 ConflictingChange when the object has changed since. */
               version: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/models/{modelId}/versions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The versions of a selection of objects
+     * @description The versions of folders, concepts, and views by their Archi IDs, for an edit of a selection that names them as expected (ADR-0014), such as a move or a delete from the model tree, whose nodes carry no version. IDs that name no such object are missing.
+     */
+    get: {
+      parameters: {
+        query: {
+          /** @description The Archi IDs of folders, concepts, and views, as a repeated parameter (ids=a&ids=b). A client keeps the query short, as proxies limit the length of a URL. */
+          ids: string[];
+        };
+        header?: never;
+        path: {
+          /** @description The ID of a stored model, as the import answered it. */
+          modelId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description The versions of the objects that the model has, in the order of the request. */
+              items: {
+                /** @description The object, as an operation names it. */
+                target: {
+                  id: string;
+                  kind: 'folder' | 'concept' | 'view';
+                };
+                /** @description The object's version (ADR-0014): an operation that changes the object sends it back as expected, and gets 409 ConflictingChange when the object has changed since. */
+                version: string;
+              }[];
+              /** @description The IDs of the request that name no folder, concept, or view of the model, such as an object deleted since it was read. */
+              missing: string[];
             };
           };
         };

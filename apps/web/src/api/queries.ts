@@ -8,10 +8,63 @@ import {
   type ImportErrorResponse,
   type ImportResponse,
 } from '@webarchi/app-api-client';
-import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  CancelledError,
+  queryOptions,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type Query,
+  type QueryClient,
+  type QueryFilters,
+} from '@tanstack/react-query';
 import type { SceneImage } from '@webarchi/notation';
 
 export const api = createAppApi();
+
+/**
+ * How long an answer of the app-api stays fresh: read models change only by an import or an edit,
+ * and an edit marks them stale (`readAgain`). The query client's default (main.tsx), and the model
+ * tree's reads, which take the answers it read just before an edit at once (ModelTree.tsx).
+ */
+export const FRESH_FOR_MS = 60_000;
+
+/**
+ * Reads a query outside a component, as the model tree reads its folders. A read that a newer
+ * read of the same query cancelled, such as the refetch of a panel after an edit, is read again:
+ * it was replaced, not refused.
+ */
+export async function uncancelled<T>(read: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await read();
+    } catch (error: unknown) {
+      if (!(error instanceof CancelledError) || attempt === 3) {
+        throw error;
+      }
+    }
+  }
+}
+
+/**
+ * Marks the queries of `filters` stale after a write, so that what shows them reads them again.
+ * A read under way began before the write and answers the state before it; TanStack Query hands
+ * that answer to every read of the same query meanwhile and keeps it as fresh, so a folder of the
+ * model tree read again after an edit could show the model as it was before. Such a read is
+ * cancelled and started again, and whoever waits for it gets the answer after the write.
+ */
+export function readAgain(client: QueryClient, filters: QueryFilters): Promise<void> {
+  const restarted = new Set<Query>();
+  for (const query of client.getQueryCache().findAll({ ...filters, fetchStatus: 'fetching' })) {
+    restarted.add(query);
+    void query.cancel({ silent: true });
+    query.fetch().catch(() => undefined);
+  }
+  return client.invalidateQueries({
+    ...filters,
+    predicate: (query) => !restarted.has(query) && (filters.predicate?.(query) ?? true),
+  });
+}
 
 export const queryKeys = {
   models: ['models'] as const,
@@ -20,6 +73,8 @@ export const queryKeys = {
   folder: (modelId: string, folderId: string) => ['models', modelId, 'tree', folderId] as const,
   search: (modelId: string, query: string) => ['models', modelId, 'search', query] as const,
   propertyKeys: (modelId: string) => ['models', modelId, 'property-keys'] as const,
+  propertyValues: (modelId: string, key: string) =>
+    ['models', modelId, 'property-values', key] as const,
   concept: (modelId: string, conceptId: string) =>
     ['models', modelId, 'concepts', conceptId] as const,
   relations: (modelId: string, conceptId: string) =>
@@ -85,6 +140,19 @@ export const propertyKeysQuery = (modelId: string) =>
     queryFn: ({ signal }) =>
       expectData(
         api.GET('/api/models/{modelId}/property-keys', { params: { path: { modelId } }, signal }),
+      ),
+  });
+
+/** The values used with a property key, which the properties table offers. */
+export const propertyValuesQuery = (modelId: string, key: string) =>
+  queryOptions({
+    queryKey: queryKeys.propertyValues(modelId, key),
+    queryFn: ({ signal }) =>
+      expectData(
+        api.GET('/api/models/{modelId}/property-values', {
+          params: { path: { modelId }, query: { key } },
+          signal,
+        }),
       ),
   });
 
@@ -258,11 +326,48 @@ export async function importArchimateFile(file: File): Promise<ImportResponse> {
   return body as ImportResponse;
 }
 
+/** Creates an empty model as Archi creates one (`POST /api/models`). */
+export function useCreateModel() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: () => expectData(api.POST('/api/models', { body: {} })),
+    onSettled: () => readAgain(client, { queryKey: queryKeys.models, exact: true }),
+  });
+}
+
+/** Deletes a model with everything it holds; there is no undo, as Archi closes a model. */
+export function useDeleteModel() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (modelId: string) => {
+      const { error, response } = await api.DELETE('/api/models/{modelId}', {
+        params: { path: { modelId } },
+      });
+      if (!response.ok) {
+        const body: unknown = error;
+        const { message, code } =
+          typeof body === 'object' && body !== null
+            ? (body as { message?: unknown; code?: unknown })
+            : {};
+        throw new AppApiError(
+          response.status,
+          typeof message === 'string' ? message : `The app-api answered ${String(response.status)}`,
+          typeof code === 'string' ? code : undefined,
+        );
+      }
+    },
+    onSettled: (_data, _error, modelId) => {
+      client.removeQueries({ queryKey: queryKeys.model(modelId) });
+      return readAgain(client, { queryKey: queryKeys.models, exact: true });
+    },
+  });
+}
+
 export function useImportModel() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: importArchimateFile,
     // Also after an answer that is not understood: the model may have been stored.
-    onSettled: () => client.invalidateQueries({ queryKey: queryKeys.models }),
+    onSettled: () => readAgain(client, { queryKey: queryKeys.models, exact: true }),
   });
 }

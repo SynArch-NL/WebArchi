@@ -29,7 +29,10 @@ services:
       timeout: 5s
       retries: 20
 
-  # Applies the idempotent OneDB schema of HealthyData main on every start.
+  # Applies the idempotent OneDB schema of HealthyData main on every start, and then refreshes the
+  # planner statistics: the schema's ALTER COLUMN ... TYPE rewrites the value tables and clears
+  # their statistics, after which every lookup of a stored value scanned all values until the next
+  # autoanalyze (reads of seconds, and 503 answers, on a stack with many values; iteration 10).
   healthydata-schema:
     image: postgres:16-alpine
     depends_on:
@@ -42,7 +45,17 @@ services:
       PGDATABASE: onedb
     volumes:
       - ../../.cache/healthydata/sql:/healthydata-sql:ro
-    command: ['psql', '-v', 'ON_ERROR_STOP=1', '-q', '-f', '/healthydata-sql/OneDB Postgres.sql']
+    command:
+      [
+        'psql',
+        '-v',
+        'ON_ERROR_STOP=1',
+        '-q',
+        '-f',
+        '/healthydata-sql/OneDB Postgres.sql',
+        '-c',
+        'ANALYZE',
+      ]
     restart: 'no'
 
   healthydata-api:

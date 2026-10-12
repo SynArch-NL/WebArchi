@@ -7,19 +7,36 @@
 //   is on by default);
 // - when the model opens, its Views folder is open and the model is selected
 //   (`PROPERTY_MODEL_OPENED` in TreeModelView);
-// - a click selects, a double click or Enter opens or closes a folder, and the arrow keys move
-//   the selection, as in a native tree (TreeRows.tsx);
+// - a click selects, Ctrl and Shift select several items, a double click or Enter opens or closes
+//   a folder, and the arrow keys move the selection, as in a native tree (TreeRows.tsx);
 // - an item revealed by another panel or by the search gets its folders opened, is selected, and
-//   is scrolled to, as Archi's `setSelection(selection, true)`.
-// The selection is a single item: Archi's multiple selection serves its edit actions, which follow
-// with the editing iterations.
+//   is scrolled to, as Archi's `setSelection(selection, true)`;
+// - after an edit of the model, every folder read so far is read again: the open ones at once,
+//   keeping their rows until every new answer is there and then taking them together, a closed
+//   one when it opens again.
+// - the context menu and its actions (TreeRows.tsx, treeMenu.ts).
 
-import { asyncDataLoaderFeature, hotkeysCoreFeature } from '@headless-tree/core';
+import {
+  asyncDataLoaderFeature,
+  expandAllFeature,
+  hotkeysCoreFeature,
+  dragAndDropFeature,
+  selectionFeature,
+  type AsyncDataLoaderDataRef,
+} from '@headless-tree/core';
 import { useTree } from '@headless-tree/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 
-import { folderQuery, modelQuery, treeQuery } from '../../api/queries.ts';
+import {
+  folderQuery,
+  FRESH_FOR_MS,
+  modelQuery,
+  treeQuery,
+  uncancelled,
+} from '../../api/queries.ts';
+import { useEditing } from '../../editing/EditingContext.tsx';
+import { forgetCreated, wasCreated } from '../../library/newModel.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import {
   isExpandable,
@@ -33,37 +50,47 @@ import {
   archiKeys,
   archiPointer,
   TreeRows,
-  useFocus,
-  useOpenItem,
+  useOpenItems,
   useReveal,
   useScrollToItem,
   useSelection,
+  useTreeState,
 } from './TreeRows.tsx';
+import { useMove, useTreeDrag } from './move.tsx';
 
 /** The whole model tree; `hidden` while the filtered tree takes its place. */
 export function ModelTree({ hidden = false }: { hidden?: boolean }) {
-  const { modelId } = useWorkbench();
+  const { modelId, openView } = useWorkbench();
   const client = useQueryClient();
   const [expandedItems, setExpandedItems] = useState<string[]>([MODEL_ITEM]);
-  const [focus, setFocusedItem] = useFocus(MODEL_ITEM, true);
+  const treeState = useTreeState(MODEL_ITEM, true);
+  const { state, setFocusedItem, setSelectedItems, selectOnly, prune } = treeState;
   const [failed, setFailed] = useState<Readonly<Record<string, string>>>({});
   const { virtualizer, scrollToItem } = useScrollToItem();
-  const openItem = useOpenItem();
+  const { open, question } = useOpenItems();
+  const drag = useTreeDrag(useMove());
   const viewsFolderOpened = useRef(false);
   const read = useRef(new Map<string, TreeItem>());
   const wasExpanded = useRef<readonly string[]>(expandedItems);
 
-  const model = async () => modelItem(await client.query(modelQuery(modelId)));
+  const model = async () => modelItem(await uncancelled(() => client.query(modelQuery(modelId))));
+
+  /**
+   * The items of the model or a folder; an answer read just before is taken as it is, also where
+   * the query client's default differs, such as in tests: after an edit, which marks every answer
+   * stale, the tree reads its open folders first and then takes the answers at once.
+   */
+  const readFolder = (itemId: string) =>
+    itemId === MODEL_ITEM
+      ? client.query({ ...treeQuery(modelId), staleTime: FRESH_FOR_MS })
+      : client.query({ ...folderQuery(modelId, itemId), staleTime: FRESH_FOR_MS });
 
   const children = async (itemId: string): Promise<{ id: string; data: TreeItem }[]> => {
     try {
       if (itemId === ROOT_ITEM) {
         return [{ id: MODEL_ITEM, data: await model() }];
       }
-      const items =
-        itemId === MODEL_ITEM
-          ? (await client.query(treeQuery(modelId))).items
-          : (await client.query(folderQuery(modelId, itemId))).items;
+      const { items } = await uncancelled(() => readFolder(itemId));
       for (const item of items) {
         read.current.set(item.id, item);
       }
@@ -86,9 +113,10 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
 
   const tree = useTree<TreeItem>({
     rootItemId: ROOT_ITEM,
-    state: { expandedItems, focusedItem: focus.item },
+    state: { expandedItems, focusedItem: state.focus, selectedItems: [...state.selected] },
     setExpandedItems,
     setFocusedItem,
+    setSelectedItems,
     getItemName: (item) => item.getItemData().text,
     isItemFolder: (item) => isExpandable(item.getItemData()),
     createLoadingItemData: () => LOADING_ITEM,
@@ -103,9 +131,19 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
       getChildrenWithData: children,
     },
     scrollToItem,
-    onPrimaryAction: openItem,
+    onPrimaryAction: (item) => {
+      open([item.getItemData()]);
+    },
     hotkeys: archiKeys,
-    features: [asyncDataLoaderFeature, hotkeysCoreFeature, archiPointer],
+    ...drag,
+    features: [
+      asyncDataLoaderFeature,
+      selectionFeature,
+      dragAndDropFeature,
+      hotkeysCoreFeature,
+      expandAllFeature,
+      archiPointer,
+    ],
   });
 
   // A folder that could not be read is read again when it opens again.
@@ -124,14 +162,99 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [expandedItems]);
 
+  // A model just created in the library opens its Default View behind the tree, and its name is
+  // renamed in the tree (NewArchimateModelAction).
+  const [created] = useState(() => wasCreated(modelId));
+  useEffect(() => {
+    if (!created) {
+      return;
+    }
+    forgetCreated(modelId);
+    void (async () => {
+      const folders = await uncancelled(() => client.query(treeQuery(modelId)));
+      const views = folders.items.find((item) => item.folderType === 'diagrams');
+      if (views === undefined) {
+        return;
+      }
+      const contents = await uncancelled(() => client.query(folderQuery(modelId, views.id)));
+      const first = contents.items.find((item) => item.kind === 'view');
+      if (first !== undefined) {
+        openView({ id: first.id, label: first.label, inactive: true });
+      }
+    })().catch(() => undefined);
+    // Once, when the workbench of the new model opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // After an edit, the tree reads again what it has read.
+  const { revision } = useEditing();
+  const seenRevision = useRef(revision);
+  useEffect(() => {
+    if (revision === seenRevision.current) {
+      return;
+    }
+    seenRevision.current = revision;
+    const loaded = tree.getDataRef<AsyncDataLoaderDataRef<TreeItem>>().current.childrenIds;
+    const open = new Set([ROOT_ITEM, MODEL_ITEM, ...expandedItems]);
+    // The folder of each selected item, to select when the item leaves the model.
+    const parents = new Map(
+      state.selected.map((id) => [id, tree.getItemInstance(id).getParent()?.getId()] as const),
+    );
+    const reread: string[] = [];
+    for (const id of Object.keys(loaded)) {
+      if (open.has(id)) {
+        reread.push(id);
+      } else {
+        // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
+        delete loaded[id];
+      }
+    }
+    // Every open folder is read first, and the tree takes all the answers at once: a concept that
+    // moved from one open folder to another never shows in both while one answer is still due.
+    // A read that fails here fails again in the tree's own read, which shows the failure.
+    const fresh = Promise.all(
+      reread.map((id) =>
+        (id === ROOT_ITEM ? model() : uncancelled(() => readFolder(id))).catch(() => undefined),
+      ),
+    );
+    // A selected item that its open folder no longer holds, and that no other folder read holds,
+    // has left the model; one that moved to another open folder stays selected.
+    void fresh.then(async () => {
+      await Promise.all(reread.map((id) => tree.getItemInstance(id).invalidateChildrenIds(true)));
+      const present = new Set(Object.values(loaded).flat());
+      const removed = new Set(
+        [...parents].flatMap(([id, parent]) =>
+          parent !== undefined && open.has(parent) && !present.has(id) ? [id] : [],
+        ),
+      );
+      if (removed.size > 0) {
+        prune(removed, (id) => parents.get(id));
+      }
+    });
+    // A new revision reads again; the open folders of the moment are what it reads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [revision]);
+
   useReveal(tree, {
     inSight: !hidden,
     holds: () => true,
     setExpandedItems,
-    setFocusedItem,
+    selectOnly,
     virtualizer,
   });
-  useSelection(tree, focus);
+  useSelection(tree, state);
 
-  return <TreeRows tree={tree} virtualizer={virtualizer} failed={failed} />;
+  return (
+    <>
+      <TreeRows
+        tree={tree}
+        virtualizer={virtualizer}
+        treeState={treeState}
+        failed={failed}
+        openItems={open}
+        {...(created ? { initialRename: MODEL_ITEM } : {})}
+      />
+      {question}
+    </>
+  );
 }

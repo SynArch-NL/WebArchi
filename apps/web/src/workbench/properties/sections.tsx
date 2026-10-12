@@ -6,10 +6,12 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ConceptViewsResponse, RelationsResponse } from '@webarchi/app-api-client';
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { treePathQuery } from '../../api/queries.ts';
+import { treePathQuery, uncancelled } from '../../api/queries.ts';
+import { useEditing } from '../../editing/EditingContext.tsx';
+import { nameText, xmlText } from '../../editing/text.ts';
 import { ClassIcon } from '../../icons.tsx';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import styles from './PropertiesPanel.module.css';
@@ -21,6 +23,129 @@ export function Field({ label, children }: { label: string; children: ReactNode 
       <span className={styles.label}>{label}</span>
       <div className={styles.value}>{children}</div>
     </div>
+  );
+}
+
+/**
+ * An editable single-line field, as Archi's PropertySectionTextControl: Enter or leaving the field
+ * applies the text when it differs from the stored value; line breaks and characters that XML
+ * cannot hold are left out. A new stored value replaces the text unless it is being typed; so does
+ * a reading again after an edit that was not made. The text applies at the version that the field
+ * showed when the typing started, so that a change by someone else read meanwhile conflicts rather
+ * than being overwritten.
+ */
+export function TextField({
+  label,
+  value,
+  version,
+  readOnly = false,
+  onCommit,
+}: {
+  label: string;
+  value: string;
+  /** The version of the object whose value the field shows. */
+  version: string;
+  readOnly?: boolean;
+  onCommit: (value: string, version: string) => void;
+}) {
+  const { revision } = useEditing();
+  const [text, setText] = useState(value);
+  const typing = useRef(false);
+  const typedAt = useRef(version);
+  useEffect(() => {
+    if (!typing.current) {
+      setText(value);
+    }
+  }, [value, revision]);
+  const commit = () => {
+    typing.current = false;
+    if (text !== value) {
+      onCommit(text, typedAt.current);
+    }
+  };
+  return (
+    <Field label={label}>
+      <input
+        className={styles.input}
+        value={text}
+        readOnly={readOnly}
+        aria-label={label}
+        onChange={(event) => {
+          if (!typing.current) {
+            typedAt.current = version;
+          }
+          typing.current = true;
+          setText(nameText(event.currentTarget.value));
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            commit();
+          }
+        }}
+        onBlur={() => {
+          if (typing.current) {
+            commit();
+          }
+        }}
+      />
+    </Field>
+  );
+}
+
+/** A choice of Archi's combo fields (access type, junction type, viewpoint, specialization). */
+export function SelectField({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: readonly { readonly value: string; readonly label: string }[];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <Field label={label}>
+      <select
+        className={styles.input}
+        value={value}
+        aria-label={label}
+        onChange={(event) => {
+          onChange(event.currentTarget.value);
+        }}
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
+}
+
+/** A check box of a section, as Archi's Directed. */
+export function CheckField({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <Field label={label}>
+      <input
+        type="checkbox"
+        checked={checked}
+        aria-label={label}
+        onChange={(event) => {
+          onChange(event.currentTarget.checked);
+        }}
+      />
+    </Field>
   );
 }
 
@@ -48,13 +173,44 @@ function savedPreview(): boolean {
  * (`MARKDOWN_MODE` 0) and keeps the choice for every documentation control; so does this, per
  * browser.
  */
-export function Documentation({ label, text }: { label: string; text: string }) {
+export function Documentation({
+  label,
+  text,
+  version = '',
+  onCommit,
+}: {
+  label: string;
+  text: string;
+  /** The version of the object whose text the field shows, for an editable field. */
+  version?: string;
+  /**
+   * Applies an edited text, as Archi's StyledTextControl: on Ctrl+Enter (Cmd+Enter) or when the
+   * field loses the focus, when the text changed; Enter is a new line. Without it, read-only. The
+   * text applies at the version that the field showed when the typing started, as in TextField.
+   */
+  onCommit?: (text: string, version: string) => void;
+}) {
   const { t } = useTranslation();
+  const { revision } = useEditing();
   const [preview, setPreview] = useState(savedPreview);
+  const [draft, setDraft] = useState(text);
+  const typing = useRef(false);
+  const typedAt = useRef(version);
+  useEffect(() => {
+    if (!typing.current) {
+      setDraft(text);
+    }
+  }, [text, revision]);
+  const commit = () => {
+    typing.current = false;
+    if (draft !== text) {
+      onCommit?.(draft, typedAt.current);
+    }
+  };
   // markdown-it and DOMPurify load only when a preview is asked for.
   const html = useQuery({
-    queryKey: ['markdown', text],
-    queryFn: async () => (await import('../../markdown.ts')).renderMarkdown(text),
+    queryKey: ['markdown', draft],
+    queryFn: async () => (await import('../../markdown.ts')).renderMarkdown(draft),
     enabled: preview,
     staleTime: Infinity,
   });
@@ -80,7 +236,31 @@ export function Documentation({ label, text }: { label: string; text: string }) 
             dangerouslySetInnerHTML={{ __html: html.data ?? '' }}
           />
         ) : (
-          <textarea id={id} className={styles.text} readOnly value={text} aria-label={label} />
+          <textarea
+            id={id}
+            className={styles.text}
+            readOnly={onCommit === undefined}
+            value={draft}
+            aria-label={label}
+            onChange={(event) => {
+              if (!typing.current) {
+                typedAt.current = version;
+              }
+              typing.current = true;
+              setDraft(xmlText(event.currentTarget.value));
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+                event.preventDefault();
+                commit();
+              }
+            }}
+            onBlur={() => {
+              if (typing.current) {
+                commit();
+              }
+            }}
+          />
         )}
         <button
           type="button"
@@ -138,7 +318,7 @@ export function useRevealInTree(): (id: string) => Promise<void> {
   const { modelId, reveal } = useWorkbench();
   const client = useQueryClient();
   return async (id) => {
-    const { path } = await client.query(treePathQuery(modelId, id));
+    const { path } = await uncancelled(() => client.query(treePathQuery(modelId, id)));
     reveal(id, path);
   };
 }

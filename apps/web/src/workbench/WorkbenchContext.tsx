@@ -1,7 +1,8 @@
 // What the panels of the workbench share: the open model, what is selected in it, the view that is
 // active in the editor area and its diagram, the item that the model tree has to show, opening a
 // view, and whether the tree is linked to the views. The panels read the app-api themselves; this
-// context only says which objects they are about.
+// context only says which objects they are about. The editing of the model (its command stack)
+// comes with it, one per model.
 
 import {
   createContext,
@@ -14,6 +15,7 @@ import {
   type SetStateAction,
 } from 'react';
 
+import { EditingProvider } from '../editing/EditingContext.tsx';
 import { createDiagramHub, type DiagramHub } from './diagrams.ts';
 
 /** An object of the model as the tree shows it: enough to read its details. */
@@ -25,6 +27,8 @@ export interface Selected {
   readonly label: string;
   /** The viewpoint of an ArchiMate view, for its hint. */
   readonly viewpoint?: string;
+  /** The type of a folder, such as user or business: a top-level folder keeps its name. */
+  readonly folderType?: string;
   /** The diagram component selected in a view, whose own properties show too. */
   readonly component?: SelectedComponent;
 }
@@ -56,18 +60,33 @@ export interface OpenView {
   readonly id: string;
   readonly label: string;
   readonly select?: string;
+  /** Opens the view behind the active tab, as Archi opens a new view without activating it. */
+  readonly inactive?: boolean;
 }
+
+/** The panels of the workbench that an action can show. */
+export type ShownPanel = 'properties' | 'tree';
 
 export interface Workbench {
   readonly modelId: string;
+  /**
+   * What is selected, in the order of the panel that selected it. Archi's properties and hints
+   * show the first; an action applies to all of them.
+   */
+  readonly selection: readonly Selected[];
+  /** The first of the selection. */
   readonly selected: Selected | undefined;
-  readonly select: (selected: Selected | undefined) => void;
+  readonly select: (selection: Selected | readonly Selected[] | undefined) => void;
   readonly activeView: ActiveView | undefined;
   readonly setActiveView: Dispatch<SetStateAction<ActiveView | undefined>>;
   readonly revealed: Revealed | undefined;
   readonly reveal: (id: string, path: readonly string[]) => void;
   /** Opens a view in the editor area, or brings its tab to the front. */
   readonly openView: (view: OpenView) => void;
+  /** Shows a panel, as Archi's Properties action shows the Properties view. */
+  readonly showPanel: (panel: ShownPanel) => void;
+  /** Closes the tabs of views, as Archi closes the editor of a view that leaves the model. */
+  readonly closeViews: (ids: readonly string[]) => void;
   /** Archi's "Link to Editor" of the model tree: off by default (`LINK_VIEW`). */
   readonly linked: boolean;
   readonly setLinked: (linked: boolean) => void;
@@ -92,6 +111,8 @@ export function WorkbenchProvider({
   modelId,
   activeView: initialView,
   openView = NO_EDITOR_AREA,
+  showPanel = NO_EDITOR_AREA,
+  closeViews = NO_EDITOR_AREA,
   children,
 }: {
   modelId: string;
@@ -99,9 +120,17 @@ export function WorkbenchProvider({
   activeView?: ActiveView;
   /** How the workbench opens a view; without an editor area, nothing opens. */
   openView?: (view: OpenView) => void;
+  /** How the workbench shows a panel; without a dock, nothing shows. */
+  showPanel?: (panel: ShownPanel) => void;
+  /** How the workbench closes the tabs of views; without an editor area, nothing closes. */
+  closeViews?: (ids: readonly string[]) => void;
   children: ReactNode;
 }) {
-  const [selected, select] = useState<Selected | undefined>(undefined);
+  const [selection, setSelection] = useState<readonly Selected[]>([]);
+  const select = useCallback((next: Selected | readonly Selected[] | undefined) => {
+    setSelection(next === undefined ? [] : Array.isArray(next) ? next : [next as Selected]);
+  }, []);
+  const selected = selection[0];
   const [activeView, setActiveView] = useState<ActiveView | undefined>(initialView);
   const [revealed, setRevealed] = useState<Revealed | undefined>(undefined);
   const [linked, setLinkedState] = useState(savedLinked);
@@ -120,6 +149,7 @@ export function WorkbenchProvider({
   const value = useMemo(
     () => ({
       modelId,
+      selection,
       selected,
       select,
       activeView,
@@ -127,13 +157,35 @@ export function WorkbenchProvider({
       revealed,
       reveal,
       openView,
+      showPanel,
+      closeViews,
       linked,
       setLinked,
       diagrams,
     }),
-    [modelId, selected, activeView, revealed, reveal, openView, linked, setLinked, diagrams],
+    [
+      modelId,
+      selection,
+      selected,
+      select,
+      activeView,
+      revealed,
+      reveal,
+      openView,
+      showPanel,
+      closeViews,
+      linked,
+      setLinked,
+      diagrams,
+    ],
   );
-  return <WorkbenchContext.Provider value={value}>{children}</WorkbenchContext.Provider>;
+  return (
+    <WorkbenchContext.Provider value={value}>
+      <EditingProvider key={modelId} modelId={modelId}>
+        {children}
+      </EditingProvider>
+    </WorkbenchContext.Provider>
+  );
 }
 
 export function useWorkbench(): Workbench {

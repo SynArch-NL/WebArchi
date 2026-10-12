@@ -85,6 +85,10 @@ describe('the workbench', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Archisurance' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'All models' }).getAttribute('href')).toBe('#/');
     expect(tabTitles().sort()).toEqual([...PANEL_TITLES].sort());
+    // Undo and Redo of the model's edits, with nothing to undo yet.
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveProperty('disabled', true);
+    expect(screen.getByRole('button', { name: 'Redo' })).toHaveProperty('disabled', true);
+    await treeRead();
   });
 
   it('keeps the layout in this browser, and the reset brings back the default', async () => {

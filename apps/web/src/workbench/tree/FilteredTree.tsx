@@ -3,11 +3,17 @@
 // (`getFont` of TreeModelViewer while searching). The app-api applies the filter and answers the
 // nodes in the order of the tree; this places them under their folders.
 
-import { hotkeysCoreFeature, syncDataLoaderFeature } from '@headless-tree/core';
+import {
+  expandAllFeature,
+  hotkeysCoreFeature,
+  dragAndDropFeature,
+  selectionFeature,
+  syncDataLoaderFeature,
+} from '@headless-tree/core';
 import { useTree } from '@headless-tree/react';
 import { useQuery } from '@tanstack/react-query';
 import type { SearchNode, SearchResponse } from '@webarchi/app-api-client';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { searchQuery, useModel } from '../../api/queries.ts';
@@ -25,12 +31,13 @@ import {
   archiKeys,
   archiPointer,
   TreeRows,
-  useFocus,
-  useOpenItem,
+  useOpenItems,
   useReveal,
   useScrollToItem,
   useSelection,
+  useTreeState,
 } from './TreeRows.tsx';
+import { useMove, useTreeDrag } from './move.tsx';
 
 /** The nodes of the filtered tree, each under the last folder of its path. */
 function filteredTree(model: ModelItem, result: SearchResponse) {
@@ -121,18 +128,33 @@ function FilteredRows({
   const { data, children, matched } = nodes;
   // Every folder open, as Archi's tree expands all while it filters.
   const [expandedItems, setExpandedItems] = useState<string[]>(() => [...children.keys()]);
+  // After an edit the search answers again: the tree takes the new nodes, with the folders that
+  // are new to it open. headless-tree builds its rows again only when the open folders change.
+  const shown = useRef(nodes);
+  useEffect(() => {
+    const previous = shown.current;
+    if (previous === nodes) {
+      return;
+    }
+    shown.current = nodes;
+    const added = [...children.keys()].filter((id) => !previous.children.has(id));
+    setExpandedItems((expanded) => [...expanded, ...added]);
+  }, [nodes, children]);
   // The selection stays when it is in the filtered tree; a click on an item selects it.
-  const [focus, setFocusedItem] = useFocus(
+  const treeState = useTreeState(
     selected !== undefined && data.has(selected.id) ? selected.id : MODEL_ITEM,
     false,
   );
+  const { state, setFocusedItem, setSelectedItems, selectOnly } = treeState;
   const { virtualizer, scrollToItem } = useScrollToItem();
-  const openItem = useOpenItem();
+  const { open, question } = useOpenItems();
+  const drag = useTreeDrag(useMove());
   const tree = useTree<TreeItem>({
     rootItemId: ROOT_ITEM,
-    state: { expandedItems, focusedItem: focus.item },
+    state: { expandedItems, focusedItem: state.focus, selectedItems: [...state.selected] },
     setExpandedItems,
     setFocusedItem,
+    setSelectedItems,
     getItemName: (item) => item.getItemData().text,
     isItemFolder: (item) => (children.get(item.getId())?.length ?? 0) > 0,
     dataLoader: {
@@ -140,21 +162,42 @@ function FilteredRows({
       getChildren: (itemId) => children.get(itemId) ?? [],
     },
     scrollToItem,
-    onPrimaryAction: openItem,
+    onPrimaryAction: (item) => {
+      open([item.getItemData()]);
+    },
     hotkeys: archiKeys,
-    features: [syncDataLoaderFeature, hotkeysCoreFeature, archiPointer],
+    ...drag,
+    features: [
+      syncDataLoaderFeature,
+      selectionFeature,
+      dragAndDropFeature,
+      hotkeysCoreFeature,
+      expandAllFeature,
+      archiPointer,
+    ],
   });
   useReveal(tree, {
     inSight: true,
     holds: (id) => data.has(id),
     setExpandedItems,
-    setFocusedItem,
+    selectOnly,
     virtualizer,
   });
-  useSelection(tree, focus, (item) => {
+  useSelection(tree, state, (item) => {
     if (item.kind !== 'model' && item.kind !== 'loading' && 'path' in item) {
       onSelect?.(item as SearchNode);
     }
   });
-  return <TreeRows tree={tree} virtualizer={virtualizer} matched={matched} />;
+  return (
+    <>
+      <TreeRows
+        tree={tree}
+        virtualizer={virtualizer}
+        treeState={treeState}
+        matched={matched}
+        openItems={open}
+      />
+      {question}
+    </>
+  );
 }

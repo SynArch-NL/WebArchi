@@ -62,6 +62,10 @@ export type SearchResponse = GetResponse<'/api/models/{modelId}/search'>;
 /** A node of the filtered tree: a match or a folder, with the folders above it. */
 export type SearchNode = SearchResponse['matches'][number];
 export type PropertyKeysResponse = GetResponse<'/api/models/{modelId}/property-keys'>;
+export type PropertyValuesResponse = GetResponse<'/api/models/{modelId}/property-values'>;
+export type VersionsResponse = GetResponse<'/api/models/{modelId}/versions'>;
+/** The version of a folder, concept, or view, as an operation expects it. */
+export type ObjectVersion = VersionsResponse['items'][number];
 export type TreePathResponse = GetResponse<'/api/models/{modelId}/tree-path/{objectId}'>;
 /** A relationship of "Model Relations", with its ends. */
 export type Relation = RelationsResponse['items'][number];
@@ -106,6 +110,23 @@ export async function expectData<Data>(
     typeof body.code === 'string' ? body.code : undefined,
   );
 }
+
+type OperationsRoute = paths['/api/models/{modelId}/operations']['post'];
+
+/** A request to the operations route: an edit of a model, or its dry run (ADR-0014). */
+export type OperationRequest = NonNullable<
+  OperationsRoute['requestBody']
+>['content']['application/json'];
+/** An edit of a model: one operation of the contract, or a compound of several. */
+export type Operation = OperationRequest['operation'];
+/** What an operation changed, the versions after it, and its inverse for an undo. */
+export type OperationResult = Json<OperationsRoute['responses'][200]>;
+/** A refused operation, with the objects that changed since they were read (409). */
+export type OperationErrorResponse = Json<OperationsRoute['responses'][409]>;
+/** A conflict of a refused operation: an object, the version expected, and the one it has. */
+export type OperationConflict = NonNullable<OperationErrorResponse['conflicts']>[number];
+/** What a delete takes along, from its dry run. */
+export type DeleteImpact = NonNullable<OperationResult['impact']>;
 
 type ImportOperation = paths['/api/models/import']['post'];
 

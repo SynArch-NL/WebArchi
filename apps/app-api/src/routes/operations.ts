@@ -40,6 +40,7 @@ export const OPERATION_ERROR_STATUS: Readonly<
   IntoOwnSubtree: 400,
   InvalidRelationship: 400,
   NotApplicable: 400,
+  UnknownViewpoint: 400,
   MetamodelUnavailable: 503,
   ObjectExists: 409,
   ValidationFailed: 400,

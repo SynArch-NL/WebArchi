@@ -213,6 +213,70 @@ describe('the read routes', () => {
     expect(reportedCalls(keys.response.headers['server-timing'])).toBe(2 + READ_CHECK_CALLS);
   });
 
+  it('answers the values of a property key, in the calls of the property keys', async () => {
+    const values = await get('/api/models/m1/property-values?key=owner');
+    expect(values.response.statusCode).toBe(200);
+    expect(values.response.json()).toEqual({ values: [] });
+    expect(values.calls).toBe(2 + READ_CHECK_CALLS);
+    expect(reportedCalls(values.response.headers['server-timing'])).toBe(2 + READ_CHECK_CALLS);
+    const empty = await get('/api/models/m1/property-values?key=');
+    expect(empty.response.statusCode).toBe(200);
+    const missing = await get('/api/models/m1/property-values');
+    expect(missing.response.json()).toMatchObject({ statusCode: 400, code: 'InvalidRequest' });
+    expect(missing.calls).toBe(0);
+  });
+
+  it('answers the versions of a selection as the read models give them, in two calls', async () => {
+    const folders = (await get('/api/models/m1/tree')).response.json<TreeResponse>().items;
+    const business = folders[1];
+    const contents = (
+      await get(`/api/models/m1/tree/${business?.id ?? ''}`)
+    ).response.json<FolderResponse>();
+    const elementsOf = (
+      folder: (typeof model.folders)[number],
+    ): (typeof folder.elements)[number][] => [
+      ...folder.elements,
+      ...folder.folders.flatMap(elementsOf),
+    ];
+    const all = model.folders.flatMap(elementsOf);
+    const relationship = all.find((element) => element.eClass === 'AssignmentRelationship');
+    const concept = (
+      await get(`/api/models/m1/concepts/${relationship?.id ?? ''}`)
+    ).response.json<ConceptDetails>();
+    const viewId = all.find((element) => element.eClass === 'ArchimateDiagramModel')?.id ?? '';
+    const view = (await get(`/api/models/m1/views/${viewId}`)).response.json<ViewContent>();
+    const ids = [concept.id, 'nope', viewId, contents.folder.id, concept.id];
+    const versions = await get(
+      `/api/models/m1/versions?${ids.map((id) => `ids=${encodeURIComponent(id)}`).join('&')}`,
+    );
+    expect(versions.response.statusCode).toBe(200);
+    expect(versions.response.json()).toEqual({
+      items: [
+        { target: { kind: 'concept', id: concept.id }, version: concept.version },
+        { target: { kind: 'view', id: viewId }, version: view.version },
+        { target: { kind: 'folder', id: contents.folder.id }, version: contents.version },
+      ],
+      missing: ['nope'],
+    });
+    expect(versions.calls).toBe(2 + READ_CHECK_CALLS);
+    expect(reportedCalls(versions.response.headers['server-timing'])).toBe(2 + READ_CHECK_CALLS);
+    // One ID is a list of one.
+    const single = await get(`/api/models/m1/versions?ids=${viewId}`);
+    expect(single.response.json()).toEqual({
+      items: [{ target: { kind: 'view', id: viewId }, version: view.version }],
+      missing: [],
+    });
+  });
+
+  it('refuses a read of versions without IDs or with too many', async () => {
+    const many = Array.from({ length: 101 }, (_, index) => `ids=id-${String(index)}`).join('&');
+    for (const url of ['/api/models/m1/versions', `/api/models/m1/versions?${many}`]) {
+      const { response, calls } = await get(url);
+      expect(response.json(), url).toMatchObject({ statusCode: 400, code: 'InvalidRequest' });
+      expect(calls, url).toBe(0);
+    }
+  });
+
   it('answers an image with its type from its bytes, in one call, to cache and never to run', async () => {
     const png = await get('/api/models/m1/image?path=images%2Fa.png');
     expect(png.response.statusCode).toBe(200);
@@ -242,6 +306,8 @@ describe('the read routes', () => {
     for (const [url, code] of [
       ['/api/models/nope', 'ModelNotFound'],
       ['/api/models/nope/property-keys', 'ModelNotFound'],
+      ['/api/models/nope/property-values?key=owner', 'ModelNotFound'],
+      ['/api/models/nope/versions?ids=a', 'ModelNotFound'],
       ['/api/models/m1/tree-path/nope', 'ObjectNotFound'],
       ['/api/models/nope/tree', 'ModelNotFound'],
       ['/api/models/m1/tree/nope', 'FolderNotFound'],

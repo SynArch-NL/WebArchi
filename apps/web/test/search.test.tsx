@@ -6,6 +6,7 @@ import { http, HttpResponse } from 'msw';
 import { useEffect } from 'react';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
+import { useEditing } from '../src/editing/EditingContext.tsx';
 import { isFiltering, NO_FILTER, searchParams } from '../src/workbench/tree/filter.ts';
 import { ModelTree } from '../src/workbench/tree/ModelTree.tsx';
 import { TreePanel } from '../src/workbench/tree/TreePanel.tsx';
@@ -15,6 +16,7 @@ import {
   type ActiveView,
 } from '../src/workbench/WorkbenchContext.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
+import * as operations from './fixtures/operations.ts';
 import { renderWithProviders, server, useFixtureServer } from './render.tsx';
 
 // happy-dom lays nothing out; the tree's virtualiser reads the height of its scroll element.
@@ -41,6 +43,21 @@ const SEARCH = { timeout: 3000 };
 function SelectionProbe() {
   const { selected } = useWorkbench();
   return <output aria-label="selection">{selected === undefined ? '' : selected.label}</output>;
+}
+
+/** Makes an edit of the model, as a panel does; the app-api answers that it changed the model. */
+function EditProbe() {
+  const { run } = useEditing();
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        void run('Rename', operations.renameResult.inverse);
+      }}
+    >
+      Edit
+    </button>
+  );
 }
 
 /** Selects something that is not in the tree, and reveals an item, as other panels do. */
@@ -191,6 +208,37 @@ describe('the filter of the model tree', () => {
 });
 
 describe('the search of the model tree', () => {
+  it('reads the filtered tree again after an edit, without what left it', async () => {
+    server.use(
+      http.post('*/api/models/:modelId/operations', () =>
+        HttpResponse.json(operations.renameResult),
+      ),
+    );
+    renderWithProviders(
+      <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+        <TreePanel />
+        <EditProbe />
+      </WorkbenchProvider>,
+    );
+    type(await openSearch(), 'customer');
+    const before = recorded('text=customer');
+    await waitFor(() => {
+      expect(outline()).toEqual(expectedOutline(before));
+    }, SEARCH);
+    // An edit takes a match out of the search, as a delete or a rename does.
+    const gone = before.matches.find((match) => match.kind !== 'folder');
+    const after: SearchResponse = {
+      ...before,
+      matches: before.matches.filter((match) => match !== gone),
+      total: before.total - 1,
+    };
+    server.use(http.get('*/api/models/:modelId/search', () => HttpResponse.json(after)));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    await waitFor(() => {
+      expect(outline()).toEqual(expectedOutline(after));
+    });
+  });
+
   it('shows the matches in bold under their folders, all open, without changing the selection', async () => {
     renderPanel();
     await waitFor(() => {

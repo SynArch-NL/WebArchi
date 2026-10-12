@@ -1,0 +1,63 @@
+.history {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+}
+
+.button {
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  padding: 2px 10px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.875rem;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.button:disabled {
+  color: var(--color-muted);
+  cursor: default;
+}
+
+.busy {
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+}
+
+.notices {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 12px;
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  border-left: 3px solid var(--color-error);
+  padding: 2px 8px;
+  font-size: 0.875rem;
+}
+
+.text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.dismiss {
+  flex: none;
+  border: none;
+  padding: 0 4px;
+  background: none;
+  color: var(--color-muted);
+  font: inherit;
+  line-height: 1.2;
+  cursor: pointer;
+}

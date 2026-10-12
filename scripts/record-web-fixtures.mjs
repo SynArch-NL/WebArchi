@@ -1,13 +1,15 @@
 // Records the fixtures of the web app's component tests (the mock/fixture step of the GUI slices,
 // development agreements §11): real answers of the app-api of the webarchi-smoke stack for the
 // demo model (Archisurance), written as a TypeScript module typed by @webarchi/app-api-client, so
-// that a contract change that the fixtures no longer fit fails the typecheck.
+// that a contract change that the fixtures no longer fit fails the typecheck. The answers of
+// operations (ADR-0014) are recorded on a copy of Archisurance that is imported for them and
+// deleted afterwards: the demo model is never edited.
 //
 //   pnpm stack:test:up && node scripts/record-web-fixtures.mjs
 //
 // The fixtures are frozen: record them again only deliberately, and review the diff.
 
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { format, resolveConfig } from 'prettier';
@@ -17,6 +19,11 @@ import { REPO_ROOT } from './lib/healthydata.mjs';
 const APP_API_URL = process.env.WEBARCHI_SMOKE_APP_API_URL ?? 'http://localhost:3201';
 const MODEL_ID = 'demo-archisurance';
 const TARGET = 'apps/web/test/fixtures/archisurance.ts';
+const OPERATIONS_TARGET = 'apps/web/test/fixtures/operations.ts';
+const ARCHISURANCE_FILE = join(
+  REPO_ROOT,
+  'archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
+);
 
 async function get(path) {
   const response = await fetch(`${APP_API_URL}${path}`, {
@@ -137,6 +144,123 @@ const source = [
 const file = join(REPO_ROOT, TARGET);
 const config = (await resolveConfig(file)) ?? {};
 writeFileSync(file, await format(source, { ...config, filepath: file }));
+
+// The answers of operations, on a copy of Archisurance.
+async function send(method, path, body) {
+  const response = await fetch(`${APP_API_URL}${path}`, {
+    method,
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  return {
+    status: response.status,
+    json: response.status === 204 ? undefined : await response.json(),
+  };
+}
+const importedCopy = await fetch(
+  `${APP_API_URL}/api/models/import?fileName=Archisurance.archimate`,
+  {
+    method: 'POST',
+    headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
+    body: readFileSync(ARCHISURANCE_FILE),
+  },
+);
+if (importedCopy.status !== 201) {
+  throw new Error(`The copy of Archisurance was not imported: ${String(importedCopy.status)}`);
+}
+const copy = `/api/models/${(await importedCopy.json()).id}`;
+const operations = {};
+try {
+  const client = conceptIds[0];
+  const business = tree.items.find((item) => item.folderType === 'business').id;
+  const operate = async (name, operation, options = {}) => {
+    const answer = await send('POST', `${copy}/operations`, { operation, ...options });
+    if (answer.status !== (options.status ?? 200)) {
+      throw new Error(`${name}: ${String(answer.status)} ${JSON.stringify(answer.json)}`);
+    }
+    operations[name] = answer.json;
+    return answer.json;
+  };
+  const version = (await get(`${copy}/concepts/${client}`)).version;
+  const renamed = await operate('rename', {
+    type: 'rename',
+    target: { kind: 'concept', id: client },
+    name: 'Client (renamed)',
+    expected: version,
+  });
+  await operate('renameUndo', renamed.inverse);
+  operations.conflict = (
+    await send('POST', `${copy}/operations`, {
+      operation: {
+        type: 'rename',
+        target: { kind: 'concept', id: client },
+        name: 'Lost',
+        expected: 'an outdated version',
+      },
+    })
+  ).json;
+  operations.fixedFolder = (
+    await send('POST', `${copy}/operations`, {
+      operation: {
+        type: 'rename',
+        target: { kind: 'folder', id: business },
+        name: 'Renamed',
+        expected: (await get(`${copy}/tree/${business}`)).version,
+      },
+    })
+  ).json;
+  await operate(
+    'deleteDryRun',
+    { type: 'delete', targets: [{ target: { kind: 'concept', id: client }, expected: version }] },
+    { dryRun: true },
+  );
+  const actorsFolder = Object.values(folders).find(
+    (folder) => folder.folder.text === 'Actors' && folder.items.some((item) => item.id === client),
+  );
+  const created = await operate('create', {
+    type: 'createElement',
+    folder: actorsFolder.folder.id,
+    elementType: 'BusinessActor',
+    id: 'id-recorded-actor',
+  });
+  await operate('createUndo', created.inverse);
+  operations.versions = await get(
+    `${copy}/versions?ids=${client}&ids=${encodeURIComponent(business)}&ids=missing`,
+  );
+} finally {
+  await send('DELETE', copy);
+}
+const operationsSource = [
+  '// Recorded by scripts/record-web-fixtures.mjs from the app-api of the smoke stack: the answers of',
+  "// operations on a copy of Archisurance, whose Archi IDs are the demo model's and whose versions",
+  "// are the copy's. Frozen: record again only deliberately. Do not edit.",
+  '',
+  'import type {',
+  '  OperationErrorResponse,',
+  '  OperationResult,',
+  '  VersionsResponse,',
+  "} from '@webarchi/app-api-client';",
+  '',
+  '/** Client renamed to "Client (renamed)", and the answer to its inverse. */',
+  constant('renameResult', 'OperationResult', operations.rename),
+  constant('renameUndoResult', 'OperationResult', operations.renameUndo),
+  '/** A rename of Client that expects an outdated version (409 ConflictingChange). */',
+  constant('conflictError', 'OperationErrorResponse', operations.conflict),
+  '/** A rename of the Business folder (400 FixedFolder). */',
+  constant('fixedFolderError', 'OperationErrorResponse', operations.fixedFolder),
+  '/** The dry run of a delete of Client, with its impact. */',
+  constant('deleteDryRun', 'OperationResult', operations.deleteDryRun),
+  '/** A Business Actor created in the Actors folder, and the answer to its inverse. */',
+  constant('createResult', 'OperationResult', operations.create),
+  constant('createUndoResult', 'OperationResult', operations.createUndo),
+  '/** The versions of Client, the Business folder, and a missing ID. */',
+  constant('versions', 'VersionsResponse', operations.versions),
+].join('\n');
+const operationsFile = join(REPO_ROOT, OPERATIONS_TARGET);
+writeFileSync(
+  operationsFile,
+  await format(operationsSource, { ...config, filepath: operationsFile }),
+);
 console.log(
-  `Wrote ${TARGET}: ${String(Object.keys(folders).length)} folders, ${String(conceptIds.length)} concepts, 1 view, ${String(Object.keys(searches).length)} searches.`,
+  `Wrote ${TARGET}: ${String(Object.keys(folders).length)} folders, ${String(conceptIds.length)} concepts, 1 view, ${String(Object.keys(searches).length)} searches; and ${OPERATIONS_TARGET}.`,
 );

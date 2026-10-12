@@ -52,6 +52,7 @@ const editor = createModelEditor({
   store,
   baseIri: config.semanticBaseIri,
   rules: async () => (await metamodel.get()).matrix,
+  viewpoints: async () => (await metamodel.get()).viewpoints.map((viewpoint) => viewpoint.id),
 });
 const app = await buildApp({ config, healthyData, metamodel, models, catalog, reader, editor });
 

@@ -12,6 +12,7 @@ import { useWorkbench } from '../WorkbenchContext.tsx';
 import { FilteredTree } from './FilteredTree.tsx';
 import { isFiltering, NO_FILTER, searchParams, type TreeFilter } from './filter.ts';
 import { ModelTree } from './ModelTree.tsx';
+import { TreeClipboardProvider } from './move.tsx';
 import { SearchBar } from './SearchBar.tsx';
 import styles from './TreePanel.module.css';
 
@@ -53,62 +54,64 @@ export function TreePanel() {
   };
 
   return (
-    <div className={styles.panel}>
-      <div className={styles.toolbar} role="toolbar" aria-label={t('workbench.panels.tree')}>
-        <button
-          type="button"
-          className={styles.tool}
-          aria-pressed={linked}
-          title={t('workbench.tree.link')}
-          onClick={() => {
-            setLinked(!linked);
-          }}
-        >
-          <LinkIcon />
-          <span className={styles.hidden}>{t('workbench.tree.link')}</span>
-        </button>
-        <button
-          type="button"
-          className={styles.tool}
-          aria-pressed={searching}
-          title={t('workbench.search.toggle')}
-          onClick={() => {
-            if (searching) {
-              close();
-            } else {
-              setSearching(true);
-            }
-          }}
-        >
-          <SearchIcon />
-          <span className={styles.hidden}>{t('workbench.search.toggle')}</span>
-        </button>
-      </div>
-      {searching ? (
-        <SearchBar
-          filter={filter}
-          onChange={setFilter}
-          onApply={() => {
-            setText(filter.text);
-          }}
-        />
-      ) : null}
-      <div className={styles.body}>
-        <div className={styles.fill} hidden={filtering}>
-          <ModelTree hidden={filtering} />
+    <TreeClipboardProvider>
+      <div className={styles.panel}>
+        <div className={styles.toolbar} role="toolbar" aria-label={t('workbench.panels.tree')}>
+          <button
+            type="button"
+            className={styles.tool}
+            aria-pressed={linked}
+            title={t('workbench.tree.link')}
+            onClick={() => {
+              setLinked(!linked);
+            }}
+          >
+            <LinkIcon />
+            <span className={styles.hidden}>{t('workbench.tree.link')}</span>
+          </button>
+          <button
+            type="button"
+            className={styles.tool}
+            aria-pressed={searching}
+            title={t('workbench.search.toggle')}
+            onClick={() => {
+              if (searching) {
+                close();
+              } else {
+                setSearching(true);
+              }
+            }}
+          >
+            <SearchIcon />
+            <span className={styles.hidden}>{t('workbench.search.toggle')}</span>
+          </button>
         </div>
-        {filtering ? (
-          <div className={styles.fill}>
-            <FilteredTree
-              query={searchParams(applied)}
-              onSelect={(node) => {
-                selectedWhileFiltering.current = node;
-              }}
-            />
-          </div>
+        {searching ? (
+          <SearchBar
+            filter={filter}
+            onChange={setFilter}
+            onApply={() => {
+              setText(filter.text);
+            }}
+          />
         ) : null}
+        <div className={styles.body}>
+          <div className={styles.fill} hidden={filtering}>
+            <ModelTree hidden={filtering} />
+          </div>
+          {filtering ? (
+            <div className={styles.fill}>
+              <FilteredTree
+                query={searchParams(applied)}
+                onSelect={(node) => {
+                  selectedWhileFiltering.current = node;
+                }}
+              />
+            </div>
+          ) : null}
+        </div>
       </div>
-    </div>
+    </TreeClipboardProvider>
   );
 }
 

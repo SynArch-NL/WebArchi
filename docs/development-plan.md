@@ -756,6 +756,69 @@ At the start of an iteration, the contents are refined into worksets and recorde
   - Conflict UX tested with two browser sessions.
 - **Depends on:** 9.
 - **Size:** L.
+- **Refinement (2026-10-12):** thirteen worksets in `docs/todo.md`. What shapes them:
+  - **The operations exist; four contracts are missing.** Iteration 9 offers every edit of the tree and the properties as an operation with its inverse. The GUI still needs:
+    - **the versions of a selection:** a node of the tree has no version (ADR-0014), and a move or delete of several objects needs the version of each. Reading the details of every object costs a read per object, and of a whole view for a view. A read route answers the versions of a selection at once;
+    - **the values used with a property key,** which Archi offers when a value is edited (`UserPropertiesSection`). `GET .../property-keys` gives the keys only;
+    - **the viewpoint of a view,** which Archi's Main tab edits (`ViewpointSection`) and iteration 9 left out;
+    - **a specialization for a new element:** Archi's New menu offers the model's specializations of the layer (`SHOW_SPECIALIZATIONS_IN_MODEL_TREE_MENU`, on by default). A compound of a create and `setSpecialization` cannot name the version of an element that does not exist yet.
+  - **Edits of several properties of one object are one `setProperties`.** In a compound, a second operation on the same object would expect the version that the first one left, which the client cannot know. Archi's "Add Properties", "Remove Properties", and "Move Properties" therefore replace the list.
+  - **Where an edit takes its versions:**
+    - an edit in the properties panel expects the version of the read that the panel shows;
+    - an action on a selection in the tree (rename, move, delete) reads the versions when it starts.
+  - **Archi's behaviour** (`views/tree/**`, `propertysections/**`, `ui/components/TreeTextCellEditor`, `EditorModelManager`; Archi's own code, MIT; GEF's `CommandStack`, `UndoAction`, and `RedoAction` are EPL, and only their behaviour is rebuilt):
+    - **the context menu** (`TreeModelView.fillContextMenu`, `TreeModelViewActionFactory`):
+      - New ▸ for the folder of the selection: "Folder", then the elements of the layer in Archi's order, or "ArchiMate View" and "Sketch View" in the Views folder, then the layer's specializations; nothing for Relations;
+      - Open View, Cut, Paste, Delete, Duplicate, Rename..., and Properties, each with Archi's enablement;
+      - the keys: F2, Delete, Ctrl+D, Ctrl+X, Ctrl+V, Ctrl+Shift+O, and Alt+Enter;
+    - **create** (`NewElementCommand`, `NewFolderCommand`, `NewDiagramCommand`): the new object is selected and renamed inline, and a new view opens without taking the focus;
+    - **rename** (`RenameAction`, `TreeTextCellEditor`): only by F2 or the menu, never by a click; one object; Enter commits, Escape cancels, focus out commits; line breaks are stripped; top-level folders keep their names; the model can be renamed;
+    - **move** (`TreeModelViewerDragDropHandler`, `CutAction`, `PasteAction`): a drop lands on a folder only, within the same top-level folder, never into the moved folder itself or below it; a selection with the model, a top-level folder, or objects of two models cannot be dragged; Cut and Paste move as a drag does;
+    - **delete** (`DeleteAction`): a question before the delete, which says when a selected object is shown in a view; afterwards the item before the first deleted one is selected, or its folder;
+    - **duplicate** (`DuplicateCommandHandler`): elements and views only, and the copies are selected;
+    - **the properties** (`AbstractECorePropertySection`, `PropertySectionTextControl`):
+      - a section shows when it applies to every selected object, shows the first one's values, and applies an edit to all of them;
+      - a single-line field commits on Enter or focus out, a documentation field on Ctrl+Enter or focus out, and only when the text changed;
+      - the user properties are a table with inline editing of name and value, suggestions from the model, New after the selected row, New Multiple..., Remove, reordering by dragging, and sorting by the Name header. Archi has no Move Up or Move Down;
+    - **undo and redo:** one command stack per model, without a limit, shared by the tree, the properties, and the views; "Undo Rename" from the command's label; Ctrl+Z, and Ctrl+Y on Windows or Ctrl+Shift+Z elsewhere; inside a text field, the keys act on the text.
+  - **Where WebArchi differs from Archi's desktop:**
+    - every edit is stored when it is made: there is no Save, dirty marker, or Close Model. The undo stack lives per model in the browser tab;
+    - another user can change the model. An edit or undo that meets a changed object gets 409 `ConflictingChange`: the GUI says so and reads the model again, and a refused undo or redo leaves the stack;
+    - a delete shows its impact from the dry run (relationships, view components, folder contents), not only Archi's question.
+  - **The reference tests:** `TreeModelViewerDragDropHandlerTests` (the drop rules), `DeleteCommandHandlerTests`, and `DuplicateCommandHandlerTests` (already ported to the app-api in iteration 9). Archi has no tests of its property sections.
+  - **Not in this iteration:**
+    - Set Concept Type, the drill-down, and dropping files on the tree (backlog);
+    - the Properties Manager ("Manage...") and the Specializations Manager (" ... "): iteration 15;
+    - Generate View For...: iteration 14;
+    - dragging from the tree into a view: iteration 11;
+    - the Canvas items of the New menu: iteration 19.
+- **Result (done 2026-10-12, thirteen worksets, commit summaries `commit-summary-iteration10-*.md`):**
+  - **Delivered:**
+    - **The contracts that the GUI missed** (workset 2): the versions of a selection (`GET .../versions`, at most 100 IDs), the values used with a property key (`GET .../property-values`), `setViewpoint`, and a specialization for `createElement`, each with its OpenAPI contract, refusals, smoke step, and round trip.
+    - **The editing foundation** (workset 3): the operations client, one command stack per model with undo and redo by inverse operations under Archi's labels, Undo and Redo in the workbench header with Ctrl+Z, Ctrl+Y, and Ctrl+Shift+Z outside text fields, reading again after an edit, and messages for refused edits and conflicts. A property-based test runs random sequences of edits, undos, redos, and changes by someone else.
+    - **The model tree:**
+      - several items selected with Ctrl and Shift, and Archi's context menu per kind of object with its enablement and keys (workset 4);
+      - renaming in place with F2 and Rename... (workset 5);
+      - New ▸ with the elements of the layer, Folder, the views, and the layer's specializations, the new object selected and renamed in place, a new view opened (workset 6);
+      - moving by dragging with Archi's drop rules, and by Cut and Paste (workset 7);
+      - Delete with the impact of the dry run and Archi's questions, and Duplicate of elements and views (workset 8).
+    - **The properties:**
+      - the Main tab edits name, documentation, purpose, specialization, the attributes of relationships (access type, directed, strength), the junction type, and the viewpoint, for every selected object (workset 9);
+      - the Properties tab edits the user properties as Archi's `UserPropertiesSection` does, with the model's suggestions, New Multiple..., reordering, sorting, links, and several selected objects (workset 10).
+    - **The model library** creates an empty model, renamed at once in its workbench with its Default View open, and deletes a model after a question (workset 11).
+  - **Acceptance:**
+    - **GUI slices with Playwright flows:** every workset that changed the GUI has its flow on a copy of Archisurance (`editing.spec.ts`, `selection.spec.ts`, `library.spec.ts`), and `acceptance.spec.ts` runs create → rename → move → undo → redo → delete in one flow, down to the model as it was imported (workset 12).
+    - **Conflict UX tested with two browser sessions:** the later edit of the same concept is refused with a message and reads the model again; an undo that meets the other session's change leaves the undo history with a message (workset 12).
+    - **The visual check** has the editing states in both themes: the New ▸ menu, the question of a delete, and the Properties tab.
+    - **The mutation budget:** a rename takes 0.55 to 0.62 s, the first edit of a model included, after the fix below.
+  - **Findings that the refinement did not foresee:**
+    - **The first edit of a newly imported model took about 6 s:** the app-api's lock replaced the model's class triple, which made HealthyData validate the whole model again. The lock now replaces the model's Archi ID triple (workset 6, [measurements/iteration09-mutations.md](measurements/iteration09-mutations.md)).
+    - **Two edits of one object in a row met their own first change as a conflict,** such as a property's name and then its value. An edit now expects the version after this client's own edits when it does not depend on what they changed; a list of properties built from an earlier read, or a property named by its place after the list changed, keeps its version and conflicts (workset 10, Codex review). A change by someone else still conflicts.
+    - **Reading a query that is being read gives the answer under way:** a folder of the tree failed with `CancelledError` when a panel read it again (workset 6), and a read that began before an edit kept the model as it was before it (workset 12). Such reads are read again.
+    - **The tree showed a concept moved between two open folders in both for a moment, and kept rows that shared a key.** It now takes the answers of its open folders at once (workset 12).
+    - **The stacks' schema service cleared the statistics of HealthyData's value tables on every start,** which made reads take seconds and answer 503 on a stack with many stored values. It now runs `ANALYZE` after the schema; whether HealthyData's schema should stop rewriting the column is for the user to decide (workset 12).
+    - **Every GUI run left a copy of the kitchen sink on the smoke stack;** the import test now deletes it (workset 11).
+    - **Renaming came before creating** (2026-10-12), because Archi renames a new object in place.
 
 #### Iteration 11: Basic diagram editing
 

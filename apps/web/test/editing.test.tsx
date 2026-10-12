@@ -1,0 +1,320 @@
+// @vitest-environment happy-dom
+
+// The editing foundation (iteration 10, workset 3): an edit goes to the operations route with the
+// version that the read model answered, Undo and Redo send the inverses of the answers under the
+// command's label, a refused edit or undo shows why, the keys act outside text fields, and what
+// shows the model reads it again after an edit. The app-api's answers are recorded
+// (fixtures/operations.ts).
+
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import type { Operation, OperationRequest } from '@webarchi/app-api-client';
+import { http, HttpResponse } from 'msw';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+
+import { useModel } from '../src/api/queries.ts';
+import { useEditing, useUndoKeys } from '../src/editing/EditingContext.tsx';
+import { ConfirmDialog } from '../src/dialog/ConfirmDialog.tsx';
+import { Notices, UndoRedo } from '../src/editing/EditingControls.tsx';
+import { readVersions } from '../src/editing/operations.ts';
+import { ModelTree } from '../src/workbench/tree/ModelTree.tsx';
+import { WorkbenchProvider } from '../src/workbench/WorkbenchContext.tsx';
+import * as fixtures from './fixtures/archisurance.ts';
+import * as recorded from './fixtures/operations.ts';
+import { renderWithProviders, server, useFixtureServer } from './render.tsx';
+
+// happy-dom lays nothing out; the tree's virtualiser reads the height of its scroll element.
+const offsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
+beforeAll(() => {
+  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+    configurable: true,
+    get: () => 2000,
+  });
+});
+afterAll(() => {
+  if (offsetHeight !== undefined) {
+    Object.defineProperty(HTMLElement.prototype, 'offsetHeight', offsetHeight);
+  }
+});
+useFixtureServer();
+afterEach(() => {
+  cleanup();
+});
+
+const CLIENT = '1337';
+const client = fixtures.concepts[CLIENT];
+if (client === undefined) {
+  throw new Error('The fixtures have no Client');
+}
+
+const rename: Operation = {
+  type: 'rename',
+  target: { kind: 'concept', id: CLIENT },
+  name: 'Client (renamed)',
+  expected: client.version,
+};
+
+/** Answers the operations route with the given answers in turn, and keeps what it was sent. */
+function operationsRoute(...answers: Response[]) {
+  const sent: OperationRequest[] = [];
+  server.use(
+    http.post('*/api/models/:modelId/operations', async ({ request }) => {
+      sent.push((await request.json()) as OperationRequest);
+      const answer = answers.shift();
+      if (answer === undefined) {
+        throw new Error('The test expected no more operations');
+      }
+      return answer;
+    }),
+  );
+  return sent;
+}
+
+function Harness() {
+  const editing = useEditing();
+  useUndoKeys(editing);
+  const model = useModel(fixtures.MODEL_ID);
+  return (
+    <>
+      <UndoRedo />
+      <Notices />
+      <button
+        type="button"
+        onClick={() => {
+          void editing.run('Rename', rename);
+        }}
+      >
+        Rename Client
+      </button>
+      <input aria-label="A text field" />
+      <output aria-label="model">{model.data?.name}</output>
+    </>
+  );
+}
+
+function renderHarness(children: React.ReactNode = null) {
+  return renderWithProviders(
+    <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+      <Harness />
+      {children}
+    </WorkbenchProvider>,
+  );
+}
+
+const button = (name: string) => screen.getByRole('button', { name });
+
+describe('editing a model', { timeout: 20_000 }, () => {
+  it('sends an edit with the version read, and undoes and redoes it with the inverses', async () => {
+    const sent = operationsRoute(
+      HttpResponse.json(recorded.renameResult),
+      HttpResponse.json(recorded.renameUndoResult),
+      HttpResponse.json(recorded.renameResult),
+    );
+    renderHarness();
+    expect(button('Undo')).toHaveProperty('disabled', true);
+    expect(button('Redo')).toHaveProperty('disabled', true);
+    fireEvent.click(button('Rename Client'));
+    await screen.findByRole('button', { name: 'Undo Rename' });
+    expect(sent[0]).toEqual({ operation: rename });
+
+    fireEvent.click(button('Undo Rename'));
+    await screen.findByRole('button', { name: 'Redo Rename' });
+    expect(sent[1]).toEqual({ operation: recorded.renameResult.inverse });
+    expect(button('Undo')).toHaveProperty('disabled', true);
+
+    fireEvent.click(button('Redo Rename'));
+    await screen.findByRole('button', { name: 'Undo Rename' });
+    expect(sent[2]).toEqual({ operation: recorded.renameUndoResult.inverse });
+    expect(button('Undo Rename').title).toBe('Undo Rename (Ctrl+Z)');
+  });
+
+  it('says why an edit was not made, and keeps nothing to undo', async () => {
+    operationsRoute(HttpResponse.json(recorded.conflictError, { status: 409 }));
+    renderHarness();
+    fireEvent.click(button('Rename Client'));
+    const notice = await screen.findByRole('alert');
+    expect(notice.textContent).toContain(
+      'Rename was not done: what it changes was changed since it was read, perhaps by someone ' +
+        'else. The model has been read again.',
+    );
+    expect(button('Undo')).toHaveProperty('disabled', true);
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it("gives the app-api's reason for a refusal of a rule", async () => {
+    operationsRoute(HttpResponse.json(recorded.fixedFolderError, { status: 400 }));
+    renderHarness();
+    fireEvent.click(button('Rename Client'));
+    const notice = await screen.findByRole('alert');
+    expect(notice.textContent).toContain(
+      `Rename was not done: ${recorded.fixedFolderError.message}`,
+    );
+  });
+
+  it('drops an undo that the app-api refuses from the history, and says so', async () => {
+    operationsRoute(
+      HttpResponse.json(recorded.renameResult),
+      HttpResponse.json(recorded.conflictError, { status: 409 }),
+    );
+    renderHarness();
+    fireEvent.click(button('Rename Client'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo Rename' }));
+    const notice = await screen.findByRole('alert');
+    expect(notice.textContent).toContain(
+      'Undo Rename was not possible, so it has left the undo history: what it changes was ' +
+        'changed since it was read, perhaps by someone else',
+    );
+    expect(button('Undo')).toHaveProperty('disabled', true);
+    expect(button('Redo')).toHaveProperty('disabled', true);
+  });
+
+  it('undoes with Ctrl+Z and redoes with Ctrl+Y or Ctrl+Shift+Z, but not inside a text field', async () => {
+    const sent = operationsRoute(
+      HttpResponse.json(recorded.renameResult),
+      HttpResponse.json(recorded.renameUndoResult),
+      HttpResponse.json(recorded.renameResult),
+      HttpResponse.json(recorded.renameUndoResult),
+      HttpResponse.json(recorded.renameResult),
+    );
+    renderHarness();
+    fireEvent.click(button('Rename Client'));
+    await screen.findByRole('button', { name: 'Undo Rename' });
+
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'A text field' }), {
+      key: 'z',
+      ctrlKey: true,
+    });
+    expect(sent).toHaveLength(1);
+
+    fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+    await screen.findByRole('button', { name: 'Redo Rename' });
+    fireEvent.keyDown(document.body, { key: 'y', ctrlKey: true });
+    await screen.findByRole('button', { name: 'Undo Rename' });
+    fireEvent.keyDown(document.body, { key: 'Z', ctrlKey: true, shiftKey: false });
+    await screen.findByRole('button', { name: 'Redo Rename' });
+    fireEvent.keyDown(document.body, { key: 'Z', ctrlKey: true, shiftKey: true });
+    await screen.findByRole('button', { name: 'Undo Rename' });
+    expect(sent.map((request) => request.operation)).toEqual([
+      rename,
+      recorded.renameResult.inverse,
+      recorded.renameUndoResult.inverse,
+      recorded.renameResult.inverse,
+      recorded.renameUndoResult.inverse,
+    ]);
+  });
+
+  it('leaves the keys to an open question: no undo behind it', async () => {
+    const sent = operationsRoute(HttpResponse.json(recorded.renameResult));
+    renderHarness(
+      <ConfirmDialog
+        title="Delete"
+        question="Sure?"
+        onConfirm={() => undefined}
+        onCancel={() => undefined}
+      />,
+    );
+    fireEvent.click(button('Rename Client'));
+    await screen.findByRole('button', { name: 'Undo Rename' });
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Yes' }), { key: 'z', ctrlKey: true });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(sent).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Undo Rename' })).toBeTruthy();
+  });
+
+  it('reads the model and the open folders of the tree again after an edit', async () => {
+    operationsRoute(HttpResponse.json(recorded.renameResult));
+    let modelReads = 0;
+    const actors = Object.entries(fixtures.folders).find(([, folder]) =>
+      folder.items.some((item) => item.id === CLIENT),
+    );
+    if (actors === undefined) {
+      throw new Error('The fixtures have no folder with Client');
+    }
+    const [actorsId, actorsFolder] = actors;
+    let renamed = false;
+    server.use(
+      http.get(`*/api/models/${fixtures.MODEL_ID}`, () => {
+        modelReads += 1;
+        return HttpResponse.json(fixtures.model);
+      }),
+      http.get(`*/api/models/${fixtures.MODEL_ID}/tree/${actorsId}`, () =>
+        HttpResponse.json(
+          renamed
+            ? {
+                ...actorsFolder,
+                items: actorsFolder.items.map((item) =>
+                  item.id === CLIENT
+                    ? {
+                        ...item,
+                        name: 'Client (renamed)',
+                        label: 'Client (renamed)',
+                        text: 'Client (renamed)',
+                      }
+                    : item,
+                ),
+              }
+            : actorsFolder,
+        ),
+      ),
+    );
+    renderHarness(<ModelTree />);
+    // Open the folders down to Client.
+    for (const name of ['Business', actorsFolder.folder.text]) {
+      fireEvent.doubleClick(await screen.findByRole('treeitem', { name }));
+    }
+    await screen.findByRole('treeitem', { name: 'Client' });
+    await waitFor(() => {
+      expect(modelReads).toBeGreaterThan(0);
+    });
+    const before = modelReads;
+    renamed = true;
+    fireEvent.click(button('Rename Client'));
+    await screen.findByRole('treeitem', { name: 'Client (renamed)' });
+    await waitFor(() => {
+      expect(modelReads).toBeGreaterThan(before);
+    });
+  });
+});
+
+describe('reading the versions of a selection', () => {
+  it('reads at most 100 IDs per call, and keeps the URL short', async () => {
+    const queries: string[][] = [];
+    server.use(
+      http.get('*/api/models/:modelId/versions', ({ request }) => {
+        const ids = new URL(request.url).searchParams.getAll('ids');
+        queries.push(ids);
+        return HttpResponse.json({
+          items: ids
+            .filter((id) => id !== 'missing')
+            .map((id) => ({ target: { kind: 'concept', id }, version: `v-${id}` })),
+          missing: ids.filter((id) => id === 'missing'),
+        });
+      }),
+    );
+    const ids = [...Array.from({ length: 250 }, (_, index) => `id-${String(index)}`), 'missing'];
+    const versions = await readVersions(fixtures.MODEL_ID, [...ids, 'id-1']);
+    expect(queries.map((query) => query.length)).toEqual([100, 100, 51]);
+    expect(versions.size).toBe(250);
+    expect(versions.get('id-7')?.version).toBe('v-id-7');
+    expect(versions.has('missing')).toBe(false);
+
+    queries.length = 0;
+    const long = Array.from({ length: 60 }, (_, index) => `${'x'.repeat(190)}${String(index)}`);
+    await readVersions(fixtures.MODEL_ID, long);
+    expect(queries.length).toBeGreaterThan(1);
+    for (const query of queries) {
+      expect(
+        query.map((id) => `ids=${encodeURIComponent(id)}&`).join('').length,
+      ).toBeLessThanOrEqual(6000);
+    }
+  });
+
+  it('answers the recorded versions as the app-api gives them', async () => {
+    server.use(
+      http.get('*/api/models/:modelId/versions', () => HttpResponse.json(recorded.versions)),
+    );
+    const versions = await readVersions(fixtures.MODEL_ID, [CLIENT, 'missing']);
+    expect(versions.get(CLIENT)?.target).toEqual({ kind: 'concept', id: CLIENT });
+    expect(recorded.versions.missing).toEqual(['missing']);
+  });
+});
