@@ -251,6 +251,13 @@ export const RestoredObject = Type.Object({
 });
 export type RestoredObject = Static<typeof RestoredObject>;
 
+const StoredPositions = Type.Record(ArchiId, Type.Integer({ minimum: 0 }), {
+  description:
+    'The stored place of every object within a restored object, by its Archi ID, as the delete ' +
+    'gives it: a list keeps the gaps that deletes and moves leave. Without it, the objects within ' +
+    'take the places of their order.',
+});
+
 export const RestoreOperation = Type.Object(
   {
     type: Type.Literal('restore'),
@@ -264,6 +271,7 @@ export const RestoreOperation = Type.Object(
         'The places of the restored connections among the connections that end at their target, ' +
         'by Archi ID.',
     }),
+    positions: Type.Optional(StoredPositions),
   },
   {
     description:

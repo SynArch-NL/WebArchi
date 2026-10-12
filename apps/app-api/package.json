@@ -25,6 +25,7 @@
   "devDependencies": {
     "@types/node": "^24.0.0",
     "@webarchi/semantic-install": "workspace:*",
+    "fast-check": "^4.10.2",
     "typescript": "~6.0.2",
     "vitest": "^5.0.0"
   }

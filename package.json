@@ -42,6 +42,7 @@
     "smoke:integration": "node tests/integration/smoke-suite.mjs",
     "measure:storage": "node tests/integration/measure-storage.mjs",
     "measure:reads": "node tests/integration/measure-reads.mjs",
+    "measure:mutations": "node tests/integration/measure-mutations.mjs",
     "measure:view": "pnpm --filter @webarchi/gui-tests measure:view"
   },
   "devDependencies": {

@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 
 import { loadArchimateFile } from '@webarchi/archimate-io';
-import { RDF_TERMS, visitModel, type ModelObject } from '@webarchi/core';
+import { RDF_TERMS, isElementType, visitModel, type ModelObject } from '@webarchi/core';
 import { modelIri } from '@webarchi/model-rdf';
 import { describe, expect, it } from 'vitest';
 
@@ -142,6 +142,23 @@ describe('compound operations', { timeout: 20_000 }, () => {
       .map(({ triple }) => triple.object.value)
       .sort();
     expect(positions).toEqual(['0', '1', '2']);
+  });
+
+  it('reads every stored subject once, however many operations see it', async () => {
+    const { app, healthyData } = await operationsApp([['m1', archisurance]]);
+    const targets: ConceptTarget[] = [];
+    visitModel(archisurance, (object: ModelObject) => {
+      if (isElementType(object.eClass) && targets.length < 10) {
+        targets.push({ kind: 'concept', id: (object as unknown as { id: string }).id });
+      }
+    });
+    const operations = await Promise.all(
+      targets.map((target, index) => rename(app, target, `Renamed ${String(index)}`)),
+    );
+    const before = healthyData.calls();
+    await apply(app, { type: 'compound', operations });
+    // Per rename its own triples and what it owns; the model once; the dry run and the commit.
+    expect(healthyData.calls() - before).toBeLessThanOrEqual(2 * targets.length + 3);
   });
 
   it('changes nothing when one of its operations fails', async () => {

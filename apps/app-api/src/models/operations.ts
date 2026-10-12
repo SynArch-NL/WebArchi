@@ -817,6 +817,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
             object: object as unknown as Record<string, unknown>,
           })) as RestoreOperation['objects'],
           targetPositions: restorable.targetPositions,
+          positions: restorable.positions,
         },
         impact: impactOf(model, deletion),
       };
@@ -929,6 +930,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           baseIri: options.baseIri,
           modelId,
           targetPositions: new Map(Object.entries(operation.targetPositions)),
+          positions: new Map(Object.entries(operation.positions ?? {})),
         });
       } catch (error: unknown) {
         if (error instanceof ModelRdfError) {

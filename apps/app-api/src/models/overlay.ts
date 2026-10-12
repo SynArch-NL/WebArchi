@@ -6,6 +6,10 @@
  * The pending change is the sum so far: the stored triples it deletes, by ID, and the triples it
  * inserts, with IDs of their own. A later operation that deletes an inserted triple, such as the
  * last change of the model that every operation replaces, takes it out of the inserts again.
+ *
+ * The stored triples of a subject are read once per compound: HealthyData does not change them
+ * during the build, or the commit fails on its state hash and the compound is built again. So the
+ * subjects that the pending change alters, which every later search checks, cost no new call.
  */
 
 import { RDF_TERMS } from '@webarchi/core';
@@ -50,10 +54,23 @@ export function overlayClient(client: HealthyDataClient): Overlay {
   const subjects = new Map<string, string>();
   let next = 0;
 
+  /** The stored triples of a subject, as HealthyData answered them, by subject. */
+  const graphs = new Map<string, Promise<readonly StoredTriple[]>>();
   const seen = (triples: readonly StoredTriple[]) => {
     for (const triple of triples) {
       subjects.set(triple.id, triple.subject);
     }
+  };
+  const storedOf = (subject: string): Promise<readonly StoredTriple[]> => {
+    let graph = graphs.get(subject);
+    if (graph === undefined) {
+      graph = client.triplesOfSubject(subject).then((stored) => {
+        seen(stored);
+        return stored;
+      });
+      graphs.set(subject, graph);
+    }
+    return graph;
   };
   /** The subjects whose stored triples the pending change alters. */
   const touched = () => {
@@ -77,9 +94,7 @@ export function overlayClient(client: HealthyDataClient): Overlay {
   ];
 
   async function triplesOfSubject(subject: string): Promise<StoredTriple[]> {
-    const stored = await client.triplesOfSubject(subject);
-    seen(stored);
-    return overlaid(subject, stored);
+    return overlaid(subject, await storedOf(subject));
   }
 
   async function subjectGraphsMatching(
@@ -93,6 +108,10 @@ export function overlayClient(client: HealthyDataClient): Overlay {
     const result: SubjectGraph[] = [];
     for (const graph of found) {
       seen(graph.triples);
+      // A search answers whole subject graphs, so a later read of the subject needs no call.
+      if (!graphs.has(graph.subject)) {
+        graphs.set(graph.subject, Promise.resolve(graph.triples));
+      }
       if (!changed.has(graph.subject)) {
         result.push(graph);
       }

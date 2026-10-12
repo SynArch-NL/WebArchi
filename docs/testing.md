@@ -60,6 +60,8 @@ The same models make round trips through the stored form in `packages/model-rdf`
 
 `@webarchi/core/testing` exports fast-check arbitraries of complete, valid models (`archimateModel`), which pass the model checker and have random values for every attribute, with text that XML has to escape. Property tests compare models with `compareModels`, which names the path of every difference. They get an explicit timeout of 30 s, because a loaded machine can exceed the default 5 s.
 
+`apps/app-api/test/operations.property.test.ts` applies random sequences of operations to Archisurance in memory (renames, documentation, properties, moves, creates, relationships, deletes, duplicates of views, and compounds), and then their inverses in reverse order: the stored triples of the mapping are the original ones, the model's last change aside. Operations that a rule refuses are left out, as a client would not send them. It runs 20 sequences of up to six operations in about 40 s.
+
 Route tests for the app-api build the Fastify instance once per file in `beforeAll` (with an explicit hook timeout), not inside each test: a cold start of Fastify with swagger can exceed the 5 s test timeout on a loaded machine. `afterAll` closes the instance only if it was built (`app?.close()`), so a failing `beforeAll` is reported on its own instead of being masked by a teardown error.
 
 ### Large model and import performance budget
@@ -249,6 +251,25 @@ Per model, it reads, one route at a time, with the duration and the HealthyData 
 - three searches: names, documentation and properties, and one concept type.
 
 The results are written to `test-results/measurements/reads.json`. The report of iteration 5 is [measurements/iteration05-reads.md](measurements/iteration05-reads.md).
+
+## Mutation measurements
+
+`tests/integration/measure-mutations.mjs` (`pnpm measure:mutations`) measures the operations of ADR-0014 on the smoke stack, against the editor's mutation budget (below 1 s). It imports a copy of Archisurance, never editing the demo model, and then the largest generated model within the capacity budget, one after the other, and deletes each when it is done. Like the other measurements, it is not part of the smoke suite or CI, and needs a clean smoke stack before and after:
+
+```bash
+pnpm stack:test:down && pnpm stack:test:up && pnpm measure:mutations
+```
+
+Per model, one operation at a time, each followed by its inverse (ten times on Archisurance, five on the large model):
+
+- a rename, documentation, and a new property of one element;
+- a new element, a new relationship, and a move to another folder;
+- a duplicate of an element, and of the largest view;
+- a compound of ten renames;
+- a delete of the element with the most relationships, and its restore;
+- the delete of the model.
+
+The results are written to `test-results/measurements/mutations.json`. The report of iteration 9 is [measurements/iteration09-mutations.md](measurements/iteration09-mutations.md).
 
 ## Diagram engine measurements
 

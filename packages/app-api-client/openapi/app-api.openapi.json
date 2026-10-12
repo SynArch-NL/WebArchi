@@ -2974,6 +2974,11 @@
                                 "minItems": 1,
                                 "type": "array"
                               },
+                              "positions": {
+                                "additionalProperties": { "minimum": 0, "type": "integer" },
+                                "description": "The stored place of every object within a restored object, by its Archi ID, as the delete gives it: a list keeps the gaps that deletes and moves leave. Without it, the objects within take the places of their order.",
+                                "type": "object"
+                              },
                               "targetPositions": {
                                 "additionalProperties": { "minimum": 0, "type": "integer" },
                                 "description": "The places of the restored connections among the connections that end at their target, by Archi ID.",
@@ -3898,6 +3903,11 @@
                                       },
                                       "minItems": 1,
                                       "type": "array"
+                                    },
+                                    "positions": {
+                                      "additionalProperties": { "minimum": 0, "type": "integer" },
+                                      "description": "The stored place of every object within a restored object, by its Archi ID, as the delete gives it: a list keeps the gaps that deletes and moves leave. Without it, the objects within take the places of their order.",
+                                      "type": "object"
                                     },
                                     "targetPositions": {
                                       "additionalProperties": { "minimum": 0, "type": "integer" },
@@ -4909,6 +4919,11 @@
                                   "minItems": 1,
                                   "type": "array"
                                 },
+                                "positions": {
+                                  "additionalProperties": { "minimum": 0, "type": "integer" },
+                                  "description": "The stored place of every object within a restored object, by its Archi ID, as the delete gives it: a list keeps the gaps that deletes and moves leave. Without it, the objects within take the places of their order.",
+                                  "type": "object"
+                                },
                                 "targetPositions": {
                                   "additionalProperties": { "minimum": 0, "type": "integer" },
                                   "description": "The places of the restored connections among the connections that end at their target, by Archi ID.",
@@ -5833,6 +5848,11 @@
                                         },
                                         "minItems": 1,
                                         "type": "array"
+                                      },
+                                      "positions": {
+                                        "additionalProperties": { "minimum": 0, "type": "integer" },
+                                        "description": "The stored place of every object within a restored object, by its Archi ID, as the delete gives it: a list keeps the gaps that deletes and moves leave. Without it, the objects within take the places of their order.",
+                                        "type": "object"
                                       },
                                       "targetPositions": {
                                         "additionalProperties": { "minimum": 0, "type": "integer" },

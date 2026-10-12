@@ -276,7 +276,11 @@ export interface Restorable {
 export function restorableOf(
   model: string,
   deletion: Deletion,
-): { readonly objects: Restorable[]; readonly targetPositions: Record<string, number> } {
+): {
+  readonly objects: Restorable[];
+  readonly targetPositions: Record<string, number>;
+  readonly positions: Record<string, number>;
+} {
   const rdf: RdfTriple[] = [];
   for (const triples of deletion.values()) {
     for (const { subject, predicate, object } of triples) {
@@ -288,6 +292,7 @@ export function restorableOf(
   }
   const roots: { subject: string; container: ObjectRef; position: number | undefined }[] = [];
   const targetPositions: Record<string, number> = {};
+  const positions: Record<string, number> = {};
   for (const [subject, triples] of deletion) {
     const containerIri = valueOf(triples, RDF_TERMS.container);
     const ref = refOf(model, subject);
@@ -295,7 +300,15 @@ export function restorableOf(
     if (ref !== undefined && targetPosition !== undefined) {
       targetPositions[ref.id] = Number(targetPosition);
     }
-    if (containerIri === undefined || deletion.has(containerIri)) {
+    if (containerIri === undefined) {
+      continue;
+    }
+    if (deletion.has(containerIri)) {
+      // Within a deleted object: its stored place, which may differ from its index in the list.
+      const position = valueOf(triples, RDF_TERMS.position);
+      if (ref !== undefined && position !== undefined) {
+        positions[ref.id] = Number(position);
+      }
       continue;
     }
     const container = refOf(model, containerIri);
@@ -330,6 +343,7 @@ export function restorableOf(
           ];
     }),
     targetPositions,
+    positions,
   };
 }
 

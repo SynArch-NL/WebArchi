@@ -223,6 +223,35 @@ describe('writing a part of a model', () => {
       )?.object.value;
     expect([key(0), key(1)]).toEqual(['second', 'first']);
   });
+
+  it('writes the objects within at their stored places when given, with the gaps of a list', () => {
+    const view = {
+      eClass: 'ArchimateDiagramModel',
+      id: 'v1',
+      name: 'View',
+      children: [
+        { eClass: 'DiagramModelNote', id: 'n1', content: 'one' },
+        { eClass: 'DiagramModelNote', id: 'n2', content: 'two' },
+      ],
+    } as unknown as ModelObject;
+    const placeOf = (triples: readonly RdfTriple[], id: string) =>
+      triples.find(
+        (t) =>
+          t.subject === resourceIri(MODEL_IRI, 'component', id) &&
+          t.predicate === RDF_TERMS.position,
+      )?.object.value;
+    const placed = [{ object: view, container: `${MODEL_IRI}/folder/f`, position: 0 }];
+    const byIndex = objectsToTriples(placed, OPTIONS);
+    expect([placeOf(byIndex, 'n1'), placeOf(byIndex, 'n2')]).toEqual(['0', '1']);
+    const stored = objectsToTriples(placed, {
+      ...OPTIONS,
+      positions: new Map([
+        ['n1', 1],
+        ['n2', 4],
+      ]),
+    });
+    expect([placeOf(stored, 'n1'), placeOf(stored, 'n2')]).toEqual(['1', '4']);
+  });
 });
 
 describe('editing a part of a model', () => {

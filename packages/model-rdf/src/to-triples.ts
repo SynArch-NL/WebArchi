@@ -177,6 +177,7 @@ function createWriter(
   positions: ReadonlyMap<string, number>,
   outside: ((id: string, feature: ModelFeature) => string | undefined) | undefined,
   add: (subject: string, predicate: string, object: RdfObject) => void,
+  places: ReadonlyMap<string, number> = new Map(),
 ): Writer {
   const referenceIri = (id: unknown, feature: ModelFeature, where: () => string): string => {
     const target = typeof id === 'string' ? (iris.get(id) ?? outside?.(id, feature)) : undefined;
@@ -279,7 +280,9 @@ function createWriter(
             }
             write(child, childIri, {
               iri: subject,
-              position: feature.many ? index : undefined,
+              position: feature.many
+                ? ((id === undefined ? undefined : places.get(id)) ?? index)
+                : undefined,
             });
           });
           break;
@@ -375,6 +378,12 @@ export interface ObjectsToTriplesOptions {
    * not in the part. They take precedence; a connection without one gets its place from the part.
    */
   readonly targetPositions?: ReadonlyMap<string, number>;
+  /**
+   * The place of an object with an Archi ID in the list of its container, by its Archi ID, as
+   * stored: a list keeps the gaps that deletes and moves leave, so a restored object puts what it
+   * contains back at the stored places. An object without one gets its index in the list.
+   */
+  readonly positions?: ReadonlyMap<string, number>;
 }
 
 const iriKinds = new Map<string, RdfIriKind | undefined>();
@@ -424,7 +433,7 @@ export function objectsToTriples(
     const kind = feature.kind === 'reference' ? iriKindOf(feature.type) : undefined;
     return kind === undefined || kind === 'model' ? undefined : resourceIri(root, kind, id);
   };
-  const writer = createWriter(root, iris, positions, outside, add);
+  const writer = createWriter(root, iris, positions, outside, add, options.positions);
   for (const item of placed) {
     const id = idOf(item.object);
     const subject = item.iri ?? (id === undefined ? undefined : iris.get(id));

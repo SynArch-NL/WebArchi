@@ -1676,6 +1676,10 @@ export interface paths {
                         /** @description Its place in the list of its container; when another object has taken it, it goes to the end. */
                         position?: number;
                       }[];
+                      /** @description The stored place of every object within a restored object, by its Archi ID, as the delete gives it: a list keeps the gaps that deletes and moves leave. Without it, the objects within take the places of their order. */
+                      positions?: {
+                        [key: string]: number;
+                      };
                       /** @description The places of the restored connections among the connections that end at their target, by Archi ID. */
                       targetPositions: {
                         [key: string]: number;
@@ -2044,6 +2048,10 @@ export interface paths {
                           /** @description Its place in the list of its container; when another object has taken it, it goes to the end. */
                           position?: number;
                         }[];
+                        /** @description The stored place of every object within a restored object, by its Archi ID, as the delete gives it: a list keeps the gaps that deletes and moves leave. Without it, the objects within take the places of their order. */
+                        positions?: {
+                          [key: string]: number;
+                        };
                         /** @description The places of the restored connections among the connections that end at their target, by Archi ID. */
                         targetPositions: {
                           [key: string]: number;
@@ -2453,6 +2461,10 @@ export interface paths {
                           /** @description Its place in the list of its container; when another object has taken it, it goes to the end. */
                           position?: number;
                         }[];
+                        /** @description The stored place of every object within a restored object, by its Archi ID, as the delete gives it: a list keeps the gaps that deletes and moves leave. Without it, the objects within take the places of their order. */
+                        positions?: {
+                          [key: string]: number;
+                        };
                         /** @description The places of the restored connections among the connections that end at their target, by Archi ID. */
                         targetPositions: {
                           [key: string]: number;
@@ -2821,6 +2833,10 @@ export interface paths {
                             /** @description Its place in the list of its container; when another object has taken it, it goes to the end. */
                             position?: number;
                           }[];
+                          /** @description The stored place of every object within a restored object, by its Archi ID, as the delete gives it: a list keeps the gaps that deletes and moves leave. Without it, the objects within take the places of their order. */
+                          positions?: {
+                            [key: string]: number;
+                          };
                           /** @description The places of the restored connections among the connections that end at their target, by Archi ID. */
                           targetPositions: {
                             [key: string]: number;
