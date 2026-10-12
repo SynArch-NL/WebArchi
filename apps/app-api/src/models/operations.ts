@@ -16,12 +16,14 @@
  * `AssociationRelationshipSection`, `InfluenceRelationshipSection`, and `JunctionTypeSection`.
  * Specializations: `SetProfileCommand` (`canExecute`: a specialization of exactly the concept's
  * class, at most one). Duplicates: `DuplicateCommandHandler` (see `duplicate.ts`).
+ * Moves: `MoveFolderCommand` and `MoveObjectCommand` (undo at the previous parent and place).
  */
 
 import {
   RDF_CLASSES,
   RDF_FEATURES,
   RDF_TERMS,
+  allFeatures,
   createArchiId,
   createRelationshipGraph,
   defaultFolderType,
@@ -183,6 +185,18 @@ export interface ModelEditorOptions {
 const OWNED_CLASSES = Object.values(RDF_CLASSES as Readonly<Record<string, RdfClassMapping>>)
   .filter((mapping) => mapping.iriKind === undefined)
   .map((mapping) => mapping.iri);
+
+/** The expected class of each stored reference, from the generated metamodel and mapping. */
+const REFERENCE_TYPES: ReadonlyMap<string, string> = new Map(
+  Object.keys(RDF_CLASSES).flatMap((className) =>
+    allFeatures(className).flatMap((feature) => {
+      const mapping = RDF_FEATURES[`${feature.owner}.${feature.name}`];
+      return feature.kind === 'reference' && mapping?.kind === 'reference'
+        ? [[mapping.predicate, feature.type] as const]
+        : [];
+    }),
+  ),
+);
 
 const ARCHI_ID = (() => {
   const mapping = RDF_FEATURES['Identifier.id'];
@@ -957,6 +971,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         }
         throw error;
       }
+      await checkRestoredReferences(model, next);
       const versions = operation.targets.map((target) => ({
         target,
         version: objectVersion(subjectOf(model, target), next),
@@ -976,6 +991,67 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           })),
         },
       };
+    }
+
+    /**
+     * The partial mapper resolves outside references by IRI only. A restore must check them
+     * against the current model: another edit may have deleted an endpoint since the delete.
+     * This covers every stored reference, also those within restored views and user folders.
+     */
+    async function checkRestoredReferences(
+      model: string,
+      next: readonly RdfTriple[],
+    ): Promise<void> {
+      const classes = new Map<string, string>();
+      for (const triple of next) {
+        if (triple.predicate === RDF_TERMS.type) {
+          const found = CLASS_BY_IRI.get(triple.object.value);
+          if (found !== undefined) {
+            classes.set(triple.subject, found[0]);
+          }
+        }
+      }
+      const references = next.filter((triple) => REFERENCE_TYPES.has(triple.predicate));
+      const outside = [...new Set(references.map((triple) => triple.object.value))].filter(
+        (subject) => !classes.has(subject),
+      );
+      for (const chunk of chunked(outside)) {
+        const graphs = await read(() =>
+          client.subjectGraphsMatching([
+            { predicate: RDF_TERMS.model, objects: [{ termType: 'iri', value: model }] },
+            {
+              predicate: ARCHI_ID,
+              objects: chunk.map((subject) => ({
+                termType: 'literal' as const,
+                value: refOf(model, subject)?.id ?? '',
+                datatype: 'xsd:string',
+              })),
+            },
+          ]),
+        );
+        for (const graph of graphs) {
+          const found = classOf(graph.triples);
+          if (found !== undefined) {
+            classes.set(graph.subject, found[0]);
+          }
+        }
+      }
+      for (const triple of references) {
+        const actual = classes.get(triple.object.value);
+        const expected = REFERENCE_TYPES.get(triple.predicate) ?? '';
+        if (actual === undefined) {
+          throw new OperationError(
+            'ConflictingChange',
+            `The restored object ${triple.subject} refers to ${triple.object.value}, which is gone`,
+          );
+        }
+        if (actual !== expected && !isSubtypeOf(actual, expected)) {
+          throw new OperationError(
+            'InvalidObject',
+            `The restored object ${triple.subject} refers to a ${actual} where a ${expected} is required`,
+          );
+        }
+      }
     }
 
     /** The folder and the type of the top-level folder that it is in, or is. */
@@ -1660,7 +1736,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           insert: [...sets.flatMap((set) => set.insert), ...last.insert].map(toTripleInput),
         },
         versions,
-        inverse: { type: 'move', moves: inverse },
+        inverse: { type: 'move', moves: inverse.reverse() },
       };
     }
 

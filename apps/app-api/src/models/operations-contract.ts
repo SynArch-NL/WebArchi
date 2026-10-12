@@ -277,7 +277,8 @@ export const RestoreOperation = Type.Object(
     description:
       'Restores what a delete deleted, as its inverse: the objects at their containers and ' +
       'places, with everything they contain. Answers 409 ObjectExists when an object is stored ' +
-      'already, and 409 ConflictingChange when its container is gone.',
+      'already, and 409 ConflictingChange when its container or a referenced object is gone. ' +
+      'References are checked against the restored objects and the current model.',
   },
 );
 

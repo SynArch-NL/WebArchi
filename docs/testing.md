@@ -62,6 +62,8 @@ The same models make round trips through the stored form in `packages/model-rdf`
 
 `apps/app-api/test/operations.property.test.ts` applies random sequences of operations to Archisurance in memory (renames, documentation, properties, moves, creates, relationships, deletes, duplicates of views, and compounds), and then their inverses in reverse order: the stored triples of the mapping are the original ones, the model's last change aside. Operations that a rule refuses are left out, as a client would not send them. It runs 20 sequences of up to six operations in about 40 s.
 
+The additional iteration 9 review regressions cover undo and redo of moves that reverse folder nesting, restores whose relationship endpoints or diagram concepts disappeared, and missing references in connections, view references, and specializations. Compound restores follow the same checks. The operations smoke checks the nested move and the refused restore against real HealthyData, then checks that export still works. The read-check tests also interrupt a relation read with a deletion: reconstruction errors trigger the same bounded consistency retry, while genuinely invalid stored data still reports its error.
+
 Route tests for the app-api build the Fastify instance once per file in `beforeAll` (with an explicit hook timeout), not inside each test: a cold start of Fastify with swagger can exceed the 5 s test timeout on a loaded machine. `afterAll` closes the instance only if it was built (`app?.close()`), so a failing `beforeAll` is reported on its own instead of being masked by a teardown error.
 
 ### Large model and import performance budget

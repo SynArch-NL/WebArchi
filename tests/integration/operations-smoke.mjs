@@ -305,6 +305,102 @@ export async function operationsSmoke({
     },
   );
 
+  await step('app-api undoes and redoes a reversal of nested folders', async () => {
+    const tree = await readJson(`${base}/tree`);
+    const business = tree.items.find((item) => item.folderType === 'business')?.id;
+    const apply = async (operation) => {
+      const result = await operate(operation);
+      assert(
+        result.response.status === 200,
+        `${operation.type}: HTTP ${result.response.status}, ${result.json.code ?? ''}`,
+      );
+      return result.json;
+    };
+    await apply({ type: 'createFolder', parent: business, id: 'smoke-parent' });
+    await apply({ type: 'createFolder', parent: 'smoke-parent', id: 'smoke-child' });
+    const parent = { kind: 'folder', id: 'smoke-parent' };
+    const child = { kind: 'folder', id: 'smoke-child' };
+    const details = (id) => readJson(`${base}/tree/${id}`);
+    const before = [(await details(parent.id)).version, (await details(child.id)).version];
+    const moved = await apply({
+      type: 'move',
+      moves: [
+        { target: child, expected: before[1], folder: business },
+        { target: parent, expected: before[0], folder: child.id },
+      ],
+    });
+    const undone = await apply(moved.inverse);
+    assert(
+      (await details(parent.id)).version === before[0] &&
+        (await details(child.id)).version === before[1],
+      'undo did not restore the folder versions',
+    );
+    await apply(undone.inverse);
+    assert(
+      (await details(child.id)).items.some((item) => item.id === parent.id),
+      'redo did not reverse the nesting',
+    );
+    await apply({
+      type: 'delete',
+      targets: [{ target: child, expected: (await details(child.id)).version }],
+    });
+  });
+
+  await step('app-api refuses an undo whose relationship endpoint was deleted', async () => {
+    const tree = await readJson(`${base}/tree`);
+    const business = tree.items.find((item) => item.folderType === 'business')?.id;
+    const apply = async (operation) => {
+      const result = await operate(operation);
+      assert(
+        result.response.status === 200,
+        `${operation.type}: HTTP ${result.response.status}, ${result.json.code ?? ''}`,
+      );
+      return result.json;
+    };
+    const first = { kind: 'concept', id: 'smoke-undo-actor' };
+    const second = { kind: 'concept', id: 'smoke-undo-role' };
+    const details = (target) => readJson(`${base}/concepts/${target.id}`);
+    const remove = async (target) =>
+      apply({ type: 'delete', targets: [{ target, expected: (await details(target)).version }] });
+    await apply({
+      type: 'createElement',
+      folder: business,
+      id: first.id,
+      elementType: 'BusinessActor',
+    });
+    await apply({
+      type: 'createElement',
+      folder: business,
+      id: second.id,
+      elementType: 'BusinessRole',
+    });
+    await apply({
+      type: 'createRelationship',
+      id: 'smoke-undo-assignment',
+      relationshipType: 'AssignmentRelationship',
+      source: first.id,
+      target: second.id,
+    });
+    const deletedFirst = await remove(first);
+    const deletedSecond = await remove(second);
+    for (const operation of [
+      deletedFirst.inverse,
+      { type: 'compound', operations: [deletedFirst.inverse] },
+    ]) {
+      const refused = await operate(operation);
+      assert(
+        refused.response.status === 409 && refused.json.code === 'ConflictingChange',
+        `restore: HTTP ${refused.response.status}, ${refused.json.code ?? ''}`,
+      );
+    }
+    const exported = await fetch(`${base}/export`, { signal: AbortSignal.timeout(writeBudgetMs) });
+    assert(exported.ok, `export after the refused undo: HTTP ${exported.status}`);
+    await apply(deletedSecond.inverse);
+    await apply(deletedFirst.inverse);
+    await remove(first);
+    await remove(second);
+  });
+
   await step(
     'app-api creates a relationship under the installed rules, edits it, and undoes both',
     async () => {

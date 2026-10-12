@@ -438,10 +438,18 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         .join(' ');
     let before = await fingerprint();
     for (let attempt = 1; ; attempt++) {
-      const result = await run();
+      // A write may make an intermediate reconstruction fail (for example, it removes a
+      // relationship endpoint between two calls). Check the fingerprint even on that failure.
+      const result = await run().then(
+        (value) => ({ ok: true as const, value }),
+        (error: unknown) => ({ ok: false as const, error }),
+      );
       const after = await fingerprint();
       if (after === before || attempt === READ_ATTEMPTS) {
-        return result;
+        if (!result.ok) {
+          throw result.error;
+        }
+        return result.value;
       }
       before = after;
     }

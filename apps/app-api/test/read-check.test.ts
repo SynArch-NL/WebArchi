@@ -5,7 +5,14 @@
 import { readFileSync } from 'node:fs';
 
 import { loadArchimateFile } from '@webarchi/archimate-io';
-import { RDF_FEATURES, RDF_TERMS, visitModel, type ModelObject } from '@webarchi/core';
+import {
+  RDF_FEATURES,
+  RDF_TERMS,
+  createObject,
+  addDefaultFolders,
+  visitModel,
+  type ModelObject,
+} from '@webarchi/core';
 import { XSD_STRING, literal, modelIri, modelToTriples, resourceIri } from '@webarchi/model-rdf';
 import { describe, expect, it } from 'vitest';
 
@@ -87,6 +94,84 @@ async function cleanCalls(): Promise<number> {
 }
 
 describe('the check of a read against the last change', { timeout: 20_000 }, () => {
+  it('repeats a read whose missing endpoint was caused by a concurrent delete', async () => {
+    const empty = addDefaultFolders(createObject('ArchimateModel'));
+    const model = {
+      ...empty,
+      folders: empty.folders.map((folder) => ({
+        ...folder,
+        elements:
+          folder.type === 'business'
+            ? [
+                createObject('BusinessActor', { id: 'id-a' }),
+                createObject('BusinessRole', { id: 'id-b' }),
+              ]
+            : folder.type === 'relations'
+              ? [
+                  createObject('AssignmentRelationship', {
+                    id: 'id-r',
+                    source: 'id-a',
+                    target: 'id-b',
+                  }),
+                ]
+              : folder.elements,
+      })),
+    };
+    const healthyData = memoryHealthyData(
+      modelToTriples(model, { baseIri: BASE_IRI, modelId: 'm1' }),
+    );
+    const client = createHealthyDataClient({
+      baseUrl: new URL('http://healthydata.test'),
+      timeoutMs: 1000,
+      fetch: healthyData.fetch,
+    });
+    let deleted = false;
+    const reader = createModelReader({
+      baseIri: BASE_IRI,
+      client: {
+        ...client,
+        async subjectGraphsMatching(patterns, options) {
+          if (
+            !deleted &&
+            patterns.some(
+              (pattern) =>
+                pattern.predicate ===
+                  (RDF_FEATURES['Identifier.id'] as { predicate: string }).predicate &&
+                pattern.objects.some((object) => object.value === 'id-b'),
+            )
+          ) {
+            deleted = true;
+            healthyData.remove(({ subject }) =>
+              [
+                resourceIri(MODEL, 'concept', 'id-b'),
+                resourceIri(MODEL, 'concept', 'id-r'),
+              ].includes(subject),
+            );
+            healthyData.insert([
+              {
+                subject: MODEL,
+                predicate: RDF_TERMS.lastOperation,
+                object: literal('delete', XSD_STRING),
+              },
+            ]);
+          }
+          return client.subjectGraphsMatching(patterns, options);
+        },
+      },
+    });
+    expect(await reader.relations('m1', 'id-a')).toEqual({ items: [] });
+    expect(deleted).toBe(true);
+
+    // A genuinely invalid, unchanged graph still reports its error after the fingerprint check.
+    healthyData.insert(
+      modelToTriples(model, { baseIri: BASE_IRI, modelId: 'm1' }).filter(
+        ({ subject }) => subject === resourceIri(MODEL, 'concept', 'id-r'),
+      ),
+    );
+    await expect(reader.relations('m1', 'id-a')).rejects.toMatchObject({
+      code: 'StoredModelInvalid',
+    });
+  });
   it('reads the last change before and after a read', async () => {
     const clean = setUp(() => false);
     const details = await clean.reader.concept('m1', actorId);

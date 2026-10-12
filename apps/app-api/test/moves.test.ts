@@ -155,6 +155,31 @@ describe('moving', { timeout: 20_000 }, () => {
     expect(await itemsOf(app, parent)).toEqual([child.id, element.id]);
   });
 
+  it('undoes and redoes moves that reverse the nesting of two folders', async () => {
+    const { app } = await operationsApp([['m1', archisurance]]);
+    const business = topFolder('business');
+    const parent = { kind: 'folder', id: await folderIn(app, business, 'Parent') } as const;
+    const child = { kind: 'folder', id: await folderIn(app, parent.id, 'Child') } as const;
+    const before = await Promise.all([versionOf(app, parent), versionOf(app, child)]);
+    const moved = await apply(app, {
+      type: 'move',
+      moves: [
+        { target: child, expected: before[1], folder: business },
+        { target: parent, expected: before[0], folder: child.id },
+      ],
+    });
+
+    const undone = await apply(app, moved.inverse);
+    expect(await Promise.all([versionOf(app, parent), versionOf(app, child)])).toEqual(before);
+    expect(await itemsOf(app, parent.id)).toEqual([child.id]);
+    const redone = await apply(app, undone.inverse);
+    expect(redone.versions).toEqual(moved.versions);
+    expect(await itemsOf(app, child.id)).toEqual([parent.id]);
+    const exported = await app.inject({ url: '/api/models/m1/export' });
+    expect(exported.statusCode).toBe(200);
+    expect(loadArchimateFile(new Uint8Array(exported.rawPayload)).modelCheck).toEqual([]);
+  });
+
   it('moves a folder with its contents', async () => {
     const { app } = await operationsApp([['m1', archisurance]]);
     const business = topFolder('business');

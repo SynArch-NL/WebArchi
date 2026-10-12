@@ -6,7 +6,13 @@
 import { readFileSync } from 'node:fs';
 
 import { loadArchimateFile } from '@webarchi/archimate-io';
-import { RDF_FEATURES, RDF_TERMS, relationshipsMatrix } from '@webarchi/core';
+import {
+  RDF_FEATURES,
+  RDF_TERMS,
+  relationshipsMatrix,
+  mapModel,
+  type ModelObject,
+} from '@webarchi/core';
 import { modelIri, modelToTriples, resourceIri, type RdfTriple } from '@webarchi/model-rdf';
 import { describe, expect, it } from 'vitest';
 
@@ -385,6 +391,63 @@ describe('deleting from the model, as DeleteCommandHandlerTests', { timeout: 20_
     expect(response.statusCode).toBe(409);
     expect(response.json<OperationErrorResponse>().code).toBe('ConflictingChange');
   });
+
+  it('refuses a restore when another delete removed a relationship endpoint', async () => {
+    const { app, healthyData } = await setUp();
+    const deleted = await remove(app, ['concept', ID.businessActor]);
+    await remove(app, ['concept', ID.businessRole]);
+    const before = contentOf(healthyData);
+    const inverse = deleted.json<OperationResult>().inverse;
+    for (const operation of [inverse, { type: 'compound', operations: [inverse] }] as Operation[]) {
+      const response = await operate(app, operation);
+      expect(response.statusCode).toBe(409);
+      expect(response.json<OperationErrorResponse>().code).toBe('ConflictingChange');
+      expect(contentOf(healthyData)).toEqual(before);
+    }
+    expect((await app.inject({ url: '/api/models/m1/export' })).statusCode).toBe(200);
+  });
+
+  it('refuses to restore a view whose referenced concept is gone', async () => {
+    const { app, healthyData } = await setUp();
+    const deleted = await remove(app, ['view', ID.view2]);
+    await remove(app, ['concept', ID.businessRole]);
+    const before = contentOf(healthyData);
+    const response = await operate(app, deleted.json<OperationResult>().inverse);
+    expect(response.statusCode).toBe(409);
+    expect(response.json<OperationErrorResponse>().code).toBe('ConflictingChange');
+    expect(contentOf(healthyData)).toEqual(before);
+    expect((await app.inject({ url: '/api/models/m1/export' })).statusCode).toBe(200);
+  });
+
+  it.each([
+    ['concept', ID.contract, 'Contract', 'profiles', ['id-missing']],
+    ['view', ID.view2, 'DiagramModelReference', 'referencedModel', 'id-missing'],
+    ['view', ID.view2, 'DiagramModelArchimateConnection', 'target', 'id-missing'],
+  ] as const)(
+    'checks %s restore references in %s (%s.%s)',
+    async (kind, id, className, feature, value) => {
+      const { app, healthyData } = await setUp();
+      const deleted = await remove(app, [kind, id]);
+      const inverse = deleted.json<OperationResult>().inverse as RestoreOperation;
+      let changed = false;
+      const objects = inverse.objects.map((item) => ({
+        ...item,
+        object: mapModel(item.object as unknown as ModelObject, (object) => {
+          if (object.eClass !== className) {
+            return object;
+          }
+          changed = true;
+          return { ...object, [feature]: value };
+        }) as unknown as Record<string, unknown>,
+      }));
+      expect(changed).toBe(true);
+      const before = contentOf(healthyData);
+      const response = await operate(app, { ...inverse, objects });
+      expect(response.statusCode).toBe(409);
+      expect(response.json<OperationErrorResponse>().code).toBe('ConflictingChange');
+      expect(contentOf(healthyData)).toEqual(before);
+    },
+  );
 
   it('keeps the model exportable after a delete', async () => {
     const { app } = await setUp();

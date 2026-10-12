@@ -50,7 +50,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Work data-fi
 
 ## Next step
 
-Pull request [#13](https://github.com/SynArch-NL/WebArchi/pull/13) is open and reviewed, and the user accepted the mutation budget as it stands (2026-10-12). Wait for green CI and the user's merge. Iteration 10 (editing in the model tree and the properties) starts after the merge.
+The [additional Codex review](https://github.com/SynArch-NL/WebArchi/pull/13#pullrequestreview-5488124428), requested on 2026-10-12, is complete alongside the existing Claude review. Its three findings are fixed in a separate workset with [its commit summary](commit-summaries/commit-summary-iteration09-codex-review-fixes.md), regression tests, and two new smoke steps. The complete unit suite passed 1168 tests with two workers after a worker startup timeout in the default run; the smoke suite passed 67/67 steps on HealthyData `main` `a323979`. Generation, typecheck, lint, formatting, architecture, and build passed. The preview is updated with its data kept. One unchanged performance test still misses its local budget: RDF reconstruction took 3004.5 ms against 3000 ms on the repeat; five of six performance tests passed. The summary records both performance runs without changing the budgets. Next: wait for green CI on the fix commit and the user's merge; investigate the local timing if it persists. The review comments receive replies naming the fix commit and the fixed threads are resolved after the push. The user accepted the mutation budget as it stands (2026-10-12). Iteration 10 starts after the merge.
 
 ## Decisions taken
 
