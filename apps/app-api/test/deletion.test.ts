@@ -20,6 +20,7 @@ import type {
   Operation,
   OperationErrorResponse,
   OperationResult,
+  RestoreOperation,
 } from '../src/models/operations-contract.ts';
 import { createModelEditor } from '../src/models/operations.ts';
 import { createModelReader } from '../src/models/reader.ts';
@@ -358,6 +359,22 @@ describe('deleting from the model, as DeleteCommandHandlerTests', { timeout: 20_
     const again = await operate(app, restore);
     expect(again.statusCode).toBe(409);
     expect(again.json<OperationErrorResponse>().code).toBe('ObjectExists');
+  });
+
+  it('refuses to restore a text that an .archimate file cannot hold', async () => {
+    const { app } = await setUp();
+    const deleted = await remove(app, ['concept', ID.contract]);
+    const restore = deleted.json<OperationResult>().inverse as RestoreOperation;
+    const [first, ...rest] = restore.objects;
+    const response = await operate(app, {
+      ...restore,
+      objects: [
+        { ...first, object: { ...first?.object, documentation: 'Bell \u0007' } },
+        ...rest,
+      ] as RestoreOperation['objects'],
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json<OperationErrorResponse>().code).toBe('InvalidText');
   });
 
   it('refuses to restore into a container that is gone', async () => {

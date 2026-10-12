@@ -196,7 +196,7 @@ PostgreSQL does not follow automatically: a PostgreSQL major upgrade requires an
 | HealthyData contract | the OpenAPI document of the running HealthyData, without its prose, equals the snapshot that `packages/healthydata-client` is generated from |
 | semantic assets | the viewpoints, a relationship rule, the `mdl:` vocabulary, and the model shapes are installed |
 | installation profile | the installer's read-only comparison (`readInstallationState`) finds the assets and the demo model of the profile `demo` current |
-| dataset audit | `POST /validation/dataset` is valid, before and after the imports |
+| dataset audit | `POST /validation/dataset` is valid before the imports, after the imports and edits, and after the deletes of the cleanup |
 | app-api | `GET /api/health`: `status: ok`, HealthyData `up`, `Server-Timing` header present |
 | OpenAPI | `GET /api/docs/openapi.json` contains `/api/health`, the model routes, and the read routes of ADR-0011 |
 | metamodel | `GET /api/metamodel`: 72 concept types, 25 viewpoints, a relationship rule |

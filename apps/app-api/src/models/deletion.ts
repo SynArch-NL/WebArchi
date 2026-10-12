@@ -19,14 +19,7 @@
  * Profiles stay, as in Archi. Nothing that stays refers to a deleted resource afterwards.
  */
 
-import {
-  RDF_CLASSES,
-  RDF_FEATURES,
-  RDF_TERMS,
-  isSubtypeOf,
-  type ModelObject,
-  type RdfClassMapping,
-} from '@webarchi/core';
+import { RDF_TERMS, isSubtypeOf, type ModelObject, type RdfClassMapping } from '@webarchi/core';
 import {
   decodeIriSegment,
   storedObject,
@@ -40,17 +33,7 @@ import type {
   SubjectGraph,
   SubjectPattern,
 } from '../healthydata/client.ts';
-
-/** A search covers at most this many objects; larger sets are searched in parallel chunks. */
-const CHUNK = 200;
-
-function predicateOf(feature: string): string {
-  const mapping = RDF_FEATURES[feature];
-  if (mapping === undefined || !('predicate' in mapping)) {
-    throw new Error(`The RDF mapping stores no predicate for ${feature}`);
-  }
-  return mapping.predicate;
-}
+import { CLASS_BY_IRI, chunked, predicateOf } from './mapping.ts';
 
 const PREDICATES = {
   source: predicateOf('ArchimateRelationship.source'),
@@ -61,12 +44,6 @@ const PREDICATES = {
   connectionTarget: predicateOf('DiagramModelConnection.target'),
   name: predicateOf('Nameable.name'),
 };
-
-const CLASS_BY_IRI: ReadonlyMap<string, readonly [string, RdfClassMapping]> = new Map(
-  Object.entries(RDF_CLASSES as Readonly<Record<string, RdfClassMapping>>).map(
-    ([name, mapping]) => [mapping.iri, [name, mapping] as const],
-  ),
-);
 
 /** The class of a stored resource, by its name, with its mapping. */
 export function classOf(
@@ -131,12 +108,8 @@ export async function gatherDeletion(
     objects: [{ termType: 'iri', value: model }],
   };
   const byObjects = async (predicate: string, subjects: readonly string[]) => {
-    const chunks: string[][] = [];
-    for (let start = 0; start < subjects.length; start += CHUNK) {
-      chunks.push(subjects.slice(start, start + CHUNK));
-    }
     const found = await Promise.all(
-      chunks.map((chunk) =>
+      chunked(subjects).map((chunk) =>
         client.subjectGraphsMatching([
           inModel,
           { predicate, objects: chunk.map((value) => ({ termType: 'iri' as const, value })) },

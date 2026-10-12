@@ -126,6 +126,8 @@ export interface MemoryHealthyDataOptions {
   readonly validate?: (triples: readonly RdfTriple[]) => readonly MemoryViolation[];
   /** Runs between a dry run and the next call, such as a write of another client. */
   readonly afterDryRun?: () => void;
+  /** Runs before a dry run, after the reads of its change: a write of another client between. */
+  readonly beforeDryRun?: () => Promise<void>;
 }
 
 export function memoryHealthyData(
@@ -302,7 +304,11 @@ export function memoryHealthyData(
       });
     }
     if (request.method === 'POST' && url.pathname === '/triples/transaction') {
-      return transaction(request, await request.json());
+      const body: unknown = await request.json();
+      if ((body as { readonly dryRun?: boolean }).dryRun === true) {
+        await options.beforeDryRun?.();
+      }
+      return transaction(request, body);
     }
     if (request.method === 'POST' && url.pathname === '/triples/batch') {
       // All or nothing, validated as a whole, as HealthyData's batch insert.

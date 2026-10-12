@@ -20,7 +20,9 @@ import {
   treeLabel,
 } from '../../packages/core/src/index.ts';
 import { markdownText } from '../../apps/app-api/src/models/markdown-text.ts';
-import { READ_CHECK_CALLS } from '../../apps/app-api/src/models/reader.ts';
+
+/** The calls of the check of a read against the model's last change: before and after (ADR-0011). */
+const READ_CHECK_CALLS = 2;
 
 /** HealthyData calls that a read reports through Server-Timing. */
 export function reportedCalls(response) {

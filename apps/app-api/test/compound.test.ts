@@ -209,6 +209,54 @@ describe('concurrent edits', { timeout: 20_000 }, () => {
     expect(await nameOf(app, first)).toBe(['Left', 'Right'][winner]);
   });
 
+  it('serialises the first edits of a model without a last change, such as a new import', async () => {
+    // A commits between the reads of B and the dry run of B: only a triple that B read and deletes
+    // can tell B that its reads are stale. A new import has no last change to delete.
+    const create = (id: string): Operation => ({
+      type: 'createElement',
+      folder: business,
+      elementType: 'BusinessActor',
+      id,
+    });
+    let between: Promise<number> | undefined;
+    const late: { app?: AppInstance } = {};
+    const { app, healthyData } = await operationsApp([['m1', archisurance]], {
+      beforeDryRun: async () => {
+        if (between === undefined && late.app !== undefined) {
+          between = operate(late.app, create('id-first')).then((response) => response.statusCode);
+          await between;
+        }
+      },
+    });
+    late.app = app;
+    const model = modelIri(BASE_IRI, 'm1');
+    const second = await operate(app, create('id-second'));
+    expect([await between, second.statusCode]).toEqual([200, 200]);
+    const positionOf = (id: string) =>
+      healthyData
+        .stored()
+        .find(
+          ({ triple }) =>
+            triple.subject === `${model}/concept/${id}` && triple.predicate === RDF_TERMS.position,
+        )?.triple.object.value;
+    expect(positionOf('id-first')).not.toBe(positionOf('id-second'));
+    const lastChanges = healthyData
+      .stored()
+      .filter(
+        ({ triple }) => triple.subject === model && triple.predicate === RDF_TERMS.lastOperation,
+      );
+    expect(lastChanges).toHaveLength(1);
+    const classes = healthyData
+      .stored()
+      .filter(
+        ({ triple }) =>
+          triple.subject === model &&
+          triple.predicate === RDF_TERMS.type &&
+          triple.object.value === RDF_TERMS.modelClass,
+      );
+    expect(classes).toHaveLength(1);
+  });
+
   it('lets two edits of different objects through, although both change the model', async () => {
     const { app } = await operationsApp([['m1', archisurance]], { latencyMs: 5 });
     const responses = await Promise.all([

@@ -51,7 +51,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Work data-fi
 
 ## Next step
 
-Iteration 9 is done. Open the pull request from `iteration09` to `main`, review it with the code review skill and post the review, fix real findings in a separate commit with `commit-summary-iteration09-review-fixes.md`, and then ask the user about the mutation budget for writes that add many triples and about the merge. Iteration 10 (editing in the model tree and the properties) starts after the merge.
+Pull request [#13](https://github.com/SynArch-NL/WebArchi/pull/13) is open and reviewed; the review fixes are in `commit-summary-iteration09-review-fixes.md`. Wait for green CI, then ask the user about the mutation budget for writes that add many triples (see "Waiting for the user") and about the merge. Iteration 10 (editing in the model tree and the properties) starts after the merge.
 
 ## Decisions taken
 

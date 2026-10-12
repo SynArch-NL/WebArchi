@@ -96,6 +96,7 @@ import type {
 } from './operations-contract.ts';
 import type { LastChange } from './read-contract.ts';
 import { copyObject } from './duplicate.ts';
+import { CLASS_BY_IRI, chunked, predicateOf } from './mapping.ts';
 import { overlayClient } from './overlay.ts';
 import { belongsTo, objectVersion, storedRdf, storedVersion } from './versions.ts';
 import { firstNonXmlCharacter } from './xml-text.ts';
@@ -178,13 +179,6 @@ export interface ModelEditorOptions {
   readonly rules: () => Promise<RelationshipsMatrix>;
 }
 
-const CLASS_BY_IRI: ReadonlyMap<string, RdfClassMapping> = new Map(
-  Object.values(RDF_CLASSES as Readonly<Record<string, RdfClassMapping>>).map((mapping) => [
-    mapping.iri,
-    mapping,
-  ]),
-);
-
 /** The classes of the objects without an Archi ID: properties, features, bendpoints, metadata. */
 const OWNED_CLASSES = Object.values(RDF_CLASSES as Readonly<Record<string, RdfClassMapping>>)
   .filter((mapping) => mapping.iriKind === undefined)
@@ -211,6 +205,24 @@ function assertXmlText(text: string, what: string): void {
       'InvalidText',
       `The ${what} holds the character ${character}, which an .archimate file cannot hold`,
     );
+  }
+}
+
+/**
+ * Checks every text of a restored object and of what it contains: a restore takes its objects from
+ * the client, as every other write takes its texts.
+ */
+function assertXmlTexts(value: unknown, where: string): void {
+  if (typeof value === 'string') {
+    assertXmlText(value, where);
+  } else if (Array.isArray(value)) {
+    value.forEach((item, index) => {
+      assertXmlTexts(item, `${where}[${String(index)}]`);
+    });
+  } else if (typeof value === 'object' && value !== null) {
+    for (const [name, item] of Object.entries(value)) {
+      assertXmlTexts(item, `${where}.${name}`);
+    }
   }
 }
 
@@ -275,8 +287,6 @@ type CreateOperation =
 const ACCESS_VALUES = { write: 0, read: 1, access: 2, readWrite: 3 } as const;
 type AccessName = keyof typeof ACCESS_VALUES;
 
-const predicateOf = (feature: string): string =>
-  (RDF_FEATURES[feature] as { readonly predicate: string }).predicate;
 const RELATIONSHIP_SOURCE = predicateOf('ArchimateRelationship.source');
 const RELATIONSHIP_TARGET = predicateOf('ArchimateRelationship.target');
 
@@ -326,16 +336,6 @@ function idsIn(object: ModelObject): string[] {
   return ids;
 }
 
-const CHUNK = 200;
-
-function chunked<T>(items: readonly T[]): T[][] {
-  const chunks: T[][] = [];
-  for (let start = 0; start < items.length; start += CHUNK) {
-    chunks.push(items.slice(start, start + CHUNK));
-  }
-  return chunks;
-}
-
 function describe(target: Target): string {
   return target.kind === 'model' ? 'the model' : `${target.kind} ${target.id}`;
 }
@@ -376,7 +376,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     function classesOf(triples: readonly StoredTriple[]): RdfClassMapping[] {
       return triples.flatMap((triple) => {
         const mapping =
-          triple.predicate === RDF_TERMS.type ? CLASS_BY_IRI.get(triple.object) : undefined;
+          triple.predicate === RDF_TERMS.type ? CLASS_BY_IRI.get(triple.object)?.[1] : undefined;
         return mapping === undefined ? [] : [mapping];
       });
     }
@@ -441,11 +441,27 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       modelOwn: readonly StoredTriple[],
       change: LastChange,
     ): { readonly deleteIds: string[]; readonly insert: RdfTriple[] } {
+      const stored = modelOwn.filter((triple) =>
+        (LAST_CHANGE as readonly string[]).includes(triple.predicate),
+      );
+      // Every write replaces triples of the model that it read, so that a write built on an
+      // earlier read meets a missing triple and is built again (ADR-0014). A model without a last
+      // change yet, just imported or installed, offers none: the write then replaces its class.
+      const lock =
+        stored.length > 0
+          ? []
+          : modelOwn.filter(
+              (triple) =>
+                triple.predicate === RDF_TERMS.type && triple.object === RDF_TERMS.modelClass,
+            );
       return {
-        deleteIds: modelOwn
-          .filter((triple) => (LAST_CHANGE as readonly string[]).includes(triple.predicate))
-          .map((triple) => triple.id),
+        deleteIds: [...stored, ...lock].map((triple) => triple.id),
         insert: [
+          ...lock.map(() => ({
+            subject: model,
+            predicate: RDF_TERMS.type,
+            object: iri(RDF_TERMS.modelClass),
+          })),
           { subject: model, predicate: RDF_TERMS.lastChangedBy, object: iri(change.by) },
           {
             subject: model,
@@ -830,6 +846,9 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       operation: RestoreOperation,
       at: string,
     ): Promise<Built> {
+      operation.objects.forEach((item, index) => {
+        assertXmlTexts(item.object, `restored object ${String(index)}`);
+      });
       const objects = operation.objects.map((item) => ({
         ...item,
         object: item.object as unknown as ModelObject,
@@ -1538,6 +1557,27 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       const taken = await takenPositions(
         [...destinations.values()].map((folder) => folder.subject),
       );
+      // The folder above each folder on the chains read, and above each folder moved so far: a
+      // folder never moves below itself, also not through an earlier move of the same operation.
+      const above = new Map<string, string>();
+      for (const folder of [...destinations.values(), ...origins.values()]) {
+        folder.chain.forEach((subject, index) => {
+          const parent = folder.chain[index + 1];
+          if (parent !== undefined) {
+            above.set(subject, parent);
+          }
+        });
+      }
+      const intoOwnSubtree = (moved: string, destination: string): boolean => {
+        let current: string | undefined = destination;
+        for (let depth = 0; current !== undefined && depth < 1000; depth++) {
+          if (current === moved) {
+            return true;
+          }
+          current = above.get(current);
+        }
+        return false;
+      };
       const placed: { subject: string; next: RdfTriple[]; stored: readonly StoredRdfTriple[] }[] =
         [];
       const inverse: MoveOperation['moves'] = [];
@@ -1555,11 +1595,14 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         ) {
           return;
         }
-        if (move.target.kind === 'folder' && destination.chain.includes(read.subject)) {
-          throw new OperationError(
-            'IntoOwnSubtree',
-            `${describe(move.target)} cannot move into itself or a folder below it`,
-          );
+        if (move.target.kind === 'folder') {
+          if (intoOwnSubtree(read.subject, destination.subject)) {
+            throw new OperationError(
+              'IntoOwnSubtree',
+              `${describe(move.target)} cannot move into itself or a folder below it`,
+            );
+          }
+          above.set(read.subject, destination.subject);
         }
         if (destination.topType !== origin.topType) {
           throw new OperationError(

@@ -209,6 +209,41 @@ describe('moving', { timeout: 20_000 }, () => {
     }
   });
 
+  it('answers 400 IntoOwnSubtree when moves of one operation would nest folders in each other', async () => {
+    const { app } = await operationsApp([['m1', archisurance]]);
+    const business = topFolder('business');
+    const first = { kind: 'folder', id: await folderIn(app, business, 'First') } as const;
+    const second = { kind: 'folder', id: await folderIn(app, business, 'Second') } as const;
+    const below = await folderIn(app, first.id, 'Below the first');
+    const cases = [
+      // Each into the other.
+      [
+        [first, second.id],
+        [second, first.id],
+      ],
+      // The second into a folder below the first, after the first moved into the second.
+      [
+        [first, second.id],
+        [second, below],
+      ],
+    ] as const;
+    for (const moves of cases) {
+      const response = await operate(app, {
+        type: 'move',
+        moves: await Promise.all(
+          moves.map(async ([target, folder]) => ({
+            target,
+            expected: await versionOf(app, target),
+            folder,
+          })),
+        ),
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json<OperationErrorResponse>().code).toBe('IntoOwnSubtree');
+    }
+    expect(await itemsOf(app, business)).toEqual(expect.arrayContaining([first.id, second.id]));
+  });
+
   it('answers 400 FixedFolder for a top-level folder, and rejects the whole selection', async () => {
     const { app } = await operationsApp([['m1', archisurance]]);
     const business = topFolder('business');
