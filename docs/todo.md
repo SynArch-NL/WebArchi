@@ -31,7 +31,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The read-onl
 | 10 | The Properties tab editable: names and values inline with the model's suggestions, New after the selected row, New Multiple..., Remove, reordering by dragging, sorting by the Name header, links in values, and the properties of several selected objects | done | `commit-summary-iteration10-properties.md` |
 | 11 | The model library: a new empty model, opened with its name renamed inline, and deleting a model after a confirmation | done | `commit-summary-iteration10-library.md` |
 | 12 | The acceptance flows: create, rename, move, undo, redo, and delete in one Playwright flow; the conflict of two browser sessions, for an edit and for an undo; the visual check | done | `commit-summary-iteration10-flows.md` |
-| 13 | Iteration close: plan update, the full smoke and GUI suites, acceptance, pull request with GitHub review | open | `commit-summary-iteration10-close.md` |
+| 13 | Iteration close: plan update, the full smoke and GUI suites, acceptance, pull request with GitHub review | in review | `commit-summary-iteration10-close.md` |
 
 **Choices of the refinement, with a default until the user decides otherwise** (the refinement of iteration 10 in the development plan):
 
@@ -46,7 +46,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The read-onl
 
 ## Next step
 
-Workset 13: the close of iteration 10. Add the result of iteration 10 to the development plan (delivered, acceptance, findings: the tree that showed a moved concept twice, reads under way during an edit, and the statistics that the schema cleared on every stack start). Run the full smoke suite on a clean smoke stack (`pnpm stack:test:down` and `pnpm stack:test:up`, HealthyData at `main`, checked with `pnpm healthydata:check`), the full GUI suite, and the agreed checks; then open the pull request to `main`, post the Claude review on GitHub, fix its findings in a separate commit with `commit-summary-iteration10-review-fixes.md`, and check in with the user. Ask the user whether HealthyData's schema should alter a column only when its type differs (it rewrites `dtString` on every run).
+Iteration 10 is complete on `iteration10` and in review as a pull request to `main`. Next: post the Claude review on the pull request, fix its findings in a separate commit with `commit-summary-iteration10-review-fixes.md`, reply to every thread, and leave the merge to the user. Ask the user whether HealthyData's schema should alter a column only when its type differs (it rewrites `dtString` on every run; the stacks run `ANALYZE` after it).
 
 ## Decisions taken
 

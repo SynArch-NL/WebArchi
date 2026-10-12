@@ -792,6 +792,33 @@ At the start of an iteration, the contents are refined into worksets and recorde
     - Generate View For...: iteration 14;
     - dragging from the tree into a view: iteration 11;
     - the Canvas items of the New menu: iteration 19.
+- **Result (done 2026-10-12, thirteen worksets, commit summaries `commit-summary-iteration10-*.md`):**
+  - **Delivered:**
+    - **The contracts that the GUI missed** (workset 2): the versions of a selection (`GET .../versions`, at most 100 IDs), the values used with a property key (`GET .../property-values`), `setViewpoint`, and a specialization for `createElement`, each with its OpenAPI contract, refusals, smoke step, and round trip.
+    - **The editing foundation** (workset 3): the operations client, one command stack per model with undo and redo by inverse operations under Archi's labels, Undo and Redo in the workbench header with Ctrl+Z, Ctrl+Y, and Ctrl+Shift+Z outside text fields, reading again after an edit, and messages for refused edits and conflicts. A property-based test runs random sequences of edits, undos, redos, and changes by someone else.
+    - **The model tree:**
+      - several items selected with Ctrl and Shift, and Archi's context menu per kind of object with its enablement and keys (workset 4);
+      - renaming in place with F2 and Rename... (workset 5);
+      - New ▸ with the elements of the layer, Folder, the views, and the layer's specializations, the new object selected and renamed in place, a new view opened (workset 6);
+      - moving by dragging with Archi's drop rules, and by Cut and Paste (workset 7);
+      - Delete with the impact of the dry run and Archi's questions, and Duplicate of elements and views (workset 8).
+    - **The properties:**
+      - the Main tab edits name, documentation, purpose, specialization, the attributes of relationships (access type, directed, strength), the junction type, and the viewpoint, for every selected object (workset 9);
+      - the Properties tab edits the user properties as Archi's `UserPropertiesSection` does, with the model's suggestions, New Multiple..., reordering, sorting, links, and several selected objects (workset 10).
+    - **The model library** creates an empty model, renamed at once in its workbench with its Default View open, and deletes a model after a question (workset 11).
+  - **Acceptance:**
+    - **GUI slices with Playwright flows:** every workset that changed the GUI has its flow on a copy of Archisurance (`editing.spec.ts`, `selection.spec.ts`, `library.spec.ts`), and `acceptance.spec.ts` runs create → rename → move → undo → redo → delete in one flow, down to the model as it was imported (workset 12).
+    - **Conflict UX tested with two browser sessions:** the later edit of the same concept is refused with a message and reads the model again; an undo that meets the other session's change leaves the undo history with a message (workset 12).
+    - **The visual check** has the editing states in both themes: the New ▸ menu, the question of a delete, and the Properties tab.
+    - **The mutation budget:** a rename takes 0.55 to 0.62 s, the first edit of a model included, after the fix below.
+  - **Findings that the refinement did not foresee:**
+    - **The first edit of a newly imported model took about 6 s:** the app-api's lock replaced the model's class triple, which made HealthyData validate the whole model again. The lock now replaces the model's Archi ID triple (workset 6, [measurements/iteration09-mutations.md](measurements/iteration09-mutations.md)).
+    - **Two edits of one object in a row met their own first change as a conflict,** such as a property's name and then its value. An edit now expects the version after this client's own edits; a change by someone else still conflicts (workset 10).
+    - **Reading a query that is being read gives the answer under way:** a folder of the tree failed with `CancelledError` when a panel read it again (workset 6), and a read that began before an edit kept the model as it was before it (workset 12). Such reads are read again.
+    - **The tree showed a concept moved between two open folders in both for a moment, and kept rows that shared a key.** It now takes the answers of its open folders at once (workset 12).
+    - **The stacks' schema service cleared the statistics of HealthyData's value tables on every start,** which made reads take seconds and answer 503 on a stack with many stored values. It now runs `ANALYZE` after the schema; whether HealthyData's schema should stop rewriting the column is for the user to decide (workset 12).
+    - **Every GUI run left a copy of the kitchen sink on the smoke stack;** the import test now deletes it (workset 11).
+    - **Renaming came before creating** (2026-10-12), because Archi renames a new object in place.
 
 #### Iteration 11: Basic diagram editing
 
