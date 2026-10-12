@@ -20,6 +20,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { readAgain } from '../api/queries.ts';
 import {
   CommandStack,
   HistoryStepFailed,
@@ -64,10 +65,11 @@ const MAX_NOTICES = 3;
 
 /**
  * Marks every read of the model stale, and the library's list of models, so that what shows them
- * reads them again. The bytes of an image never change, so images stay.
+ * reads them again; a read under way is started again (`readAgain`). The bytes of an image never
+ * change, so images stay.
  */
 export function invalidateModel(client: QueryClient, modelId: string): void {
-  void client.invalidateQueries({
+  void readAgain(client, {
     predicate: ({ queryKey }) =>
       queryKey[0] === 'models' &&
       (queryKey.length === 1 || (queryKey[1] === modelId && queryKey[2] !== 'images')),

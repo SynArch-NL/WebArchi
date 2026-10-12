@@ -14,6 +14,9 @@ import {
   useMutation,
   useQuery,
   useQueryClient,
+  type Query,
+  type QueryClient,
+  type QueryFilters,
 } from '@tanstack/react-query';
 import type { SceneImage } from '@webarchi/notation';
 
@@ -34,6 +37,26 @@ export async function uncancelled<T>(read: () => Promise<T>): Promise<T> {
       }
     }
   }
+}
+
+/**
+ * Marks the queries of `filters` stale after a write, so that what shows them reads them again.
+ * A read under way began before the write and answers the state before it; TanStack Query hands
+ * that answer to every read of the same query meanwhile and keeps it as fresh, so a folder of the
+ * model tree read again after an edit could show the model as it was before. Such a read is
+ * cancelled and started again, and whoever waits for it gets the answer after the write.
+ */
+export function readAgain(client: QueryClient, filters: QueryFilters): Promise<void> {
+  const restarted = new Set<Query>();
+  for (const query of client.getQueryCache().findAll({ ...filters, fetchStatus: 'fetching' })) {
+    restarted.add(query);
+    void query.cancel({ silent: true });
+    query.fetch().catch(() => undefined);
+  }
+  return client.invalidateQueries({
+    ...filters,
+    predicate: (query) => !restarted.has(query) && (filters.predicate?.(query) ?? true),
+  });
 }
 
 export const queryKeys = {
@@ -301,7 +324,7 @@ export function useCreateModel() {
   const client = useQueryClient();
   return useMutation({
     mutationFn: () => expectData(api.POST('/api/models', { body: {} })),
-    onSettled: () => client.invalidateQueries({ queryKey: queryKeys.models }),
+    onSettled: () => readAgain(client, { queryKey: queryKeys.models, exact: true }),
   });
 }
 
@@ -328,7 +351,7 @@ export function useDeleteModel() {
     },
     onSettled: (_data, _error, modelId) => {
       client.removeQueries({ queryKey: queryKeys.model(modelId) });
-      return client.invalidateQueries({ queryKey: queryKeys.models, exact: true });
+      return readAgain(client, { queryKey: queryKeys.models, exact: true });
     },
   });
 }
@@ -338,6 +361,6 @@ export function useImportModel() {
   return useMutation({
     mutationFn: importArchimateFile,
     // Also after an answer that is not understood: the model may have been stored.
-    onSettled: () => client.invalidateQueries({ queryKey: queryKeys.models }),
+    onSettled: () => readAgain(client, { queryKey: queryKeys.models, exact: true }),
   });
 }

@@ -103,7 +103,7 @@ All ports listen on `127.0.0.1` only.
 Each stack consists of six services:
 
 - `healthydata-postgres`: PostgreSQL 16;
-- `healthydata-schema`: applies the OneDB schema of HealthyData `main` on every start;
+- `healthydata-schema`: applies the OneDB schema of HealthyData `main` on every start, and then `ANALYZE`, because the schema clears the statistics of the value tables;
 - `healthydata-api`;
 - `semantic-install`: installs the install variant of the stack on every start, before the app-api starts (see below): the profile `empty` (the semantic assets of `packages/semantic-install`) or `demo` (also the demo model Archisurance);
 - `app-api`: healthy as soon as it runs; it then loads the installed metamodel in the background (see "Readiness" below);
@@ -311,7 +311,7 @@ Every change that affects visible UI is checked in the browser and recorded in t
 - a mobile viewport without horizontal overflow;
 - the loading, error, and degraded states that the change affects.
 
-`tests/gui/specs/visual.spec.ts` takes the screenshots of the library and the workbench (with a view open and Client selected) in light and dark theme, and of the library on a phone (390 px), where it also checks that nothing scrolls sideways. The screenshots are attached to the report as evidence to look at; they are no golden images, and nothing compares them with earlier ones.
+`tests/gui/specs/visual.spec.ts` takes the screenshots of the library and the workbench (with a view open and Client selected) in light and dark theme, and of the library on a phone (390 px), where it also checks that nothing scrolls sideways. In both themes it also takes the editing states, on a copy of Archisurance: the context menu with New ▸ open, the question of a delete with its impact, and the Properties tab with a property that holds a link. The screenshots are attached to the report as evidence to look at; they are no golden images, and nothing compares them with earlier ones.
 
 ## GUI tests
 
@@ -323,6 +323,7 @@ The GUI tests in `tests/gui` (the workspace package `@webarchi/gui-tests`) drive
 - the search: text, a type filter, regular expressions and their refusal, and closing it;
 - the properties: the model's purpose, the tab kept across selections, the analysis, and a relation shown in the tree;
 - editing (`editing.spec.ts`): rename in the tree and the Main tab, create from New ▸, move by dragging and by Cut and Paste, delete with its impact and duplicate, the Main tab, and the Properties tab, each with its undo and redo;
+- the acceptance of iteration 10 (`acceptance.spec.ts`): one flow that creates, renames, moves, undoes and redoes the move, deletes, and undoes the whole history; and two browser sessions on the same concept, where the later edit meets the conflict and reads again, and an undo that meets the other session's change leaves the undo history;
 - views: opening, selecting, panning that keeps the selection and a click on the background, "Link to Editor", "Used in Views", the outline, the viewpoint grey in the tree, and the export as SVG and PNG;
 - the visual check above.
 

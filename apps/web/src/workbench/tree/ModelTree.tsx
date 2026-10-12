@@ -11,8 +11,9 @@
 //   a folder, and the arrow keys move the selection, as in a native tree (TreeRows.tsx);
 // - an item revealed by another panel or by the search gets its folders opened, is selected, and
 //   is scrolled to, as Archi's `setSelection(selection, true)`;
-// - after an edit of the model, every folder read so far is read again: an open one at once,
-//   keeping its rows until the new answer is there, a closed one when it opens again.
+// - after an edit of the model, every folder read so far is read again: the open ones at once,
+//   keeping their rows until every new answer is there and then taking them together, a closed
+//   one when it opens again.
 // - the context menu and its actions (TreeRows.tsx, treeMenu.ts).
 
 import {
@@ -51,6 +52,13 @@ import {
 } from './TreeRows.tsx';
 import { useMove, useTreeDrag } from './move.tsx';
 
+/**
+ * How long the tree takes an answer as current, as the app's default. After an edit, which marks
+ * every answer stale, the tree reads its open folders first and then takes the answers at once;
+ * they must not be read again then.
+ */
+const FRESH_MS = 60_000;
+
 /** The whole model tree; `hidden` while the filtered tree takes its place. */
 export function ModelTree({ hidden = false }: { hidden?: boolean }) {
   const { modelId, openView } = useWorkbench();
@@ -68,15 +76,18 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
 
   const model = async () => modelItem(await uncancelled(() => client.query(modelQuery(modelId))));
 
+  /** The items of the model or a folder; an answer read just before is taken as it is. */
+  const readFolder = (itemId: string) =>
+    itemId === MODEL_ITEM
+      ? client.query({ ...treeQuery(modelId), staleTime: FRESH_MS })
+      : client.query({ ...folderQuery(modelId, itemId), staleTime: FRESH_MS });
+
   const children = async (itemId: string): Promise<{ id: string; data: TreeItem }[]> => {
     try {
       if (itemId === ROOT_ITEM) {
         return [{ id: MODEL_ITEM, data: await model() }];
       }
-      const items =
-        itemId === MODEL_ITEM
-          ? (await uncancelled(() => client.query(treeQuery(modelId)))).items
-          : (await uncancelled(() => client.query(folderQuery(modelId, itemId)))).items;
+      const { items } = await uncancelled(() => readFolder(itemId));
       for (const item of items) {
         read.current.set(item.id, item);
       }
@@ -186,18 +197,27 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
     const parents = new Map(
       state.selected.map((id) => [id, tree.getItemInstance(id).getParent()?.getId()] as const),
     );
-    const reads: Promise<void>[] = [];
+    const reread: string[] = [];
     for (const id of Object.keys(loaded)) {
       if (open.has(id)) {
-        reads.push(tree.getItemInstance(id).invalidateChildrenIds(true));
+        reread.push(id);
       } else {
         // eslint-disable-next-line @typescript-eslint/no-dynamic-delete
         delete loaded[id];
       }
     }
+    // Every open folder is read first, and the tree takes all the answers at once: a concept that
+    // moved from one open folder to another never shows in both while one answer is still due.
+    // A read that fails here fails again in the tree's own read, which shows the failure.
+    const fresh = Promise.all(
+      reread.map((id) =>
+        (id === ROOT_ITEM ? model() : uncancelled(() => readFolder(id))).catch(() => undefined),
+      ),
+    );
     // A selected item that its open folder no longer holds, and that no other folder read holds,
     // has left the model; one that moved to another open folder stays selected.
-    void Promise.all(reads).then(() => {
+    void fresh.then(async () => {
+      await Promise.all(reread.map((id) => tree.getItemInstance(id).invalidateChildrenIds(true)));
       const present = new Set(Object.values(loaded).flat());
       const removed = new Set(
         [...parents].flatMap(([id, parent]) =>

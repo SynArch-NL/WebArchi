@@ -8,7 +8,7 @@
 
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest, TreeNode } from '@webarchi/app-api-client';
-import { http, HttpResponse } from 'msw';
+import { delay, http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { UndoRedo } from '../src/editing/EditingControls.tsx';
@@ -204,6 +204,63 @@ describe('Cut and Paste in the model tree', { timeout: 20_000 }, () => {
         .getByRole('menuitem', { name: /^Paste/ })
         .getAttribute('aria-disabled'),
     ).toBe('true');
+  });
+
+  it('shows a moved concept in one folder only while the open folders are read again', async () => {
+    const actors = folderNamed('Actors');
+    const functions = folderNamed('Functions');
+    const client = actors.items.find((item) => item.text === 'Client');
+    let moved = false;
+    movingRoutes();
+    server.use(
+      http.post('*/api/models/:modelId/operations', () => {
+        moved = true;
+        return HttpResponse.json(recorded.renameResult);
+      }),
+      // After the move the folder it left answers late, and the folder it went to at once.
+      http.get('*/api/models/:modelId/tree/:folderId', async ({ params }) => {
+        if (moved && params.folderId === actors.folder.id) {
+          await delay(300);
+          return HttpResponse.json({
+            ...actors,
+            items: actors.items.filter((item) => item !== client),
+          });
+        }
+        if (moved && params.folderId === functions.folder.id && client !== undefined) {
+          return HttpResponse.json({ ...functions, items: [...functions.items, client] });
+        }
+        return HttpResponse.json(fixtures.folders[String(params.folderId)]);
+      }),
+    );
+    renderWithProviders(
+      <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+        <UndoRedo />
+        <ModelTree />
+      </WorkbenchProvider>,
+    );
+    fireEvent.doubleClick(await screen.findByRole('treeitem', { name: 'Business' }));
+    fireEvent.doubleClick(await screen.findByRole('treeitem', { name: 'Actors' }));
+    fireEvent.doubleClick(await screen.findByRole('treeitem', { name: 'Functions' }));
+    fireEvent.click(await screen.findByRole('treeitem', { name: 'Client' }));
+    press(row('Client'), 'x');
+    fireEvent.click(row('Functions'));
+    press(row('Functions'), 'v');
+
+    // Until both answers are in, Client shows in the folder it left; then in the other one only.
+    let most = 0;
+    const clientRows = () => screen.queryAllByRole('treeitem', { name: 'Client' });
+    const inFunctions = () => {
+      const labels = screen.getAllByRole('treeitem').map((each) => each.getAttribute('aria-label'));
+      return labels.indexOf('Client') > labels.indexOf('Functions');
+    };
+    for (let waited = 0; waited < 3000 && !inFunctions(); waited += 10) {
+      most = Math.max(most, clientRows().length);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    most = Math.max(most, clientRows().length);
+    expect(inFunctions()).toBe(true);
+    expect(clientRows()).toHaveLength(1);
+    expect(most).toBe(1);
   });
 
   it('offers no Paste outside the top-level folder, nor Cut for a top-level folder', async () => {
