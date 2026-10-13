@@ -2002,6 +2002,102 @@ export interface paths {
                       /** @enum {string} */
                       type: 'move';
                     }
+                  | {
+                      /** @description The components to add, each without children or connections of its own: a DiagramModelArchimateObject with its archimateElement, a DiagramModelGroup, a DiagramModelNote, a DiagramModelReference with its referencedModel, or a connection (DiagramModelArchimateConnection with its archimateRelationship, or DiagramModelConnection) with its source and target, whose container is its source. */
+                      components: {
+                        /** @description The view, or the diagram object, that holds a diagram object. Notes, view references, images, and junctions hold nothing (400 WrongContainer). */
+                        container: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          kind: 'view' | 'component';
+                        };
+                        /** @description An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. */
+                        object: {
+                          eClass: string;
+                        } & {
+                          [key: string]: unknown;
+                        };
+                        /** @description Its place among the children of the container, the z-order; at the end without it, or when another child has that place. A connection is placed among the connections of its source. */
+                        position?: number;
+                      }[];
+                      /** @description The place of an added connection among the connections that end at its target, by Archi ID; at the end without it. */
+                      targetPositions?: {
+                        [key: string]: number;
+                      };
+                      /** @enum {string} */
+                      type: 'addComponents';
+                    }
+                  | {
+                      /** @description The objects with their new bounds, in any order. */
+                      changes: {
+                        /** @description The bounds of a diagram object, relative to its container, as Archi stores them. A width or height of -1 is the default size of its figure; 0 is refused (400 InvalidObject). */
+                        bounds: {
+                          height: number;
+                          width: number;
+                          x: number;
+                          y: number;
+                        };
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description A diagram object, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'component';
+                        };
+                      }[];
+                      /** @enum {string} */
+                      type: 'setBounds';
+                    }
+                  | {
+                      /** @description The objects to move, each with its new container and bounds. */
+                      moves: {
+                        /** @description The bounds of a diagram object, relative to its container, as Archi stores them. A width or height of -1 is the default size of its figure; 0 is refused (400 InvalidObject). */
+                        bounds: {
+                          height: number;
+                          width: number;
+                          x: number;
+                          y: number;
+                        };
+                        /** @description The view, or the diagram object, that holds a diagram object. Notes, view references, images, and junctions hold nothing (400 WrongContainer). */
+                        container: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          kind: 'view' | 'component';
+                        };
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description Its place among the children of the new container, as the inverse gives it; at the end without it, or when another child has that place. */
+                        position?: number;
+                        /** @description A diagram object, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'component';
+                        };
+                      }[];
+                      /** @enum {string} */
+                      type: 'reparentComponents';
+                    }
+                  | {
+                      changes: {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description Its new place among its siblings. */
+                        position: number;
+                        /** @description A diagram object, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'component';
+                        };
+                      }[];
+                      /** @enum {string} */
+                      type: 'reorderComponents';
+                    }
                 )
               | {
                   /** @description The operations in their order; each sees the changes of the ones before it. */
@@ -2404,6 +2500,102 @@ export interface paths {
                         }[];
                         /** @enum {string} */
                         type: 'move';
+                      }
+                    | {
+                        /** @description The components to add, each without children or connections of its own: a DiagramModelArchimateObject with its archimateElement, a DiagramModelGroup, a DiagramModelNote, a DiagramModelReference with its referencedModel, or a connection (DiagramModelArchimateConnection with its archimateRelationship, or DiagramModelConnection) with its source and target, whose container is its source. */
+                        components: {
+                          /** @description The view, or the diagram object, that holds a diagram object. Notes, view references, images, and junctions hold nothing (400 WrongContainer). */
+                          container: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'view' | 'component';
+                          };
+                          /** @description An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. */
+                          object: {
+                            eClass: string;
+                          } & {
+                            [key: string]: unknown;
+                          };
+                          /** @description Its place among the children of the container, the z-order; at the end without it, or when another child has that place. A connection is placed among the connections of its source. */
+                          position?: number;
+                        }[];
+                        /** @description The place of an added connection among the connections that end at its target, by Archi ID; at the end without it. */
+                        targetPositions?: {
+                          [key: string]: number;
+                        };
+                        /** @enum {string} */
+                        type: 'addComponents';
+                      }
+                    | {
+                        /** @description The objects with their new bounds, in any order. */
+                        changes: {
+                          /** @description The bounds of a diagram object, relative to its container, as Archi stores them. A width or height of -1 is the default size of its figure; 0 is refused (400 InvalidObject). */
+                          bounds: {
+                            height: number;
+                            width: number;
+                            x: number;
+                            y: number;
+                          };
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description A diagram object, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'component';
+                          };
+                        }[];
+                        /** @enum {string} */
+                        type: 'setBounds';
+                      }
+                    | {
+                        /** @description The objects to move, each with its new container and bounds. */
+                        moves: {
+                          /** @description The bounds of a diagram object, relative to its container, as Archi stores them. A width or height of -1 is the default size of its figure; 0 is refused (400 InvalidObject). */
+                          bounds: {
+                            height: number;
+                            width: number;
+                            x: number;
+                            y: number;
+                          };
+                          /** @description The view, or the diagram object, that holds a diagram object. Notes, view references, images, and junctions hold nothing (400 WrongContainer). */
+                          container: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'view' | 'component';
+                          };
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description Its place among the children of the new container, as the inverse gives it; at the end without it, or when another child has that place. */
+                          position?: number;
+                          /** @description A diagram object, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'component';
+                          };
+                        }[];
+                        /** @enum {string} */
+                        type: 'reparentComponents';
+                      }
+                    | {
+                        changes: {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description Its new place among its siblings. */
+                          position: number;
+                          /** @description A diagram object, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'component';
+                          };
+                        }[];
+                        /** @enum {string} */
+                        type: 'reorderComponents';
                       }
                   )[];
                   /** @enum {string} */
@@ -2849,6 +3041,102 @@ export interface paths {
                         /** @enum {string} */
                         type: 'move';
                       }
+                    | {
+                        /** @description The components to add, each without children or connections of its own: a DiagramModelArchimateObject with its archimateElement, a DiagramModelGroup, a DiagramModelNote, a DiagramModelReference with its referencedModel, or a connection (DiagramModelArchimateConnection with its archimateRelationship, or DiagramModelConnection) with its source and target, whose container is its source. */
+                        components: {
+                          /** @description The view, or the diagram object, that holds a diagram object. Notes, view references, images, and junctions hold nothing (400 WrongContainer). */
+                          container: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'view' | 'component';
+                          };
+                          /** @description An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. */
+                          object: {
+                            eClass: string;
+                          } & {
+                            [key: string]: unknown;
+                          };
+                          /** @description Its place among the children of the container, the z-order; at the end without it, or when another child has that place. A connection is placed among the connections of its source. */
+                          position?: number;
+                        }[];
+                        /** @description The place of an added connection among the connections that end at its target, by Archi ID; at the end without it. */
+                        targetPositions?: {
+                          [key: string]: number;
+                        };
+                        /** @enum {string} */
+                        type: 'addComponents';
+                      }
+                    | {
+                        /** @description The objects with their new bounds, in any order. */
+                        changes: {
+                          /** @description The bounds of a diagram object, relative to its container, as Archi stores them. A width or height of -1 is the default size of its figure; 0 is refused (400 InvalidObject). */
+                          bounds: {
+                            height: number;
+                            width: number;
+                            x: number;
+                            y: number;
+                          };
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description A diagram object, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'component';
+                          };
+                        }[];
+                        /** @enum {string} */
+                        type: 'setBounds';
+                      }
+                    | {
+                        /** @description The objects to move, each with its new container and bounds. */
+                        moves: {
+                          /** @description The bounds of a diagram object, relative to its container, as Archi stores them. A width or height of -1 is the default size of its figure; 0 is refused (400 InvalidObject). */
+                          bounds: {
+                            height: number;
+                            width: number;
+                            x: number;
+                            y: number;
+                          };
+                          /** @description The view, or the diagram object, that holds a diagram object. Notes, view references, images, and junctions hold nothing (400 WrongContainer). */
+                          container: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'view' | 'component';
+                          };
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description Its place among the children of the new container, as the inverse gives it; at the end without it, or when another child has that place. */
+                          position?: number;
+                          /** @description A diagram object, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'component';
+                          };
+                        }[];
+                        /** @enum {string} */
+                        type: 'reparentComponents';
+                      }
+                    | {
+                        changes: {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description Its new place among its siblings. */
+                          position: number;
+                          /** @description A diagram object, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'component';
+                          };
+                        }[];
+                        /** @enum {string} */
+                        type: 'reorderComponents';
+                      }
                   )
                 | {
                     /** @description The operations in their order; each sees the changes of the ones before it. */
@@ -3251,6 +3539,102 @@ export interface paths {
                           }[];
                           /** @enum {string} */
                           type: 'move';
+                        }
+                      | {
+                          /** @description The components to add, each without children or connections of its own: a DiagramModelArchimateObject with its archimateElement, a DiagramModelGroup, a DiagramModelNote, a DiagramModelReference with its referencedModel, or a connection (DiagramModelArchimateConnection with its archimateRelationship, or DiagramModelConnection) with its source and target, whose container is its source. */
+                          components: {
+                            /** @description The view, or the diagram object, that holds a diagram object. Notes, view references, images, and junctions hold nothing (400 WrongContainer). */
+                            container: {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'view' | 'component';
+                            };
+                            /** @description An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. */
+                            object: {
+                              eClass: string;
+                            } & {
+                              [key: string]: unknown;
+                            };
+                            /** @description Its place among the children of the container, the z-order; at the end without it, or when another child has that place. A connection is placed among the connections of its source. */
+                            position?: number;
+                          }[];
+                          /** @description The place of an added connection among the connections that end at its target, by Archi ID; at the end without it. */
+                          targetPositions?: {
+                            [key: string]: number;
+                          };
+                          /** @enum {string} */
+                          type: 'addComponents';
+                        }
+                      | {
+                          /** @description The objects with their new bounds, in any order. */
+                          changes: {
+                            /** @description The bounds of a diagram object, relative to its container, as Archi stores them. A width or height of -1 is the default size of its figure; 0 is refused (400 InvalidObject). */
+                            bounds: {
+                              height: number;
+                              width: number;
+                              x: number;
+                              y: number;
+                            };
+                            /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                            expected: string;
+                            /** @description A diagram object, by its Archi ID. */
+                            target: {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              /** @enum {string} */
+                              kind: 'component';
+                            };
+                          }[];
+                          /** @enum {string} */
+                          type: 'setBounds';
+                        }
+                      | {
+                          /** @description The objects to move, each with its new container and bounds. */
+                          moves: {
+                            /** @description The bounds of a diagram object, relative to its container, as Archi stores them. A width or height of -1 is the default size of its figure; 0 is refused (400 InvalidObject). */
+                            bounds: {
+                              height: number;
+                              width: number;
+                              x: number;
+                              y: number;
+                            };
+                            /** @description The view, or the diagram object, that holds a diagram object. Notes, view references, images, and junctions hold nothing (400 WrongContainer). */
+                            container: {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'view' | 'component';
+                            };
+                            /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                            expected: string;
+                            /** @description Its place among the children of the new container, as the inverse gives it; at the end without it, or when another child has that place. */
+                            position?: number;
+                            /** @description A diagram object, by its Archi ID. */
+                            target: {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              /** @enum {string} */
+                              kind: 'component';
+                            };
+                          }[];
+                          /** @enum {string} */
+                          type: 'reparentComponents';
+                        }
+                      | {
+                          changes: {
+                            /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                            expected: string;
+                            /** @description Its new place among its siblings. */
+                            position: number;
+                            /** @description A diagram object, by its Archi ID. */
+                            target: {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              /** @enum {string} */
+                              kind: 'component';
+                            };
+                          }[];
+                          /** @enum {string} */
+                          type: 'reorderComponents';
                         }
                     )[];
                     /** @enum {string} */

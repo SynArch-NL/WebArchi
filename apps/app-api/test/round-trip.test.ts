@@ -114,6 +114,54 @@ const steps: ((app: AppInstance) => Promise<Operation>)[] = [
     content: 'Round trip',
     expected: await versionOf(app, { kind: 'component', id: NOTE }),
   }),
+  // The view operations: an object for the actor in the view, moved and resized, moved into the
+  // group, and brought to the front of the group.
+  () =>
+    Promise.resolve({
+      type: 'addComponents',
+      components: [
+        {
+          container: { kind: 'view', id: GOAL_VIEW },
+          object: {
+            eClass: 'DiagramModelArchimateObject',
+            id: 'id-object',
+            archimateElement: actor.id,
+            bounds: { x: 500, y: 500, width: 120, height: 55 },
+          },
+        },
+      ],
+    }),
+  async (app) => ({
+    type: 'setBounds',
+    changes: [
+      {
+        target: { kind: 'component', id: 'id-object' },
+        expected: await versionOf(app, { kind: 'component', id: 'id-object' }),
+        bounds: { x: 520, y: 510, width: 160, height: 60 },
+      },
+    ],
+  }),
+  async (app) => ({
+    type: 'reparentComponents',
+    moves: [
+      {
+        target: { kind: 'component', id: 'id-object' },
+        expected: await versionOf(app, { kind: 'component', id: 'id-object' }),
+        container: { kind: 'component', id: GROUP },
+        bounds: { x: 20, y: 130, width: 160, height: 60 },
+      },
+    ],
+  }),
+  async (app) => ({
+    type: 'reorderComponents',
+    changes: [
+      {
+        target: { kind: 'component', id: 'id-object' },
+        expected: await versionOf(app, { kind: 'component', id: 'id-object' }),
+        position: 4,
+      },
+    ],
+  }),
   async (app) => ({
     type: 'addProperty',
     target: actor,

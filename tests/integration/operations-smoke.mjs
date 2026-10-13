@@ -776,7 +776,7 @@ export async function operationsSmoke({
   );
 
   await step(
-    'app-api versions diagram components, renames a group and edits its properties, and refuses the rest',
+    'app-api versions diagram components, renames a group and edits its properties, and refuses what a concept takes from it',
     async () => {
       // The "Goal and Principle View" of Archisurance: a group with diagram objects in it.
       const viewId = '16fe3cf9';
@@ -861,13 +861,6 @@ export async function operationsSmoke({
           'NotApplicable',
         ],
         [
-          {
-            type: 'delete',
-            targets: [{ target: groupTarget, expected: (await view()).versions[groupTarget.id] }],
-          },
-          'NotApplicable',
-        ],
-        [
           { type: 'rename', target: groupTarget, name: 'Stale', expected: groupVersion },
           'ConflictingChange',
         ],
@@ -892,6 +885,111 @@ export async function operationsSmoke({
         'the inverses did not bring the group back to its version',
       );
       return `${inverses.length} operations on a group and their inverses`;
+    },
+  );
+
+  await step(
+    'app-api adds an object to a view, moves, resizes, nests, reorders, and deletes it, and undoes it all',
+    async () => {
+      // The "Goal and Principle View" of Archisurance, with its first group.
+      const viewId = '16fe3cf9';
+      const groupId = 'ecc8b6ec';
+      const objectTarget = { kind: 'component', id: 'smoke-object' };
+      const view = () => readJson(`${base}/views/${viewId}`);
+      const start = await view();
+      const timings = [];
+      const inverses = [];
+      const apply = async (operation) => {
+        const { response, json, durationMs } = await operate(operation);
+        assert(
+          response.status === 200,
+          `${operation.type} answered HTTP ${response.status}: ${json.code ?? ''}`,
+        );
+        timings.push(`${operation.type} ${Math.round(durationMs)} ms`);
+        inverses.unshift(json.inverse);
+        return json;
+      };
+      const versionOfObject = async () => (await view()).versions[objectTarget.id];
+      const added = await apply({
+        type: 'addComponents',
+        components: [
+          {
+            container: { kind: 'view', id: viewId },
+            object: {
+              eClass: 'DiagramModelArchimateObject',
+              id: objectTarget.id,
+              archimateElement: actor.id,
+              bounds: { x: 500, y: 500, width: 120, height: 55 },
+            },
+          },
+        ],
+      });
+      assert(
+        added.versions.length === 1 && (await versionOfObject()) === added.versions[0].version,
+        'the view read does not answer the version of the added object',
+      );
+      await apply({
+        type: 'setBounds',
+        changes: [
+          {
+            target: objectTarget,
+            expected: await versionOfObject(),
+            bounds: { x: 520, y: 510, width: 160, height: 60 },
+          },
+        ],
+      });
+      await apply({
+        type: 'reparentComponents',
+        moves: [
+          {
+            target: objectTarget,
+            expected: await versionOfObject(),
+            container: { kind: 'component', id: groupId },
+            bounds: { x: 20, y: 130, width: 160, height: 60 },
+          },
+        ],
+      });
+      await apply({
+        type: 'reorderComponents',
+        changes: [{ target: objectTarget, expected: await versionOfObject(), position: 9 }],
+      });
+      const nested = await view();
+      const group = nested.view.children.find((child) => child.id === groupId);
+      assert(
+        group?.children?.at(-1)?.id === objectTarget.id,
+        'the object is not the last child of the group',
+      );
+      const { json: dryRun } = await operate(
+        { type: 'delete', targets: [{ target: objectTarget, expected: await versionOfObject() }] },
+        true,
+      );
+      assert(
+        dryRun.impact?.components?.some((component) => component.id === objectTarget.id),
+        'the dry run of a delete from the view does not report the object',
+      );
+      await apply({
+        type: 'delete',
+        targets: [{ target: objectTarget, expected: await versionOfObject() }],
+      });
+      assert(
+        (await versionOfObject()) === undefined,
+        'the object is still in the view after its delete',
+      );
+      for (const inverse of inverses) {
+        const { response, json } = await operate(inverse);
+        assert(
+          response.status === 200,
+          `the inverse ${inverse.type} answered HTTP ${response.status}: ${json.code ?? ''}`,
+        );
+      }
+      const end = await view();
+      assert(
+        end.version === start.version &&
+          end.versions[objectTarget.id] === undefined &&
+          JSON.stringify(end.view) === JSON.stringify(start.view),
+        'the inverses did not bring the view back to what it was',
+      );
+      return timings.join(', ');
     },
   );
 

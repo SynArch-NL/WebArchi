@@ -4,7 +4,8 @@
 // change a component that has the attribute of its own, as Archi's interfaces give it
 // (DiagramModelGroup: Documentable and Properties; DiagramModelNote: TextContent and Properties;
 // DiagramModelConnection: Documentable and Properties); a component that shows a concept or a view
-// takes its name and properties from it; the operations of the model tree refuse a component.
+// takes its name and properties from it; a move of the model tree refuses a component, and a delete
+// deletes it from its view (view-operations.test.ts).
 
 import { readFileSync } from 'node:fs';
 
@@ -315,15 +316,9 @@ describe('the object operations on a diagram component', { timeout: 30_000 }, ()
     }
   });
 
-  it('refuses a component in a delete or a move of the model tree', async () => {
+  it('refuses a component in a move of the model tree (a delete is Delete from View)', async () => {
     const { app } = await operationsApp([['m1', model]]);
     const expected = await versionOf(app, component(GROUP));
-    const deleted = await operate(app, {
-      type: 'delete',
-      targets: [{ target: component(GROUP), expected }],
-    });
-    expect(deleted.statusCode).toBe(400);
-    expect(deleted.json<OperationErrorResponse>().code).toBe('NotApplicable');
     const moved = await operate(app, {
       type: 'move',
       moves: [{ target: component(GROUP), expected, folder: 'e64e9b49' }],

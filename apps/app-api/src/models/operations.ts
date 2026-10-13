@@ -25,6 +25,7 @@ import {
   RDF_TERMS,
   allFeatures,
   createArchiId,
+  createObject,
   createRelationshipGraph,
   defaultFolderType,
   defaultName,
@@ -79,6 +80,9 @@ import {
   type ModelStoreErrorCode,
 } from './model-store.ts';
 import type {
+  AddComponentsOperation,
+  Bounds,
+  ComponentContainer,
   Conflict,
   CreateElementOperation,
   CreateFolderOperation,
@@ -91,7 +95,10 @@ import type {
   Operation,
   OperationRequest,
   OperationResult,
+  ReorderComponentsOperation,
+  ReparentComponentsOperation,
   RestoreOperation,
+  SetBoundsOperation,
   SingleOperation,
   Target,
   TargetVersion,
@@ -124,6 +131,8 @@ export type OperationErrorCode =
   | 'InvalidIndex'
   /** A folder that would move into itself or into a folder below it. */
   | 'IntoOwnSubtree'
+  /** A container that cannot hold a diagram object: a note, a junction, a reference, an image, or another view. */
+  | 'WrongContainer'
   /** A relationship that the installed relationship rules do not allow. */
   | 'InvalidRelationship'
   /**
@@ -250,6 +259,10 @@ type TextOperation = Exclude<
   | CreateRelationshipOperation
   | DuplicateOperation
   | MoveOperation
+  | AddComponentsOperation
+  | SetBoundsOperation
+  | ReparentComponentsOperation
+  | ReorderComponentsOperation
   | CompoundOperation
 >;
 
@@ -889,10 +902,6 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       at: string,
     ): Promise<Built> {
       const { targets } = operation;
-      refuseComponents(
-        targets.map(({ target }) => target),
-        'removed from its view by a view operation',
-      );
       const [owns, modelOwn] = await read(() =>
         Promise.all([
           Promise.all(
@@ -963,6 +972,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       modelId: string,
       operation: RestoreOperation,
       at: string,
+      /** The name of the operation in the model's last change: a restore, or an addComponents. */
+      as: string = operation.type,
     ): Promise<Built> {
       operation.objects.forEach((item, index) => {
         assertXmlTexts(item.object, `restored object ${String(index)}`);
@@ -1080,7 +1091,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         target,
         version: objectVersion(subjectOf(model, target), next),
       }));
-      const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+      const last = lastChange(model, modelOwn, { by: actor, at, operation: as });
       return {
         change: {
           deleteTripleIds: last.deleteIds,
@@ -1874,6 +1885,705 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       };
     }
 
+    // ---- The view operations (iteration 11): the diagram objects of a view ----
+
+    const COMPONENT_PREDICATES = {
+      element: predicateOf('DiagramModelArchimateObject.archimateElement'),
+      relationship: predicateOf('DiagramModelArchimateConnection.archimateRelationship'),
+      referencedModel: predicateOf('DiagramModelReference.referencedModel'),
+      source: predicateOf('ArchimateRelationship.source'),
+      target: predicateOf('ArchimateRelationship.target'),
+    };
+
+    const valueIn = (triples: readonly StoredTriple[], predicate: string) =>
+      triples.find((triple) => triple.predicate === predicate)?.object;
+
+    /** The stored resources with the Archi IDs, by ID: at most one each. */
+    async function byIds(
+      model: string,
+      ids: readonly string[],
+    ): Promise<Map<string, SubjectGraph>> {
+      const found = await read(() =>
+        Promise.all(
+          chunked([...new Set(ids)]).map((chunk) =>
+            client.subjectGraphsMatching([
+              { predicate: RDF_TERMS.model, objects: [{ termType: 'iri', value: model }] },
+              {
+                predicate: ARCHI_ID,
+                objects: chunk.map((value) => ({
+                  termType: 'literal' as const,
+                  value,
+                  datatype: 'xsd:string',
+                })),
+              },
+            ]),
+          ),
+        ),
+      );
+      const result = new Map<string, SubjectGraph>();
+      for (const graph of found.flat()) {
+        const id = refOf(model, graph.subject)?.id;
+        if (id !== undefined) {
+          result.set(id, graph);
+        }
+      }
+      return result;
+    }
+
+    /**
+     * A diagram component with its containers up to its view, each with its stored triples: the
+     * view is the last. A resource that is no component is a chain of itself alone.
+     */
+    async function ancestry(
+      subject: string,
+      own?: readonly StoredTriple[],
+    ): Promise<{ readonly subject: string; readonly triples: readonly StoredTriple[] }[]> {
+      const chain: { subject: string; triples: readonly StoredTriple[] }[] = [];
+      let current = subject;
+      let triples = own ?? (await read(() => client.triplesOfSubject(subject)));
+      for (let depth = 0; depth < 100; depth++) {
+        chain.push({ subject: current, triples });
+        const container = valueIn(triples, RDF_TERMS.container);
+        if (classOf(triples)?.[1].iriKind !== 'component' || container === undefined) {
+          break;
+        }
+        current = container;
+        triples = await read(() => client.triplesOfSubject(container));
+      }
+      return chain;
+    }
+
+    const viewOfChain = (chain: readonly { subject: string; triples: readonly StoredTriple[] }[]) =>
+      chain.find((item) => classOf(item.triples)?.[1].iriKind === 'view')?.subject;
+
+    /**
+     * Whether a view or a diagram object can hold diagram objects: a view, a group, or an object
+     * that shows an element other than a junction (Archi: IDiagramModelContainer; a junction is a
+     * LeafEditPart). The class of a shown element is read when it is not given.
+     */
+    async function assertCanHold(
+      what: string,
+      className: string | undefined,
+      iriKind: string | undefined,
+      element: string | undefined,
+      elementClass?: string,
+    ): Promise<void> {
+      if (iriKind === 'view') {
+        return;
+      }
+      if (
+        iriKind !== 'component' ||
+        className === undefined ||
+        !isSubtypeOf(className, 'DiagramModelContainer')
+      ) {
+        throw new OperationError(
+          'WrongContainer',
+          `${what} is a ${className ?? 'resource'}, which holds no diagram objects`,
+        );
+      }
+      if (className === 'DiagramModelArchimateObject' && element !== undefined) {
+        const shown =
+          elementClass ??
+          classOf(await read(() => client.triplesOfSubject(element)))?.[0] ??
+          'element';
+        if (shown === 'Junction') {
+          throw new OperationError(
+            'WrongContainer',
+            `${what} shows a junction, which holds no diagram objects`,
+          );
+        }
+      }
+    }
+
+    /** The bounds of a diagram object as stored, with Archi's defaults for what is not. */
+    function boundsOf(object: ModelObject): Bounds {
+      const stored = (object as { bounds?: Partial<Bounds> }).bounds ?? {};
+      return {
+        x: stored.x ?? 0,
+        y: stored.y ?? 0,
+        width: stored.width ?? -1,
+        height: stored.height ?? -1,
+      };
+    }
+
+    /** The bounds as an operation gives them: no size of 0, and no negative place in an object. */
+    function checkBounds(what: string, bounds: Bounds, inObject: boolean): void {
+      if (bounds.width === 0 || bounds.height === 0) {
+        throw new OperationError('InvalidObject', `${what} cannot have a width or height of 0`);
+      }
+      if (inObject && (bounds.x < 0 || bounds.y < 0)) {
+        throw new OperationError(
+          'InvalidObject',
+          `${what} cannot lie at a negative place in its container (Archi: SetConstraintObjectCommand)`,
+        );
+      }
+    }
+
+    /**
+     * Adds diagram objects and connections to a view (AddDiagramObjectCommand,
+     * AddDiagramModelReferenceCommand, CreateDiagramObjectCommand): the shape of each component
+     * and its place in the view are checked here, and the restore builder writes them as it
+     * writes deleted components back, with a delete of the components as the inverse.
+     */
+    async function buildAddComponents(
+      model: string,
+      modelId: string,
+      operation: AddComponentsOperation,
+      at: string,
+    ): Promise<Built> {
+      interface Values {
+        readonly eClass?: unknown;
+        readonly id?: unknown;
+        readonly children?: unknown;
+        readonly sourceConnections?: unknown;
+        readonly source?: unknown;
+        readonly target?: unknown;
+        readonly archimateElement?: unknown;
+        readonly archimateRelationship?: unknown;
+        readonly referencedModel?: unknown;
+      }
+      const items = operation.components.map(({ container, position, object }, index) => {
+        const values = object as Values;
+        const eClass = typeof values.eClass === 'string' ? values.eClass : '';
+        const known = eClass in RDF_CLASSES;
+        const isObject = known && isSubtypeOf(eClass, 'DiagramModelObject');
+        const isConnection = known && isSubtypeOf(eClass, 'DiagramModelConnection');
+        const what = `component ${String(index)}`;
+        if (!isObject && !isConnection) {
+          throw new OperationError(
+            'InvalidObject',
+            `${what} is a ${eClass || 'object without a class'}, not a diagram object or connection`,
+          );
+        }
+        if (typeof values.id !== 'string' || values.id === '') {
+          throw new OperationError('InvalidObject', `${what} has no ID`);
+        }
+        const id = values.id;
+        if (
+          (Array.isArray(values.children) && values.children.length > 0) ||
+          (Array.isArray(values.sourceConnections) && values.sourceConnections.length > 0)
+        ) {
+          throw new OperationError(
+            'InvalidObject',
+            `component ${id} brings children or connections; add them as components of their own`,
+          );
+        }
+        const stringOr = (value: unknown, feature: string): string => {
+          if (typeof value !== 'string' || value === '') {
+            throw new OperationError('InvalidObject', `component ${id} has no ${feature}`);
+          }
+          return value;
+        };
+        const element =
+          eClass === 'DiagramModelArchimateObject'
+            ? stringOr(values.archimateElement, 'archimateElement')
+            : undefined;
+        const relationship =
+          eClass === 'DiagramModelArchimateConnection'
+            ? stringOr(values.archimateRelationship, 'archimateRelationship')
+            : undefined;
+        const referencedModel =
+          eClass === 'DiagramModelReference'
+            ? stringOr(values.referencedModel, 'referencedModel')
+            : undefined;
+        const source = isConnection ? stringOr(values.source, 'source') : undefined;
+        const target = isConnection ? stringOr(values.target, 'target') : undefined;
+        if (isConnection && (container.kind !== 'component' || container.id !== source)) {
+          throw new OperationError(
+            'InvalidObject',
+            `the container of connection ${id} is its source, ${source ?? ''}`,
+          );
+        }
+        // The bounds as the contract gives them, checked and in the form of the model.
+        const given = (object as { bounds?: unknown }).bounds;
+        let bounds: ModelObject | undefined;
+        if (isObject) {
+          const stored =
+            typeof given === 'object' && given !== null ? (given as Partial<Bounds>) : {};
+          const box: Bounds = {
+            x: stored.x ?? 0,
+            y: stored.y ?? 0,
+            width: stored.width ?? -1,
+            height: stored.height ?? -1,
+          };
+          for (const value of Object.values(box)) {
+            if (!Number.isInteger(value)) {
+              throw new OperationError('InvalidObject', `component ${id} has no whole bounds`);
+            }
+          }
+          checkBounds(`component ${id}`, box, container.kind === 'component');
+          bounds = createObject('Bounds', box);
+        }
+        return {
+          container,
+          ...(position === undefined ? {} : { position }),
+          object: bounds === undefined ? object : { ...object, bounds },
+          id,
+          eClass,
+          isConnection,
+          element,
+          relationship,
+          referencedModel,
+          source,
+          target,
+        };
+      });
+      const added = new Map(items.map((item) => [item.id, item]));
+      if (added.size !== items.length) {
+        throw new OperationError('InvalidObject', 'The components name an ID twice');
+      }
+      /** The stored container that an added component ends up in, through added containers. */
+      const storedContainerOf = (item: (typeof items)[number]): ComponentContainer => {
+        let container = item.container;
+        for (let depth = 0; depth < items.length + 1; depth++) {
+          const inside = container.kind === 'component' ? added.get(container.id) : undefined;
+          if (inside === undefined) {
+            return container;
+          }
+          container = inside.container;
+        }
+        throw new OperationError('IntoOwnSubtree', `component ${item.id} is nested in itself`);
+      };
+      const storedContainers = items.map(storedContainerOf);
+      // The stored containers and connection ends, the referenced concepts and views, read at once.
+      const endIds = items.flatMap((item) =>
+        [item.source, item.target].filter((id): id is string => id !== undefined && !added.has(id)),
+      );
+      const referencedIds = items.flatMap((item) =>
+        [item.element, item.relationship, item.referencedModel].filter(
+          (id): id is string => id !== undefined,
+        ),
+      );
+      const [containerChains, ends, referenced] = await Promise.all([
+        Promise.all(
+          [...new Map(storedContainers.map((ref) => [`${ref.kind} ${ref.id}`, ref])).values()].map(
+            async (ref) =>
+              [
+                `${ref.kind} ${ref.id}`,
+                await ancestry(resourceIri(model, ref.kind, ref.id)),
+              ] as const,
+          ),
+        ),
+        byIds(model, endIds),
+        byIds(model, referencedIds),
+      ]);
+      const chainOf = new Map(containerChains);
+      for (const [key, chain] of chainOf) {
+        const [self] = chain;
+        const [kind, id] = key.split(' ') as [string, string];
+        if (self === undefined || classOf(self.triples)?.[1].iriKind !== kind) {
+          throw new OperationError('ObjectNotFound', `The model has no ${kind} ${id}`);
+        }
+      }
+      const viewOfItem = (item: (typeof items)[number]): string | undefined => {
+        const ref = storedContainerOf(item);
+        return viewOfChain(chainOf.get(`${ref.kind} ${ref.id}`) ?? []);
+      };
+      const viewOfEnd = async (id: string): Promise<string | undefined> => {
+        const inside = added.get(id);
+        if (inside !== undefined) {
+          return viewOfItem(inside);
+        }
+        const graph = ends.get(id);
+        if (graph === undefined || classOf(graph.triples)?.[1].iriKind !== 'component') {
+          throw new OperationError('ObjectNotFound', `The model has no component ${id}`);
+        }
+        return viewOfChain(await ancestry(graph.subject, graph.triples));
+      };
+      /** The concept that a component, stored or added, shows: its element or relationship. */
+      const conceptOf = (id: string): string | undefined => {
+        const inside = added.get(id);
+        if (inside !== undefined) {
+          return inside.element ?? inside.relationship;
+        }
+        const triples = ends.get(id)?.triples ?? [];
+        const iri =
+          valueIn(triples, COMPONENT_PREDICATES.element) ??
+          valueIn(triples, COMPONENT_PREDICATES.relationship);
+        return iri === undefined ? undefined : refOf(model, iri)?.id;
+      };
+      for (const item of items) {
+        const what = `component ${item.id}`;
+        const view = viewOfItem(item);
+        if (view === undefined) {
+          throw new OperationError('WrongContainer', `${what} has no view to go in`);
+        }
+        // An object goes into a container that can hold it; a connection into its source.
+        if (!item.isConnection) {
+          const inside =
+            item.container.kind === 'component' ? added.get(item.container.id) : undefined;
+          if (inside !== undefined) {
+            await assertCanHold(
+              `component ${inside.id}`,
+              inside.eClass,
+              'component',
+              inside.element,
+              inside.element === undefined
+                ? undefined
+                : classOf(referenced.get(inside.element)?.triples ?? [])?.[0],
+            );
+          } else {
+            const [self] = chainOf.get(`${item.container.kind} ${item.container.id}`) ?? [];
+            const found = self === undefined ? undefined : classOf(self.triples);
+            await assertCanHold(
+              `${item.container.kind} ${item.container.id}`,
+              found?.[0],
+              found?.[1].iriKind,
+              self === undefined ? undefined : valueIn(self.triples, COMPONENT_PREDICATES.element),
+            );
+          }
+        }
+        // The referenced concept or view exists, and is of the right kind.
+        for (const [id, expected] of [
+          [item.element, 'ArchimateElement'],
+          [item.relationship, 'ArchimateRelationship'],
+          [item.referencedModel, 'DiagramModel'],
+        ] as const) {
+          if (id === undefined) {
+            continue;
+          }
+          const className = classOf(referenced.get(id)?.triples ?? [])?.[0];
+          if (className === undefined || !isSubtypeOf(className, expected)) {
+            throw new OperationError(
+              'ObjectNotFound',
+              `The model has no ${expected === 'DiagramModel' ? 'view' : expected === 'ArchimateElement' ? 'element' : 'relationship'} ${id}, which ${what} would show`,
+            );
+          }
+          if (expected === 'DiagramModel' && referenced.get(id)?.subject === view) {
+            throw new OperationError('InvalidObject', `${what} would refer to its own view`);
+          }
+        }
+        // A connection joins two components of the same view, and shows a relationship between
+        // the concepts they show (ArchimateDNDEditPolicy adds a connection only between them).
+        if (item.isConnection && item.source !== undefined && item.target !== undefined) {
+          if (item.source === item.target || item.target === item.id) {
+            throw new OperationError('InvalidObject', `${what} cannot connect an object to itself`);
+          }
+          for (const end of [item.source, item.target]) {
+            if ((await viewOfEnd(end)) !== view) {
+              throw new OperationError(
+                'WrongContainer',
+                `${what} connects ${end}, which is in another view`,
+              );
+            }
+          }
+          if (item.relationship !== undefined) {
+            const triples = referenced.get(item.relationship)?.triples ?? [];
+            const sourceConcept = refOf(
+              model,
+              valueIn(triples, COMPONENT_PREDICATES.source) ?? '',
+            )?.id;
+            const targetConcept = refOf(
+              model,
+              valueIn(triples, COMPONENT_PREDICATES.target) ?? '',
+            )?.id;
+            if (
+              sourceConcept !== conceptOf(item.source) ||
+              targetConcept !== conceptOf(item.target)
+            ) {
+              throw new OperationError(
+                'InvalidRelationship',
+                `${what} shows relationship ${item.relationship}, whose ends are not the concepts that ${item.source} and ${item.target} show`,
+              );
+            }
+          }
+        }
+      }
+      const built = await buildRestore(
+        model,
+        modelId,
+        {
+          type: 'restore',
+          targets: items.map(({ id }) => ({ kind: 'component', id })),
+          objects: items.map(({ container, position, object }) => ({
+            container,
+            ...(position === undefined ? {} : { position }),
+            object,
+          })),
+          targetPositions: operation.targetPositions ?? {},
+        },
+        at,
+        operation.type,
+      );
+      return built;
+    }
+
+    type ComponentEditOperation =
+      SetBoundsOperation | ReparentComponentsOperation | ReorderComponentsOperation;
+
+    /**
+     * Edits the place of diagram objects in their view: their bounds (SetConstraintObjectCommand),
+     * their container (the layout policy's AddObjectCommand), or their order among their siblings
+     * (ObjectPositionAction). Every object is read with its version, changed, and written back as
+     * a text operation writes it, in one change with one last change of the model.
+     */
+    async function buildComponentEdits(
+      model: string,
+      modelId: string,
+      operation: ComponentEditOperation,
+      at: string,
+    ): Promise<Built> {
+      const items: readonly {
+        readonly target: Target & { readonly kind: 'component' };
+        readonly expected: string;
+      }[] = operation.type === 'reparentComponents' ? operation.moves : operation.changes;
+      const named = new Set<string>();
+      for (const { target } of items) {
+        if (named.has(target.id)) {
+          throw new OperationError('InvalidObject', `The edit names component ${target.id} twice`);
+        }
+        named.add(target.id);
+      }
+      const reads = await Promise.all(items.map((item) => snapshot(model, modelId, item.target)));
+      const conflicts: Conflict[] = items.flatMap((item, index) => {
+        const version = reads[index]?.version ?? '';
+        return version === item.expected
+          ? []
+          : [{ target: item.target, expected: item.expected, version }];
+      });
+      if (conflicts.length > 0) {
+        throw new OperationError(
+          'ConflictingChange',
+          'A diagram object to edit has changed since it was read',
+          { conflicts },
+        );
+      }
+      const objects = reads.map((read, index) => {
+        const object = triplesToObjects(
+          read.stored.map(({ triple }) => triple),
+          model,
+          [read.subject],
+        ).get(read.subject);
+        const target = items[index]?.target ?? { kind: 'component', id: '' };
+        if (object === undefined) {
+          throw new OperationError('ObjectNotFound', `The model has no ${describe(target)}`);
+        }
+        if (!isSubtypeOf(object.eClass, 'DiagramModelObject')) {
+          throw new OperationError(
+            'NotApplicable',
+            `${describe(target)} is a ${object.eClass}, which has no bounds or place among the objects of a view`,
+          );
+        }
+        return object;
+      });
+      const currentContainer = reads.map((read) => valueIn(read.own, RDF_TERMS.container) ?? '');
+      const currentPosition = reads.map((read) =>
+        Number(valueIn(read.own, RDF_TERMS.position) ?? 0),
+      );
+      const containerRef = (iri: string): ComponentContainer => {
+        const ref = refOf(model, iri);
+        if (ref === undefined || (ref.kind !== 'view' && ref.kind !== 'component')) {
+          throw new OperationError('StoredModelInvalid', `${iri} holds a diagram object`);
+        }
+        return { kind: ref.kind, id: ref.id };
+      };
+
+      /** What is written per object: its new container, place, and object. */
+      const placed: { container: string; position: number; changed: ModelObject }[] = [];
+      let inverse: Operation;
+      switch (operation.type) {
+        case 'setBounds': {
+          const back: SetBoundsOperation['changes'][number][] = [];
+          operation.changes.forEach((change, index) => {
+            const object = objects[index];
+            if (object === undefined) {
+              return;
+            }
+            checkBounds(
+              describe(change.target),
+              change.bounds,
+              refOf(model, currentContainer[index] ?? '')?.kind === 'component',
+            );
+            placed.push({
+              container: currentContainer[index] ?? '',
+              position: currentPosition[index] ?? 0,
+              changed: { ...object, bounds: createObject('Bounds', change.bounds) } as ModelObject,
+            });
+            back.push({ target: change.target, expected: '', bounds: boundsOf(object) });
+          });
+          inverse = { type: 'setBounds', changes: back };
+          break;
+        }
+        case 'reparentComponents': {
+          const destinations = new Map<string, Awaited<ReturnType<typeof ancestry>>>();
+          for (const move of operation.moves) {
+            const iri = resourceIri(model, move.container.kind, move.container.id);
+            if (!destinations.has(iri)) {
+              destinations.set(iri, await ancestry(iri));
+            }
+          }
+          // Each object's own chain, for its view and for the moves into an object's own subtree.
+          const chains = await Promise.all(reads.map((read) => ancestry(read.subject, read.own)));
+          const above = new Map<string, string>();
+          for (const chain of [...chains, ...destinations.values()]) {
+            chain.forEach((item, index) => {
+              const parent = chain[index + 1];
+              if (parent !== undefined) {
+                above.set(item.subject, parent.subject);
+              }
+            });
+          }
+          const taken = await takenPositions([...destinations.keys()]);
+          const back: ReparentComponentsOperation['moves'][number][] = [];
+          for (const [index, move] of operation.moves.entries()) {
+            const read = reads[index];
+            const object = objects[index];
+            const chain = chains[index];
+            if (read === undefined || object === undefined || chain === undefined) {
+              continue;
+            }
+            const what = describe(move.target);
+            const destinationIri = resourceIri(model, move.container.kind, move.container.id);
+            const destination = destinations.get(destinationIri) ?? [];
+            const [self] = destination;
+            const found = self === undefined ? undefined : classOf(self.triples);
+            if (found?.[1].iriKind !== move.container.kind) {
+              throw new OperationError(
+                'ObjectNotFound',
+                `The model has no ${move.container.kind} ${move.container.id}`,
+              );
+            }
+            if (viewOfChain(destination) !== viewOfChain(chain)) {
+              throw new OperationError(
+                'WrongContainer',
+                `${what} cannot move to ${move.container.kind} ${move.container.id}, which is in another view`,
+              );
+            }
+            for (
+              let current: string | undefined = destinationIri, depth = 0;
+              current !== undefined && depth < 1000;
+              current = above.get(current), depth++
+            ) {
+              if (current === read.subject) {
+                throw new OperationError(
+                  'IntoOwnSubtree',
+                  `${what} cannot move into itself or an object nested in it`,
+                );
+              }
+            }
+            await assertCanHold(
+              `${move.container.kind} ${move.container.id}`,
+              found[0],
+              found[1].iriKind,
+              self === undefined ? undefined : valueIn(self.triples, COMPONENT_PREDICATES.element),
+            );
+            checkBounds(what, move.bounds, move.container.kind === 'component');
+            above.set(read.subject, destinationIri);
+            const key = `${destinationIri} contents`;
+            const used = taken.get(key) ?? new Set<number>();
+            if (currentContainer[index] === destinationIri) {
+              used.delete(currentPosition[index] ?? 0);
+            }
+            let position = 0;
+            if (move.position !== undefined && !used.has(move.position)) {
+              position = move.position;
+            } else {
+              for (const value of used) {
+                position = Math.max(position, value + 1);
+              }
+            }
+            taken.set(key, used.add(position));
+            placed.push({
+              container: destinationIri,
+              position,
+              changed: { ...object, bounds: createObject('Bounds', move.bounds) } as ModelObject,
+            });
+            back.push({
+              target: move.target,
+              expected: '',
+              container: containerRef(currentContainer[index] ?? ''),
+              bounds: boundsOf(object),
+              position: currentPosition[index] ?? 0,
+            });
+          }
+          inverse = { type: 'reparentComponents', moves: back.reverse() };
+          break;
+        }
+        case 'reorderComponents': {
+          const containers = [...new Set(currentContainer)];
+          const taken = await takenPositions(containers);
+          // The places that stay: those of the siblings that the edit does not name.
+          const staying = new Map(
+            containers.map((iri) => [iri, taken.get(`${iri} contents`) ?? new Set<number>()]),
+          );
+          currentContainer.forEach((iri, index) => {
+            staying.get(iri)?.delete(currentPosition[index] ?? 0);
+          });
+          const back: ReorderComponentsOperation['changes'][number][] = [];
+          operation.changes.forEach((change, index) => {
+            const object = objects[index];
+            const iri = currentContainer[index] ?? '';
+            if (object === undefined) {
+              return;
+            }
+            const used = staying.get(iri) ?? new Set<number>();
+            if (used.has(change.position)) {
+              throw new OperationError(
+                'InvalidIndex',
+                `${describe(change.target)} cannot take place ${String(change.position)}, which another object of its container has`,
+              );
+            }
+            used.add(change.position);
+            placed.push({ container: iri, position: change.position, changed: object });
+            back.push({
+              target: change.target,
+              expected: '',
+              position: currentPosition[index] ?? 0,
+            });
+          });
+          inverse = { type: 'reorderComponents', changes: back };
+          break;
+        }
+      }
+      const versions: OperationResult['versions'] = [];
+      const sets = placed.map(({ container, position, changed }, index) => {
+        const read = reads[index];
+        const target = items[index]?.target;
+        if (read === undefined || target === undefined) {
+          return { deleteIds: [], insert: [] };
+        }
+        const next = objectsToTriples([{ object: changed, container, position }], {
+          baseIri: options.baseIri,
+          modelId,
+        });
+        versions.push({ target, version: objectVersion(read.subject, next) });
+        return tripleChange(read.stored, next);
+      });
+      // The inverse expects the versions that this edit produces.
+      const versionOf = (target: Target) =>
+        versions.find((item) => describe(item.target) === describe(target))?.version ?? '';
+      if (inverse.type === 'setBounds' || inverse.type === 'reorderComponents') {
+        inverse = {
+          ...inverse,
+          changes: inverse.changes.map((change) => ({
+            ...change,
+            expected: versionOf(change.target),
+          })),
+        } as Operation;
+      } else {
+        inverse = {
+          ...inverse,
+          moves: inverse.moves.map((move) => ({ ...move, expected: versionOf(move.target) })),
+        };
+      }
+      if (sets.every((set) => set.deleteIds.length === 0 && set.insert.length === 0)) {
+        return { change: undefined, versions, inverse };
+      }
+      const last = lastChange(model, reads[0]?.modelOwn ?? [], {
+        by: actor,
+        at,
+        operation: operation.type,
+      });
+      return {
+        change: {
+          deleteTripleIds: [...sets.flatMap((set) => set.deleteIds), ...last.deleteIds],
+          insert: [...sets.flatMap((set) => set.insert), ...last.insert].map(toTripleInput),
+        },
+        versions,
+        inverse,
+      };
+    }
+
     function build(
       model: string,
       modelId: string,
@@ -1881,6 +2591,12 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       at: string,
     ): Promise<Built> {
       switch (operation.type) {
+        case 'addComponents':
+          return buildAddComponents(model, modelId, operation, at);
+        case 'setBounds':
+        case 'reparentComponents':
+        case 'reorderComponents':
+          return buildComponentEdits(model, modelId, operation, at);
         case 'delete':
           return buildDelete(model, operation, at);
         case 'restore':

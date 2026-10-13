@@ -251,6 +251,102 @@ async function measureModel(label, modelId, model, times) {
       }),
     )),
   };
+  // The view operations (iteration 11) on the largest view: an object added for an element, moved
+  // and resized, moved into the first object that can hold it, brought to the front, and a child
+  // of the view deleted from it with what is attached to it.
+  const content = await readJson(`${base}/views/${largestView.id}`);
+  const children = list(content.view, 'children');
+  const componentVersion = async (id) =>
+    (await readJson(`${base}/views/${largestView.id}`)).versions[id];
+  const component = (id) => ({ kind: 'component', id });
+  const added = 'measured-object';
+  const addedObject = {
+    eClass: 'DiagramModelArchimateObject',
+    id: added,
+    archimateElement: first.id,
+    bounds: { x: 20, y: 20, width: 120, height: 55 },
+  };
+  results.addComponents = await measure(modelId, 'addComponents of one object', times, () =>
+    Promise.resolve({
+      type: 'addComponents',
+      components: [{ container: { kind: 'view', id: largestView.id }, object: addedObject }],
+    }),
+  );
+  // The measured object stays for the edits below, and goes at the end.
+  const kept = await request('POST', `${base}/operations`, {
+    operation: {
+      type: 'addComponents',
+      components: [{ container: { kind: 'view', id: largestView.id }, object: addedObject }],
+    },
+  });
+  results.setBounds = await measure(modelId, 'setBounds of one object', times, async (run) => ({
+    type: 'setBounds',
+    changes: [
+      {
+        target: component(added),
+        expected: await componentVersion(added),
+        bounds: { x: 30 + run, y: 30, width: 130, height: 60 },
+      },
+    ],
+  }));
+  const holder = children.find(
+    (child) =>
+      child.eClass === 'DiagramModelGroup' ||
+      (child.eClass === 'DiagramModelArchimateObject' &&
+        !content.concepts.some(
+          (concept) => concept.id === child.archimateElement && concept.type === 'Junction',
+        )),
+  );
+  if (holder !== undefined) {
+    results.reparentComponents = await measure(
+      modelId,
+      'reparentComponents of one object into another',
+      times,
+      async () => ({
+        type: 'reparentComponents',
+        moves: [
+          {
+            target: component(added),
+            expected: await componentVersion(added),
+            container: component(holder.id),
+            bounds: { x: 10, y: 10, width: 120, height: 55 },
+          },
+        ],
+      }),
+    );
+  }
+  results.reorderComponents = await measure(
+    modelId,
+    'reorderComponents of one object to the back',
+    times,
+    async () => ({
+      type: 'reorderComponents',
+      changes: [
+        {
+          target: component(added),
+          expected: await componentVersion(added),
+          position: children.length + 1000,
+        },
+      ],
+    }),
+  );
+  await request('POST', `${base}/operations`, { operation: kept.json.inverse });
+  const firstChild = children.find((child) => child.eClass !== 'DiagramModelNote');
+  if (firstChild !== undefined) {
+    results.deleteFromView = {
+      ...(await measure(
+        modelId,
+        `delete from the view of its first object with its connections and nested objects`,
+        times,
+        async () => ({
+          type: 'delete',
+          targets: [
+            { target: component(firstChild.id), expected: await componentVersion(firstChild.id) },
+          ],
+        }),
+      )),
+    };
+  }
   results.duplicateView = {
     objects: largestView.objects,
     connections: largestView.connections,

@@ -38,6 +38,7 @@ export const OPERATION_ERROR_STATUS: Readonly<
   UnknownType: 400,
   InvalidIndex: 400,
   IntoOwnSubtree: 400,
+  WrongContainer: 400,
   InvalidRelationship: 400,
   NotApplicable: 400,
   UnknownViewpoint: 400,
