@@ -2,43 +2,45 @@
 
 The single source for the current state of work. Updated at the start and end of every workset (see `AGENTS.md`). To resume after an interruption: read this file, check `git status`, and continue with the next step.
 
-Last updated: 2026-10-12
+Last updated: 2026-10-13
 
 ## Current
 
-- **Iteration:** 10, editing in the model tree and properties (phase C, milestone M2), started on 2026-10-12 ([development-plan.md](development-plan.md))
-- **Branch:** `iteration10`, from `main` at `65964bb` (2026-10-12, asked for by the user)
+- **Iteration:** 11, basic diagram editing (phase C, milestone M2), started on 2026-10-13 ([development-plan.md](development-plan.md))
+- **Branch:** `iteration11`, from `main` at `25c0bea` (2026-10-13, asked for by the user)
 - **HealthyData:** `main` `a7c0f3a` (since 2026-10-13: the schema alters a value column only when its type differs, HealthyData pull request #30), with pages of up to 1000 items, incremental validation, and a worker heap of 2048 MB in both stacks
 - **Preview:** install profile `demo` (Archisurance), since 2026-10-10 at the user's request
 
-Iteration 9 is merged through pull request [#13](https://github.com/SynArch-NL/WebArchi/pull/13) (`65964bb`). Its worksets are described in the development plan and in `commit-summaries/commit-summary-iteration09-*.md`.
+Iteration 10 is merged through pull request [#14](https://github.com/SynArch-NL/WebArchi/pull/14) (`25c0bea`). Its worksets are described in the development plan and in `commit-summaries/commit-summary-iteration10-*.md`.
 
-## Worksets of iteration 10
+## Worksets of iteration 11
 
-All commit summaries are in [commit-summaries/](commit-summaries/). The read-only workbench of iteration 7 becomes editable with the operations of iteration 9. Every screen part follows the GUI slice protocol (development agreements §11): screen intent with Archi's behaviour, information architecture, contract matrix, app-api slice, fixtures, GUI slice, and validation. The contracts that the GUI still misses come first (workset 2). Renaming comes before creating (changed on 2026-10-12), because Archi renames a new object in place. Every workset that changes the GUI adds its Playwright flow on the smoke stack, on a model that the test creates or imports itself and deletes afterwards, never on the demo model.
+All commit summaries are in [commit-summaries/](commit-summaries/). Views become editable at object level, with Archi's diagram commands as operations with their inverse (ADR-0014) and a gesture stored as one operation when it ends (ADR-0008). Every screen part follows the GUI slice protocol (development agreements §11): screen intent with Archi's behaviour, information architecture, contract matrix, app-api slice, fixtures, GUI slice, and validation. The contracts come first (worksets 2 and 3), then the foundation of the editable view (workset 4), then the interactions one by one. Every workset that changes the GUI adds its Playwright flow on the smoke stack, on a model that the test creates or imports itself and deletes afterwards, never on the demo model; after every flow the export passes Archi's checker, and every new operation is measured against the mutation budget.
 
 | # | Workset | Status | Commit summary |
 | --- | --- | --- | --- |
-| 1 | Refine iteration 10 into worksets: Archi's model tree, properties, and undo/redo, the contracts that the GUI still misses, and the choices where a web application differs from Archi's desktop | done | `commit-summary-iteration10-refinement.md` |
-| 2 | The contracts that the editing GUI still misses: the versions of a selection of objects, the values used with a property key, the viewpoint of a view as an operation (`ViewpointSection`), and a specialization for a new element (the New menu); OpenAPI, 400/404/409 paths, smoke steps, and the round trip | done | `commit-summary-iteration10-contracts.md` |
-| 3 | The editing foundation of the web app: the operations client and its errors, a command stack per model with undo and redo by inverse operations and Archi's labels, a property-based test of random command sequences, reading again after an edit, Undo and Redo in the workbench with Ctrl+Z, Ctrl+Y, and Ctrl+Shift+Z (not inside a text field), messages for refused edits and conflicts, and recorded operation answers in the fixtures | done | `commit-summary-iteration10-foundation.md` |
-| 4 | Selection and the context menu of the model tree: several objects with Ctrl and Shift, Select All, the selection of several objects in the workbench ("(Multiple Selection)"), Archi's context menu per kind of object with its enablement and keys, Open View for several views, and Properties | done | `commit-summary-iteration10-tree-menu.md` |
-| 5 | Renaming: inline in the model tree (F2 and Rename..., Enter, Escape, focus out, line breaks stripped, one object, no top-level folders), and the name field of the Main tab, for every selected object | done | `commit-summary-iteration10-rename.md` |
-| 6 | Creating in the model tree: the New menu per top-level folder (the elements of the layer, Folder, ArchiMate View, Sketch View, and the layer's specializations), the new object selected and renamed inline, a new view opened; undo and redo | done | `commit-summary-iteration10-create.md` |
-| 7 | Moving: dragging to a folder with Archi's drop rules, and Cut and Paste as a move, for a selection of several objects | done | `commit-summary-iteration10-move.md` |
-| 8 | Deleting and duplicating: Delete with the impact of the dry run in a dialog with Archi's questions, the selection after a delete, and the tabs of deleted views closed; Duplicate (Ctrl+D) of elements and views, with the copies selected | done | `commit-summary-iteration10-delete-duplicate.md` |
-| 9 | The Main tab editable: documentation and purpose (Ctrl+Enter or focus out), specialization, access type, directed, strength, junction type, and viewpoint, for every selected object as Archi applies them | done | `commit-summary-iteration10-main-tab.md` |
-| 10 | The Properties tab editable: names and values inline with the model's suggestions, New after the selected row, New Multiple..., Remove, reordering by dragging, sorting by the Name header, links in values, and the properties of several selected objects | done | `commit-summary-iteration10-properties.md` |
-| 11 | The model library: a new empty model, opened with its name renamed inline, and deleting a model after a confirmation | done | `commit-summary-iteration10-library.md` |
-| 12 | The acceptance flows: create, rename, move, undo, redo, and delete in one Playwright flow; the conflict of two browser sessions, for an edit and for an undo; the visual check | done | `commit-summary-iteration10-flows.md` |
-| 13 | Iteration close: plan update, the full smoke and GUI suites, acceptance, pull request with GitHub review | in review | `commit-summary-iteration10-close.md` |
+| 1 | Refine iteration 11 into worksets: Archi's palette, layout policies, diagram commands and actions, the state of the engine and the app-api, the operations with their inverses, and the choices where a web application differs from Archi's desktop | done | `commit-summary-iteration11-refinement.md` |
+| 2 | The contracts for components: the `component` target kind, a version per component (its resource with its bendpoints and features) in `GET .../versions` and in the view read model, and the object operations on a component target: `rename` (groups), `setDocumentation`, `setContent` (notes), and the property operations; OpenAPI, 400/404/409 paths, smoke steps, and the round trip | next | `commit-summary-iteration11-component-contracts.md` |
+| 3 | The view operations with their inverses: `addComponents` (objects for existing elements, groups, notes, view references, and connections for existing relationships, in a container with bounds), `setBounds` (Move/Resize of a selection, refused below 0 inside a container), `reparentComponents`, `removeComponents` (with the attached connections and the children, or `keepChildren`; dry-run impact; inverse `restore`), and `reorderComponents`; the round trip of every operation, smoke steps, and the mutation measurements | open | `commit-summary-iteration11-view-operations.md` |
+| 4 | The editing foundation of the view: the engine kept across reads with its viewport and selection, component targets and versions in the client (`targets.ts`, `ownVersions.ts`), scene transitions as pure functions, selection with Ctrl and a primary selection with Shift, the two marquee tools, Select All (Ctrl+A), Escape, and the view's context menu with Archi's groups and enablement | open | `commit-summary-iteration11-foundation.md` |
+| 5 | Moving and resizing: a drag of the selection as one `setBounds` when it ends, eight handles (junctions not resizable), the children shifted on a north or west resize, x and y at or above 0 inside a container, the grid of 12 px with snapping, the grid shown or hidden, the alignment guides, their toggles in the Position menu stored per browser, and the arrow keys | open | `commit-summary-iteration11-move-resize.md` |
+| 6 | Nesting and un-nesting: a drop into another object (notes and junctions excepted) with a highlight, the relative bounds by Archi's integer geometry, a drag out to the view or another container, the connections re-routed and the hidden nested connections re-evaluated | open | `commit-summary-iteration11-nesting.md` |
+| 7 | The palette and creating from it: Archi's groups and order limited to the viewpoint (selection tools; Relations with the Junction; View with Note and Group; Specializations; the layers), a click at the default size or a drag at the drawn size, a new element as a compound of `createElement` and `addComponents` named inline, the tool kept with Shift or a double click | open | `commit-summary-iteration11-palette.md` |
+| 8 | Dragging from the model tree: elements, relationships (with their missing ends), and views of the same model, placed as `ArchimateDNDEditPolicy` places them, the connections of dropped elements to shown objects unless the drop is a copy, into the view or into a container | open | `commit-summary-iteration11-tree-drop.md` |
+| 9 | Deleting: Delete from View (Delete) without a question, Delete from View (keep children), Delete from Model (Shift+Delete) with the impact of the dry run, the selection afterwards, and undo by `restore` | open | `commit-summary-iteration11-delete.md` |
+| 10 | Order and position: Bring to Front, Bring Forward, Send to Back, Send Backward; Align Left, Center, Right, Top, Middle, Bottom, Match Width, Height, Size to the primary selection; Default Size (Ctrl+/) | open | `commit-summary-iteration11-order-position.md` |
+| 11 | Direct editing: a click on the label of a selected object, F2, or Rename edits the name (an element's name in the concept, a group's name, a note's text, a reference not editable), a double click opens the Properties or the referenced view, a new object named inline; the Main and Properties tabs of components without a concept (deferred from iteration 10) | open | `commit-summary-iteration11-direct-edit.md` |
+| 12 | The acceptance flows: add, move, nest, resize, order, rename, delete, undo, and redo in one Playwright flow with the export checked after it; the conflict of two browser sessions on one object; the mutation measurements; the visual check; the golden images unchanged | open | `commit-summary-iteration11-flows.md` |
+| 13 | Iteration close: plan update, the full smoke and GUI suites, acceptance, pull request with GitHub review | open | `commit-summary-iteration11-close.md` |
 
-**Choices of the refinement, with a default until the user decides otherwise** (the refinement of iteration 10 in the development plan):
+**Choices of the refinement, with a default until the user decides otherwise** (the refinement of iteration 11 in the development plan):
 
-- every edit is stored when it is made, so there is no Save, dirty marker, or Close Model; the undo stack lives per model in the browser tab, without a limit, as in Archi;
-- an undo or redo that the app-api refuses (a conflict, or a rule) leaves the stack with a message, because the state it would restore no longer fits;
-- a delete always shows its impact before it happens, as Archi's default preference does;
-- Set Concept Type, drill-down, and dropping files on the tree are not part of this iteration (backlog).
+- conflicts are per component, and the view read model carries the version of every component, so that a drag needs no read before it starts;
+- a gesture is one operation when it ends; the engine moves the local scene meanwhile (ADR-0008);
+- locking is not part of this iteration: in Archi only the canvas classes are `Lockable`; it moves to iteration 19. Reset Image Aspect Ratio moves to iteration 13 with the images;
+- the Legend tool waits for the legends (backlog); the Connection tool, the Magic Connector, the relationship tools, bendpoints, and the ARM dialog on nesting are iteration 12;
+- Delete from View shows no question, as Archi; Delete from Model shows the impact of the dry run;
+- the grid, snap, and guide settings live per browser; the arrow keys move a selection by a pixel, or a grid step with Shift.
 
 ## Waiting for the user
 
@@ -46,7 +48,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The read-onl
 
 ## Next step
 
-Iteration 10 is in review as pull request [#14](https://github.com/SynArch-NL/WebArchi/pull/14). The Claude review and the Codex review are posted, and their findings are fixed (`commit-summary-iteration10-review-fixes.md`, `commit-summary-iteration10-codex-review-fixes.md`), with a reply on every thread. Waiting for the user: green CI and the merge, and whether HealthyData's schema should alter a column only when its type differs (it rewrites `dtString` on every run; the stacks run `ANALYZE` after it). After the merge: start iteration 11 on a new branch when the user asks for it.
+Workset 2 of iteration 11: the contracts for components. Start data-first in the app-api: the `component` target kind in the operations contract and `versionKindOf`, the version of a component (its resource with its bendpoints and features) in `GET .../versions` and as `versions` in the view read model, then `rename`, `setDocumentation`, `setContent`, and the property operations on a component target, with their 400/404/409 paths, the OpenAPI snapshot and generated client, the round trip, the operations smoke, and the recorded answers in the web fixtures.
 
 ## Decisions taken
 
