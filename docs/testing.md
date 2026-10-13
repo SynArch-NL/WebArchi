@@ -103,7 +103,7 @@ All ports listen on `127.0.0.1` only.
 Each stack consists of six services:
 
 - `healthydata-postgres`: PostgreSQL 16;
-- `healthydata-schema`: applies the OneDB schema of HealthyData `main` on every start, and then `ANALYZE`, because the schema clears the statistics of the value tables;
+- `healthydata-schema`: applies the OneDB schema of HealthyData `main` on every start, and then `ANALYZE`, so that the planner statistics are current (until HealthyData#30 the schema cleared those of the value columns);
 - `healthydata-api`;
 - `semantic-install`: installs the install variant of the stack on every start, before the app-api starts (see below): the profile `empty` (the semantic assets of `packages/semantic-install`) or `demo` (also the demo model Archisurance);
 - `app-api`: healthy as soon as it runs; it then loads the installed metamodel in the background (see "Readiness" below);

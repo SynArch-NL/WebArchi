@@ -8,7 +8,7 @@ Last updated: 2026-10-12
 
 - **Iteration:** 10, editing in the model tree and properties (phase C, milestone M2), started on 2026-10-12 ([development-plan.md](development-plan.md))
 - **Branch:** `iteration10`, from `main` at `65964bb` (2026-10-12, asked for by the user)
-- **HealthyData:** `main` `119a9b2` (since workset 3, at the user's request), with pages of up to 1000 items, incremental validation, and a worker heap of 2048 MB in both stacks
+- **HealthyData:** `main` `a7c0f3a` (since 2026-10-13: the schema alters a value column only when its type differs, HealthyData pull request #30), with pages of up to 1000 items, incremental validation, and a worker heap of 2048 MB in both stacks
 - **Preview:** install profile `demo` (Archisurance), since 2026-10-10 at the user's request
 
 Iteration 9 is merged through pull request [#13](https://github.com/SynArch-NL/WebArchi/pull/13) (`65964bb`). Its worksets are described in the development plan and in `commit-summaries/commit-summary-iteration09-*.md`.

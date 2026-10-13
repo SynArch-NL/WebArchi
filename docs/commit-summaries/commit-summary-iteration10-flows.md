@@ -50,7 +50,7 @@ Workset 12 of iteration 10, on the branch `iteration10`: the acceptance of the d
 
 - **What the flows found:** after `pnpm stack:test:up`, a read of the demo model's tree took 3 to 4.5 s instead of 0.5 s, and reads after an edit answered 503.
 - **Why:**
-  - the stacks apply HealthyData's idempotent schema on every start. Its `ALTER TABLE "dtString" ALTER COLUMN "value" TYPE text` rewrites the table and clears the statistics of the column;
+  - the stacks apply HealthyData's idempotent schema on every start. Its `ALTER TABLE "dtString" ALTER COLUMN "value" TYPE text` clears the statistics of the column, also when the type does not change (corrected after the fact: this summary first said that it rewrote the table, which PostgreSQL does not do for an unchanged type);
   - without them PostgreSQL estimates a lookup of a stored value at 0.5% of all values. With about 100,000 values on the smoke stack, left by the models that the tests imported and deleted, it chose a hash join over all values: about 25 ms per lookup instead of 0.2 ms, and a read makes many lookups;
   - HealthyData's own setup applies the schema once, when the database is created, so this comes from how the stacks use it.
 - **The fix:** the schema service runs `ANALYZE` after the schema. The tree read of the demo model took 0.44 to 0.58 s again.
@@ -81,5 +81,5 @@ Workset 12 of iteration 10, on the branch `iteration10`: the acceptance of the d
 ## Known limitations and follow-up
 
 - The second session learns of a change only when an edit of its own meets it, or when it reads again: there is no push of changes to other sessions. Change notifications to open sessions come with iteration 21.
-- HealthyData's schema rewrites `dtString` on every run of its `ALTER COLUMN ... TYPE` statements, which takes longer as the table grows. A schema that alters a column only when its type differs would avoid the rewrite and keep the statistics; that is a change in HealthyData, for the user to decide.
+- HealthyData's schema clears the statistics of the value columns on every run of its `ALTER COLUMN ... TYPE` statements. A schema that alters a column only when its type differs keeps them; that is a change in HealthyData, for the user to decide (done in HealthyData pull request #30).
 - The values of deleted models stay in HealthyData's value tables (about 100,000 on the smoke stack after a day of GUI runs). With current statistics they cost little.
