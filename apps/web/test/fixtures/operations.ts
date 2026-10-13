@@ -15,17 +15,17 @@ export const renameResult: OperationResult = {
   valid: true,
   violations: [],
   versions: [
-    { target: { kind: 'concept', id: '1337' }, version: 'fe82c227ae253f202256044c6c8e06c0' },
+    { target: { kind: 'concept', id: '1337' }, version: 'aa90b3dc8890840b62f8097b7923ec37' },
   ],
   inverse: {
     type: 'rename',
     target: { kind: 'concept', id: '1337' },
     name: 'Client',
-    expected: 'fe82c227ae253f202256044c6c8e06c0',
+    expected: 'aa90b3dc8890840b62f8097b7923ec37',
   },
   lastChange: {
     by: 'https://synarch.nl/id/actor/local',
-    at: '2026-10-12T12:02:15.510Z',
+    at: '2026-10-13T13:53:17.711Z',
     operation: 'rename',
   },
 };
@@ -36,17 +36,17 @@ export const renameUndoResult: OperationResult = {
   valid: true,
   violations: [],
   versions: [
-    { target: { kind: 'concept', id: '1337' }, version: 'f4a1ad5a0035baec133a5de093581762' },
+    { target: { kind: 'concept', id: '1337' }, version: '2a92ab69955464a006bfa5fba1ce9d7b' },
   ],
   inverse: {
     type: 'rename',
     target: { kind: 'concept', id: '1337' },
     name: 'Client (renamed)',
-    expected: 'f4a1ad5a0035baec133a5de093581762',
+    expected: '2a92ab69955464a006bfa5fba1ce9d7b',
   },
   lastChange: {
     by: 'https://synarch.nl/id/actor/local',
-    at: '2026-10-12T12:02:21.274Z',
+    at: '2026-10-13T13:53:18.561Z',
     operation: 'rename',
   },
 };
@@ -56,14 +56,14 @@ export const conflictError: OperationErrorResponse = {
   statusCode: 409,
   message: 'concept 1337 has changed since it was read',
   method: 'POST',
-  path: '/api/models/9e2b4e06-a988-44de-bfab-73558bebcaf0/operations',
-  timestamp: '2026-10-12T12:02:21.771Z',
+  path: '/api/models/263b2d30-737c-45ae-8a4e-e8f8ae6bf404/operations',
+  timestamp: '2026-10-13T13:53:18.829Z',
   code: 'ConflictingChange',
   conflicts: [
     {
       target: { kind: 'concept', id: '1337' },
       expected: 'an outdated version',
-      version: 'f4a1ad5a0035baec133a5de093581762',
+      version: '2a92ab69955464a006bfa5fba1ce9d7b',
     },
   ],
 };
@@ -73,8 +73,8 @@ export const fixedFolderError: OperationErrorResponse = {
   statusCode: 400,
   message: 'The top-level folder folder 8c90fdfa keeps its name',
   method: 'POST',
-  path: '/api/models/9e2b4e06-a988-44de-bfab-73558bebcaf0/operations',
-  timestamp: '2026-10-12T12:02:22.036Z',
+  path: '/api/models/263b2d30-737c-45ae-8a4e-e8f8ae6bf404/operations',
+  timestamp: '2026-10-13T13:53:18.983Z',
   code: 'FixedFolder',
 };
 
@@ -185,7 +185,7 @@ export const createResult: OperationResult = {
   versions: [
     {
       target: { kind: 'concept', id: 'id-recorded-actor' },
-      version: 'e190f2eaed734712c254b3947a662689',
+      version: '792f9cc1628d2de8e2724038f787040a',
     },
   ],
   inverse: {
@@ -193,13 +193,13 @@ export const createResult: OperationResult = {
     targets: [
       {
         target: { kind: 'concept', id: 'id-recorded-actor' },
-        expected: 'e190f2eaed734712c254b3947a662689',
+        expected: '792f9cc1628d2de8e2724038f787040a',
       },
     ],
   },
   lastChange: {
     by: 'https://synarch.nl/id/actor/local',
-    at: '2026-10-12T12:02:22.400Z',
+    at: '2026-10-13T13:53:19.233Z',
     operation: 'createElement',
   },
 };
@@ -239,7 +239,7 @@ export const createUndoResult: OperationResult = {
   },
   lastChange: {
     by: 'https://synarch.nl/id/actor/local',
-    at: '2026-10-12T12:02:22.852Z',
+    at: '2026-10-13T13:53:19.522Z',
     operation: 'delete',
   },
 };
@@ -247,8 +247,8 @@ export const createUndoResult: OperationResult = {
 /** The versions of Client, the Business folder, and a missing ID. */
 export const versions: VersionsResponse = {
   items: [
-    { target: { kind: 'concept', id: '1337' }, version: 'f4a1ad5a0035baec133a5de093581762' },
-    { target: { kind: 'folder', id: '8c90fdfa' }, version: '176deafb2f5e512a003d76b46baeb018' },
+    { target: { kind: 'concept', id: '1337' }, version: '2a92ab69955464a006bfa5fba1ce9d7b' },
+    { target: { kind: 'folder', id: '8c90fdfa' }, version: '816c536a6fded23d7374511e3403b0e1' },
   ],
   missing: ['missing'],
 };

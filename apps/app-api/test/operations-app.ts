@@ -5,7 +5,9 @@
 import {
   relationshipsMatrix,
   VIEWPOINTS,
+  visitModel,
   type ArchimateModel,
+  type ModelObject,
   type RelationshipsMatrix,
 } from '@webarchi/core';
 import { modelToTriples } from '@webarchi/model-rdf';
@@ -114,6 +116,10 @@ export function routeOf(target: Target, modelId = 'm1'): string {
       return `/api/models/${modelId}/tree/${target.id}`;
     case 'view':
       return `/api/models/${modelId}/views/${target.id}`;
+    case 'component':
+      // A diagram component has no read model of its own: its view answers its version, and so
+      // does the versions route.
+      return `/api/models/${modelId}/versions?ids=${encodeURIComponent(target.id)}`;
   }
 }
 
@@ -123,7 +129,12 @@ export async function versionOf(app: AppInstance, target: Target, modelId = 'm1'
   if (response.statusCode !== 200) {
     throw new Error(`${routeOf(target, modelId)} answered HTTP ${String(response.statusCode)}`);
   }
-  return response.json<{ version: string }>().version;
+  const body = response.json<{ version?: string; items?: { version: string }[] }>();
+  const version = body.version ?? body.items?.[0]?.version;
+  if (version === undefined) {
+    throw new Error(`${routeOf(target, modelId)} answered no version`);
+  }
+  return version;
 }
 
 /** Whether the read model of an object finds it. */
@@ -133,4 +144,31 @@ export async function exists(app: AppInstance, target: Target, modelId = 'm1') {
     throw new Error(`${routeOf(target, modelId)} answered HTTP ${String(statusCode)}`);
   }
   return statusCode === 200;
+}
+
+/**
+ * A copy of the model with the object added to the children of the view, and every connection it
+ * starts listed at its target (`targetConnections`), as the in-memory model keeps them.
+ */
+export function withChildOfView(
+  model: ArchimateModel,
+  viewId: string,
+  child: ModelObject,
+): ArchimateModel {
+  const copy = structuredClone(model);
+  const connections = (
+    (child as { sourceConnections?: { id: string; target: string }[] }).sourceConnections ?? []
+  ).map(({ id, target }) => ({ id, target }));
+  visitModel(copy, (object) => {
+    const item = object as { id?: string; children?: ModelObject[]; targetConnections?: string[] };
+    if (item.id === viewId) {
+      item.children = [...(item.children ?? []), child];
+    }
+    for (const connection of connections) {
+      if (item.id === connection.target) {
+        item.targetConnections = [...(item.targetConnections ?? []), connection.id];
+      }
+    }
+  });
+  return copy;
 }

@@ -647,7 +647,7 @@ export interface paths {
                   | {
                       /** @description An Archi ID, unique within its model. */
                       id: string;
-                      kind: 'folder' | 'concept' | 'view';
+                      kind: 'folder' | 'concept' | 'view' | 'component';
                     };
                 /** @description The version that the object has now. */
                 version: string;
@@ -691,7 +691,7 @@ export interface paths {
                   | {
                       /** @description An Archi ID, unique within its model. */
                       id: string;
-                      kind: 'folder' | 'concept' | 'view';
+                      kind: 'folder' | 'concept' | 'view' | 'component';
                     };
                 /** @description The version that the object has now. */
                 version: string;
@@ -735,7 +735,7 @@ export interface paths {
                   | {
                       /** @description An Archi ID, unique within its model. */
                       id: string;
-                      kind: 'folder' | 'concept' | 'view';
+                      kind: 'folder' | 'concept' | 'view' | 'component';
                     };
                 /** @description The version that the object has now. */
                 version: string;
@@ -779,7 +779,7 @@ export interface paths {
                   | {
                       /** @description An Archi ID, unique within its model. */
                       id: string;
-                      kind: 'folder' | 'concept' | 'view';
+                      kind: 'folder' | 'concept' | 'view' | 'component';
                     };
                 /** @description The version that the object has now. */
                 version: string;
@@ -823,7 +823,7 @@ export interface paths {
                   | {
                       /** @description An Archi ID, unique within its model. */
                       id: string;
-                      kind: 'folder' | 'concept' | 'view';
+                      kind: 'folder' | 'concept' | 'view' | 'component';
                     };
                 /** @description The version that the object has now. */
                 version: string;
@@ -867,7 +867,7 @@ export interface paths {
                   | {
                       /** @description An Archi ID, unique within its model. */
                       id: string;
-                      kind: 'folder' | 'concept' | 'view';
+                      kind: 'folder' | 'concept' | 'view' | 'component';
                     };
                 /** @description The version that the object has now. */
                 version: string;
@@ -911,7 +911,7 @@ export interface paths {
                   | {
                       /** @description An Archi ID, unique within its model. */
                       id: string;
-                      kind: 'folder' | 'concept' | 'view';
+                      kind: 'folder' | 'concept' | 'view' | 'component';
                     };
                 /** @description The version that the object has now. */
                 version: string;
@@ -1617,7 +1617,7 @@ export interface paths {
                         | {
                             /** @description An Archi ID, unique within its model. */
                             id: string;
-                            kind: 'folder' | 'concept' | 'view';
+                            kind: 'folder' | 'concept' | 'view' | 'component';
                           };
                       /** @enum {string} */
                       type: 'rename';
@@ -1627,14 +1627,28 @@ export interface paths {
                       documentation: string;
                       /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
                       expected: string;
-                      /** @description A folder, concept, or view, by its Archi ID. */
+                      /** @description A folder, concept, view, or diagram component, by its Archi ID. */
                       target: {
                         /** @description An Archi ID, unique within its model. */
                         id: string;
-                        kind: 'folder' | 'concept' | 'view';
+                        kind: 'folder' | 'concept' | 'view' | 'component';
                       };
                       /** @enum {string} */
                       type: 'setDocumentation';
+                    }
+                  | {
+                      /** @description The new text; empty removes it. Line breaks are kept. */
+                      content: string;
+                      /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                      expected: string;
+                      /** @description A folder, concept, view, or diagram component, by its Archi ID. */
+                      target: {
+                        /** @description An Archi ID, unique within its model. */
+                        id: string;
+                        kind: 'folder' | 'concept' | 'view' | 'component';
+                      };
+                      /** @enum {string} */
+                      type: 'setContent';
                     }
                   | {
                       /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
@@ -1649,11 +1663,11 @@ export interface paths {
                       targets: {
                         /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
                         expected: string;
-                        /** @description A folder, concept, or view, by its Archi ID. */
+                        /** @description A folder, concept, view, or diagram component, by its Archi ID. */
                         target: {
                           /** @description An Archi ID, unique within its model. */
                           id: string;
-                          kind: 'folder' | 'concept' | 'view';
+                          kind: 'folder' | 'concept' | 'view' | 'component';
                         };
                       }[];
                       /** @enum {string} */
@@ -1688,7 +1702,7 @@ export interface paths {
                       targets: {
                         /** @description An Archi ID, unique within its model. */
                         id: string;
-                        kind: 'folder' | 'concept' | 'view';
+                        kind: 'folder' | 'concept' | 'view' | 'component';
                       }[];
                       /** @enum {string} */
                       type: 'restore';
@@ -1863,7 +1877,7 @@ export interface paths {
                         | {
                             /** @description An Archi ID, unique within its model. */
                             id: string;
-                            kind: 'folder' | 'concept' | 'view';
+                            kind: 'folder' | 'concept' | 'view' | 'component';
                           };
                       /** @enum {string} */
                       type: 'addProperty';
@@ -1885,7 +1899,7 @@ export interface paths {
                         | {
                             /** @description An Archi ID, unique within its model. */
                             id: string;
-                            kind: 'folder' | 'concept' | 'view';
+                            kind: 'folder' | 'concept' | 'view' | 'component';
                           };
                       /** @enum {string} */
                       type: 'setProperty';
@@ -1905,7 +1919,7 @@ export interface paths {
                         | {
                             /** @description An Archi ID, unique within its model. */
                             id: string;
-                            kind: 'folder' | 'concept' | 'view';
+                            kind: 'folder' | 'concept' | 'view' | 'component';
                           };
                       /** @enum {string} */
                       type: 'removeProperty';
@@ -1924,7 +1938,7 @@ export interface paths {
                         | {
                             /** @description An Archi ID, unique within its model. */
                             id: string;
-                            kind: 'folder' | 'concept' | 'view';
+                            kind: 'folder' | 'concept' | 'view' | 'component';
                           };
                       /** @description The place of a property in the list of its object, from 0. */
                       to: number;
@@ -1943,7 +1957,7 @@ export interface paths {
                         | {
                             /** @description An Archi ID, unique within its model. */
                             id: string;
-                            kind: 'folder' | 'concept' | 'view';
+                            kind: 'folder' | 'concept' | 'view' | 'component';
                           };
                       /** @enum {string} */
                       type: 'sortProperties';
@@ -1964,7 +1978,7 @@ export interface paths {
                         | {
                             /** @description An Archi ID, unique within its model. */
                             id: string;
-                            kind: 'folder' | 'concept' | 'view';
+                            kind: 'folder' | 'concept' | 'view' | 'component';
                           };
                       /** @enum {string} */
                       type: 'setProperties';
@@ -1978,11 +1992,11 @@ export interface paths {
                         folder: string;
                         /** @description Its place in the folder, as the inverse of a move gives it; at the end without it, or when another object has that place. */
                         position?: number;
-                        /** @description A folder, concept, or view, by its Archi ID. */
+                        /** @description A folder, concept, view, or diagram component, by its Archi ID. */
                         target: {
                           /** @description An Archi ID, unique within its model. */
                           id: string;
-                          kind: 'folder' | 'concept' | 'view';
+                          kind: 'folder' | 'concept' | 'view' | 'component';
                         };
                       }[];
                       /** @enum {string} */
@@ -2006,7 +2020,7 @@ export interface paths {
                           | {
                               /** @description An Archi ID, unique within its model. */
                               id: string;
-                              kind: 'folder' | 'concept' | 'view';
+                              kind: 'folder' | 'concept' | 'view' | 'component';
                             };
                         /** @enum {string} */
                         type: 'rename';
@@ -2016,14 +2030,28 @@ export interface paths {
                         documentation: string;
                         /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
                         expected: string;
-                        /** @description A folder, concept, or view, by its Archi ID. */
+                        /** @description A folder, concept, view, or diagram component, by its Archi ID. */
                         target: {
                           /** @description An Archi ID, unique within its model. */
                           id: string;
-                          kind: 'folder' | 'concept' | 'view';
+                          kind: 'folder' | 'concept' | 'view' | 'component';
                         };
                         /** @enum {string} */
                         type: 'setDocumentation';
+                      }
+                    | {
+                        /** @description The new text; empty removes it. Line breaks are kept. */
+                        content: string;
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description A folder, concept, view, or diagram component, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          kind: 'folder' | 'concept' | 'view' | 'component';
+                        };
+                        /** @enum {string} */
+                        type: 'setContent';
                       }
                     | {
                         /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
@@ -2038,11 +2066,11 @@ export interface paths {
                         targets: {
                           /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
                           expected: string;
-                          /** @description A folder, concept, or view, by its Archi ID. */
+                          /** @description A folder, concept, view, or diagram component, by its Archi ID. */
                           target: {
                             /** @description An Archi ID, unique within its model. */
                             id: string;
-                            kind: 'folder' | 'concept' | 'view';
+                            kind: 'folder' | 'concept' | 'view' | 'component';
                           };
                         }[];
                         /** @enum {string} */
@@ -2077,7 +2105,7 @@ export interface paths {
                         targets: {
                           /** @description An Archi ID, unique within its model. */
                           id: string;
-                          kind: 'folder' | 'concept' | 'view';
+                          kind: 'folder' | 'concept' | 'view' | 'component';
                         }[];
                         /** @enum {string} */
                         type: 'restore';
@@ -2252,7 +2280,7 @@ export interface paths {
                           | {
                               /** @description An Archi ID, unique within its model. */
                               id: string;
-                              kind: 'folder' | 'concept' | 'view';
+                              kind: 'folder' | 'concept' | 'view' | 'component';
                             };
                         /** @enum {string} */
                         type: 'addProperty';
@@ -2274,7 +2302,7 @@ export interface paths {
                           | {
                               /** @description An Archi ID, unique within its model. */
                               id: string;
-                              kind: 'folder' | 'concept' | 'view';
+                              kind: 'folder' | 'concept' | 'view' | 'component';
                             };
                         /** @enum {string} */
                         type: 'setProperty';
@@ -2294,7 +2322,7 @@ export interface paths {
                           | {
                               /** @description An Archi ID, unique within its model. */
                               id: string;
-                              kind: 'folder' | 'concept' | 'view';
+                              kind: 'folder' | 'concept' | 'view' | 'component';
                             };
                         /** @enum {string} */
                         type: 'removeProperty';
@@ -2313,7 +2341,7 @@ export interface paths {
                           | {
                               /** @description An Archi ID, unique within its model. */
                               id: string;
-                              kind: 'folder' | 'concept' | 'view';
+                              kind: 'folder' | 'concept' | 'view' | 'component';
                             };
                         /** @description The place of a property in the list of its object, from 0. */
                         to: number;
@@ -2332,7 +2360,7 @@ export interface paths {
                           | {
                               /** @description An Archi ID, unique within its model. */
                               id: string;
-                              kind: 'folder' | 'concept' | 'view';
+                              kind: 'folder' | 'concept' | 'view' | 'component';
                             };
                         /** @enum {string} */
                         type: 'sortProperties';
@@ -2353,7 +2381,7 @@ export interface paths {
                           | {
                               /** @description An Archi ID, unique within its model. */
                               id: string;
-                              kind: 'folder' | 'concept' | 'view';
+                              kind: 'folder' | 'concept' | 'view' | 'component';
                             };
                         /** @enum {string} */
                         type: 'setProperties';
@@ -2367,11 +2395,11 @@ export interface paths {
                           folder: string;
                           /** @description Its place in the folder, as the inverse of a move gives it; at the end without it, or when another object has that place. */
                           position?: number;
-                          /** @description A folder, concept, or view, by its Archi ID. */
+                          /** @description A folder, concept, view, or diagram component, by its Archi ID. */
                           target: {
                             /** @description An Archi ID, unique within its model. */
                             id: string;
-                            kind: 'folder' | 'concept' | 'view';
+                            kind: 'folder' | 'concept' | 'view' | 'component';
                           };
                         }[];
                         /** @enum {string} */
@@ -2436,7 +2464,7 @@ export interface paths {
                           | {
                               /** @description An Archi ID, unique within its model. */
                               id: string;
-                              kind: 'folder' | 'concept' | 'view';
+                              kind: 'folder' | 'concept' | 'view' | 'component';
                             };
                         /** @enum {string} */
                         type: 'rename';
@@ -2446,14 +2474,28 @@ export interface paths {
                         documentation: string;
                         /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
                         expected: string;
-                        /** @description A folder, concept, or view, by its Archi ID. */
+                        /** @description A folder, concept, view, or diagram component, by its Archi ID. */
                         target: {
                           /** @description An Archi ID, unique within its model. */
                           id: string;
-                          kind: 'folder' | 'concept' | 'view';
+                          kind: 'folder' | 'concept' | 'view' | 'component';
                         };
                         /** @enum {string} */
                         type: 'setDocumentation';
+                      }
+                    | {
+                        /** @description The new text; empty removes it. Line breaks are kept. */
+                        content: string;
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description A folder, concept, view, or diagram component, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          kind: 'folder' | 'concept' | 'view' | 'component';
+                        };
+                        /** @enum {string} */
+                        type: 'setContent';
                       }
                     | {
                         /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
@@ -2468,11 +2510,11 @@ export interface paths {
                         targets: {
                           /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
                           expected: string;
-                          /** @description A folder, concept, or view, by its Archi ID. */
+                          /** @description A folder, concept, view, or diagram component, by its Archi ID. */
                           target: {
                             /** @description An Archi ID, unique within its model. */
                             id: string;
-                            kind: 'folder' | 'concept' | 'view';
+                            kind: 'folder' | 'concept' | 'view' | 'component';
                           };
                         }[];
                         /** @enum {string} */
@@ -2507,7 +2549,7 @@ export interface paths {
                         targets: {
                           /** @description An Archi ID, unique within its model. */
                           id: string;
-                          kind: 'folder' | 'concept' | 'view';
+                          kind: 'folder' | 'concept' | 'view' | 'component';
                         }[];
                         /** @enum {string} */
                         type: 'restore';
@@ -2682,7 +2724,7 @@ export interface paths {
                           | {
                               /** @description An Archi ID, unique within its model. */
                               id: string;
-                              kind: 'folder' | 'concept' | 'view';
+                              kind: 'folder' | 'concept' | 'view' | 'component';
                             };
                         /** @enum {string} */
                         type: 'addProperty';
@@ -2704,7 +2746,7 @@ export interface paths {
                           | {
                               /** @description An Archi ID, unique within its model. */
                               id: string;
-                              kind: 'folder' | 'concept' | 'view';
+                              kind: 'folder' | 'concept' | 'view' | 'component';
                             };
                         /** @enum {string} */
                         type: 'setProperty';
@@ -2724,7 +2766,7 @@ export interface paths {
                           | {
                               /** @description An Archi ID, unique within its model. */
                               id: string;
-                              kind: 'folder' | 'concept' | 'view';
+                              kind: 'folder' | 'concept' | 'view' | 'component';
                             };
                         /** @enum {string} */
                         type: 'removeProperty';
@@ -2743,7 +2785,7 @@ export interface paths {
                           | {
                               /** @description An Archi ID, unique within its model. */
                               id: string;
-                              kind: 'folder' | 'concept' | 'view';
+                              kind: 'folder' | 'concept' | 'view' | 'component';
                             };
                         /** @description The place of a property in the list of its object, from 0. */
                         to: number;
@@ -2762,7 +2804,7 @@ export interface paths {
                           | {
                               /** @description An Archi ID, unique within its model. */
                               id: string;
-                              kind: 'folder' | 'concept' | 'view';
+                              kind: 'folder' | 'concept' | 'view' | 'component';
                             };
                         /** @enum {string} */
                         type: 'sortProperties';
@@ -2783,7 +2825,7 @@ export interface paths {
                           | {
                               /** @description An Archi ID, unique within its model. */
                               id: string;
-                              kind: 'folder' | 'concept' | 'view';
+                              kind: 'folder' | 'concept' | 'view' | 'component';
                             };
                         /** @enum {string} */
                         type: 'setProperties';
@@ -2797,11 +2839,11 @@ export interface paths {
                           folder: string;
                           /** @description Its place in the folder, as the inverse of a move gives it; at the end without it, or when another object has that place. */
                           position?: number;
-                          /** @description A folder, concept, or view, by its Archi ID. */
+                          /** @description A folder, concept, view, or diagram component, by its Archi ID. */
                           target: {
                             /** @description An Archi ID, unique within its model. */
                             id: string;
-                            kind: 'folder' | 'concept' | 'view';
+                            kind: 'folder' | 'concept' | 'view' | 'component';
                           };
                         }[];
                         /** @enum {string} */
@@ -2825,7 +2867,7 @@ export interface paths {
                             | {
                                 /** @description An Archi ID, unique within its model. */
                                 id: string;
-                                kind: 'folder' | 'concept' | 'view';
+                                kind: 'folder' | 'concept' | 'view' | 'component';
                               };
                           /** @enum {string} */
                           type: 'rename';
@@ -2835,14 +2877,28 @@ export interface paths {
                           documentation: string;
                           /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
                           expected: string;
-                          /** @description A folder, concept, or view, by its Archi ID. */
+                          /** @description A folder, concept, view, or diagram component, by its Archi ID. */
                           target: {
                             /** @description An Archi ID, unique within its model. */
                             id: string;
-                            kind: 'folder' | 'concept' | 'view';
+                            kind: 'folder' | 'concept' | 'view' | 'component';
                           };
                           /** @enum {string} */
                           type: 'setDocumentation';
+                        }
+                      | {
+                          /** @description The new text; empty removes it. Line breaks are kept. */
+                          content: string;
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description A folder, concept, view, or diagram component, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'folder' | 'concept' | 'view' | 'component';
+                          };
+                          /** @enum {string} */
+                          type: 'setContent';
                         }
                       | {
                           /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
@@ -2857,11 +2913,11 @@ export interface paths {
                           targets: {
                             /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
                             expected: string;
-                            /** @description A folder, concept, or view, by its Archi ID. */
+                            /** @description A folder, concept, view, or diagram component, by its Archi ID. */
                             target: {
                               /** @description An Archi ID, unique within its model. */
                               id: string;
-                              kind: 'folder' | 'concept' | 'view';
+                              kind: 'folder' | 'concept' | 'view' | 'component';
                             };
                           }[];
                           /** @enum {string} */
@@ -2896,7 +2952,7 @@ export interface paths {
                           targets: {
                             /** @description An Archi ID, unique within its model. */
                             id: string;
-                            kind: 'folder' | 'concept' | 'view';
+                            kind: 'folder' | 'concept' | 'view' | 'component';
                           }[];
                           /** @enum {string} */
                           type: 'restore';
@@ -3071,7 +3127,7 @@ export interface paths {
                             | {
                                 /** @description An Archi ID, unique within its model. */
                                 id: string;
-                                kind: 'folder' | 'concept' | 'view';
+                                kind: 'folder' | 'concept' | 'view' | 'component';
                               };
                           /** @enum {string} */
                           type: 'addProperty';
@@ -3093,7 +3149,7 @@ export interface paths {
                             | {
                                 /** @description An Archi ID, unique within its model. */
                                 id: string;
-                                kind: 'folder' | 'concept' | 'view';
+                                kind: 'folder' | 'concept' | 'view' | 'component';
                               };
                           /** @enum {string} */
                           type: 'setProperty';
@@ -3113,7 +3169,7 @@ export interface paths {
                             | {
                                 /** @description An Archi ID, unique within its model. */
                                 id: string;
-                                kind: 'folder' | 'concept' | 'view';
+                                kind: 'folder' | 'concept' | 'view' | 'component';
                               };
                           /** @enum {string} */
                           type: 'removeProperty';
@@ -3132,7 +3188,7 @@ export interface paths {
                             | {
                                 /** @description An Archi ID, unique within its model. */
                                 id: string;
-                                kind: 'folder' | 'concept' | 'view';
+                                kind: 'folder' | 'concept' | 'view' | 'component';
                               };
                           /** @description The place of a property in the list of its object, from 0. */
                           to: number;
@@ -3151,7 +3207,7 @@ export interface paths {
                             | {
                                 /** @description An Archi ID, unique within its model. */
                                 id: string;
-                                kind: 'folder' | 'concept' | 'view';
+                                kind: 'folder' | 'concept' | 'view' | 'component';
                               };
                           /** @enum {string} */
                           type: 'sortProperties';
@@ -3172,7 +3228,7 @@ export interface paths {
                             | {
                                 /** @description An Archi ID, unique within its model. */
                                 id: string;
-                                kind: 'folder' | 'concept' | 'view';
+                                kind: 'folder' | 'concept' | 'view' | 'component';
                               };
                           /** @enum {string} */
                           type: 'setProperties';
@@ -3186,11 +3242,11 @@ export interface paths {
                             folder: string;
                             /** @description Its place in the folder, as the inverse of a move gives it; at the end without it, or when another object has that place. */
                             position?: number;
-                            /** @description A folder, concept, or view, by its Archi ID. */
+                            /** @description A folder, concept, view, or diagram component, by its Archi ID. */
                             target: {
                               /** @description An Archi ID, unique within its model. */
                               id: string;
-                              kind: 'folder' | 'concept' | 'view';
+                              kind: 'folder' | 'concept' | 'view' | 'component';
                             };
                           }[];
                           /** @enum {string} */
@@ -3222,7 +3278,7 @@ export interface paths {
                   | {
                       /** @description An Archi ID, unique within its model. */
                       id: string;
-                      kind: 'folder' | 'concept' | 'view';
+                      kind: 'folder' | 'concept' | 'view' | 'component';
                     };
                 /** @description The object's version (ADR-0014): an operation that changes the object sends it back as expected, and gets 409 ConflictingChange when the object has changed since. */
                 version: string;
@@ -3260,7 +3316,7 @@ export interface paths {
                   | {
                       /** @description An Archi ID, unique within its model. */
                       id: string;
-                      kind: 'folder' | 'concept' | 'view';
+                      kind: 'folder' | 'concept' | 'view' | 'component';
                     };
                 /** @description The version that the object has now. */
                 version: string;
@@ -3304,7 +3360,7 @@ export interface paths {
                   | {
                       /** @description An Archi ID, unique within its model. */
                       id: string;
-                      kind: 'folder' | 'concept' | 'view';
+                      kind: 'folder' | 'concept' | 'view' | 'component';
                     };
                 /** @description The version that the object has now. */
                 version: string;
@@ -3348,7 +3404,7 @@ export interface paths {
                   | {
                       /** @description An Archi ID, unique within its model. */
                       id: string;
-                      kind: 'folder' | 'concept' | 'view';
+                      kind: 'folder' | 'concept' | 'view' | 'component';
                     };
                 /** @description The version that the object has now. */
                 version: string;
@@ -3392,7 +3448,7 @@ export interface paths {
                   | {
                       /** @description An Archi ID, unique within its model. */
                       id: string;
-                      kind: 'folder' | 'concept' | 'view';
+                      kind: 'folder' | 'concept' | 'view' | 'component';
                     };
                 /** @description The version that the object has now. */
                 version: string;
@@ -3436,7 +3492,7 @@ export interface paths {
                   | {
                       /** @description An Archi ID, unique within its model. */
                       id: string;
-                      kind: 'folder' | 'concept' | 'view';
+                      kind: 'folder' | 'concept' | 'view' | 'component';
                     };
                 /** @description The version that the object has now. */
                 version: string;
@@ -3480,7 +3536,7 @@ export interface paths {
                   | {
                       /** @description An Archi ID, unique within its model. */
                       id: string;
-                      kind: 'folder' | 'concept' | 'view';
+                      kind: 'folder' | 'concept' | 'view' | 'component';
                     };
                 /** @description The version that the object has now. */
                 version: string;
@@ -3524,7 +3580,7 @@ export interface paths {
                   | {
                       /** @description An Archi ID, unique within its model. */
                       id: string;
-                      kind: 'folder' | 'concept' | 'view';
+                      kind: 'folder' | 'concept' | 'view' | 'component';
                     };
                 /** @description The version that the object has now. */
                 version: string;
@@ -4368,12 +4424,12 @@ export interface paths {
     };
     /**
      * The versions of a selection of objects
-     * @description The versions of folders, concepts, and views by their Archi IDs, for an edit of a selection that names them as expected (ADR-0014), such as a move or a delete from the model tree, whose nodes carry no version. IDs that name no such object are missing.
+     * @description The versions of folders, concepts, views, and diagram components by their Archi IDs, for an edit of a selection that names them as expected (ADR-0014), such as a move or a delete from the model tree, whose nodes carry no version. IDs that name no such object are missing.
      */
     get: {
       parameters: {
         query: {
-          /** @description The Archi IDs of folders, concepts, and views, as a repeated parameter (ids=a&ids=b). A client keeps the query short, as proxies limit the length of a URL. */
+          /** @description The Archi IDs of folders, concepts, views, and diagram components, as a repeated parameter (ids=a&ids=b). A client keeps the query short, as proxies limit the length of a URL. */
           ids: string[];
         };
         header?: never;
@@ -4397,12 +4453,12 @@ export interface paths {
                 /** @description The object, as an operation names it. */
                 target: {
                   id: string;
-                  kind: 'folder' | 'concept' | 'view';
+                  kind: 'folder' | 'concept' | 'view' | 'component';
                 };
                 /** @description The object's version (ADR-0014): an operation that changes the object sends it back as expected, and gets 409 ConflictingChange when the object has changed since. */
                 version: string;
               }[];
-              /** @description The IDs of the request that name no folder, concept, or view of the model, such as an object deleted since it was read. */
+              /** @description The IDs of the request that name no folder, concept, view, or component of the model, such as an object deleted since it was read. */
               missing: string[];
             };
           };
@@ -4480,7 +4536,7 @@ export interface paths {
     };
     /**
      * The whole content of a view
-     * @description The view with its diagram components in one response, ready to render, with the concepts and views it refers to.
+     * @description The view with its diagram components in one response, ready to render, with the concepts and views it refers to, and the version of every component for the view operations (ADR-0014).
      */
     get: {
       parameters: {
@@ -4530,6 +4586,10 @@ export interface paths {
               };
               /** @description The object's version (ADR-0014): an operation that changes the object sends it back as expected, and gets 409 ConflictingChange when the object has changed since. */
               version: string;
+              /** @description The version of every diagram component of the view, by its ID (ADR-0014): what a view operation expects of the component it changes. A component has a version of its own, which its bendpoints, features, and properties count towards; the view's version does not change with it. */
+              versions: {
+                [key: string]: string;
+              };
               /** @description The view with its diagram components, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, children, sourceConnections, bounds, and bendpoints. References are Archi IDs. */
               view: {
                 eClass: string;

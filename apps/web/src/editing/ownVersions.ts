@@ -47,6 +47,7 @@ function changeOf(type: Single['type']): Change {
       return 'propertyList';
     case 'rename':
     case 'setDocumentation':
+    case 'setContent':
     case 'setPurpose':
     case 'setViewpoint':
     case 'setAccessType':

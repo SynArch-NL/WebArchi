@@ -329,6 +329,16 @@ function targetOf(operation: TextOperation): Target {
   return operation.type === 'setPurpose' ? { kind: 'model' } : operation.target;
 }
 
+/** The operations on the property list of an object (Archi: UserPropertiesSection). */
+const PROPERTY_OPERATIONS: ReadonlySet<TextOperation['type']> = new Set<TextOperation['type']>([
+  'addProperty',
+  'setProperty',
+  'removeProperty',
+  'moveProperty',
+  'sortProperties',
+  'setProperties',
+]);
+
 const FOLDER_TYPE = (() => {
   const mapping = RDF_FEATURES['Folder.type'];
   if (mapping === undefined || !('predicate' in mapping)) {
@@ -351,6 +361,20 @@ function idsIn(object: ModelObject): string[] {
 
 function describe(target: Target): string {
   return target.kind === 'model' ? 'the model' : `${target.kind} ${target.id}`;
+}
+
+/**
+ * Refuses diagram components among the targets of an operation of the model tree: a component is
+ * added to, moved within, and removed from its view by the view operations (iteration 11).
+ */
+function refuseComponents(targets: readonly Target[], what: string): void {
+  const component = targets.find((target) => target.kind === 'component');
+  if (component !== undefined) {
+    throw new OperationError(
+      'NotApplicable',
+      `${describe(component)} is a diagram component, which is ${what}`,
+    );
+  }
 }
 
 /** What an operation reads of its target. */
@@ -510,6 +534,21 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           );
         }
       };
+      // Archi's interfaces decide which objects have the attribute of their own: a diagram
+      // component that shows a concept (DiagramModelArchimateComponent) or a view
+      // (DiagramModelReference) takes its name from it, and only Documentable, TextContent, and
+      // Properties objects have documentation, text, and properties.
+      const requireInterface = (name: string, attribute: string) => {
+        if (!isSubtypeOf(object.eClass, name)) {
+          throw new OperationError(
+            'NotApplicable',
+            `${describe(targetOf(operation))} is a ${object.eClass}, which has no ${attribute} of its own`,
+          );
+        }
+      };
+      if (PROPERTY_OPERATIONS.has(operation.type)) {
+        requireInterface('Properties', 'properties');
+      }
       switch (operation.type) {
         case 'setAccessType': {
           requireClass('AccessRelationship', 'access type');
@@ -609,6 +648,18 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
               `The top-level folder ${describe(operation.target)} keeps its name`,
             );
           }
+          if (isSubtypeOf(object.eClass, 'DiagramModelArchimateComponent')) {
+            throw new OperationError(
+              'NotApplicable',
+              `${describe(operation.target)} shows a concept, whose name it takes: rename the concept`,
+            );
+          }
+          if (object.eClass === 'DiagramModelReference') {
+            throw new OperationError(
+              'NotApplicable',
+              `${describe(operation.target)} shows a view, whose name it takes: rename the view`,
+            );
+          }
           const previous = old('name');
           return {
             changed: { ...object, name: operation.name } as ModelObject,
@@ -621,6 +672,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           };
         }
         case 'setDocumentation': {
+          requireInterface('Documentable', 'documentation');
           assertXmlText(operation.documentation, 'documentation');
           const previous = old('documentation');
           return {
@@ -629,6 +681,20 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
               type: 'setDocumentation',
               target: operation.target,
               documentation: previous,
+              expected: version,
+            }),
+          };
+        }
+        case 'setContent': {
+          requireInterface('TextContent', 'text');
+          assertXmlText(operation.content, 'content');
+          const previous = old('content');
+          return {
+            changed: { ...object, content: operation.content } as ModelObject,
+            inverse: (version) => ({
+              type: 'setContent',
+              target: operation.target,
+              content: previous,
               expected: version,
             }),
           };
@@ -780,6 +846,9 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         read.own.find((triple) => triple.predicate === predicate)?.object;
       const container = value(RDF_TERMS.container);
       const position = value(RDF_TERMS.position);
+      // A connection keeps its place among the connections that end at its target, which the part
+      // written here (the connection alone) cannot tell.
+      const targetPosition = value(RDF_TERMS.targetPosition);
       const next = objectsToTriples(
         [
           {
@@ -788,7 +857,13 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
             ...(position === undefined ? {} : { position: Number(position) }),
           },
         ],
-        { baseIri: options.baseIri, modelId },
+        {
+          baseIri: options.baseIri,
+          modelId,
+          ...(targetPosition === undefined || target.kind === 'model'
+            ? {}
+            : { targetPositions: new Map([[target.id, Number(targetPosition)]]) }),
+        },
       );
       const version = objectVersion(read.subject, next);
       const set = tripleChange(read.stored, next);
@@ -814,6 +889,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       at: string,
     ): Promise<Built> {
       const { targets } = operation;
+      refuseComponents(
+        targets.map(({ target }) => target),
+        'removed from its view by a view operation',
+      );
       const [owns, modelOwn] = await read(() =>
         Promise.all([
           Promise.all(
@@ -1627,6 +1706,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       operation: MoveOperation,
       at: string,
     ): Promise<Built> {
+      refuseComponents(
+        operation.moves.map(({ target }) => target),
+        'moved within its view by a view operation',
+      );
       const named = new Set<string>();
       for (const { target } of operation.moves) {
         if (named.has(describe(target))) {

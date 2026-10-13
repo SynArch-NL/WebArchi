@@ -245,7 +245,10 @@ describe('the read routes', () => {
     ).response.json<ConceptDetails>();
     const viewId = all.find((element) => element.eClass === 'ArchimateDiagramModel')?.id ?? '';
     const view = (await get(`/api/models/m1/views/${viewId}`)).response.json<ViewContent>();
-    const ids = [concept.id, 'nope', viewId, contents.folder.id, concept.id];
+    // A diagram component has a version of its own, which the view answers with the view.
+    const componentId =
+      (view.view.children as { id: string }[] | undefined)?.[0]?.id ?? 'no component';
+    const ids = [concept.id, 'nope', viewId, contents.folder.id, concept.id, componentId];
     const versions = await get(
       `/api/models/m1/versions?${ids.map((id) => `ids=${encodeURIComponent(id)}`).join('&')}`,
     );
@@ -255,6 +258,7 @@ describe('the read routes', () => {
         { target: { kind: 'concept', id: concept.id }, version: concept.version },
         { target: { kind: 'view', id: viewId }, version: view.version },
         { target: { kind: 'folder', id: contents.folder.id }, version: contents.version },
+        { target: { kind: 'component', id: componentId }, version: view.versions[componentId] },
       ],
       missing: ['nope'],
     });

@@ -8,17 +8,22 @@ import { ErrorResponse } from '../errors.ts';
 import { Violation } from './contract.ts';
 import { ArchiId, KeyValue, LastChange, Version } from './read-contract.ts';
 
-/** The kinds of object that an operation addresses by their Archi ID. */
+/**
+ * The kinds of object that an operation addresses by their Archi ID: a folder, a concept, a view,
+ * or a diagram component (an object or a connection of a view). A component has a version of its
+ * own (ADR-0014), which the view read model answers with the view.
+ */
 export const ObjectKind = Type.Union([
   Type.Literal('folder'),
   Type.Literal('concept'),
   Type.Literal('view'),
+  Type.Literal('component'),
 ]);
 export type ObjectKind = Static<typeof ObjectKind>;
 
 export const ObjectTarget = Type.Object(
   { kind: ObjectKind, id: ArchiId },
-  { description: 'A folder, concept, or view, by its Archi ID.' },
+  { description: 'A folder, concept, view, or diagram component, by its Archi ID.' },
 );
 export type ObjectTarget = Static<typeof ObjectTarget>;
 
@@ -56,8 +61,10 @@ export const RenameOperation = Type.Object(
   },
   {
     description:
-      'Renames a concept, a view, a user folder, or the model (Archi: RenameCommandHandler). The ' +
-      'top-level folders keep their names.',
+      'Renames a concept, a view, a user folder, the model (Archi: RenameCommandHandler), or a ' +
+      'diagram component with a name of its own: a group, a note, or a plain connection (Archi: ' +
+      'PartDirectEditTitlePolicy). The top-level folders keep their names (400 FixedFolder). A ' +
+      'component that shows a concept or a view takes its name from it (400 NotApplicable).',
   },
 );
 
@@ -70,8 +77,24 @@ export const SetDocumentationOperation = Type.Object(
   },
   {
     description:
-      "Changes the documentation of a concept, a view, or a folder (Archi's Main tab: " +
-      'Change Documentation). The model has a purpose instead.',
+      "Changes the documentation of a concept, a view, a folder (Archi's Main tab: Change " +
+      'Documentation), or a diagram component that has documentation of its own: a group, an ' +
+      'image, or a plain connection (400 NotApplicable for the others). The model has a purpose ' +
+      'instead.',
+  },
+);
+
+export const SetContentOperation = Type.Object(
+  {
+    type: Type.Literal('setContent'),
+    target: ObjectTarget,
+    content: Type.String({ description: 'The new text; empty removes it. Line breaks are kept.' }),
+    expected: Expected,
+  },
+  {
+    description:
+      "Changes the text of a note (Archi's Main tab of a note, and the direct edit of a note in a " +
+      'view: TextContent.content). Only a note has text (400 NotApplicable for the others).',
   },
 );
 
@@ -107,8 +130,11 @@ export const AddPropertyOperation = Type.Object(
   },
   {
     description:
-      'Adds a property to a concept, folder, view, or the model, at an index or at the end ' +
-      '(Archi: NewPropertyCommand of UserPropertiesSection).',
+      'Adds a property to a concept, folder, view, the model, or a diagram component with ' +
+      'properties of its own (a group, a note, an image, or a plain connection; a component that ' +
+      'shows a concept has the properties of the concept: 400 NotApplicable), at an index or at ' +
+      'the end (Archi: NewPropertyCommand of UserPropertiesSection). The other property ' +
+      'operations address the same objects.',
   },
 );
 
@@ -193,7 +219,8 @@ export const MoveOperation = Type.Object(
       'selection (Archi: MoveObjectCommand, MoveFolderCommand). The folder lies within the same ' +
       'top-level folder (400 WrongFolder), and is never a moved folder or below one (400 ' +
       'IntoOwnSubtree); top-level folders stay (400 FixedFolder). An object that is in the folder ' +
-      'already stays where it is (TreeModelViewerDragDropHandler).',
+      'already stays where it is (TreeModelViewerDragDropHandler). A diagram component moves ' +
+      'within its view by a view operation, not by this one (400 NotApplicable).',
   },
 );
 
@@ -211,8 +238,9 @@ export const DeleteOperation = Type.Object(
       'tree (DeleteCommandHandler): with everything a folder contains, every relationship ' +
       'attached to a deleted concept (also to a deleted relationship), every diagram component ' +
       'that shows a deleted concept in any view with what is nested in or attached to it, and ' +
-      'every view reference to a deleted view. Top-level folders stay. A dry run reports the ' +
-      'impact without deleting.',
+      'every view reference to a deleted view. Top-level folders stay. A diagram component is ' +
+      'removed from its view by a view operation, not by this one (400 NotApplicable). A dry run ' +
+      'reports the impact without deleting.',
   },
 );
 
@@ -526,6 +554,7 @@ export const SingleOperation = Type.Union(
   [
     RenameOperation,
     SetDocumentationOperation,
+    SetContentOperation,
     SetPurposeOperation,
     DeleteOperation,
     RestoreOperation,

@@ -776,6 +776,126 @@ export async function operationsSmoke({
   );
 
   await step(
+    'app-api versions diagram components, renames a group and edits its properties, and refuses the rest',
+    async () => {
+      // The "Goal and Principle View" of Archisurance: a group with diagram objects in it.
+      const viewId = '16fe3cf9';
+      const groupTarget = { kind: 'component', id: 'ecc8b6ec' };
+      const objectTarget = { kind: 'component', id: '859942c2' };
+      const view = () => readJson(`${base}/views/${viewId}`);
+      const start = await view();
+      const groupVersion = start.versions[groupTarget.id];
+      assert(typeof groupVersion === 'string', 'the view read lacks the version of the group');
+      assert(
+        typeof start.versions[objectTarget.id] === 'string',
+        'the view read lacks the version of a diagram object',
+      );
+      const byId = await readJson(
+        `${base}/versions?ids=${groupTarget.id}&ids=${objectTarget.id}&ids=nope`,
+      );
+      assert(
+        byId.items.length === 2 &&
+          byId.items[0].target.kind === 'component' &&
+          byId.items[0].version === groupVersion &&
+          byId.missing.length === 1,
+        'the versions route answers components differently from the view read',
+      );
+
+      const inverses = [];
+      const apply = async (operation) => {
+        const { response, json } = await operate(operation);
+        assert(
+          response.status === 200,
+          `${operation.type} answered HTTP ${response.status}: ${json.code ?? ''}`,
+        );
+        inverses.unshift(json.inverse);
+        return json;
+      };
+      const renamed = await apply({
+        type: 'rename',
+        target: groupTarget,
+        name: 'Smoke goals',
+        expected: groupVersion,
+      });
+      const afterRename = await view();
+      assert(
+        afterRename.version === start.version,
+        "a rename of a group changed the view's version",
+      );
+      assert(
+        afterRename.versions[groupTarget.id] === renamed.versions[0].version,
+        'the view read does not answer the new version of the group',
+      );
+      await apply({
+        type: 'addProperty',
+        target: groupTarget,
+        key: 'smoke',
+        value: 'yes',
+        expected: afterRename.versions[groupTarget.id],
+      });
+      await apply({
+        type: 'setDocumentation',
+        target: groupTarget,
+        documentation: 'Smoke',
+        expected: (await view()).versions[groupTarget.id],
+      });
+
+      for (const [operation, code] of [
+        [
+          {
+            type: 'rename',
+            target: objectTarget,
+            name: 'Other',
+            expected: start.versions[objectTarget.id],
+          },
+          'NotApplicable',
+        ],
+        [
+          {
+            type: 'addProperty',
+            target: objectTarget,
+            key: 'smoke',
+            value: 'yes',
+            expected: start.versions[objectTarget.id],
+          },
+          'NotApplicable',
+        ],
+        [
+          {
+            type: 'delete',
+            targets: [{ target: groupTarget, expected: (await view()).versions[groupTarget.id] }],
+          },
+          'NotApplicable',
+        ],
+        [
+          { type: 'rename', target: groupTarget, name: 'Stale', expected: groupVersion },
+          'ConflictingChange',
+        ],
+      ]) {
+        const { response, json } = await operate(operation);
+        assert(
+          json.code === code,
+          `${operation.type} on a component answered ${json.code ?? response.status} instead of ${code}`,
+        );
+      }
+
+      for (const inverse of inverses) {
+        const { response } = await operate(inverse);
+        assert(
+          response.status === 200,
+          `the inverse ${inverse.type} answered HTTP ${response.status}`,
+        );
+      }
+      const end = await view();
+      assert(
+        end.versions[groupTarget.id] === groupVersion && end.version === start.version,
+        'the inverses did not bring the group back to its version',
+      );
+      return `${inverses.length} operations on a group and their inverses`;
+    },
+  );
+
+  await step(
     'the other operations and their inverses, with a valid export of the model between them',
     async () => {
       const tree = await readJson(`${base}/tree`);
