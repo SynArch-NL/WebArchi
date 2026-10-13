@@ -9,11 +9,134 @@ import {
   connectionStyle,
   midpoint,
   moveObject,
+  type Bounds,
   type Point,
   type Scene,
   type SceneConnection,
   type SceneObject,
 } from '@webarchi/notation';
+
+// ---- Selection (rebuilt from the behaviour of GEF's selection tools, EPL; no GEF code) ----
+
+/**
+ * The selected objects and connections, in the order they were selected, and the primary
+ * selection: the last one selected, drawn with dark handles, which the alignment actions use.
+ */
+export interface Selection {
+  readonly ids: readonly string[];
+  readonly primary: string | undefined;
+}
+
+export const NO_SELECTION: Selection = { ids: [], primary: undefined };
+
+/** The keys held during a press or a marquee. */
+export interface Modifiers {
+  /** Ctrl (Cmd on a Mac): adds to or removes from the selection. */
+  readonly toggle?: boolean;
+  /** Shift: adds to the selection and makes the primary selection. */
+  readonly extend?: boolean;
+}
+
+const withPrimary = (ids: readonly string[]): Selection => ({ ids, primary: ids.at(-1) });
+
+/**
+ * The selection after a press on an object or connection, as Archi's selection tool selects
+ * (view_palette_tools): a plain press selects it alone; with Ctrl it joins or leaves the
+ * selection; with Shift it joins and becomes the primary selection.
+ */
+export function pressSelection(current: Selection, id: string, modifiers: Modifiers): Selection {
+  const has = current.ids.includes(id);
+  if (modifiers.toggle === true) {
+    return has
+      ? withPrimary(current.ids.filter((each) => each !== id))
+      : { ids: [...current.ids, id], primary: id };
+  }
+  if (modifiers.extend === true) {
+    return { ids: has ? current.ids : [...current.ids, id], primary: id };
+  }
+  return { ids: [id], primary: id };
+}
+
+/** The selection after a marquee, with the keys held: Shift adds, Ctrl toggles, else replaces. */
+export function marqueeResult(
+  current: Selection,
+  found: readonly string[],
+  modifiers: Modifiers,
+): Selection {
+  if (modifiers.toggle === true) {
+    const kept = current.ids.filter((each) => !found.includes(each));
+    const added = found.filter((each) => !current.ids.includes(each));
+    return withPrimary([...kept, ...added]);
+  }
+  if (modifiers.extend === true) {
+    return withPrimary([...current.ids, ...found.filter((each) => !current.ids.includes(each))]);
+  }
+  return withPrimary(found);
+}
+
+/** The rectangle between two corners. */
+export function rectangleBetween(from: Point, to: Point): Bounds {
+  const x = Math.min(from.x, to.x);
+  const y = Math.min(from.y, to.y);
+  return { x, y, width: Math.abs(to.x - from.x), height: Math.abs(to.y - from.y) };
+}
+
+const inside = (point: Point, rect: Bounds) =>
+  point.x >= rect.x &&
+  point.x <= rect.x + rect.width &&
+  point.y >= rect.y &&
+  point.y <= rect.y + rect.height;
+
+/**
+ * What a marquee selects: the objects that lie wholly within it (GEF's marquee with
+ * BEHAVIOR_NODES_CONTAINED, Archi's first selection tool), and with `connections` also the visible
+ * connections whose every point lies within it (Archi's marquee tool for objects and connections).
+ */
+export function marqueeSelection(scene: Scene, rect: Bounds, connections: boolean): string[] {
+  const objects = scene.objects
+    .filter(
+      ({ bounds }) =>
+        inside({ x: bounds.x, y: bounds.y }, rect) &&
+        inside({ x: bounds.x + bounds.width, y: bounds.y + bounds.height }, rect),
+    )
+    .map((object) => object.id);
+  if (!connections) {
+    return objects;
+  }
+  return [
+    ...objects,
+    ...scene.connections
+      .filter(
+        (connection) =>
+          !connection.hidden &&
+          connection.points.length > 0 &&
+          connection.points.every((point) => inside(point, rect)),
+      )
+      .map((connection) => connection.id),
+  ];
+}
+
+/** Every object and visible connection of the scene, as Select All selects (SelectAllAction). */
+export function selectAll(scene: Scene): Selection {
+  return withPrimary([
+    ...scene.objects.map((object) => object.id),
+    ...scene.connections.filter((connection) => !connection.hidden).map(({ id }) => id),
+  ]);
+}
+
+/** The selection without what the scene no longer has. */
+export function keptSelection(scene: Scene, selection: Selection): Selection {
+  const present = new Set([
+    ...scene.objects.map((object) => object.id),
+    ...scene.connections.map((connection) => connection.id),
+  ]);
+  const ids = selection.ids.filter((id) => present.has(id));
+  const primary =
+    selection.primary !== undefined && present.has(selection.primary)
+      ? selection.primary
+      : ids.at(-1);
+  return { ids, primary };
+}
 
 /** The topmost object at a point: the last in paint order whose bounds hold it. */
 export function objectAt(scene: Scene, at: Point): SceneObject | undefined {

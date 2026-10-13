@@ -67,7 +67,7 @@ function openPropertyTab(tab: string) {
 }
 
 async function openLayeredView() {
-  renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />);
+  const { client } = renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />);
   // The first render loads the workbench and its tree, slower under the load of the full check.
   await waitFor(
     () => {
@@ -81,6 +81,7 @@ async function openLayeredView() {
   await waitFor(() => {
     expect(layer(0).length).toBeGreaterThan(0);
   });
+  return client;
 }
 
 /** Presses on the figure with this text; in happy-dom the view is at (0, 0) and not zoomed. */
@@ -441,5 +442,141 @@ describe('views in the editor area', () => {
       expect(row('Layered View')).toBeTruthy();
     });
     expect(tabTitles()).not.toContain('Layered View');
+  });
+});
+
+/** A click on the figure with this text, with the keys held. */
+function clickOn(text: string, init: { ctrlKey?: boolean; shiftKey?: boolean } = {}) {
+  const figure = layer(0).find((node) => node.textContent === text);
+  const match = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(figure?.getAttribute('transform') ?? '');
+  if (match === null) {
+    throw new Error(`No figure ${text}`);
+  }
+  const at = { clientX: Number(match[1]) + 5, clientY: Number(match[2]) + 5 };
+  for (const type of ['pointerdown', 'pointerup']) {
+    canvas()?.dispatchEvent(
+      new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, ...at, ...init }),
+    );
+  }
+  return at;
+}
+
+describe('the selection and the menu of a view', () => {
+  it('selects several objects with Ctrl, every object with Ctrl+A, and shows them as a multiple selection', async () => {
+    await openLayeredView();
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    clickOn('External Business Services', { ctrlKey: true });
+    await waitFor(() => {
+      expect(heading()).toBe('(Multiple Selection)');
+    });
+    expect(layer(3)).toHaveLength(18);
+    // The last selected is the primary selection, with dark handles.
+    expect(layer(3).filter((node) => node.getAttribute('data-handle') === 'primary')).toHaveLength(
+      8,
+    );
+    const canvasHost = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (canvasHost === null) {
+      throw new Error('No view');
+    }
+    fireEvent.keyDown(canvasHost, { key: 'a', ctrlKey: true });
+    await waitFor(() => {
+      expect(layer(3).length).toBeGreaterThan(18);
+    });
+    expect(heading()).toBe('(Multiple Selection)');
+    // A plain click selects one again.
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    expect(layer(3)).toHaveLength(9);
+  });
+
+  it("opens the menu of the selection with Archi's items, and Select in Model Tree shows the concept", async () => {
+    await openLayeredView();
+    const at = clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    const svg = canvas();
+    if (svg === null) {
+      throw new Error('No canvas');
+    }
+    fireEvent.contextMenu(svg, at);
+    const menu = await screen.findByRole('menu', { name: 'View menu' });
+    const labels = within(menu)
+      .getAllByRole('menuitem')
+      .map((item) => item.textContent);
+    expect(labels).toEqual([
+      'UndoCtrl+Z',
+      'RedoCtrl+Y',
+      'CutCtrl+X',
+      'CopyCtrl+C',
+      'PasteCtrl+V',
+      'Delete from ViewDelete',
+      'Delete from ModelShift+Delete',
+      'RenameF2',
+      'Select in Model Tree',
+      'Select Objects of Same Type',
+      'Order▸',
+      'Position▸',
+      'PropertiesAlt+Enter',
+    ]);
+    const item = (name: RegExp) => within(menu).getByRole('menuitem', { name });
+    expect(item(/^Undo/).getAttribute('aria-disabled')).toBe('true');
+    expect(item(/^Delete from View/).getAttribute('aria-disabled')).toBe('true');
+    expect(item(/^Select in Model Tree/).getAttribute('aria-disabled')).not.toBe('true');
+    fireEvent.click(item(/^Select in Model Tree/));
+    await waitFor(() => {
+      expect(row('Client').getAttribute('aria-selected')).toBe('true');
+    });
+    expect(screen.queryByRole('menu', { name: 'View menu' })).toBeNull();
+
+    // A right click on the background selects the view and offers its menu.
+    fireEvent.contextMenu(svg, { clientX: -50, clientY: -50 });
+    const background = await screen.findByRole('menu', { name: 'View menu' });
+    expect(
+      within(background)
+        .getAllByRole('menuitem')
+        .map((each) => each.textContent),
+    ).toEqual([
+      'UndoCtrl+Z',
+      'RedoCtrl+Y',
+      'CutCtrl+X',
+      'CopyCtrl+C',
+      'PasteCtrl+V',
+      'Delete from ViewDelete',
+      'RenameF2',
+      'PropertiesAlt+Enter',
+    ]);
+    await waitFor(() => {
+      expect(heading()).toBe('Layered View');
+    });
+  });
+
+  it('keeps the engine with its viewport and selection when the view is read again after an edit', async () => {
+    const client = await openLayeredView();
+    const svg = canvas();
+    // The figures are pressed at 100%; the zoom comes after the selection.
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    expect(layer(3)).toHaveLength(9);
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom In' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Normal (100%)' }).textContent).toBe('150%');
+    });
+    // An edit marks every read of the model stale (invalidateModel): the view is read again, and
+    // the same engine shows it.
+    await client.invalidateQueries({ queryKey: ['models', fixtures.MODEL_ID] });
+    await waitFor(() => {
+      expect(client.isFetching()).toBe(0);
+    });
+    expect(canvas()).toBe(svg);
+    expect(screen.getByRole('button', { name: 'Normal (100%)' }).textContent).toBe('150%');
+    expect(layer(3)).toHaveLength(9);
   });
 });

@@ -59,6 +59,26 @@ const textOf = (object: Record<string, unknown>, key: string): string => {
   return typeof value === 'string' ? value : '';
 };
 
+/** The diagram component with the ID, anywhere in the view's object. */
+function componentIn(
+  view: Record<string, unknown>,
+  id: string,
+): Record<string, unknown> | undefined {
+  for (const name of ['children', 'sourceConnections']) {
+    const list = view[name];
+    for (const child of Array.isArray(list) ? (list as Record<string, unknown>[]) : []) {
+      if (child.id === id) {
+        return child;
+      }
+      const found = componentIn(child, id);
+      if (found !== undefined) {
+        return found;
+      }
+    }
+  }
+  return undefined;
+}
+
 /** The read of a selected object, as the table's owner of properties. */
 function ownerQuery(modelId: string, selected: Selected): OwnerQuery {
   const target = targetOf(selected);
@@ -90,6 +110,28 @@ function ownerQuery(modelId: string, selected: Selected): OwnerQuery {
           ).map((property) => ({ key: textOf(property, 'key'), value: textOf(property, 'value') })),
         }),
       }) as unknown as OwnerQuery;
+    case 'component': {
+      // A diagram component without a concept (a group, a note): its properties come with its
+      // view, and its version with the view's versions (iteration 11).
+      const viewId = selected.component?.viewId ?? '';
+      return queryOptions({
+        ...viewQuery(modelId, viewId),
+        select: (data): Owner => {
+          const found = componentIn(data.view, target.id);
+          return {
+            target,
+            version: data.versions[target.id] ?? '',
+            properties: (Array.isArray(found?.properties)
+              ? (found.properties as Record<string, unknown>[])
+              : []
+            ).map((property) => ({
+              key: textOf(property, 'key'),
+              value: textOf(property, 'value'),
+            })),
+          };
+        },
+      }) as unknown as OwnerQuery;
+    }
     default:
       throw new Error(`No properties for ${selected.kind} ${selected.id}`);
   }

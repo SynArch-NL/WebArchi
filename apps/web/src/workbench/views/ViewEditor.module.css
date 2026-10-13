@@ -32,6 +32,41 @@
   padding: 0;
 }
 
+/* The selection tools, as the palette's tool group, until the palette holds them. */
+.tools {
+  display: flex;
+  gap: 2px;
+  margin-right: 6px;
+  padding-right: 6px;
+  border-right: 1px solid var(--color-border);
+}
+
+.toolChoice {
+  height: 22px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  padding: 0 6px;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.toolChoice:hover {
+  border-color: var(--color-border);
+  background: var(--color-hover);
+}
+
+.toolChoice[aria-pressed='true'] {
+  border-color: var(--color-border);
+  background: var(--color-selection, var(--color-hover));
+}
+
+.canvas:focus-visible {
+  outline: 2px solid var(--color-focus, #3399ff);
+  outline-offset: -2px;
+}
+
 .zoom {
   min-width: 48px;
 }

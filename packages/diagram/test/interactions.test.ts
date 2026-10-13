@@ -179,3 +179,56 @@ describe('the viewport', () => {
     expect(fitViewport(at(0, 0, 400, 200), 30, 300).k).toBe(0.1);
   });
 });
+
+describe('the selection of the engine (GEF and Archi behaviour, rebuilt)', async () => {
+  const {
+    keptSelection,
+    marqueeResult,
+    marqueeSelection,
+    NO_SELECTION,
+    pressSelection,
+    rectangleBetween,
+    selectAll,
+  } = await import('../src/index.ts');
+  const selection = (ids: string[], primary = ids.at(-1)) => ({ ids, primary });
+
+  it('selects on a press: alone, with Ctrl in or out of the selection, with Shift as primary', () => {
+    expect(pressSelection(NO_SELECTION, 'a', {})).toEqual(selection(['a']));
+    expect(pressSelection(selection(['a']), 'b', {})).toEqual(selection(['b']));
+    expect(pressSelection(selection(['a']), 'b', { toggle: true })).toEqual(selection(['a', 'b']));
+    expect(pressSelection(selection(['a', 'b']), 'a', { toggle: true })).toEqual(selection(['b']));
+    expect(pressSelection(selection(['a', 'b'], 'b'), 'a', { extend: true })).toEqual(
+      selection(['a', 'b'], 'a'),
+    );
+    expect(pressSelection(selection(['a']), 'b', { extend: true })).toEqual(selection(['a', 'b']));
+  });
+
+  it('applies a marquee: replacing, adding with Shift, toggling with Ctrl', () => {
+    expect(marqueeResult(selection(['a']), ['b', 'c'], {})).toEqual(selection(['b', 'c']));
+    expect(marqueeResult(selection(['a']), ['a', 'b'], { extend: true })).toEqual(
+      selection(['a', 'b']),
+    );
+    expect(marqueeResult(selection(['a', 'b']), ['b', 'c'], { toggle: true })).toEqual(
+      selection(['a', 'c']),
+    );
+    expect(marqueeResult(selection(['a']), [], {})).toEqual(NO_SELECTION);
+  });
+
+  it('finds what lies wholly within a marquee: objects, and connections with the marquee tool', () => {
+    const rect = rectangleBetween({ x: 650, y: 400 }, { x: 480, y: 20 });
+    expect(rect).toEqual(at(480, 20, 170, 380));
+    expect(marqueeSelection(scene, rect, false)).toEqual(['r2', 's']);
+    // c1 comes from a, outside the marquee: nothing joins the objects.
+    expect(marqueeSelection(scene, rect, true)).toEqual(['r2', 's']);
+    expect(marqueeSelection(scene, at(-10, -10, 700, 300), true)).toEqual(['a', 'r', 'r2', 'c1']);
+    expect(marqueeSelection(scene, at(490, 30, 50, 50), true)).toEqual([]);
+  });
+
+  it('selects everything, and keeps of a selection what a scene still has', () => {
+    expect(selectAll(scene)).toEqual(selection(['a', 'r', 'r2', 's', 'c1']));
+    expect(keptSelection(scene, selection(['r2', 'gone', 'c1'], 'gone'))).toEqual(
+      selection(['r2', 'c1']),
+    );
+    expect(keptSelection(scene, selection(['s', 'r2'], 's'))).toEqual(selection(['s', 'r2'], 's'));
+  });
+});

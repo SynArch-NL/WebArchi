@@ -45,5 +45,9 @@ export function useFixtureServer(): void {
 export function renderWithProviders(element: ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   clients.add(client);
-  return render(<QueryClientProvider client={client}>{element}</QueryClientProvider>);
+  // The client is handed back, for a test that reads the model again as an edit does.
+  return Object.assign(
+    render(<QueryClientProvider client={client}>{element}</QueryClientProvider>),
+    { client },
+  );
 }

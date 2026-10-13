@@ -17,6 +17,7 @@ import {
   mountDiagram,
   type Diagram,
   type DiagramTarget,
+  type Selection,
   type Viewport,
 } from '../src/index.ts';
 
@@ -321,5 +322,156 @@ describe('the own engine, read-only', () => {
     expect(diagram.viewport()).toEqual({ x: 0, y: 0, k: 1 });
     diagram.reveal('s');
     expect(diagram.viewport()).toEqual({ x: 200 - 560, y: 150 - 327.5, k: 1 });
+  });
+});
+
+describe('the own engine, editing: the selection', () => {
+  function fireWith(
+    target: Element,
+    type: string,
+    x: number,
+    y: number,
+    init: { ctrlKey?: boolean; shiftKey?: boolean; button?: number } = {},
+  ) {
+    target.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        pointerId: 1,
+        button: 0,
+        clientX: x,
+        clientY: y,
+        ...init,
+      }),
+    );
+  }
+  function mountEditing(options: { onChange?: (scene: Scene) => void } = {}) {
+    const host = document.createElement('div');
+    Object.defineProperty(host, 'clientWidth', { value: 800 });
+    Object.defineProperty(host, 'clientHeight', { value: 600 });
+    document.body.append(host);
+    const selections: Selection[] = [];
+    mounted = mountDiagram(host, scene, {
+      ...options,
+      onSelectionChange: (selection) => selections.push(selection),
+    });
+    const layers = [...(mounted.svg.firstElementChild?.children ?? [])];
+    return {
+      diagram: mounted,
+      objects: layers[0],
+      feedback: layers[2],
+      selection: layers[3],
+      selections,
+      host,
+    };
+  }
+  const click = (svg: Element, x: number, y: number, init = {}) => {
+    fireWith(svg, 'pointerdown', x, y, init);
+    fireWith(svg, 'pointerup', x, y, init);
+  };
+
+  it('selects with a press, adds with Ctrl, makes primary with Shift, and clears on a background click', () => {
+    const { diagram, selection, selections } = mountEditing();
+    click(diagram.svg, 560, 60);
+    click(diagram.svg, 560, 320, { ctrlKey: true });
+    expect(diagram.selection()).toEqual({ ids: ['r2', 's'], primary: 's' });
+    expect(selection?.querySelectorAll('[data-handle="primary"]')).toHaveLength(8);
+    expect(selection?.querySelectorAll('[data-handle="secondary"]')).toHaveLength(8);
+    click(diagram.svg, 560, 60, { shiftKey: true });
+    expect(diagram.selection()).toEqual({ ids: ['r2', 's'], primary: 'r2' });
+    click(diagram.svg, 560, 320, { ctrlKey: true });
+    expect(diagram.selection()).toEqual({ ids: ['r2'], primary: 'r2' });
+    // A plain press on a selected object keeps the selection until the release selects it alone.
+    click(diagram.svg, 560, 320, { ctrlKey: true });
+    fireWith(diagram.svg, 'pointerdown', 560, 60);
+    expect(diagram.selection().ids).toEqual(['r2', 's']);
+    fireWith(diagram.svg, 'pointerup', 560, 60);
+    expect(diagram.selection()).toEqual({ ids: ['r2'], primary: 'r2' });
+    click(diagram.svg, 700, 500);
+    expect(diagram.selection()).toEqual({ ids: [], primary: undefined });
+    expect(selections.at(-1)).toEqual({ ids: [], primary: undefined });
+    expect(selection?.children).toHaveLength(0);
+  });
+
+  it('draws a marquee on the background that selects the objects within it, with the tool the connections too', () => {
+    const { diagram, feedback } = mountEditing();
+    fireWith(diagram.svg, 'pointerdown', 480, 20);
+    fireWith(diagram.svg, 'pointermove', 650, 120);
+    expect(feedback?.querySelector('[data-marquee]')?.getAttribute('width')).toBe('170');
+    fireWith(diagram.svg, 'pointerup', 650, 120);
+    expect(feedback?.children).toHaveLength(0);
+    expect(diagram.selection()).toEqual({ ids: ['r2'], primary: 'r2' });
+    // The viewport did not pan: a plain drag on the background is a marquee, not a pan.
+    expect(diagram.viewport()).toEqual({ x: 0, y: 0, k: 1 });
+    diagram.setMode('marquee');
+    fireWith(diagram.svg, 'pointerdown', 480, 20);
+    fireWith(diagram.svg, 'pointermove', 650, 400);
+    fireWith(diagram.svg, 'pointerup', 650, 400);
+    expect(diagram.selection()).toEqual({ ids: ['r2', 's', 'c2'], primary: 'c2' });
+    // Shift adds to the selection, Ctrl toggles.
+    fireWith(diagram.svg, 'pointerdown', -10, -10, { shiftKey: true });
+    fireWith(diagram.svg, 'pointermove', 350, 250, { shiftKey: true });
+    fireWith(diagram.svg, 'pointerup', 350, 250, { shiftKey: true });
+    expect(diagram.selection().ids).toEqual(['r2', 's', 'c2', 'a', 'r']);
+    fireWith(diagram.svg, 'pointerdown', 480, 20, { ctrlKey: true });
+    fireWith(diagram.svg, 'pointermove', 650, 120, { ctrlKey: true });
+    fireWith(diagram.svg, 'pointerup', 650, 120, { ctrlKey: true });
+    expect(diagram.selection().ids).toEqual(['s', 'c2', 'a', 'r']);
+  });
+
+  it('moves nothing without onChange, and reports a changed scene with it', () => {
+    const { diagram, objects } = mountEditing();
+    fireWith(diagram.svg, 'pointerdown', 200, 150);
+    fireWith(diagram.svg, 'pointermove', 260, 190);
+    fireWith(diagram.svg, 'pointerup', 260, 190);
+    expect(objects?.children[0]?.getAttribute('transform')).toBe('translate(0 0)');
+    expect(diagram.selection()).toEqual({ ids: ['a'], primary: 'a' });
+    diagram.destroy();
+    const changes: Scene[] = [];
+    const editable = mountEditing({ onChange: (changed) => changes.push(changed) });
+    fireWith(editable.diagram.svg, 'pointerdown', 200, 150);
+    fireWith(editable.diagram.svg, 'pointermove', 260, 190);
+    fireWith(editable.diagram.svg, 'pointerup', 260, 190);
+    expect(changes).toHaveLength(1);
+    expect(editable.diagram.selection()).toEqual({ ids: ['a'], primary: 'a' });
+  });
+
+  it('keeps the selection and the viewport when a scene comes from outside, without what is gone', () => {
+    const { diagram } = mountEditing();
+    diagram.select(['r2', 's'], 'r2');
+    diagram.zoomTo(2);
+    diagram.update(moveObject(scene, 's', 0, 10));
+    expect(diagram.selection()).toEqual({ ids: ['r2', 's'], primary: 'r2' });
+    expect(diagram.viewport().k).toBe(2);
+    const without = buildScene(
+      { id: 'v', children: [element('r2', 'role', at(500, 40, 120, 55))] },
+      CONCEPTS,
+      APPROXIMATE_MEASURE,
+    );
+    diagram.update(without);
+    expect(diagram.selection()).toEqual({ ids: ['r2'], primary: 'r2' });
+  });
+
+  it('selects everything, and names what lies at a point of the window', () => {
+    const { diagram, selections } = mountEditing();
+    expect(diagram.selectAll()).toEqual({
+      ids: ['a', 'r', 'r2', 's', 'c1', 'c2'],
+      primary: 'c2',
+    });
+    // Select All comes from outside: it is not reported as the user's change.
+    expect(selections).toHaveLength(0);
+    expect(diagram.targetAt({ x: 560, y: 200 })).toEqual({ id: 'c2', kind: 'connection' });
+    expect(diagram.targetAt({ x: 60, y: 60 })).toEqual({ id: 'r', kind: 'object' });
+    expect(diagram.targetAt({ x: 700, y: 500 })).toBeUndefined();
+  });
+
+  it('cancels a marquee from outside', () => {
+    const { diagram, feedback } = mountEditing();
+    fireWith(diagram.svg, 'pointerdown', 480, 20);
+    fireWith(diagram.svg, 'pointermove', 650, 120);
+    diagram.cancel();
+    expect(feedback?.children).toHaveLength(0);
+    fireWith(diagram.svg, 'pointerup', 650, 120);
+    expect(diagram.selection()).toEqual({ ids: [], primary: undefined });
   });
 });

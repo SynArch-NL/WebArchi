@@ -1,0 +1,184 @@
+// The context menu of a view for its selection, in the order and with the groups of Archi's
+// diagram editor (archi-master/com.archimatetool.editor/src/com/archimatetool/editor/diagram/
+// AbstractDiagramEditorContextMenuProvider and ArchimateDiagramEditorContextMenuProvider):
+// Undo and Redo; Cut, Copy, Paste, Delete (from the view), Delete from View (keep children), and
+// Delete from Model; Rename, Select in Model Tree, and Select Objects of Same Type; Order ▸;
+// Position ▸; Properties. Every item is present with its key; the ones whose edit a later workset
+// of iteration 11 brings, or a later iteration (Cut, Copy, Paste, Select Objects of Same Type), are
+// disabled until then.
+
+import type { TFunction } from 'i18next';
+
+import type { MenuEntry } from '../../menu/ContextMenu.tsx';
+
+/** What the menu can do; the view carries it out. */
+export type ViewActionId =
+  | 'undo'
+  | 'redo'
+  | 'cut'
+  | 'copy'
+  | 'paste'
+  | 'delete'
+  | 'deleteKeepChildren'
+  | 'deleteFromModel'
+  | 'rename'
+  | 'selectInTree'
+  | 'selectSameType'
+  | 'bringToFront'
+  | 'bringForward'
+  | 'sendToBack'
+  | 'sendBackward'
+  | 'alignLeft'
+  | 'alignCenter'
+  | 'alignRight'
+  | 'alignTop'
+  | 'alignMiddle'
+  | 'alignBottom'
+  | 'matchWidth'
+  | 'matchHeight'
+  | 'matchSize'
+  | 'defaultSize'
+  | 'properties';
+
+/** The selection of the view, as far as the menu's enablement needs it. */
+export interface ViewMenuState {
+  /** The selected objects and connections; nothing for the view itself. */
+  readonly selected: readonly {
+    readonly id: string;
+    readonly kind: 'object' | 'connection';
+    /** Whether it shows a concept (an element or a relationship). */
+    readonly concept: boolean;
+    /** Whether it is an object with objects nested in it. */
+    readonly container: boolean;
+  }[];
+  /** The labels of the commands that Undo and Redo apply to, if any. */
+  readonly undo: string | undefined;
+  readonly redo: string | undefined;
+}
+
+/**
+ * The actions that the view carries out in this workset; the others are shown disabled until
+ * their workset brings them (iteration 11, worksets 5 to 11; Cut, Copy, Paste, and Select Objects
+ * of Same Type in iteration 14).
+ */
+const AVAILABLE: ReadonlySet<ViewActionId> = new Set<ViewActionId>([
+  'undo',
+  'redo',
+  'selectInTree',
+  'properties',
+]);
+
+/** The entries of the menu, without separators at the ends or next to each other. */
+export function viewMenu(state: ViewMenuState, t: TFunction): MenuEntry[] {
+  const { selected } = state;
+  const any = selected.length > 0;
+  const concepts = selected.some((item) => item.concept);
+  const objects = selected.filter((item) => item.kind === 'object');
+  const action = (
+    id: ViewActionId,
+    label: string,
+    options: { readonly keys?: string; readonly enabled?: boolean } = {},
+  ): MenuEntry => ({
+    kind: 'action',
+    id,
+    label,
+    ...(options.keys === undefined ? {} : { keys: options.keys }),
+    disabled: !AVAILABLE.has(id) || options.enabled === false,
+  });
+  const groups: MenuEntry[][] = [
+    [
+      action(
+        'undo',
+        state.undo === undefined
+          ? t('editing.undo')
+          : t('editing.undoLabel', { label: state.undo }),
+        {
+          keys: 'Ctrl+Z',
+          enabled: state.undo !== undefined,
+        },
+      ),
+      action(
+        'redo',
+        state.redo === undefined
+          ? t('editing.redo')
+          : t('editing.redoLabel', { label: state.redo }),
+        {
+          keys: 'Ctrl+Y',
+          enabled: state.redo !== undefined,
+        },
+      ),
+    ],
+    [
+      action('cut', t('views.menu.cut'), { keys: 'Ctrl+X', enabled: any }),
+      action('copy', t('views.menu.copy'), { keys: 'Ctrl+C', enabled: any }),
+      action('paste', t('views.menu.paste'), { keys: 'Ctrl+V', enabled: false }),
+    ],
+    [
+      action('delete', t('views.menu.delete'), { keys: 'Delete', enabled: any }),
+      // DeleteContainerAction applies to a selected container with children.
+      ...(objects.some((item) => item.container)
+        ? [action('deleteKeepChildren', t('views.menu.deleteKeepChildren'))]
+        : []),
+      // DeleteFromModelAction applies when a selected component shows a concept.
+      ...(concepts
+        ? [action('deleteFromModel', t('views.menu.deleteFromModel'), { keys: 'Shift+Delete' })]
+        : []),
+    ],
+    [
+      action('rename', t('views.menu.rename'), { keys: 'F2', enabled: selected.length === 1 }),
+      ...(concepts
+        ? [
+            action('selectInTree', t('views.menu.selectInTree')),
+            action('selectSameType', t('views.menu.selectSameType')),
+          ]
+        : []),
+    ],
+    any
+      ? [
+          {
+            kind: 'submenu',
+            id: 'order',
+            label: t('views.menu.order'),
+            entries: [
+              action('bringToFront', t('views.menu.bringToFront')),
+              action('bringForward', t('views.menu.bringForward')),
+              action('sendToBack', t('views.menu.sendToBack')),
+              action('sendBackward', t('views.menu.sendBackward')),
+            ],
+          },
+          {
+            kind: 'submenu',
+            id: 'position',
+            label: t('views.menu.position'),
+            entries: [
+              action('alignLeft', t('views.menu.alignLeft')),
+              action('alignCenter', t('views.menu.alignCenter')),
+              action('alignRight', t('views.menu.alignRight')),
+              { kind: 'separator' },
+              action('alignTop', t('views.menu.alignTop')),
+              action('alignMiddle', t('views.menu.alignMiddle')),
+              action('alignBottom', t('views.menu.alignBottom')),
+              { kind: 'separator' },
+              action('matchWidth', t('views.menu.matchWidth')),
+              action('matchHeight', t('views.menu.matchHeight')),
+              action('matchSize', t('views.menu.matchSize')),
+              { kind: 'separator' },
+              action('defaultSize', t('views.menu.defaultSize'), { keys: 'Ctrl+/' }),
+            ],
+          },
+        ]
+      : [],
+    [action('properties', t('views.menu.properties'), { keys: 'Alt+Enter' })],
+  ];
+  const entries: MenuEntry[] = [];
+  for (const group of groups) {
+    if (group.length === 0) {
+      continue;
+    }
+    if (entries.length > 0) {
+      entries.push({ kind: 'separator' });
+    }
+    entries.push(...group);
+  }
+  return entries;
+}

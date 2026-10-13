@@ -1,13 +1,20 @@
-// A view in a tab of the editor area, read-only, drawn by the own engine of ADR-0012
-// (`@webarchi/diagram` on the scene of `@webarchi/notation`). Rebuilt after Archi's diagram editor
+// A view in a tab of the editor area, drawn by the own engine of ADR-0012 (`@webarchi/diagram` on
+// the scene of `@webarchi/notation`). Rebuilt after Archi's diagram editor
 // (archi-master/com.archimatetool.editor/src/com/archimatetool/editor/diagram/):
 // - it opens at 100%, and zooms in steps, to 100%, or to fit;
-// - a press selects an object or connection; the properties show its concept with the figure's
-//   own appearance, label, figure, and image, the component itself when it has no concept, or the
-//   view for the background;
+// - the engine stays while the view is read again after an edit: the scene is updated in place,
+//   and the viewport and the selection stay (GEF refreshes its edit parts in place);
+// - the selection tool selects an object or connection with a press, more with Ctrl, the primary
+//   selection with Shift, and the objects within a marquee drawn on the background; the marquee
+//   tool takes the connections within it too; Ctrl+A selects all (SelectAllAction); the
+//   properties show the selection: one object's concept with the figure's own appearance, label,
+//   figure, and image, the component itself when it has no concept, "(Multiple Selection)" for
+//   several, or the view for the background;
+// - the context menu of the selection, with Archi's groups (AbstractDiagramEditorContextMenuProvider),
+//   at the pointer or, by the keyboard, at the primary selection; Alt+Enter shows the properties;
 // - with "Link to Editor" on (TreeSelectionSynchroniser, off by default as `LINK_VIEW`), the
 //   selection shows in the model tree, a selection in the tree selects the concept's figures here,
-//   and activating the view selects it in the tree;
+//   and activating the view selects it in the tree; Select in Model Tree does so once;
 // - the active view is the workbench's, for the viewpoint filter of the tree and the outline,
 //   until another view becomes active or this one is out of sight;
 // - opened from "Used in Views", also when it is open already, it selects the concept
@@ -22,7 +29,13 @@
 import { useQuery } from '@tanstack/react-query';
 import { defaultName } from '@webarchi/core';
 import type { ViewContent } from '@webarchi/app-api-client';
-import { mountDiagram, type Diagram, type DiagramTarget } from '@webarchi/diagram';
+import {
+  mountDiagram,
+  toScreen,
+  type Diagram,
+  type DiagramMode,
+  type Selection,
+} from '@webarchi/diagram';
 import {
   APPROXIMATE_MEASURE,
   buildScene,
@@ -36,15 +49,18 @@ import {
   type ViewInput,
 } from '@webarchi/notation';
 import type { DockviewPanelApi, IDockviewPanelProps } from 'dockview-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { viewImagesQuery, viewQuery } from '../../api/queries.ts';
+import { useEditing } from '../../editing/EditingContext.tsx';
+import { ContextMenu } from '../../menu/ContextMenu.tsx';
 import { useRevealInTree } from '../properties/sections.tsx';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import type { ActiveDiagram } from '../diagrams.ts';
 import { ExportMenu } from './ExportMenu.tsx';
 import styles from './ViewEditor.module.css';
+import { viewMenu, type ViewActionId, type ViewMenuState } from './viewMenu.ts';
 
 /** The zoom levels of the editor's steps. */
 const ZOOM_LEVELS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
@@ -92,6 +108,15 @@ function figuresOf(scene: Scene, conceptId: string): string[] {
   ];
 }
 
+/** The key of a selection of the workbench, to tell the view's own selection from another. */
+const keyOf = (selection: readonly { readonly id: string }[]) =>
+  selection.map((each) => each.id).join('\n');
+
+const sameSelection = (a: Selection, b: Selection) =>
+  a.primary === b.primary &&
+  a.ids.length === b.ids.length &&
+  a.ids.every((id, i) => b.ids[i] === id);
+
 /**
  * The dockview panel of a view: its parameters say which view, and what to select in it for the
  * request that opened it.
@@ -118,18 +143,19 @@ function ViewEditor({
 }) {
   const { t } = useTranslation();
   const workbench = useWorkbench();
+  const editing = useEditing();
   const { modelId, selected, selection, linked } = workbench;
   const content = useQuery(viewQuery(modelId, viewId));
   const revealInTree = useRevealInTree();
   const host = useRef<HTMLDivElement>(null);
   const diagram = useRef<Diagram | undefined>(undefined);
-  /** The concept selected in this view, so that its own selection does not come back to it. */
+  /** The selection that this view gave the workbench, so that it does not come back to it. */
   const selectedHere = useRef<string | undefined>(undefined);
   const [scale, setScale] = useState(1);
+  const [tool, setTool] = useState<DiagramMode>('select');
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | undefined>(undefined);
+  const [menuState, setMenuState] = useState<ViewMenuState | undefined>(undefined);
   const [exportFailure, setExportFailure] = useState<string | undefined>(undefined);
-  // The callbacks of the engine see the latest workbench through this.
-  const latest = useRef({ workbench, revealInTree });
-  latest.current = { workbench, revealInTree };
 
   const view = content.data?.view;
   const concepts = useMemo(
@@ -187,6 +213,9 @@ function ViewEditor({
           },
     [view, viewId, t],
   );
+  // The callbacks of the engine see the latest of these through this.
+  const latest = useRef({ workbench, revealInTree, concepts, viewSelection });
+  latest.current = { workbench, revealInTree, concepts, viewSelection };
 
   // The tab's title is the view's name.
   useEffect(() => {
@@ -195,63 +224,90 @@ function ViewEditor({
     }
   }, [panel, viewSelection]);
 
-  // The engine, while the scene is there.
-  useEffect(() => {
-    const element = host.current;
-    if (scene === undefined || element === null) {
+  /**
+   * The workbench's selection for the engine's: the concept of each object or connection that
+   * shows one, the component itself otherwise, and the view when nothing is selected.
+   */
+  const applySelection = (chosenIds: Selection) => {
+    const current = diagram.current;
+    if (current === undefined) {
       return;
     }
-    const onSelect = (target: DiagramTarget | undefined) => {
-      const current = diagram.current;
-      if (current === undefined) {
-        return;
-      }
-      const { workbench: now, revealInTree: showInTree } = latest.current;
-      const figure = current.scene();
-      const object =
-        target?.kind === 'object'
-          ? figure.objects.find((each) => each.id === target.id)
-          : undefined;
+    const {
+      workbench: now,
+      revealInTree: showInTree,
+      concepts: known,
+      viewSelection: own,
+    } = latest.current;
+    const figure = current.scene();
+    const chosen = chosenIds.ids.flatMap((id): Selected[] => {
+      const object = figure.objects.find((each) => each.id === id);
       const connection =
-        target?.kind === 'connection'
-          ? figure.connections.find((each) => each.id === target.id)
-          : undefined;
+        object === undefined ? figure.connections.find((each) => each.id === id) : undefined;
       const pressed = object ?? connection;
+      if (pressed === undefined) {
+        return [];
+      }
       const conceptId = object?.elementId ?? connection?.relationshipId;
-      const concept = conceptId === undefined ? undefined : concepts.get(conceptId);
-      current.select(target === undefined ? [] : [target.id]);
-      const component = pressed === undefined ? undefined : { viewId, id: pressed.id };
-      const chosen: Selected | undefined =
+      const concept = conceptId === undefined ? undefined : known.get(conceptId);
+      const component = { viewId, id: pressed.id };
+      return [
         concept !== undefined
           ? {
               id: concept.id,
               kind: concept.kind,
               type: concept.type,
               label: concept.label,
-              ...(component === undefined ? {} : { component }),
+              component,
             }
-          : pressed !== undefined && component !== undefined
-            ? {
-                id: pressed.id,
-                kind: 'component',
-                type: pressed.eClass,
-                label: pressed.text.trim() === '' ? defaultName(pressed.eClass) : pressed.text,
-                component,
-              }
-            : viewSelection;
-      if (chosen === undefined) {
-        return;
+          : {
+              id: pressed.id,
+              kind: 'component',
+              type: pressed.eClass,
+              label: pressed.text.trim() === '' ? defaultName(pressed.eClass) : pressed.text,
+              component,
+            },
+      ];
+    });
+    const [first] = chosen;
+    if (first === undefined) {
+      if (own !== undefined) {
+        selectedHere.current = keyOf([own]);
+        now.select(own);
       }
-      selectedHere.current = chosen.id;
-      now.select(chosen);
-      if (now.linked && chosen.kind !== 'component') {
-        void showInTree(chosen.id).catch(() => undefined);
+      return;
+    }
+    selectedHere.current = keyOf(chosen);
+    now.select(chosen.length === 1 ? first : chosen);
+    const concept = chosen.find((each) => each.kind !== 'component');
+    if (now.linked && concept !== undefined) {
+      void showInTree(concept.id).catch(() => undefined);
+    }
+  };
+  const apply = useRef(applySelection);
+  apply.current = applySelection;
+
+  // The engine, mounted once the scene is there and kept while the view is read again.
+  useEffect(() => {
+    const element = host.current;
+    if (scene === undefined || element === null) {
+      return;
+    }
+    const current = diagram.current;
+    if (current !== undefined) {
+      const before = current.selection();
+      current.update(scene);
+      // What the edit took out of the view leaves the selection.
+      if (!sameSelection(before, current.selection())) {
+        apply.current(current.selection());
       }
-    };
-    const mounted = timed('webarchi:draw', () =>
+      return;
+    }
+    diagram.current = timed('webarchi:draw', () =>
       mountDiagram(element, scene, {
-        readOnly: true,
-        onSelect,
+        onSelectionChange: (chosen) => {
+          apply.current(chosen);
+        },
         onViewport: (viewport) => {
           setScale(viewport.k);
           if (latest.current.workbench.diagrams.active()?.viewId === viewId) {
@@ -260,14 +316,20 @@ function ViewEditor({
         },
       }),
     );
-    diagram.current = mounted;
-    return () => {
-      mounted.destroy();
-      diagram.current = undefined;
-    };
-    // The scene decides; the rest is read through `latest`.
+    diagram.current.setMode(tool);
+    // The scene decides; the rest is read through `latest` and `apply`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene]);
+  useEffect(
+    () => () => {
+      diagram.current?.destroy();
+      diagram.current = undefined;
+    },
+    [],
+  );
+  useEffect(() => {
+    diagram.current?.setMode(tool);
+  }, [tool]);
 
   // The concept that the view was opened for: each request selects and shows it.
   useEffect(() => {
@@ -351,7 +413,7 @@ function ViewEditor({
     if (current === undefined || !linked || selected === undefined) {
       return;
     }
-    if (selection.length === 1 && selectedHere.current === selected.id) {
+    if (selectedHere.current === keyOf(selection)) {
       return;
     }
     selectedHere.current = undefined;
@@ -382,9 +444,128 @@ function ViewEditor({
     }
   };
 
+  /** Opens the menu for the engine's selection at a point of the window. */
+  const openMenu = (at: { x: number; y: number }) => {
+    const current = diagram.current;
+    if (current === undefined) {
+      return;
+    }
+    const figure = current.scene();
+    const chosen = current.selection();
+    setMenuState({
+      selected: chosen.ids.flatMap((id): ViewMenuState['selected'][number][] => {
+        const object = figure.objects.find((each) => each.id === id);
+        if (object !== undefined) {
+          return [
+            {
+              id,
+              kind: 'object' as const,
+              concept: object.elementId !== undefined,
+              container: figure.objects.some((each) => each.parentId === id),
+            },
+          ];
+        }
+        const connection = figure.connections.find((each) => each.id === id);
+        return connection === undefined
+          ? []
+          : [
+              {
+                id,
+                kind: 'connection' as const,
+                concept: connection.relationshipId !== undefined,
+                container: false,
+              },
+            ];
+      }),
+      undo: editing.state.undo,
+      redo: editing.state.redo,
+    });
+    setMenuAt(at);
+  };
+  /** The menu by the keyboard: at the primary selection, or at the top left of the view. */
+  const openMenuAtSelection = () => {
+    const current = diagram.current;
+    const element = host.current;
+    if (current === undefined || element === null) {
+      return;
+    }
+    const box = element.getBoundingClientRect();
+    const primary = current.selection().primary;
+    const object = current.scene().objects.find((each) => each.id === primary);
+    if (object === undefined) {
+      openMenu({ x: box.left + 24, y: box.top + 24 });
+      return;
+    }
+    const point = toScreen(current.viewport(), {
+      x: object.bounds.x + object.bounds.width / 2,
+      y: object.bounds.y + object.bounds.height / 2,
+    });
+    openMenu({ x: box.left + point.x, y: box.top + point.y });
+  };
+  const act = (id: ViewActionId) => {
+    const current = diagram.current;
+    switch (id) {
+      case 'undo':
+        void editing.undo();
+        break;
+      case 'redo':
+        void editing.redo();
+        break;
+      case 'selectInTree': {
+        const concept = selection.find(
+          (each) => each.kind === 'element' || each.kind === 'relationship',
+        );
+        if (concept !== undefined) {
+          void revealInTree(concept.id).catch(() => undefined);
+        }
+        break;
+      }
+      case 'properties':
+        workbench.showPanel('properties');
+        break;
+      default:
+        // The edits of the later worksets of iteration 11 are disabled in the menu.
+        break;
+    }
+    current?.cancel();
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const current = diagram.current;
+    if (current === undefined) {
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && (event.key === 'a' || event.key === 'A')) {
+      event.preventDefault();
+      apply.current(current.selectAll());
+    } else if (event.key === 'Escape') {
+      current.cancel();
+    } else if (event.altKey && event.key === 'Enter') {
+      event.preventDefault();
+      workbench.showPanel('properties');
+    } else if ((event.key === 'F10' && event.shiftKey) || event.key === 'ContextMenu') {
+      event.preventDefault();
+      openMenuAtSelection();
+    }
+  };
+
   return (
     <div className={styles.editor}>
       <div className={styles.toolbar} role="toolbar" aria-label={t('views.toolbar')}>
+        <div className={styles.tools} role="group" aria-label={t('views.tools')}>
+          {(['select', 'marquee'] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              className={styles.toolChoice}
+              aria-pressed={tool === mode}
+              onClick={() => {
+                setTool(mode);
+              }}
+            >
+              {t(mode === 'select' ? 'views.selectionTool' : 'views.marqueeTool')}
+            </button>
+          ))}
+        </div>
         <button
           type="button"
           className={styles.tool}
@@ -453,7 +634,41 @@ function ViewEditor({
         role="img"
         aria-label={viewSelection?.label ?? t('views.loading')}
         data-view={viewId}
+        tabIndex={0}
+        onPointerDown={() => {
+          host.current?.focus({ preventScroll: true });
+        }}
+        onKeyDown={onKeyDown}
+        onContextMenu={(event) => {
+          const current = diagram.current;
+          if (current === undefined) {
+            return;
+          }
+          event.preventDefault();
+          // A right click outside the selection selects what it is on, alone; on the background,
+          // nothing (GEF's selection tool).
+          const target = current.targetAt({ x: event.clientX, y: event.clientY });
+          const chosen = current.selection();
+          if (target === undefined ? chosen.ids.length > 0 : !chosen.ids.includes(target.id)) {
+            current.select(target === undefined ? [] : [target.id]);
+            apply.current(current.selection());
+          }
+          openMenu({ x: event.clientX, y: event.clientY });
+        }}
       />
+      {menuAt === undefined || menuState === undefined ? null : (
+        <ContextMenu
+          label={t('views.menuLabel')}
+          entries={viewMenu(menuState, t)}
+          at={menuAt}
+          onChoose={(id) => {
+            act(id as ViewActionId);
+          }}
+          onClose={() => {
+            setMenuAt(undefined);
+          }}
+        />
+      )}
     </div>
   );
 }
