@@ -54,6 +54,9 @@ export interface ViewMenuState {
     readonly concept: boolean;
     /** Whether it is an object with objects nested in it. */
     readonly container: boolean;
+    /** Whether it is the first or the last among the children of its container (an object). */
+    readonly first?: boolean;
+    readonly last?: boolean;
   }[];
   /** The labels of the commands that Undo and Redo apply to, if any. */
   readonly undo: string | undefined;
@@ -64,8 +67,8 @@ export interface ViewMenuState {
 
 /**
  * The actions that the view carries out so far; the others are shown disabled until their
- * workset brings them (iteration 11, worksets 10 and 11; Cut, Copy, Paste, and Select Objects of
- * Same Type in iteration 14).
+ * workset brings them (iteration 11, workset 11; Cut, Copy, Paste, and Select Objects of Same
+ * Type in iteration 14).
  */
 const AVAILABLE: ReadonlySet<ViewActionId> = new Set<ViewActionId>([
   'undo',
@@ -74,6 +77,20 @@ const AVAILABLE: ReadonlySet<ViewActionId> = new Set<ViewActionId>([
   'deleteKeepChildren',
   'deleteFromModel',
   'selectInTree',
+  'bringToFront',
+  'bringForward',
+  'sendToBack',
+  'sendBackward',
+  'alignLeft',
+  'alignCenter',
+  'alignRight',
+  'alignTop',
+  'alignMiddle',
+  'alignBottom',
+  'matchWidth',
+  'matchHeight',
+  'matchSize',
+  'defaultSize',
   'snapToGrid',
   'gridVisible',
   'snapToGuides',
@@ -86,6 +103,12 @@ export function viewMenu(state: ViewMenuState, t: TFunction): MenuEntry[] {
   const any = selected.length > 0;
   const concepts = selected.some((item) => item.concept);
   const objects = selected.filter((item) => item.kind === 'object');
+  // ObjectPositionAction: something to move forward, or backward; GEF's AlignmentAction and
+  // MatchSizeAction: two or more objects, one of them the primary selection.
+  const forward = objects.some((item) => item.last !== true);
+  const backward = objects.some((item) => item.first !== true);
+  const several = objects.length >= 2;
+  const some = objects.length >= 1;
   const action = (
     id: ViewActionId,
     label: string,
@@ -153,10 +176,10 @@ export function viewMenu(state: ViewMenuState, t: TFunction): MenuEntry[] {
               id: 'order',
               label: t('views.menu.order'),
               entries: [
-                action('bringToFront', t('views.menu.bringToFront')),
-                action('bringForward', t('views.menu.bringForward')),
-                action('sendToBack', t('views.menu.sendToBack')),
-                action('sendBackward', t('views.menu.sendBackward')),
+                action('bringToFront', t('views.menu.bringToFront'), { enabled: forward }),
+                action('bringForward', t('views.menu.bringForward'), { enabled: forward }),
+                action('sendToBack', t('views.menu.sendToBack'), { enabled: backward }),
+                action('sendBackward', t('views.menu.sendBackward'), { enabled: backward }),
               ],
             },
           ]
@@ -187,19 +210,19 @@ export function viewMenu(state: ViewMenuState, t: TFunction): MenuEntry[] {
             checked: state.grid.guides,
           },
           { kind: 'separator' },
-          action('alignLeft', t('views.menu.alignLeft')),
-          action('alignCenter', t('views.menu.alignCenter')),
-          action('alignRight', t('views.menu.alignRight')),
+          action('alignLeft', t('views.menu.alignLeft'), { enabled: several }),
+          action('alignCenter', t('views.menu.alignCenter'), { enabled: several }),
+          action('alignRight', t('views.menu.alignRight'), { enabled: several }),
           { kind: 'separator' },
-          action('alignTop', t('views.menu.alignTop')),
-          action('alignMiddle', t('views.menu.alignMiddle')),
-          action('alignBottom', t('views.menu.alignBottom')),
+          action('alignTop', t('views.menu.alignTop'), { enabled: several }),
+          action('alignMiddle', t('views.menu.alignMiddle'), { enabled: several }),
+          action('alignBottom', t('views.menu.alignBottom'), { enabled: several }),
           { kind: 'separator' },
-          action('matchWidth', t('views.menu.matchWidth')),
-          action('matchHeight', t('views.menu.matchHeight')),
-          action('matchSize', t('views.menu.matchSize')),
+          action('matchWidth', t('views.menu.matchWidth'), { enabled: several }),
+          action('matchHeight', t('views.menu.matchHeight'), { enabled: several }),
+          action('matchSize', t('views.menu.matchSize'), { enabled: several }),
           { kind: 'separator' },
-          action('defaultSize', t('views.menu.defaultSize'), { keys: 'Ctrl+/' }),
+          action('defaultSize', t('views.menu.defaultSize'), { keys: 'Ctrl+/', enabled: some }),
         ],
       },
     ],

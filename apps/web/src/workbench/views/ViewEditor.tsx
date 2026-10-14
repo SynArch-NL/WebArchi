@@ -28,6 +28,7 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createArchiId, defaultFolderType, defaultName } from '@webarchi/core';
+import { alignedBounds, matchedBounds, reordered, type Alignment, type Match } from './position.ts';
 import type { Operation, ViewContent } from '@webarchi/app-api-client';
 import {
   DEFAULT_GRID,
@@ -48,6 +49,7 @@ import {
   type Scene,
   type SceneConcept,
   type SceneImage,
+  type Bounds,
   type SceneObject,
   type SceneView,
   type TextMeasure,
@@ -666,6 +668,109 @@ function ViewEditor({
     startDeleteFromModel(concepts, () => undefined, t('editing.labels.deleteFromModel'));
   };
 
+  /**
+   * New bounds of objects, as one setBounds with the versions of the view as read, relative to
+   * their containers; a default size (-1) stays one while the size does not change.
+   */
+  const setBoundsOf = (
+    label: string,
+    changes: readonly { readonly object: SceneObject; readonly bounds: Bounds }[],
+  ) => {
+    const current = diagram.current;
+    if (current === undefined || changes.length === 0) {
+      return;
+    }
+    const figure = current.scene();
+    void editing.run(label, {
+      type: 'setBounds',
+      changes: changes.map(({ object, bounds }) => {
+        const parent = figure.objects.find((each) => each.id === object.parentId);
+        const stored = storedBoundsOf(object.id);
+        const sameSize =
+          bounds.width === object.bounds.width && bounds.height === object.bounds.height;
+        return {
+          target: { kind: 'component' as const, id: object.id },
+          expected: latest.current.versions?.[object.id] ?? '',
+          bounds: {
+            x: bounds.x - (parent?.bounds.x ?? 0),
+            y: bounds.y - (parent?.bounds.y ?? 0),
+            width: sameSize && stored.width === -1 ? -1 : bounds.width,
+            height: sameSize && stored.height === -1 ? -1 : bounds.height,
+          },
+        };
+      }),
+    });
+  };
+
+  /** The selected objects, in the order of the selection, and the primary one. */
+  const selectedObjects = () => {
+    const current = diagram.current;
+    if (current === undefined) {
+      return { objects: [], primary: undefined };
+    }
+    const figure = current.scene();
+    const chosen = current.selection();
+    const objects = chosen.ids.flatMap((id) => {
+      const object = figure.objects.find((each) => each.id === id);
+      return object === undefined ? [] : [object];
+    });
+    return { objects, primary: objects.find((object) => object.id === chosen.primary) };
+  };
+
+  /**
+   * Order ▸ (Archi: ObjectPositionAction): the selected objects move among the children of their
+   * containers as Archi's list moves them, one after the other; every child of a changed container
+   * gets its new place, as one reorderComponents.
+   */
+  const reorder = (kind: 'bringToFront' | 'bringForward' | 'sendToBack' | 'sendBackward') => {
+    const current = diagram.current;
+    if (current === undefined) {
+      return;
+    }
+    const changed = reordered(current.scene(), current.selection().ids, kind);
+    if (changed.length === 0) {
+      return;
+    }
+    void editing.run(t(`views.menu.${kind}`), {
+      type: 'reorderComponents',
+      changes: changed.map(({ id, position }) => ({
+        target: { kind: 'component' as const, id },
+        expected: latest.current.versions?.[id] ?? '',
+        position,
+      })),
+    });
+  };
+
+  /** Position ▸ Align (GEF's AlignmentAction): the others line up with the primary selection. */
+  const align = (alignment: Alignment) => {
+    const { objects, primary } = selectedObjects();
+    if (primary === undefined || objects.length < 2) {
+      return;
+    }
+    setBoundsOf(t(`views.menu.${alignment}`), alignedBounds(objects, primary, alignment));
+  };
+
+  /** Position ▸ Match (GEF's MatchWidthAction, MatchHeightAction, MatchSizeAction). */
+  const match = (what: Match) => {
+    const { objects, primary } = selectedObjects();
+    if (primary === undefined || objects.length < 2) {
+      return;
+    }
+    setBoundsOf(t(`views.menu.${what}`), matchedBounds(objects, primary, what));
+  };
+
+  /** Default Size (Archi: DefaultEditPartSizeAction): the figure's default size for each object. */
+  const applyDefaultSize = () => {
+    const { objects } = selectedObjects();
+    const changes = objects.flatMap((object) => {
+      const size = defaultSize(object.eClass, object.elementClass, object.drawing.figureType);
+      return size.width === object.bounds.width && size.height === object.bounds.height
+        ? []
+        : [{ object, bounds: { ...object.bounds, ...size } }];
+    });
+    setBoundsOf(t('views.menu.defaultSize'), changes);
+  };
+
   /** Whether a drag over the canvas is the tree's, of this model (checked again at the drop). */
   const acceptsDrag = (event: DragEvent) => event.dataTransfer.types.includes(TREE_DRAG_FORMAT);
 
@@ -932,12 +1037,15 @@ function ViewEditor({
       selected: chosen.ids.flatMap((id): ViewMenuState['selected'][number][] => {
         const object = figure.objects.find((each) => each.id === id);
         if (object !== undefined) {
+          const siblings = figure.objects.filter((each) => each.parentId === object.parentId);
           return [
             {
               id,
               kind: 'object' as const,
               concept: object.elementId !== undefined,
               container: figure.objects.some((each) => each.parentId === id),
+              first: siblings[0]?.id === id,
+              last: siblings.at(-1)?.id === id,
             },
           ];
         }
@@ -997,6 +1105,28 @@ function ViewEditor({
       case 'deleteFromModel':
         deleteFromModel();
         break;
+      case 'bringToFront':
+      case 'bringForward':
+      case 'sendToBack':
+      case 'sendBackward':
+        reorder(id);
+        break;
+      case 'alignLeft':
+      case 'alignCenter':
+      case 'alignRight':
+      case 'alignTop':
+      case 'alignMiddle':
+      case 'alignBottom':
+        align(id);
+        break;
+      case 'matchWidth':
+      case 'matchHeight':
+      case 'matchSize':
+        match(id);
+        break;
+      case 'defaultSize':
+        applyDefaultSize();
+        break;
       case 'selectInTree': {
         const concept = selection.find(
           (each) => each.kind === 'element' || each.kind === 'relationship',
@@ -1042,6 +1172,9 @@ function ViewEditor({
         event.preventDefault();
         current.nudge(dx, dy);
       }
+    } else if ((event.ctrlKey || event.metaKey) && event.key === '/') {
+      event.preventDefault();
+      applyDefaultSize();
     } else if (event.key === 'Delete' && !event.ctrlKey && !event.altKey) {
       // Delete removes the selection from the view; Shift+Delete deletes it from the model.
       event.preventDefault();

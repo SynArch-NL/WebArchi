@@ -1257,3 +1257,132 @@ describe('deleting in a view', { timeout: 30_000 }, () => {
     expect(await screen.findByRole('button', { name: 'Undo Delete from Model' })).toBeTruthy();
   });
 });
+
+describe('order and position in a view', { timeout: 30_000 }, () => {
+  const canvasHost = () => {
+    const host = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (host === null) {
+      throw new Error('No view');
+    }
+    return host;
+  };
+  const done = (body: OperationRequest): OperationResult => ({
+    dryRun: false,
+    changed: true,
+    valid: true,
+    violations: [],
+    versions: [],
+    inverse: body.operation,
+    lastChange: { by: 'test', at: '2026-10-14T00:00:00.000Z', operation: body.operation.type },
+  });
+  /** The children of the group External Roles and Actors (4065), in the stored order. */
+  const siblingsOfClient = () => {
+    const view = fixtures.views[LAYERED]?.view as { children?: Record<string, unknown>[] };
+    const group = view.children?.find((child) => child.id === '4065') as
+      { children: { id: string }[] } | undefined;
+    if (group === undefined) {
+      throw new Error('No group 4065');
+    }
+    return group.children.map((child) => child.id);
+  };
+  /** Opens a submenu of the view's menu for the selection at a point. */
+  const openSubmenu = async (at: { clientX: number; clientY: number }, name: RegExp) => {
+    fireEvent.contextMenu(canvas() ?? canvasHost(), at);
+    const menu = await screen.findByRole('menu', { name: 'View menu' });
+    fireEvent.click(within(menu).getByRole('menuitem', { name }));
+    return screen.findByRole('menu', { name: name.source.replace(/\W/g, '') });
+  };
+
+  it('sends an object to the back from Order ▸, as the places of every child of its container', async () => {
+    await openLayeredView();
+    const client = componentShowing('1337');
+    const siblings = siblingsOfClient();
+    expect(siblings.at(-1)).toBe(client.id);
+    const sent = operationsRoute(done);
+    const at = clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    const order = await openSubmenu(at, /^Order/);
+    // Client is the last child: nothing to bring forward.
+    expect(
+      within(order).getByRole('menuitem', { name: 'Bring to Front' }).getAttribute('aria-disabled'),
+    ).toBe('true');
+    fireEvent.click(within(order).getByRole('menuitem', { name: 'Send to Back' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toEqual({
+      type: 'reorderComponents',
+      changes: [client.id, ...siblings.slice(0, -1)].map((id, position) => ({
+        target: { kind: 'component', id },
+        expected: fixtures.views[LAYERED]?.versions[id],
+        position,
+      })),
+    });
+    expect(await screen.findByRole('button', { name: 'Undo Send to Back' })).toBeTruthy();
+  });
+
+  it('aligns the selection with the primary selection from Position ▸, as one Move/Resize of the others', async () => {
+    await openLayeredView();
+    // Handle Claim (556) lies in another group than Client: the new x is relative to its own.
+    const handleClaim = componentShowing('556');
+    const client = componentShowing('1337');
+    const sent = operationsRoute(done);
+    clickOn('Handle Claim');
+    await waitFor(() => {
+      expect(heading()).toBe('Handle Claim (Business Process)');
+    });
+    const at = clickOn('Client', { ctrlKey: true });
+    await waitFor(() => {
+      expect(heading()).toBe('(Multiple Selection)');
+    });
+    const position = await openSubmenu(at, /^Position/);
+    fireEvent.click(within(position).getByRole('menuitem', { name: 'Align Left' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toEqual({
+      type: 'setBounds',
+      changes: [
+        {
+          target: { kind: 'component', id: handleClaim.id },
+          expected: fixtures.views[LAYERED]?.versions[handleClaim.id],
+          bounds: {
+            x: client.bounds.x + client.parentBounds.x - handleClaim.parentBounds.x,
+            y: handleClaim.bounds.y,
+            width: handleClaim.bounds.width,
+            height: handleClaim.bounds.height,
+          },
+        },
+      ],
+    });
+    expect(await screen.findByRole('button', { name: 'Undo Align Left' })).toBeTruthy();
+  });
+
+  it('sets the default size of the figure with Ctrl+/', async () => {
+    await openLayeredView();
+    const client = componentShowing('1337');
+    expect([client.bounds.width, client.bounds.height]).toEqual([90, 40]);
+    const sent = operationsRoute(done);
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    fireEvent.keyDown(canvasHost(), { key: '/', ctrlKey: true });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toEqual({
+      type: 'setBounds',
+      changes: [
+        {
+          target: { kind: 'component', id: client.id },
+          expected: fixtures.views[LAYERED]?.versions[client.id],
+          bounds: { x: client.bounds.x, y: client.bounds.y, width: 120, height: 55 },
+        },
+      ],
+    });
+    expect(await screen.findByRole('button', { name: 'Undo Default Size' })).toBeTruthy();
+  });
+});

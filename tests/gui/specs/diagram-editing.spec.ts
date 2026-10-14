@@ -271,3 +271,70 @@ test('deletes from the view, keeps the children of a group, and deletes from the
   await expect(client).toBeVisible();
   await expect(treeRow(page, 'Client', 4)).toBeVisible();
 });
+
+test('sends a figure to the back, aligns two figures, and restores a default size, each undone', async ({
+  page,
+}) => {
+  const canvas = viewCanvas(page, LAYERED);
+  const order = async () =>
+    canvas
+      .locator(':scope > g > g:first-child > g')
+      .evaluateAll((nodes) => nodes.map((node) => node.textContent.trim()));
+  const client = figure(page, LAYERED, 'Client');
+  const insurant = figure(page, LAYERED, 'Insurant');
+  // Client is the last child of its group: Send to Back puts it before Insurant in the paint order.
+  const before = await order();
+  expect(before.indexOf('Insurant')).toBeLessThan(before.indexOf('Client'));
+  await client.click({ button: 'right', position: { x: 8, y: 30 } });
+  await page
+    .getByRole('menu', { name: 'View menu' })
+    .getByRole('menuitem', { name: /^Order/ })
+    .click();
+  await page
+    .getByRole('menu', { name: 'Order' })
+    .getByRole('menuitem', { name: 'Send to Back' })
+    .click();
+  await expect(page.getByRole('button', { name: 'Undo Send to Back' })).toBeVisible();
+  await expect
+    .poll(async () => {
+      const now = await order();
+      return now.indexOf('Client') < now.indexOf('Insurant');
+    })
+    .toBe(true);
+  await page.getByRole('button', { name: 'Undo Send to Back' }).click();
+  await expect.poll(order).toEqual(before);
+
+  // Align Left: Insurant, selected first, takes the left of Client, the primary selection.
+  const xOf = async (text: string) => {
+    const transform = await figure(page, LAYERED, text).getAttribute('transform');
+    return /translate\(([-\d.]+) /.exec(String(transform))?.[1];
+  };
+  const insurantX = await xOf('Insurant');
+  expect(insurantX).not.toBe(await xOf('Client'));
+  await insurant.click({ position: { x: 8, y: 30 } });
+  await client.click({ position: { x: 8, y: 30 }, modifiers: ['Control'] });
+  await expect(page.getByRole('heading', { level: 2, name: '(Multiple Selection)' })).toBeVisible();
+  await client.click({ button: 'right', position: { x: 8, y: 30 } });
+  await page
+    .getByRole('menu', { name: 'View menu' })
+    .getByRole('menuitem', { name: /^Position/ })
+    .click();
+  await page
+    .getByRole('menu', { name: 'Position' })
+    .getByRole('menuitem', { name: 'Align Left' })
+    .click();
+  await expect(page.getByRole('button', { name: 'Undo Align Left' })).toBeVisible();
+  await expect.poll(() => xOf('Insurant')).toBe(await xOf('Client'));
+  await page.getByRole('button', { name: 'Undo Align Left' }).click();
+  await expect.poll(() => xOf('Insurant')).toBe(insurantX);
+
+  // Default Size with Ctrl+/: Client (90 by 40) takes the default 120 by 55 of a business actor.
+  await client.click({ position: { x: 8, y: 30 } });
+  const widthOf = async () => Math.round((await client.boundingBox())?.width ?? 0);
+  expect(await widthOf()).toBeLessThan(100);
+  await page.keyboard.press('Control+/');
+  await expect(page.getByRole('button', { name: 'Undo Default Size' })).toBeVisible();
+  await expect.poll(widthOf).toBeGreaterThan(110);
+  await page.getByRole('button', { name: 'Undo Default Size' }).click();
+  await expect.poll(widthOf).toBeLessThan(100);
+});
