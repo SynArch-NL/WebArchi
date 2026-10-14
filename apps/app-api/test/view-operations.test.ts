@@ -688,3 +688,107 @@ describe('Delete from View', { timeout: 30_000 }, () => {
     expect(boundsIn(componentIn(back, GOAL)?.object)).toEqual(bounds(24, 72, 140, 55));
   });
 });
+
+describe('Delete from View (keep children) with nested containers', { timeout: 30_000 }, () => {
+  /** The group with a goal nested in another goal: GROUP > GOAL > SECOND_GOAL, THIRD_GOAL beside. */
+  async function nested(app: AppInstance): Promise<ViewContent> {
+    const [secondVersion] = await expectedOf(app, [component(SECOND_GOAL)]);
+    await apply(app, {
+      type: 'reparentComponents',
+      moves: [
+        {
+          target: component(SECOND_GOAL),
+          expected: secondVersion ?? '',
+          container: inside(GOAL),
+          bounds: { x: 10, y: 10, width: 120, height: 55 },
+        },
+      ],
+    });
+    return readView(app);
+  }
+
+  it('moves only the grandchildren out, and deletes both containers at the versions read (Codex review)', async () => {
+    const { app } = await operationsApp([['m1', model]]);
+    const before = await nested(app);
+    const [groupVersion, goalVersion, secondVersion] = await expectedOf(app, [
+      component(GROUP),
+      component(GOAL),
+      component(SECOND_GOAL),
+    ]);
+    const kept = await apply(app, {
+      type: 'compound',
+      operations: [
+        {
+          type: 'reparentComponents',
+          moves: [
+            {
+              target: component(SECOND_GOAL),
+              expected: secondVersion ?? '',
+              container: inView,
+              bounds: { x: 700, y: 300, width: 120, height: 55 },
+            },
+          ],
+        },
+        {
+          type: 'delete',
+          targets: [
+            { target: component(GROUP), expected: groupVersion ?? '' },
+            { target: component(GOAL), expected: goalVersion ?? '' },
+          ],
+        },
+      ],
+    });
+    const after = await readView(app);
+    expect(childIds(after.view)).toContain(SECOND_GOAL);
+    expect(childIds(after.view)).not.toContain(GROUP);
+    expect(componentIn(after, GOAL)).toBeUndefined();
+    expect(componentIn(after, THIRD_GOAL)).toBeUndefined();
+    expect(kept.inverse.type).toBe('compound');
+    await apply(app, kept.inverse);
+    expect(childIds((await readView(app)).view)).toEqual(childIds(before.view));
+  });
+
+  it('refuses the compound that moves a deleted container first, since the move changes its version', async () => {
+    const { app } = await operationsApp([['m1', model]]);
+    await nested(app);
+    const [groupVersion, goalVersion, secondVersion] = await expectedOf(app, [
+      component(GROUP),
+      component(GOAL),
+      component(SECOND_GOAL),
+    ]);
+    await refused(
+      app,
+      {
+        type: 'compound',
+        operations: [
+          {
+            type: 'reparentComponents',
+            moves: [
+              {
+                target: component(GOAL),
+                expected: goalVersion ?? '',
+                container: inView,
+                bounds: { x: 600, y: 300, width: 120, height: 55 },
+              },
+              {
+                target: component(SECOND_GOAL),
+                expected: secondVersion ?? '',
+                container: inView,
+                bounds: { x: 700, y: 300, width: 120, height: 55 },
+              },
+            ],
+          },
+          {
+            type: 'delete',
+            targets: [
+              { target: component(GROUP), expected: groupVersion ?? '' },
+              { target: component(GOAL), expected: goalVersion ?? '' },
+            ],
+          },
+        ],
+      },
+      'ConflictingChange',
+      409,
+    );
+  });
+});

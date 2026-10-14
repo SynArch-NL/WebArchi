@@ -232,3 +232,86 @@ describe('the drag data of the tree', () => {
     expect(draggedObjects(transfer([TREE_DRAG_FORMAT], '{"items":[]}'))).toBeUndefined();
   });
 });
+
+describe('the plan of a drop, after the Codex review', () => {
+  const self = (id: string): KnownRelationship => ({
+    id: 'self',
+    type: 'FlowRelationship',
+    source: { id, kind: 'element', type: 'BusinessProcess' },
+    target: { id, kind: 'element', type: 'BusinessProcess' },
+  });
+
+  it('brings two objects for a relationship of an element to itself, when the view shows none', () => {
+    const result = plan({
+      dragged: { modelId: fixtures.MODEL_ID, items: [{ id: 'self', kind: 'relationship' }] },
+      relationships: new Map([['self', [self('loop')]]]),
+    });
+    const objects = componentsOf(result).map((each) => each.object);
+    expect(objects.filter((each) => each.eClass === 'DiagramModelArchimateObject')).toHaveLength(2);
+    // Both directions between the two objects, as Archi connects every source with every target.
+    expect(
+      objects
+        .filter((each) => each.eClass === 'DiagramModelArchimateConnection')
+        .map((each) => [each.source, each.target]),
+    ).toEqual([
+      ['new-1', 'new-2'],
+      ['new-2', 'new-1'],
+    ]);
+  });
+
+  it('brings one more object for a relationship to itself when the view shows the element once', () => {
+    const shownId = '1337';
+    const result = plan({
+      dragged: { modelId: fixtures.MODEL_ID, items: [{ id: 'self', kind: 'relationship' }] },
+      relationships: new Map([['self', [self(shownId)]]]),
+    });
+    const objects = componentsOf(result).map((each) => each.object);
+    expect(objects.filter((each) => each.eClass === 'DiagramModelArchimateObject')).toHaveLength(1);
+    expect(
+      objects.filter((each) => each.eClass === 'DiagramModelArchimateConnection'),
+    ).toHaveLength(2);
+    expect(objects.map((each) => each.archimateElement)).toContain(shownId);
+  });
+
+  it('brings no object for a relationship to itself when the view shows the element twice', () => {
+    // Two objects for Client in the scene: the second one added to the view for this test.
+    const client = objectShowing('1337');
+    const twice = {
+      ...scene,
+      objects: [
+        ...scene.objects,
+        { ...client, id: 'client-2', bounds: { ...client.bounds, x: 900 } },
+      ],
+    };
+    const result = dropPlan({
+      dragged: { modelId: fixtures.MODEL_ID, items: [{ id: 'self', kind: 'relationship' }] },
+      viewId: LAYERED,
+      scene: twice,
+      containerId: undefined,
+      at: { x: 500, y: 600 },
+      relationships: new Map([['self', [self('1337')]]]),
+      copy: false,
+      newId: () => 'conn',
+    });
+    const objects = componentsOf(result).map((each) => each.object);
+    expect(objects.every((each) => each.eClass === 'DiagramModelArchimateConnection')).toBe(true);
+    expect(objects).toHaveLength(2);
+  });
+
+  it('gives a junction brought by a relationship its own default size of 15 by 15', () => {
+    const relation: KnownRelationship = {
+      id: 'to-junction',
+      type: 'TriggeringRelationship',
+      source: { id: '1337', kind: 'element', type: 'BusinessActor' },
+      target: { id: 'junction-1', kind: 'element', type: 'Junction' },
+    };
+    const result = plan({
+      dragged: { modelId: fixtures.MODEL_ID, items: [{ id: 'to-junction', kind: 'relationship' }] },
+      relationships: new Map([['to-junction', [relation]]]),
+    });
+    expect(componentsOf(result)[0]?.object).toMatchObject({
+      archimateElement: 'junction-1',
+      bounds: { x: 500, y: 600, width: 15, height: 15 },
+    });
+  });
+});

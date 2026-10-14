@@ -324,9 +324,9 @@ function ViewEditor({
   const [exportFailure, setExportFailure] = useState<string | undefined>(undefined);
   const [grid, setGrid] = useState<GridSettings>(storedGrid);
   /** The label under direct edit, with the text as typed so far. */
-  const [labelEdit, setLabelEdit] = useState<(LabelEdit & { value: string }) | undefined>(
-    undefined,
-  );
+  const [labelEdit, setLabelEdit] = useState<
+    (LabelEdit & { value: string; expected: Promise<string> }) | undefined
+  >(undefined);
   /** Changes with the viewport while a label is under edit, so that its editor follows it. */
   const [, setViewportTick] = useState(0);
   const editingLabel = useRef(false);
@@ -403,6 +403,8 @@ function ViewEditor({
   latest.current = { workbench, revealInTree, concepts, viewSelection, versions, view, views };
   /** The scene as the engine last had it from a read or an edit, to tell what a gesture changed. */
   const shown = useRef<Scene | undefined>(undefined);
+  /** The scene as last read: what a gesture goes back to when its edit cannot be saved. */
+  const readScene = useRef<Scene | undefined>(undefined);
 
   // The tab's title is the view's name.
   useEffect(() => {
@@ -547,7 +549,16 @@ function ViewEditor({
             type: 'compound',
             operations: operations as Extract<Operation, { type: 'compound' }>['operations'],
           };
-    void editing.run(t('editing.labels.setBounds'), operation);
+    void editing.run(t('editing.labels.setBounds'), operation).then((result) => {
+      // Refused or failed (also a 503 or a lost connection), and no later gesture since: the
+      // engine shows the scene as last read again, until a read brings the truth.
+      const current = diagram.current;
+      const confirmed = readScene.current;
+      if (result === undefined && shown.current === changed && current && confirmed) {
+        current.update(confirmed);
+        shown.current = confirmed;
+      }
+    });
   };
   const edit = useRef(applyEdit);
   edit.current = applyEdit;
@@ -707,25 +718,29 @@ function ViewEditor({
     const moves = containers.flatMap((container) => {
       const parent = keptAbove(container);
       const origin = { x: parent?.bounds.x ?? 0, y: parent?.bounds.y ?? 0 };
-      return figure.objects
-        .filter((child) => child.parentId === container.id)
-        .map((child) => {
-          const stored = storedBoundsOf(child.id);
-          return {
-            target: { kind: 'component' as const, id: child.id },
-            expected: versionOf(child.id),
-            container:
-              parent === undefined
-                ? { kind: 'view' as const, id: viewId }
-                : { kind: 'component' as const, id: parent.id },
-            bounds: {
-              x: child.bounds.x - origin.x,
-              y: child.bounds.y - origin.y,
-              width: stored.width === -1 ? -1 : child.bounds.width,
-              height: stored.height === -1 ? -1 : child.bounds.height,
-            },
-          };
-        });
+      return (
+        figure.objects
+          // A child that is a deleted container itself stays where it is: its own children move,
+          // and a move would change the version that its delete expects.
+          .filter((child) => child.parentId === container.id && !deleted.has(child.id))
+          .map((child) => {
+            const stored = storedBoundsOf(child.id);
+            return {
+              target: { kind: 'component' as const, id: child.id },
+              expected: versionOf(child.id),
+              container:
+                parent === undefined
+                  ? { kind: 'view' as const, id: viewId }
+                  : { kind: 'component' as const, id: parent.id },
+              bounds: {
+                x: child.bounds.x - origin.x,
+                y: child.bounds.y - origin.y,
+                width: stored.width === -1 ? -1 : child.bounds.width,
+                height: stored.height === -1 ? -1 : child.bounds.height,
+              },
+            };
+          })
+      );
     });
     void editing.run(t('editing.labels.deleteKeepChildren'), {
       type: 'compound',
@@ -896,8 +911,19 @@ function ViewEditor({
       return;
     }
     current.cancel();
+    // The version that the text was read at goes with the edit (ADR-0014): a change by someone
+    // else before the commit conflicts, instead of being overwritten with the stale text. A
+    // component's version comes with the view; a concept's is read now, and a failed read shows
+    // when the edit is committed.
+    const expected: Promise<string> =
+      edit.target.kind === 'component'
+        ? Promise.resolve(latest.current.versions?.[edit.target.id] ?? '')
+        : readExpected(modelId, queries, [
+            { id: edit.target.id, kind: edit.target.conceptKind },
+          ]).then(([first]) => first?.expected ?? '');
+    expected.catch(() => undefined);
     editingLabel.current = true;
-    setLabelEdit({ ...edit, value: edit.text });
+    setLabelEdit({ ...edit, value: edit.text, expected });
   };
   const commitLabelEdit = () => {
     const edit = labelEdit;
@@ -910,19 +936,9 @@ function ViewEditor({
     const label = t(
       edit.field === 'content' ? 'editing.labels.setContent' : 'editing.labels.rename',
     );
-    if (edit.target.kind === 'component') {
-      void editing.run(
-        label,
-        labelEditOperation(edit, edit.value, latest.current.versions?.[edit.target.id] ?? ''),
-      );
-      return;
-    }
-    const concept = { id: edit.target.id, kind: edit.target.conceptKind };
-    readExpected(modelId, queries, [concept]).then(
-      ([first]) => {
-        if (first !== undefined) {
-          void editing.run(label, labelEditOperation(edit, edit.value, first.expected));
-        }
+    edit.expected.then(
+      (version) => {
+        void editing.run(label, labelEditOperation(edit, edit.value, version));
       },
       (error: unknown) => {
         editing.report(label, error);
@@ -982,8 +998,16 @@ function ViewEditor({
     const known = (item: {
       readonly id: string;
       readonly type: string;
-      readonly source?: { readonly id: string; readonly kind: 'element' | 'relationship' };
-      readonly target?: { readonly id: string; readonly kind: 'element' | 'relationship' };
+      readonly source?: {
+        readonly id: string;
+        readonly kind: 'element' | 'relationship';
+        readonly type: string;
+      };
+      readonly target?: {
+        readonly id: string;
+        readonly kind: 'element' | 'relationship';
+        readonly type: string;
+      };
     }): KnownRelationship[] =>
       item.source === undefined || item.target === undefined
         ? []
@@ -1044,6 +1068,7 @@ function ViewEditor({
       const before = current.selection();
       current.update(scene);
       shown.current = scene;
+      readScene.current = scene;
       // New objects are selected once the view that holds them is read (Archi selects them and
       // edits the name of a created one; the direct edit comes with workset 11).
       const created = pendingSelect.current.filter((id) =>
@@ -1096,6 +1121,7 @@ function ViewEditor({
     );
     diagram.current.setMode(modeOf(tool));
     shown.current = scene;
+    readScene.current = scene;
     // The scene decides; the rest is read through `latest`, `apply`, and `edit`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene]);

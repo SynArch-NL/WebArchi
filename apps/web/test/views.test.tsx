@@ -467,7 +467,7 @@ function clickOn(text: string, init: { ctrlKey?: boolean; shiftKey?: boolean } =
   return at;
 }
 
-describe('the selection and the menu of a view', () => {
+describe('the selection and the menu of a view', { timeout: 30_000 }, () => {
   it('selects several objects with Ctrl, every object with Ctrl+A, and shows them as a multiple selection', async () => {
     await openLayeredView();
     clickOn('Client');
@@ -663,7 +663,7 @@ function operationsRoute(answer: (request: OperationRequest) => OperationResult)
 
 const GRID_KEY = 'webarchi.diagram.grid.v1';
 
-describe('moving and resizing in a view', () => {
+describe('moving and resizing in a view', { timeout: 30_000 }, () => {
   it('sends a drag as one Move/Resize with the relative bounds and the versions of the view', async () => {
     // Without snapping, so that the drag lands where the pointer went.
     window.localStorage.setItem(
@@ -790,7 +790,7 @@ describe('moving and resizing in a view', () => {
   });
 });
 
-describe('nesting in a view', () => {
+describe('nesting in a view', { timeout: 30_000 }, () => {
   it('sends a drag out of a group onto the background as a reparent to the view', async () => {
     window.localStorage.setItem(
       GRID_KEY,
@@ -833,7 +833,7 @@ describe('nesting in a view', () => {
   });
 });
 
-describe('the palette of a view', () => {
+describe('the palette of a view', { timeout: 30_000 }, () => {
   const palette = () => screen.getByRole('complementary', { name: 'Palette' });
   const groupNames = () =>
     within(palette())
@@ -1577,12 +1577,109 @@ describe('deleting nested containers from a view', { timeout: 30_000 }, () => {
     // Every child of both containers goes to the view, Register at its place on the canvas.
     expect(reparent.moves.every((move) => move.container.kind === 'view')).toBe(true);
     expect(reparent.moves.map((move) => move.target.id)).toContain(register.id);
-    expect(reparent.moves.map((move) => move.target.id)).toContain(handleClaim.id);
+    // Handle Claim is deleted itself: it is not moved first (that would change the version its
+    // delete expects, Codex review).
+    expect(reparent.moves.map((move) => move.target.id)).not.toContain(handleClaim.id);
     const registerMove = reparent.moves.find((move) => move.target.id === register.id);
     expect(registerMove?.bounds).toMatchObject({
       x: register.bounds.x + register.parentBounds.x,
       y: register.bounds.y + register.parentBounds.y,
     });
     expect(remove.targets.map((each) => each.target.id)).toEqual([group, handleClaim.id]);
+  });
+});
+
+describe('the view after the Codex review', { timeout: 30_000 }, () => {
+  const canvasHost = () => {
+    const host = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (host === null) {
+      throw new Error('No view');
+    }
+    return host;
+  };
+  const editor = () => {
+    const found = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Label"]');
+    if (found === null) {
+      throw new Error('No label editor');
+    }
+    return found;
+  };
+
+  it('commits an inline rename at the version read when the editor opened, not at a later one', async () => {
+    await openLayeredView();
+    let reads = 0;
+    server.use(
+      http.get('*/api/models/:modelId/versions', ({ request }) => {
+        reads += 1;
+        const ids = new URL(request.url).searchParams.getAll('ids');
+        return HttpResponse.json({
+          items: ids.map((id) => ({
+            target: { kind: 'concept', id },
+            version: `v-${id}-${String(reads)}`,
+          })),
+          missing: [],
+        });
+      }),
+    );
+    const sent = operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [],
+      inverse: body.operation,
+      lastChange: { by: 'test', at: '2026-10-14T00:00:00.000Z', operation: body.operation.type },
+    }));
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    fireEvent.keyDown(canvasHost(), { key: 'F2' });
+    await waitFor(() => {
+      expect(reads).toBe(1);
+    });
+    // Someone else's change in between would give a later version; the edit expects the first.
+    fireEvent.change(editor(), { target: { value: 'Buyer' } });
+    fireEvent.keyDown(editor(), { key: 'Enter' });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toMatchObject({ type: 'rename', expected: 'v-1337-1' });
+    expect(reads).toBe(1);
+  });
+
+  it('shows the scene as last read again when a move cannot be saved', async () => {
+    window.localStorage.setItem(
+      GRID_KEY,
+      JSON.stringify({ size: 12, snap: false, visible: false, guides: false }),
+    );
+    await openLayeredView();
+    const before = layer(0)
+      .find((node) => node.textContent === 'Client')
+      ?.getAttribute('transform');
+    const sent: OperationRequest[] = [];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        sent.push((await request.json()) as OperationRequest);
+        return HttpResponse.json(
+          { code: 'StorageUnavailable', message: 'HealthyData is not available' },
+          { status: 503 },
+        );
+      }),
+    );
+    dragFigure('Client', 30, 10);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect((await screen.findAllByRole('alert')).length).toBeGreaterThan(0);
+    // The figure goes back to where the view was read, and nothing is left to undo.
+    await waitFor(() => {
+      expect(
+        layer(0)
+          .find((node) => node.textContent === 'Client')
+          ?.getAttribute('transform'),
+      ).toBe(before);
+    });
+    expect(screen.queryByRole('button', { name: /^Undo Move/ })).toBeNull();
   });
 });

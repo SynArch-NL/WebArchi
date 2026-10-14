@@ -50,8 +50,17 @@ export function draggedObjects(dataTransfer: DataTransfer): DraggedObjects | und
 export interface KnownRelationship {
   readonly id: string;
   readonly type: string;
-  readonly source: { readonly id: string; readonly kind: 'element' | 'relationship' };
-  readonly target: { readonly id: string; readonly kind: 'element' | 'relationship' };
+  /** The ends, with the class of an element for the default size of its object when it is brought. */
+  readonly source: {
+    readonly id: string;
+    readonly kind: 'element' | 'relationship';
+    readonly type?: string;
+  };
+  readonly target: {
+    readonly id: string;
+    readonly kind: 'element' | 'relationship';
+    readonly type?: string;
+  };
 }
 
 export interface DropInput {
@@ -115,6 +124,8 @@ export function dropPlan(
   // What to add (getElementsToAdd): the elements, the relationships whose ends can be shown, and
   // the views; a relationship brings the ends the view lacks (addRelationshipConcepts).
   const elements: string[] = [];
+  /** A second object for the element of a relationship to itself (addRelationshipConcepts). */
+  const again: string[] = [];
   const typeOf = new Map<string, string>();
   const relations: KnownRelationship[] = [];
   const views: string[] = [];
@@ -153,6 +164,20 @@ export function dropPlan(
         if (end.kind === 'element' && (shown.get(end.id) ?? []).length === 0) {
           addUnique(elements, end.id);
         }
+        if (end.kind === 'element' && end.type !== undefined && !typeOf.has(end.id)) {
+          typeOf.set(end.id, end.type);
+        }
+      }
+      // A relationship from an element to itself needs two objects of it for its connection.
+      if (relation.source.kind === 'element' && relation.source.id === relation.target.id) {
+        const id = relation.source.id;
+        const occurrences =
+          (shown.get(id) ?? []).length +
+          (elements.includes(id) ? 1 : 0) +
+          again.filter((each) => each === id).length;
+        if (occurrences < 2) {
+          again.push(id);
+        }
       }
     }
   }
@@ -174,7 +199,7 @@ export function dropPlan(
   const addedObjects: { readonly id: string; readonly conceptId: string }[] = [];
   // A dropped element's object has the default size of its figure, as a created one
   // (ArchimateDiagramModelFactory.createDiagramModelArchimateObject), and so does a reference.
-  for (const elementId of elements) {
+  for (const elementId of [...elements, ...again]) {
     const id = newId();
     components.push({
       container: place,
