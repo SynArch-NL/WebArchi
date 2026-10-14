@@ -27,12 +27,13 @@
 //   (`webarchi:scene`, `webarchi:draw`), for the measurement of opening a view (pnpm measure:view).
 
 import { useQuery } from '@tanstack/react-query';
-import { defaultName } from '@webarchi/core';
+import { createArchiId, defaultFolderType, defaultName } from '@webarchi/core';
 import type { Operation, ViewContent } from '@webarchi/app-api-client';
 import {
   DEFAULT_GRID,
   mountDiagram,
   toScreen,
+  type Creation,
   type Diagram,
   type DiagramMode,
   type GridSettings,
@@ -42,6 +43,7 @@ import {
   APPROXIMATE_MEASURE,
   buildScene,
   canvasMeasure,
+  defaultSize,
   viewImagePaths,
   type Scene,
   type SceneConcept,
@@ -55,15 +57,21 @@ import type { DockviewPanelApi, IDockviewPanelProps } from 'dockview-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { viewImagesQuery, viewQuery } from '../../api/queries.ts';
+import { modelQuery, treeQuery, viewImagesQuery, viewQuery } from '../../api/queries.ts';
 import { useEditing } from '../../editing/EditingContext.tsx';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
 import { useRevealInTree } from '../properties/sections.tsx';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import type { ActiveDiagram } from '../diagrams.ts';
+import type { MenuProfile } from '../tree/treeMenu.ts';
 import { ExportMenu } from './ExportMenu.tsx';
+import { Palette, SELECT_TOOL, type PaletteTool } from './Palette.tsx';
 import styles from './ViewEditor.module.css';
 import { viewMenu, type ViewActionId, type ViewMenuState } from './viewMenu.ts';
+
+/** The engine's mode for a tool of the palette: a creation tool creates. */
+const modeOf = (tool: PaletteTool): DiagramMode =>
+  tool.kind === 'select' || tool.kind === 'marquee' ? tool.kind : 'create';
 
 /** The zoom levels of the editor's steps. */
 const ZOOM_LEVELS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
@@ -215,13 +223,20 @@ function ViewEditor({
   const editing = useEditing();
   const { modelId, selected, selection, linked } = workbench;
   const content = useQuery(viewQuery(modelId, viewId));
+  // The top-level folders, for the folder of a new element, and the model's specializations.
+  const tree = useQuery(treeQuery(modelId));
+  const model = useQuery(modelQuery(modelId));
+  const profiles: readonly MenuProfile[] = model.data?.profiles ?? [];
+  /** The new object to select once the view that holds it is read. */
+  const pendingSelect = useRef<string | undefined>(undefined);
   const revealInTree = useRevealInTree();
   const host = useRef<HTMLDivElement>(null);
   const diagram = useRef<Diagram | undefined>(undefined);
   /** The selection that this view gave the workbench, so that it does not come back to it. */
   const selectedHere = useRef<string | undefined>(undefined);
   const [scale, setScale] = useState(1);
-  const [tool, setTool] = useState<DiagramMode>('select');
+  const [tool, setTool] = useState<PaletteTool>(SELECT_TOOL);
+  const [keepTool, setKeepTool] = useState(false);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | undefined>(undefined);
   const [menuState, setMenuState] = useState<ViewMenuState | undefined>(undefined);
   const [exportFailure, setExportFailure] = useState<string | undefined>(undefined);
@@ -438,6 +453,96 @@ function ViewEditor({
   const edit = useRef(applyEdit);
   edit.current = applyEdit;
 
+  /**
+   * A creation gesture of the palette's tool: a note, a group, or the object of a new element in
+   * the container under the press, at the default size for a click or the drawn size for a drag
+   * (Archi: CreateDiagramObjectCommand, CreateDiagramArchimateObjectCommand); a new element is a
+   * compound of createElement in the top-level folder of its class and addComponents. The new
+   * object is selected once the view is read again; the tool returns to selection unless it is
+   * kept on.
+   */
+  const createAt = (creation: Creation) => {
+    const current = diagram.current;
+    if (current === undefined || (tool.kind !== 'object' && tool.kind !== 'element')) {
+      return;
+    }
+    const figure = current.scene();
+    const container = figure.objects.find((object) => object.id === creation.containerId);
+    const elementType = tool.kind === 'element' ? tool.elementType : undefined;
+    const eClass = tool.kind === 'object' ? tool.eClass : 'DiagramModelArchimateObject';
+    const size =
+      creation.bounds.width > 0
+        ? { width: creation.bounds.width, height: creation.bounds.height }
+        : defaultSize(eClass, elementType, 0);
+    const bounds = {
+      x: creation.bounds.x - (container?.bounds.x ?? 0),
+      y: creation.bounds.y - (container?.bounds.y ?? 0),
+      ...size,
+    };
+    const id = createArchiId();
+    const place = {
+      container:
+        container === undefined
+          ? { kind: 'view' as const, id: viewId }
+          : { kind: 'component' as const, id: container.id },
+    };
+    let operation: Operation;
+    if (tool.kind === 'object') {
+      // ArchimateDiagramModelFactory names a group, and aligns its text to the left.
+      const object =
+        tool.eClass === 'DiagramModelGroup'
+          ? { eClass: tool.eClass, id, name: defaultName(tool.eClass), textAlignment: 1, bounds }
+          : { eClass: tool.eClass, id, bounds };
+      operation = { type: 'addComponents', components: [{ ...place, object }] };
+    } else {
+      const folderType = defaultFolderType(tool.elementType);
+      const folder = tree.data?.items.find(
+        (item) => item.kind === 'folder' && item.folderType === folderType,
+      );
+      if (folder === undefined) {
+        return;
+      }
+      const elementId = createArchiId();
+      operation = {
+        type: 'compound',
+        operations: [
+          {
+            type: 'createElement',
+            folder: folder.id,
+            elementType: tool.elementType,
+            id: elementId,
+            ...(tool.profile === undefined ? {} : { profile: tool.profile.id }),
+          },
+          {
+            type: 'addComponents',
+            components: [
+              {
+                ...place,
+                object: {
+                  eClass: 'DiagramModelArchimateObject',
+                  id,
+                  archimateElement: elementId,
+                  bounds,
+                },
+              },
+            ],
+          },
+        ],
+      };
+    }
+    pendingSelect.current = id;
+    void editing.run(t('editing.labels.createDiagramObject'), operation, {
+      redone: () => {
+        pendingSelect.current = id;
+      },
+    });
+    if (!keepTool) {
+      setTool(SELECT_TOOL);
+    }
+  };
+  const create = useRef(createAt);
+  create.current = createAt;
+
   // The engine, mounted once the scene is there and kept while the view is read again.
   useEffect(() => {
     const element = host.current;
@@ -449,6 +554,15 @@ function ViewEditor({
       const before = current.selection();
       current.update(scene);
       shown.current = scene;
+      // A new object is selected once the view that holds it is read (Archi selects it and
+      // edits its name; the direct edit comes with workset 11).
+      const created = pendingSelect.current;
+      if (created !== undefined && scene.objects.some((object) => object.id === created)) {
+        pendingSelect.current = undefined;
+        current.select([created]);
+        apply.current(current.selection());
+        return;
+      }
       // What the edit took out of the view leaves the selection.
       if (!sameSelection(before, current.selection())) {
         apply.current(current.selection());
@@ -464,6 +578,9 @@ function ViewEditor({
         onChange: (changed) => {
           edit.current(changed);
         },
+        onCreate: (creation) => {
+          create.current(creation);
+        },
         onViewport: (viewport) => {
           setScale(viewport.k);
           if (latest.current.workbench.diagrams.active()?.viewId === viewId) {
@@ -472,7 +589,7 @@ function ViewEditor({
         },
       }),
     );
-    diagram.current.setMode(tool);
+    diagram.current.setMode(modeOf(tool));
     shown.current = scene;
     // The scene decides; the rest is read through `latest`, `apply`, and `edit`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -485,7 +602,7 @@ function ViewEditor({
     [],
   );
   useEffect(() => {
-    diagram.current?.setMode(tool);
+    diagram.current?.setMode(modeOf(tool));
   }, [tool]);
   useEffect(() => {
     diagram.current?.setGrid(grid);
@@ -720,6 +837,10 @@ function ViewEditor({
       }
     } else if (event.key === 'Escape') {
       current.cancel();
+      if (tool.kind !== 'select' && tool.kind !== 'marquee') {
+        setTool(SELECT_TOOL);
+        setKeepTool(false);
+      }
     } else if (event.altKey && event.key === 'Enter') {
       event.preventDefault();
       workbench.showPanel('properties');
@@ -732,21 +853,6 @@ function ViewEditor({
   return (
     <div className={styles.editor}>
       <div className={styles.toolbar} role="toolbar" aria-label={t('views.toolbar')}>
-        <div className={styles.tools} role="group" aria-label={t('views.tools')}>
-          {(['select', 'marquee'] as const).map((mode) => (
-            <button
-              key={mode}
-              type="button"
-              className={styles.toolChoice}
-              aria-pressed={tool === mode}
-              onClick={() => {
-                setTool(mode);
-              }}
-            >
-              {t(mode === 'select' ? 'views.selectionTool' : 'views.marqueeTool')}
-            </button>
-          ))}
-        </div>
         <button
           type="button"
           className={styles.tool}
@@ -809,34 +915,46 @@ function ViewEditor({
           {t('views.loading')}
         </p>
       ) : null}
-      <div
-        ref={host}
-        className={styles.canvas}
-        role="img"
-        aria-label={viewSelection?.label ?? t('views.loading')}
-        data-view={viewId}
-        tabIndex={0}
-        onPointerDown={() => {
-          host.current?.focus({ preventScroll: true });
-        }}
-        onKeyDown={onKeyDown}
-        onContextMenu={(event) => {
-          const current = diagram.current;
-          if (current === undefined) {
-            return;
-          }
-          event.preventDefault();
-          // A right click outside the selection selects what it is on, alone; on the background,
-          // nothing (GEF's selection tool).
-          const target = current.targetAt({ x: event.clientX, y: event.clientY });
-          const chosen = current.selection();
-          if (target === undefined ? chosen.ids.length > 0 : !chosen.ids.includes(target.id)) {
-            current.select(target === undefined ? [] : [target.id]);
-            apply.current(current.selection());
-          }
-          openMenu({ x: event.clientX, y: event.clientY });
-        }}
-      />
+      <div className={styles.body}>
+        <div
+          ref={host}
+          className={styles.canvas}
+          role="img"
+          aria-label={viewSelection?.label ?? t('views.loading')}
+          data-view={viewId}
+          tabIndex={0}
+          onPointerDown={() => {
+            host.current?.focus({ preventScroll: true });
+          }}
+          onKeyDown={onKeyDown}
+          onContextMenu={(event) => {
+            const current = diagram.current;
+            if (current === undefined) {
+              return;
+            }
+            event.preventDefault();
+            // A right click outside the selection selects what it is on, alone; on the background,
+            // nothing (GEF's selection tool).
+            const target = current.targetAt({ x: event.clientX, y: event.clientY });
+            const chosen = current.selection();
+            if (target === undefined ? chosen.ids.length > 0 : !chosen.ids.includes(target.id)) {
+              current.select(target === undefined ? [] : [target.id]);
+              apply.current(current.selection());
+            }
+            openMenu({ x: event.clientX, y: event.clientY });
+          }}
+        />
+        <Palette
+          viewpoint={viewSelection?.viewpoint}
+          profiles={profiles}
+          active={tool}
+          onChoose={(chosen, keep) => {
+            setTool(chosen);
+            setKeepTool(keep);
+            host.current?.focus({ preventScroll: true });
+          }}
+        />
+      </div>
       {menuAt === undefined || menuState === undefined ? null : (
         <ContextMenu
           label={t('views.menuLabel')}

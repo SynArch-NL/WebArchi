@@ -829,3 +829,180 @@ describe('nesting in a view', () => {
     });
   });
 });
+
+describe('the palette of a view', () => {
+  const palette = () => screen.getByRole('complementary', { name: 'Palette' });
+  const groupNames = () =>
+    within(palette())
+      .getAllByRole('group')
+      .map((group) => group.getAttribute('aria-label'));
+  /** A click on the background of the view, far from every figure, in the create mode. */
+  function clickBackground(x: number, y: number, dx = 0, dy = 0) {
+    const svg = canvas();
+    svg?.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        bubbles: true,
+        button: 0,
+        pointerId: 1,
+        clientX: x,
+        clientY: y,
+      }),
+    );
+    if (dx !== 0 || dy !== 0) {
+      svg?.dispatchEvent(
+        new PointerEvent('pointermove', {
+          bubbles: true,
+          button: 0,
+          pointerId: 1,
+          clientX: x + dx,
+          clientY: y + dy,
+        }),
+      );
+    }
+    svg?.dispatchEvent(
+      new PointerEvent('pointerup', {
+        bubbles: true,
+        button: 0,
+        pointerId: 1,
+        clientX: x + dx,
+        clientY: y + dy,
+      }),
+    );
+  }
+  const businessFolder = fixtures.tree.items.find(
+    (item) => item.kind === 'folder' && item.folderType === 'business',
+  )?.id;
+
+  it("has Archi's groups in Archi's order, and the tools move there from the toolbar", async () => {
+    await openLayeredView();
+    expect(groupNames()).toEqual([
+      'Tools',
+      'Relations',
+      'View',
+      'Other',
+      'Strategy',
+      'Business',
+      'Application',
+      'Technology',
+      'Physical',
+      'Motivation',
+      'Implementation and Migration',
+    ]);
+    const relations = within(palette()).getByRole('group', { name: 'Relations' });
+    expect(
+      within(relations)
+        .getAllByRole('button')
+        .map((b) => b.getAttribute('aria-label')),
+    ).toEqual(['Junction']);
+    const view = within(palette()).getByRole('group', { name: 'View' });
+    expect(
+      within(view)
+        .getAllByRole('button')
+        .map((b) => b.getAttribute('aria-label')),
+    ).toEqual(['Note', 'Group']);
+    const business = within(palette()).getByRole('group', { name: 'Business' });
+    expect(within(business).getAllByRole('button')[0]?.getAttribute('aria-label')).toBe(
+      'Business Actor',
+    );
+    expect(
+      within(palette()).getByRole('button', { name: 'Select' }).getAttribute('aria-pressed'),
+    ).toBe('true');
+    expect(screen.queryByRole('toolbar', { name: 'View' })?.textContent).not.toContain('Marquee');
+  });
+
+  it('creates a note at a click with its default size, and returns to the selection tool', async () => {
+    window.localStorage.setItem(
+      GRID_KEY,
+      JSON.stringify({ size: 12, snap: false, visible: false, guides: false }),
+    );
+    await openLayeredView();
+    const sent = operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [],
+      inverse: body.operation,
+    }));
+    const note = within(palette()).getByRole('button', { name: 'Note' });
+    fireEvent.click(note);
+    expect(note.getAttribute('aria-pressed')).toBe('true');
+    clickBackground(1500, 1500);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'addComponents',
+      components: [
+        {
+          container: { kind: 'view', id: LAYERED },
+          object: {
+            eClass: 'DiagramModelNote',
+            bounds: { x: 1500, y: 1500, width: 185, height: 80 },
+          },
+        },
+      ],
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Undo Create Element' })).toBeTruthy();
+    });
+    expect(note.getAttribute('aria-pressed')).toBe('false');
+    expect(
+      within(palette()).getByRole('button', { name: 'Select' }).getAttribute('aria-pressed'),
+    ).toBe('true');
+  });
+
+  it('creates an element as a compound of createElement in the folder of its class and addComponents, drawn to size, with the tool kept by Shift', async () => {
+    window.localStorage.setItem(
+      GRID_KEY,
+      JSON.stringify({ size: 12, snap: false, visible: false, guides: false }),
+    );
+    await openLayeredView();
+    const sent = operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [],
+      inverse: body.operation,
+    }));
+    const actor = within(palette()).getByRole('button', { name: 'Business Actor' });
+    fireEvent.click(actor, { shiftKey: true });
+    clickBackground(1500, 1500, 200, 100);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    const operation = sent[0]?.operation;
+    expect(operation?.type).toBe('compound');
+    if (operation?.type !== 'compound') {
+      throw new Error('No compound');
+    }
+    const [created, added] = operation.operations;
+    expect(created).toMatchObject({
+      type: 'createElement',
+      folder: businessFolder,
+      elementType: 'BusinessActor',
+    });
+    expect(added).toMatchObject({
+      type: 'addComponents',
+      components: [
+        {
+          container: { kind: 'view', id: LAYERED },
+          object: {
+            eClass: 'DiagramModelArchimateObject',
+            archimateElement: created?.type === 'createElement' ? created.id : '',
+            bounds: { x: 1500, y: 1500, width: 200, height: 100 },
+          },
+        },
+      ],
+    });
+    // Kept on with Shift: the tool stays until Escape.
+    expect(actor.getAttribute('aria-pressed')).toBe('true');
+    const canvasHost = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (canvasHost === null) {
+      throw new Error('No view');
+    }
+    fireEvent.keyDown(canvasHost, { key: 'Escape' });
+    expect(actor.getAttribute('aria-pressed')).toBe('false');
+  });
+});

@@ -125,6 +125,13 @@
   color: var(--color-error);
 }
 
+/* The canvas with the palette beside it, as Archi lays its editor out. */
+.body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
 /* Archi draws views on white, also in a dark theme. */
 .canvas {
   flex: 1;

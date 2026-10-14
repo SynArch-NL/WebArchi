@@ -78,14 +78,14 @@ test('resizes a figure by its handle, and keeps its nested objects within', asyn
   await group.click({ position: { x: 20, y: 8 } });
   const handles = viewCanvas(page, LAYERED).locator('[data-handle="primary"]');
   await expect(handles).toHaveCount(8);
-  // The south-east handle is the fifth.
-  const handle = await handles.nth(4).boundingBox();
+  // The south-west handle is the seventh; it lies in the area also when the palette narrows it.
+  const handle = await handles.nth(6).boundingBox();
   const before = await group.boundingBox();
   if (handle === null || before === null) {
     throw new Error('The group has no handle');
   }
   const centre = { x: handle.x + handle.width / 2, y: handle.y + handle.height / 2 };
-  await drag(page, centre, { x: centre.x + 48, y: centre.y + 24 });
+  await drag(page, centre, { x: centre.x - 48, y: centre.y + 24 });
   await expect(page.getByRole('button', { name: 'Undo Move/Resize' })).toBeVisible();
   const after = await group.boundingBox();
   expect(after?.width ?? 0).toBeGreaterThan(before.width + 40);
@@ -141,4 +141,49 @@ test('drags a figure into another group and out to the view, with undo', async (
   await expect.poll(async () => (await order()).at(-1)).toBe('Client');
   await page.getByRole('button', { name: 'Undo Move/Resize' }).click();
   await expect(client).toHaveAttribute('transform', before ?? '');
+});
+
+test('creates an element and a note from the palette, and undoes them', async ({ page }) => {
+  const palette = page.getByRole('complementary', { name: 'Palette' });
+  await expect(palette.getByRole('group', { name: 'Business' })).toBeVisible();
+  const box = await viewCanvas(page, LAYERED).boundingBox();
+  if (box === null) {
+    throw new Error('The view has no box');
+  }
+  // A new Business Actor at a click on the background, bottom right of the area, where the
+  // Layered View shows nothing at 100%.
+  await palette.getByRole('button', { name: 'Business Actor' }).click();
+  await page.mouse.click(box.x + box.width - 160, box.y + box.height - 80);
+  const actor = figure(page, LAYERED, 'Business Actor');
+  await expect(actor).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Undo Create Element' })).toBeVisible();
+  // The new object is selected, and the tool is back to selection.
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Business Actor (Business Actor)' }),
+  ).toBeVisible();
+  await expect(palette.getByRole('button', { name: 'Select' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  // A note drawn to size.
+  await palette.getByRole('button', { name: 'Note' }).click();
+  await page.mouse.move(box.x + box.width - 320, box.y + box.height - 200);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 180, box.y + box.height - 130, { steps: 5 });
+  await page.mouse.up();
+
+  await expect(
+    page
+      .getByRole('tabpanel', { name: 'Properties' })
+      .getByRole('heading', { level: 2, name: 'Note' }),
+  ).toBeVisible();
+  // Undo twice removes both again.
+  await page.getByRole('button', { name: 'Undo Create Element' }).click();
+  await expect(
+    page
+      .getByRole('tabpanel', { name: 'Properties' })
+      .getByRole('heading', { level: 2, name: 'Note' }),
+  ).toBeHidden();
+  await page.getByRole('button', { name: 'Undo Create Element' }).click();
+  await expect(actor).toHaveCount(0);
 });

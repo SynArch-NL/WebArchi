@@ -149,6 +149,22 @@ export const en = {
     selectionTool: 'Select',
     marqueeTool: 'Marquee',
     menuLabel: 'View menu',
+    // The palette (ArchimateDiagramEditorPalette), with Archi's group titles.
+    palette: {
+      title: 'Palette',
+      tools: 'Tools',
+      relations: 'Relations',
+      view: 'View',
+      specializations: 'Specializations',
+      other: 'Other',
+      strategy: 'Strategy',
+      business: 'Business',
+      application: 'Application',
+      technology: 'Technology',
+      physical: 'Physical',
+      motivation: 'Motivation',
+      implementationMigration: 'Implementation and Migration',
+    },
     // The context menu of a view (AbstractDiagramEditorContextMenuProvider).
     menu: {
       cut: 'Cut',
@@ -357,6 +373,7 @@ export const en = {
       setViewpoint: 'Viewpoint',
       setSpecialization: 'Set Specialization',
       setBounds: 'Move/Resize',
+      createDiagramObject: 'Create Element',
       compound: 'Edit',
     },
   },

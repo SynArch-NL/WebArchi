@@ -19,6 +19,7 @@ import {
   NUDGE_REST_MS,
   mountDiagram,
   reparentObjects,
+  type Creation,
   type Diagram,
   type DiagramTarget,
   type GridSettings,
@@ -782,5 +783,71 @@ describe('the own engine, editing: nesting', () => {
     expect(containerAt(note, { x: 60, y: 60 }, new Set(['a', 'r']))).toBeUndefined();
     // Reparenting into itself or what it holds changes nothing.
     expect(reparentObjects(note, ['a'], 'r')).toBe(note);
+  });
+});
+
+describe('the own engine, editing: creating', () => {
+  function fireWith(target: Element, type: string, x: number, y: number) {
+    target.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        pointerId: 1,
+        button: 0,
+        clientX: x,
+        clientY: y,
+      }),
+    );
+  }
+  function mountCreating(grid: Partial<GridSettings> = {}) {
+    const host = document.createElement('div');
+    Object.defineProperty(host, 'clientWidth', { value: 800 });
+    Object.defineProperty(host, 'clientHeight', { value: 600 });
+    document.body.append(host);
+    const creations: Creation[] = [];
+    const changes: Scene[] = [];
+    mounted = mountDiagram(host, scene, {
+      onChange: (changed) => changes.push(changed),
+      onCreate: (creation) => creations.push(creation),
+      grid: { size: 12, snap: false, visible: false, guides: false, ...grid },
+    });
+    mounted.setMode('create');
+    const layers = [...(mounted.svg.firstElementChild?.children ?? [])];
+    return { diagram: mounted, feedback: layers[2], creations, changes };
+  }
+
+  it('creates at a click with the default size, in the container under the press', () => {
+    const { diagram, creations, changes } = mountCreating();
+    expect(diagram.svg.style.cursor).toBe('crosshair');
+    fireWith(diagram.svg, 'pointerdown', 700, 500);
+    fireWith(diagram.svg, 'pointerup', 701, 501);
+    fireWith(diagram.svg, 'pointerdown', 250, 150);
+    fireWith(diagram.svg, 'pointerup', 250, 150);
+    expect(creations).toEqual([
+      { containerId: undefined, bounds: at(700, 500, 0, 0) },
+      { containerId: 'a', bounds: at(250, 150, 0, 0) },
+    ]);
+    // A press on an object selects nothing and moves nothing in the create mode.
+    expect(diagram.selection()).toEqual({ ids: [], primary: undefined });
+    expect(changes).toHaveLength(0);
+  });
+
+  it('creates at a drawn size, with feedback on the way, snapped to the grid when on', () => {
+    const { diagram, feedback, creations } = mountCreating({ snap: true });
+    fireWith(diagram.svg, 'pointerdown', 605, 403);
+    fireWith(diagram.svg, 'pointermove', 740, 470);
+    expect(feedback?.querySelector('[data-creation]')?.getAttribute('width')).toBe('144');
+    fireWith(diagram.svg, 'pointerup', 740, 470);
+    expect(feedback?.children).toHaveLength(0);
+    // (605, 403) and (740, 470) on the grid of 12: (600, 408) to (744, 468).
+    expect(creations).toEqual([{ containerId: undefined, bounds: at(600, 408, 144, 60) }]);
+    // Leaving the create mode ends a gesture under way without a creation.
+    fireWith(diagram.svg, 'pointerdown', 605, 403);
+    fireWith(diagram.svg, 'pointermove', 740, 470);
+    diagram.setMode('select');
+    expect(feedback?.children).toHaveLength(0);
+    expect(diagram.svg.style.cursor).toBe('');
+    fireWith(diagram.svg, 'pointerup', 740, 470);
+    expect(creations).toHaveLength(1);
   });
 });

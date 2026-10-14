@@ -59,6 +59,7 @@ import {
   limitedMove,
   marqueeResult,
   marqueeSelection,
+  MIN_SIZE,
   moveSelection,
   NO_SELECTION,
   objectAt,
@@ -103,7 +104,19 @@ export function createSvgElement(document: Document, element: SvgElement): SVGEl
  * The tool in hand: the selection tool (a marquee on the background selects objects), the marquee
  * tool (connections too), or drawing a relationship.
  */
-export type DiagramMode = 'select' | 'marquee' | 'connect';
+export type DiagramMode = 'select' | 'marquee' | 'connect' | 'create';
+
+/**
+ * What a creation gesture gave (GEF's CreationTool, Archi's CreateDiagramObjectCommand): the
+ * container under the press, and the place; a drag gives the size too, a click leaves it to the
+ * default size of the figure.
+ */
+export interface Creation {
+  /** The object the new one goes into; the view for `undefined`. */
+  readonly containerId: string | undefined;
+  /** Absolute; the width and height are 0 when the size is the figure's default. */
+  readonly bounds: Bounds;
+}
 
 /** What a press selected: an object or a connection of the scene. */
 export interface DiagramTarget {
@@ -124,6 +137,8 @@ export interface DiagramOptions {
   readonly onSelect?: (target: DiagramTarget | undefined) => void;
   /** Called when the user changed the selection, with a press or a marquee. */
   readonly onSelectionChange?: (selection: Selection) => void;
+  /** Called when a creation gesture ended, in the create mode. */
+  readonly onCreate?: (creation: Creation) => void;
   /** Called whenever the viewport changes: by panning, zooming, or fitting. */
   readonly onViewport?: (viewport: Viewport) => void;
   /** The grid and snapping to begin with; Archi's defaults without it. */
@@ -303,6 +318,10 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   let marquee: { origin: Point; pointer: Point; modifiers: Modifiers } | undefined;
   /** A press on a selected object that selects it alone when it ends without a drag. */
   let pendingPress: string | undefined;
+  /** A creation gesture: where it began, the container there, and where the pointer is. */
+  let creation:
+    | { readonly origin: Point; readonly containerId: string | undefined; pointer: Point }
+    | undefined;
   /** The scene before the moves by the keys that are not reported yet, with their timer. */
   let nudgeBase: Scene | undefined;
   let nudgeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -476,6 +495,28 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         }),
       );
     }
+    if (creation !== undefined) {
+      const rect = rectangleBetween(creation.origin, creation.pointer);
+      if (rect.width > 0 || rect.height > 0) {
+        feedbackLayer.appendChild(
+          createSvgElement(document, {
+            tag: 'rect',
+            attributes: {
+              x: rect.x,
+              y: rect.y,
+              width: rect.width,
+              height: rect.height,
+              fill: 'none',
+              stroke: '#000000',
+              'stroke-width': 1 / viewport.k,
+              'stroke-dasharray': `${String(3 / viewport.k)} ${String(2 / viewport.k)}`,
+              'data-creation': '',
+            },
+          }),
+        );
+      }
+      return;
+    }
     if (marquee !== undefined) {
       const rect = rectangleBetween(marquee.origin, marquee.pointer);
       feedbackLayer.appendChild(
@@ -645,6 +686,22 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       return;
     }
     flushNudge();
+    if (mode === 'create') {
+      // GEF's CreationTool locks the target under the press; the place snaps to the grid.
+      const snappedAt = gridSettings.snap
+        ? {
+            x: Math.round(at.x / gridSettings.size) * gridSettings.size,
+            y: Math.round(at.y / gridSettings.size) * gridSettings.size,
+          }
+        : { x: Math.round(at.x), y: Math.round(at.y) };
+      creation = {
+        origin: snappedAt,
+        containerId: containerAt(scene, at, new Set()),
+        pointer: snappedAt,
+      };
+      capture(event);
+      return;
+    }
     if (mode === 'connect') {
       connect = startConnect(scene, at);
       if (connect !== undefined) {
@@ -697,16 +754,26 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       drag === undefined &&
       resize === undefined &&
       connect === undefined &&
-      marquee === undefined
+      marquee === undefined &&
+      creation === undefined
     ) {
-      if (editable) {
+      if (editable && mode !== 'create') {
         const handle = handleAt(scene, selected, at, HANDLE / viewport.k);
         svg.style.cursor =
           handle === undefined ? (spaceDown ? 'grab' : '') : CURSORS[handle.direction];
       }
       return;
     }
-    if (marquee !== undefined) {
+    if (creation !== undefined) {
+      const pointer = gridSettings.snap
+        ? {
+            x: Math.round(at.x / gridSettings.size) * gridSettings.size,
+            y: Math.round(at.y / gridSettings.size) * gridSettings.size,
+          }
+        : { x: Math.round(at.x), y: Math.round(at.y) };
+      creation.pointer = pointer;
+      showFeedback();
+    } else if (marquee !== undefined) {
       marquee = { ...marquee, pointer: at };
       showFeedback();
     } else if (drag !== undefined) {
@@ -782,6 +849,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     pendingPress = undefined;
     guides = [];
     dropTarget = undefined;
+    creation = undefined;
     if (drag !== undefined) {
       scene = drag.base;
       drag = undefined;
@@ -807,6 +875,25 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       Math.hypot(event.clientX - press.x, event.clientY - press.y) <= CLICK_TOLERANCE
     ) {
       options.onSelect?.(undefined);
+    }
+    if (creation !== undefined) {
+      const { origin, pointer, containerId } = creation;
+      creation = undefined;
+      showFeedback();
+      const rect = rectangleBetween(origin, pointer);
+      const click = Math.hypot(rect.width, rect.height) * viewport.k <= CLICK_TOLERANCE;
+      options.onCreate?.({
+        containerId,
+        bounds: click
+          ? { x: origin.x, y: origin.y, width: 0, height: 0 }
+          : {
+              x: rect.x,
+              y: rect.y,
+              width: Math.max(MIN_SIZE, rect.width),
+              height: Math.max(MIN_SIZE, rect.height),
+            },
+      });
+      return;
     }
     if (marquee !== undefined) {
       const { origin, pointer, modifiers } = marquee;
@@ -986,6 +1073,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       pendingPress = undefined;
       guides = [];
       dropTarget = undefined;
+      creation = undefined;
       if (nudgeTimer !== undefined) {
         clearTimeout(nudgeTimer);
         nudgeTimer = undefined;
@@ -999,6 +1087,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     setMode(nextMode) {
       cancelGesture();
       mode = nextMode;
+      svg.style.cursor = mode === 'create' ? 'crosshair' : '';
     },
     fit,
     destroy() {
