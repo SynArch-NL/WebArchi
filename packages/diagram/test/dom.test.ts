@@ -15,6 +15,7 @@ import {
 import {
   containerAt,
   DEFAULT_GRID,
+  labelBox,
   MAX_SCALE,
   NUDGE_REST_MS,
   mountDiagram,
@@ -849,5 +850,63 @@ describe('the own engine, editing: creating', () => {
     expect(diagram.svg.style.cursor).toBe('');
     fireWith(diagram.svg, 'pointerup', 740, 470);
     expect(creations).toHaveLength(1);
+  });
+});
+
+describe('direct editing and opening from the engine', () => {
+  const edits: DiagramTarget[] = [];
+  const opens: DiagramTarget[] = [];
+  function mountWithCallbacks() {
+    const host = document.createElement('div');
+    document.body.append(host);
+    edits.length = 0;
+    opens.length = 0;
+    mounted = mountDiagram(host, scene, {
+      onEdit: (target) => edits.push(target),
+      onOpen: (target) => opens.push(target),
+      grid: { size: 12, snap: false, visible: false, guides: false },
+    });
+    return mounted;
+  }
+  const actor = scene.objects.find((object) => object.id === 'a');
+  if (actor === undefined) {
+    throw new Error('No actor');
+  }
+  const label = labelBox(scene, actor);
+  const onLabel = { x: label.x + label.width / 2, y: label.y + label.height / 2 };
+
+  it('asks to edit the label of an object that was selected already, not at the first click', () => {
+    const diagram = mountWithCallbacks();
+    // The first click selects the actor; the label box lies within it.
+    fire(diagram.svg, 'pointerdown', onLabel.x, onLabel.y);
+    fire(diagram.svg, 'pointerup', onLabel.x, onLabel.y);
+    expect(diagram.selection().ids).toEqual(['a']);
+    expect(edits).toEqual([]);
+    // The second click, on the label, asks to edit it.
+    fire(diagram.svg, 'pointerdown', onLabel.x, onLabel.y);
+    fire(diagram.svg, 'pointerup', onLabel.x, onLabel.y);
+    expect(edits).toEqual([{ id: 'a', kind: 'object' }]);
+    // A click elsewhere on the selected object asks nothing.
+    fire(diagram.svg, 'pointerdown', 250, 180);
+    fire(diagram.svg, 'pointerup', 250, 180);
+    expect(edits).toHaveLength(1);
+  });
+
+  it('opens an object on a double click beside its label, and edits it on one on the label', () => {
+    const diagram = mountWithCallbacks();
+    const dblclick = (x: number, y: number) =>
+      diagram.svg.dispatchEvent(
+        new MouseEvent('dblclick', { bubbles: true, button: 0, clientX: x, clientY: y }),
+      );
+    dblclick(250, 180);
+    expect(opens).toEqual([{ id: 'a', kind: 'object' }]);
+    expect(edits).toEqual([]);
+    dblclick(onLabel.x, onLabel.y);
+    expect(edits).toEqual([{ id: 'a', kind: 'object' }]);
+    expect(opens).toHaveLength(1);
+    // On the background, nothing.
+    dblclick(900, 900);
+    expect(opens).toHaveLength(1);
+    expect(edits).toHaveLength(1);
   });
 });

@@ -67,8 +67,7 @@ export interface ViewMenuState {
 
 /**
  * The actions that the view carries out so far; the others are shown disabled until their
- * workset brings them (iteration 11, workset 11; Cut, Copy, Paste, and Select Objects of Same
- * Type in iteration 14).
+ * iteration brings them (Cut, Copy, Paste, and Select Objects of Same Type in iteration 14).
  */
 const AVAILABLE: ReadonlySet<ViewActionId> = new Set<ViewActionId>([
   'undo',
@@ -76,6 +75,7 @@ const AVAILABLE: ReadonlySet<ViewActionId> = new Set<ViewActionId>([
   'delete',
   'deleteKeepChildren',
   'deleteFromModel',
+  'rename',
   'selectInTree',
   'bringToFront',
   'bringForward',

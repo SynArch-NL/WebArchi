@@ -165,6 +165,7 @@ export const en = {
       motivation: 'Motivation',
       implementationMigration: 'Implementation and Migration',
     },
+    labelEditor: 'Label',
     // The context menu of a view (AbstractDiagramEditorContextMenuProvider).
     menu: {
       cut: 'Cut',
@@ -378,6 +379,7 @@ export const en = {
       deleteFromView: 'Delete from View',
       deleteKeepChildren: 'Delete from View (keep children)',
       deleteFromModel: 'Delete from Model',
+      setContent: 'Content',
       compound: 'Edit',
     },
   },

@@ -14,7 +14,7 @@
 //   ImageSourceSection, and IconVisibleSection.
 // Each tab shows only for the components that its sections' filters accept.
 
-import type { ViewContent } from '@webarchi/app-api-client';
+import type { Operation, ViewContent } from '@webarchi/app-api-client';
 import {
   derivesLineColour,
   lineConnectionType,
@@ -26,8 +26,9 @@ import type { TFunction } from 'i18next';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useEditing } from '../../editing/EditingContext.tsx';
 import styles from './PropertiesPanel.module.css';
-import { Documentation, Field, PropertiesTable, TextValue } from './sections.tsx';
+import { Documentation, Field, PropertiesTable, TextField, TextValue } from './sections.tsx';
 
 export type ComponentTab = 'main' | 'properties' | 'appearance' | 'label' | 'figure' | 'image';
 
@@ -100,6 +101,92 @@ function ColourValue({
         />
       </span>
     </Field>
+  );
+}
+
+/** The operation of an edit of a component's own text, with the label of Archi's command. */
+function componentTextEdit(
+  componentId: string,
+  field: 'name' | 'documentation' | 'content',
+  value: string,
+  expected: string,
+  t: TFunction,
+): { readonly label: string; readonly operation: Operation } {
+  const target = { kind: 'component' as const, id: componentId };
+  switch (field) {
+    case 'name':
+      return {
+        label: t('editing.labels.rename'),
+        operation: { type: 'rename', target, name: value, expected },
+      };
+    case 'documentation':
+      return {
+        label: t('editing.labels.setDocumentation'),
+        operation: { type: 'setDocumentation', target, documentation: value, expected },
+      };
+    case 'content':
+      return {
+        label: t('editing.labels.setContent'),
+        operation: { type: 'setContent', target, content: value, expected },
+      };
+  }
+}
+
+/** The name of a component without a concept ("Rename"). */
+function ComponentTextField({
+  componentId,
+  field,
+  label,
+  value,
+  version,
+}: {
+  componentId: string;
+  field: 'name';
+  label: string;
+  value: string;
+  version: string;
+}) {
+  const { t } = useTranslation();
+  const { run } = useEditing();
+  return (
+    <TextField
+      label={label}
+      value={value}
+      version={version}
+      onCommit={(text, typedAt) => {
+        const edit = componentTextEdit(componentId, field, text, typedAt, t);
+        void run(edit.label, edit.operation);
+      }}
+    />
+  );
+}
+
+/** The documentation of a component without a concept, or the content of a note. */
+function ComponentDocumentation({
+  componentId,
+  field,
+  label,
+  text,
+  version,
+}: {
+  componentId: string;
+  field: 'documentation' | 'content';
+  label: string;
+  text: string;
+  version: string;
+}) {
+  const { t } = useTranslation();
+  const { run } = useEditing();
+  return (
+    <Documentation
+      label={label}
+      text={text}
+      version={version}
+      onCommit={(value, typedAt) => {
+        const edit = componentTextEdit(componentId, field, value, typedAt, t);
+        void run(edit.label, edit.operation);
+      }}
+    />
   );
 }
 
@@ -314,19 +401,38 @@ export function componentTabs(
 
   const tabs: Partial<Record<ComponentTab, ReactNode>> = { appearance: <>{appearance}</> };
 
-  // Main and Properties of the components without a concept.
+  // Main and Properties of the components without a concept: their own name, documentation, and
+  // content are edited with the versions of the view (GroupSection, NoteSection, "Rename").
+  const version = content.versions[textOf(component, 'id')] ?? '';
   if (eClass === 'DiagramModelGroup' || eClass === 'DiagramModelConnection') {
     tabs.main = (
       <>
-        <TextValue label={t('properties.nameField')} value={textOf(component, 'name')} />
-        <Documentation
+        <ComponentTextField
+          componentId={textOf(component, 'id')}
+          field="name"
+          label={t('properties.nameField')}
+          value={textOf(component, 'name')}
+          version={version}
+        />
+        <ComponentDocumentation
+          componentId={textOf(component, 'id')}
+          field="documentation"
           label={t('properties.documentation')}
           text={textOf(component, 'documentation')}
+          version={version}
         />
       </>
     );
   } else if (eClass === 'DiagramModelNote') {
-    tabs.main = <Documentation label={c('content')} text={textOf(component, 'content')} />;
+    tabs.main = (
+      <ComponentDocumentation
+        componentId={textOf(component, 'id')}
+        field="content"
+        label={c('content')}
+        text={textOf(component, 'content')}
+        version={version}
+      />
+    );
   } else if (eClass === 'DiagramModelReference') {
     const referenced = content.views.find(
       (view) => view.id === textOf(component, 'referencedModel'),

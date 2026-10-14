@@ -46,6 +46,7 @@ import {
   connectTo,
   canHold,
   connectionAt,
+  clickedLabel,
   containerAt,
   DEFAULT_GRID,
   finishConnect,
@@ -139,6 +140,13 @@ export interface DiagramOptions {
   readonly onSelectionChange?: (selection: Selection) => void;
   /** Called when a creation gesture ended, in the create mode. */
   readonly onCreate?: (creation: Creation) => void;
+  /**
+   * Called when the user asks to edit a label: a click on the label of an object that was selected
+   * already, or a double click on it (GEF's SelectEditPartTracker, Archi's `didClickTextControl`).
+   */
+  readonly onEdit?: (target: DiagramTarget) => void;
+  /** Called on a double click elsewhere on an object or connection (GEF's REQ_OPEN). */
+  readonly onOpen?: (target: DiagramTarget) => void;
   /** Called whenever the viewport changes: by panning, zooming, or fitting. */
   readonly onViewport?: (viewport: Viewport) => void;
   /** The grid and snapping to begin with; Archi's defaults without it. */
@@ -920,6 +928,16 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       const id = pendingPress;
       pendingPress = undefined;
       changeSelection({ ids: [id], primary: id });
+      // A click on the label of an object that was selected already edits it; the second click of
+      // a double click leaves that to the double click.
+      const object = scene.objects.find((each) => each.id === id);
+      if (
+        event.detail <= 1 &&
+        object !== undefined &&
+        clickedLabel(scene, object, modelPoint({ x: event.clientX, y: event.clientY }))
+      ) {
+        options.onEdit?.({ id, kind: 'object' });
+      }
     }
     if (drag !== undefined) {
       const { moved, ids } = drag;
@@ -964,9 +982,27 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       svg.style.cursor = '';
     }
   };
+  /** A double click edits the label under it, or opens the object or connection (REQ_OPEN). */
+  const onDoubleClick = (event: MouseEvent) => {
+    if (readOnly || event.button !== 0 || mode === 'create' || mode === 'connect') {
+      return;
+    }
+    const client = { x: event.clientX, y: event.clientY };
+    const target = targetAt(client);
+    if (target === undefined) {
+      return;
+    }
+    const object = scene.objects.find((each) => each.id === target.id);
+    if (object !== undefined && clickedLabel(scene, object, modelPoint(client))) {
+      options.onEdit?.(target);
+    } else {
+      options.onOpen?.(target);
+    }
+  };
   svg.addEventListener('pointerdown', onPointerDown);
   svg.addEventListener('pointermove', onPointerMove);
   svg.addEventListener('pointerup', onPointerUp);
+  svg.addEventListener('dblclick', onDoubleClick);
   svg.addEventListener('pointercancel', cancelGesture);
   host.addEventListener('keydown', onKeyDown);
   host.addEventListener('keyup', onKeyUp);
@@ -1102,6 +1138,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       svg.removeEventListener('pointerdown', onPointerDown);
       svg.removeEventListener('pointermove', onPointerMove);
       svg.removeEventListener('pointerup', onPointerUp);
+      svg.removeEventListener('dblclick', onDoubleClick);
       svg.removeEventListener('pointercancel', cancelGesture);
       host.removeEventListener('keydown', onKeyDown);
       host.removeEventListener('keyup', onKeyUp);

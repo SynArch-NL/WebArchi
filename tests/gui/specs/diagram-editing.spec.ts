@@ -338,3 +338,53 @@ test('sends a figure to the back, aligns two figures, and restores a default siz
   await page.getByRole('button', { name: 'Undo Default Size' }).click();
   await expect.poll(widthOf).toBeLessThan(100);
 });
+
+test('renames in place with F2 and on a new element from the palette, and opens the Properties on a double click', async ({
+  page,
+}) => {
+  const client = figure(page, LAYERED, 'Client');
+  const editor = page.getByRole('textbox', { name: 'Label' });
+  // F2 on the selected Client edits the name of its element: the tree shows the new name too (a
+  // one-word name, which does not wrap in the figure).
+  await openFolders(page, ['Business', 2], ['Actors', 3]);
+  await client.click({ position: { x: 8, y: 30 } });
+  await page.keyboard.press('F2');
+  await expect(editor).toHaveValue('Client');
+  await editor.fill('Buyer');
+  await editor.press('Enter');
+  await expect(editor).toHaveCount(0);
+  await expect(figure(page, LAYERED, 'Buyer')).toBeVisible();
+  await expect(treeRow(page, 'Buyer', 4)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Undo Rename' })).toBeVisible();
+  await page.getByRole('button', { name: 'Undo Rename' }).click();
+  await expect(client).toBeVisible();
+  await expect(treeRow(page, 'Client', 4)).toBeVisible();
+
+  // A new Business Role from the palette edits its name at once (EDIT_NAME_ON_NEW_OBJECT).
+  const box = await viewCanvas(page, LAYERED).boundingBox();
+  if (box === null) {
+    throw new Error('The view has no box');
+  }
+  await page
+    .getByRole('complementary', { name: 'Palette' })
+    .getByRole('button', { name: 'Business Role' })
+    .click();
+  await page.mouse.click(box.x + box.width - 160, box.y + box.height - 80);
+  await expect(editor).toHaveValue('Business Role');
+  await editor.fill('Agent');
+  await editor.press('Enter');
+  await expect(figure(page, LAYERED, 'Agent')).toBeVisible();
+  // A new element goes to the top-level folder of its class (the Business folder itself).
+  await expect(treeRow(page, 'Agent', 3)).toBeVisible();
+
+  // A double click beside the label shows the Properties; Escape leaves an editor without a change.
+  await client.dblclick({ position: { x: 8, y: 34 } });
+  await expect(page.getByRole('tab', { name: 'Properties', selected: true })).toBeVisible();
+  await client.click({ position: { x: 8, y: 30 } });
+  await page.keyboard.press('F2');
+  await expect(editor).toHaveValue('Client');
+  await editor.fill('Nobody');
+  await editor.press('Escape');
+  await expect(editor).toHaveCount(0);
+  await expect(client).toBeVisible();
+});

@@ -1386,3 +1386,149 @@ describe('order and position in a view', { timeout: 30_000 }, () => {
     expect(await screen.findByRole('button', { name: 'Undo Default Size' })).toBeTruthy();
   });
 });
+
+describe('direct editing in a view', { timeout: 30_000 }, () => {
+  const canvasHost = () => {
+    const host = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (host === null) {
+      throw new Error('No view');
+    }
+    return host;
+  };
+  const done = (body: OperationRequest): OperationResult => ({
+    dryRun: false,
+    changed: true,
+    valid: true,
+    violations: [],
+    versions: [],
+    inverse: body.operation,
+    lastChange: { by: 'test', at: '2026-10-14T00:00:00.000Z', operation: body.operation.type },
+  });
+  const versionsRoute = () => {
+    server.use(
+      http.get('*/api/models/:modelId/versions', ({ request }) => {
+        const ids = new URL(request.url).searchParams.getAll('ids');
+        return HttpResponse.json({
+          items: ids.map((id) => ({ target: { kind: 'concept', id }, version: `v-${id}` })),
+          missing: [],
+        });
+      }),
+    );
+  };
+  /** Clicks on the label of a figure: its first text node, drawn at the figure's place. */
+  const clickLabel = (text: string) => {
+    const figure = layer(0).find((node) => node.textContent === text);
+    const match = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(figure?.getAttribute('transform') ?? '');
+    const label = figure?.querySelector('text');
+    if (match === null || label === null || label === undefined) {
+      throw new Error(`No label of ${text}`);
+    }
+    const at = {
+      clientX: Number(match[1]) + Number(label.getAttribute('x') ?? 0),
+      clientY: Number(match[2]) + Number(label.getAttribute('y') ?? 0) - 3,
+    };
+    for (const type of ['pointerdown', 'pointerup']) {
+      canvas()?.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, ...at }),
+      );
+    }
+    return at;
+  };
+  // The editor sits beside the canvas, outside the parts of the page that the queries reach.
+  const noEditor = () =>
+    document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Label"]');
+  const editor = () => {
+    const found = noEditor();
+    if (found === null) {
+      throw new Error('No label editor');
+    }
+    return found;
+  };
+
+  it("edits the name of an element's concept with a click on the label of the selected object, as a rename", async () => {
+    await openLayeredView();
+    versionsRoute();
+    const sent = operationsRoute(done);
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    expect(noEditor()).toBeNull();
+    clickLabel('Client');
+    // The engine's events are not React's: the editor appears with the next render.
+    await waitFor(() => {
+      expect(noEditor()).not.toBeNull();
+    });
+    expect(editor()).toHaveProperty('value', 'Client');
+    fireEvent.change(editor(), { target: { value: 'Client Desk' } });
+    fireEvent.keyDown(editor(), { key: 'Enter' });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toEqual({
+      type: 'rename',
+      target: { kind: 'concept', id: '1337' },
+      name: 'Client Desk',
+      expected: 'v-1337',
+    });
+    expect(noEditor()).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Undo Rename' })).toBeTruthy();
+  });
+
+  it("edits a group's own name with F2, cancels with Escape, and commits with the version of the view", async () => {
+    await openLayeredView();
+    const sent = operationsRoute(done);
+    clickOn('External Business Services');
+    await waitFor(() => {
+      expect(heading()).toBe('External Business Services');
+    });
+    fireEvent.keyDown(canvasHost(), { key: 'F2' });
+    expect(editor()).toHaveProperty('value', 'External Business Services');
+    fireEvent.change(editor(), { target: { value: 'Services' } });
+    fireEvent.keyDown(editor(), { key: 'Escape' });
+    expect(noEditor()).toBeNull();
+    expect(sent).toHaveLength(0);
+    // Again, through the menu's Rename, committed when the editor loses the focus.
+    fireEvent.contextMenu(canvas() ?? canvasHost(), clickOn('External Business Services'));
+    const menu = await screen.findByRole('menu', { name: 'View menu' });
+    fireEvent.click(within(menu).getByRole('menuitem', { name: /^Rename/ }));
+    // The editor opens once the menu has closed and given the focus back.
+    await waitFor(() => {
+      expect(noEditor()).not.toBeNull();
+    });
+    fireEvent.change(editor(), { target: { value: 'Services' } });
+    fireEvent.blur(editor());
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toEqual({
+      type: 'rename',
+      target: { kind: 'component', id: '4073' },
+      name: 'Services',
+      expected: fixtures.views[LAYERED]?.versions['4073'],
+    });
+  });
+
+  it('renames a group from the Name field of its Main tab, with the version of the view', async () => {
+    await openLayeredView();
+    const sent = operationsRoute(done);
+    clickOn('External Business Services');
+    await waitFor(() => {
+      expect(heading()).toBe('External Business Services');
+    });
+    openPropertyTab('main');
+    const field = await screen.findByRole('textbox', { name: 'Name:' });
+    expect(field).toHaveProperty('value', 'External Business Services');
+    fireEvent.change(field, { target: { value: 'Outside Services' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toEqual({
+      type: 'rename',
+      target: { kind: 'component', id: '4073' },
+      name: 'Outside Services',
+      expected: fixtures.views[LAYERED]?.versions['4073'],
+    });
+  });
+});

@@ -28,12 +28,15 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createArchiId, defaultFolderType, defaultName } from '@webarchi/core';
+import { labelEditOf, labelEditOperation, type LabelEdit } from './directEdit.ts';
 import { alignedBounds, matchedBounds, reordered, type Alignment, type Match } from './position.ts';
 import type { Operation, ViewContent } from '@webarchi/app-api-client';
 import {
   DEFAULT_GRID,
   mountDiagram,
   toScreen,
+  type DiagramTarget,
+  type Viewport,
   type Creation,
   type Diagram,
   type DiagramMode,
@@ -68,6 +71,8 @@ import {
   viewQuery,
 } from '../../api/queries.ts';
 import { useEditing } from '../../editing/EditingContext.tsx';
+import { readExpected } from '../../editing/operations.ts';
+import { nameText } from '../../editing/text.ts';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
 import { useRevealInTree } from '../properties/sections.tsx';
 import { useDelete } from '../tree/removeAndDuplicate.tsx';
@@ -86,6 +91,89 @@ const modeOf = (tool: PaletteTool): DiagramMode =>
 
 /** The zoom levels of the editor's steps. */
 const ZOOM_LEVELS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
+
+/**
+ * The cell editor over a label (Archi's LabelDirectEditManager and MultiLineTextDirectEditManager):
+ * a text area over the object's bounds at the viewport's scale, with the focus and the text
+ * selected; Enter commits a name, Ctrl+Enter a content, Escape cancels, a blur commits.
+ */
+function LabelEditor({
+  edit,
+  viewport,
+  onChange,
+  onCommit,
+  onCancel,
+}: {
+  edit: LabelEdit & { value: string };
+  viewport: Viewport;
+  onChange: (value: string) => void;
+  onCommit: () => void;
+  onCancel: () => void;
+}) {
+  const { t } = useTranslation();
+  const field = useRef<HTMLTextAreaElement>(null);
+  const ended = useRef(false);
+  useEffect(() => {
+    const element = field.current;
+    if (element !== null) {
+      element.focus({ preventScroll: true });
+      element.select();
+    }
+  }, []);
+  const end = (commit: boolean) => {
+    if (ended.current) {
+      return;
+    }
+    ended.current = true;
+    if (commit) {
+      onCommit();
+    } else {
+      onCancel();
+    }
+  };
+  const topLeft = toScreen(viewport, { x: edit.bounds.x, y: edit.bounds.y });
+  const { k } = viewport;
+  return (
+    <textarea
+      ref={field}
+      className={styles.labelEditor}
+      aria-label={t('views.labelEditor')}
+      value={edit.value}
+      rows={edit.multiLine ? 3 : 1}
+      wrap={edit.multiLine ? 'soft' : 'off'}
+      style={{
+        left: topLeft.x,
+        top: topLeft.y,
+        width: Math.max(40, edit.bounds.width * k),
+        height: Math.max(
+          20,
+          (edit.multiLine ? edit.bounds.height : Math.min(edit.bounds.height, 22)) * k,
+        ),
+        textAlign:
+          edit.textAlignment === 1 ? 'left' : edit.textAlignment === 4 ? 'right' : 'center',
+      }}
+      onChange={(event) => {
+        onChange(event.currentTarget.value);
+      }}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          end(false);
+        } else if (event.key === 'Enter' && (!edit.multiLine || event.ctrlKey || event.metaKey)) {
+          event.preventDefault();
+          end(true);
+        }
+      }}
+      onBlur={() => {
+        end(true);
+      }}
+      onPointerDown={(event) => {
+        event.stopPropagation();
+      }}
+    />
+  );
+}
 
 /**
  * The grid and snapping of the views, kept per browser (Archi keeps them as preferences): the
@@ -254,6 +342,14 @@ function ViewEditor({
   const [menuState, setMenuState] = useState<ViewMenuState | undefined>(undefined);
   const [exportFailure, setExportFailure] = useState<string | undefined>(undefined);
   const [grid, setGrid] = useState<GridSettings>(storedGrid);
+  /** The label under direct edit, with the text as typed so far. */
+  const [labelEdit, setLabelEdit] = useState<(LabelEdit & { value: string }) | undefined>(
+    undefined,
+  );
+  /** Changes with the viewport, so that the editor over a label follows it. */
+  const [, setViewportTick] = useState(0);
+  /** Whether the object selected next edits its name at once (a new object of the palette). */
+  const pendingEdit = useRef(false);
 
   const view = content.data?.view;
   const concepts = useMemo(
@@ -313,8 +409,16 @@ function ViewEditor({
   );
   // The callbacks of the engine see the latest of these through this.
   const versions = content.data?.versions;
-  const latest = useRef({ workbench, revealInTree, concepts, viewSelection, versions, view });
-  latest.current = { workbench, revealInTree, concepts, viewSelection, versions, view };
+  const latest = useRef({
+    workbench,
+    revealInTree,
+    concepts,
+    viewSelection,
+    versions,
+    view,
+    views,
+  });
+  latest.current = { workbench, revealInTree, concepts, viewSelection, versions, view, views };
   /** The scene as the engine last had it from a read or an edit, to tell what a gesture changed. */
   const shown = useRef<Scene | undefined>(undefined);
 
@@ -544,6 +648,8 @@ function ViewEditor({
       };
     }
     pendingSelect.current = [id];
+    // Archi edits the name of a new object at once (EDIT_NAME_ON_NEW_OBJECT), not of a junction.
+    pendingEdit.current = elementType !== 'Junction';
     void editing.run(t('editing.labels.createDiagramObject'), operation, {
       redone: () => {
         pendingSelect.current = [id];
@@ -771,6 +877,92 @@ function ViewEditor({
     setBoundsOf(t('views.menu.defaultSize'), changes);
   };
 
+  /**
+   * Direct editing (Archi: the edit parts' performRequest with REQ_DIRECT_EDIT, and the Rename
+   * action): the label of an object or connection in an editor over it; Enter commits a name,
+   * Ctrl+Enter the content of a note (Enter is a new line there), Escape cancels, and the editor
+   * commits when it loses the focus. A name is one line; the edit is one rename or setContent.
+   */
+  const startLabelEdit = (id: string) => {
+    const current = diagram.current;
+    if (current === undefined) {
+      return;
+    }
+    const { concepts: known, view: stored } = latest.current;
+    const edit = labelEditOf(current.scene(), id, {
+      conceptName: (conceptId) => known.get(conceptId)?.name ?? '',
+      componentText: (componentId, field) =>
+        textOf(componentIn(stored ?? {}, componentId) ?? {}, field),
+      textAlignment: (componentId) => {
+        const value = componentIn(stored ?? {}, componentId)?.textAlignment;
+        return typeof value === 'number' ? value : undefined;
+      },
+    });
+    if (edit === undefined) {
+      return;
+    }
+    current.cancel();
+    setLabelEdit({ ...edit, value: edit.text });
+  };
+  const commitLabelEdit = () => {
+    const edit = labelEdit;
+    setLabelEdit(undefined);
+    host.current?.focus({ preventScroll: true });
+    if (edit === undefined || edit.value === edit.text) {
+      return;
+    }
+    const label = t(
+      edit.field === 'content' ? 'editing.labels.setContent' : 'editing.labels.rename',
+    );
+    if (edit.target.kind === 'component') {
+      void editing.run(
+        label,
+        labelEditOperation(edit, edit.value, latest.current.versions?.[edit.target.id] ?? ''),
+      );
+      return;
+    }
+    const concept = { id: edit.target.id, kind: edit.target.conceptKind };
+    readExpected(modelId, queries, [concept]).then(
+      ([first]) => {
+        if (first !== undefined) {
+          void editing.run(label, labelEditOperation(edit, edit.value, first.expected));
+        }
+      },
+      (error: unknown) => {
+        editing.report(label, error);
+      },
+    );
+  };
+  const cancelLabelEdit = () => {
+    setLabelEdit(undefined);
+    host.current?.focus({ preventScroll: true });
+  };
+  const editLabel = useRef(startLabelEdit);
+  editLabel.current = startLabelEdit;
+
+  /**
+   * A double click (REQ_OPEN) elsewhere than on the label: a reference opens the view it refers to
+   * (DiagramModelReferenceEditPart), anything else shows the Properties.
+   */
+  const open = (target: DiagramTarget) => {
+    const current = diagram.current;
+    const object = current?.scene().objects.find((each) => each.id === target.id);
+    if (object?.eClass === 'DiagramModelReference') {
+      const referenced = textOf(
+        componentIn(latest.current.view ?? {}, target.id) ?? {},
+        'referencedModel',
+      );
+      const view = latest.current.views.get(referenced);
+      if (referenced !== '') {
+        workbench.openView({ id: referenced, label: view?.name ?? referenced });
+      }
+      return;
+    }
+    workbench.showPanel('properties');
+  };
+  const openTarget = useRef(open);
+  openTarget.current = open;
+
   /** Whether a drag over the canvas is the tree's, of this model (checked again at the drop). */
   const acceptsDrag = (event: DragEvent) => event.dataTransfer.types.includes(TREE_DRAG_FORMAT);
 
@@ -864,8 +1056,13 @@ function ViewEditor({
         pendingSelect.current = [];
         current.select(created);
         apply.current(current.selection());
+        if (pendingEdit.current && created[0] !== undefined) {
+          pendingEdit.current = false;
+          editLabel.current(created[0]);
+        }
         return;
       }
+      pendingEdit.current = false;
       // What the edit took out of the view leaves the selection.
       if (!sameSelection(before, current.selection())) {
         apply.current(current.selection());
@@ -881,10 +1078,17 @@ function ViewEditor({
         onChange: (changed) => {
           edit.current(changed);
         },
+        onEdit: (target) => {
+          editLabel.current(target.id);
+        },
+        onOpen: (target) => {
+          openTarget.current(target);
+        },
         onCreate: (creation) => {
           create.current(creation);
         },
         onViewport: (viewport) => {
+          setViewportTick((tick) => tick + 1);
           setScale(viewport.k);
           if (latest.current.workbench.diagrams.active()?.viewId === viewId) {
             latest.current.workbench.diagrams.changed();
@@ -1127,6 +1331,16 @@ function ViewEditor({
       case 'defaultSize':
         applyDefaultSize();
         break;
+      case 'rename': {
+        // Once the menu has closed and given the focus back, so that the editor keeps it.
+        const primary = current?.selection().primary;
+        if (primary !== undefined) {
+          setTimeout(() => {
+            editLabel.current(primary);
+          }, 0);
+        }
+        break;
+      }
       case 'selectInTree': {
         const concept = selection.find(
           (each) => each.kind === 'element' || each.kind === 'relationship',
@@ -1171,6 +1385,12 @@ function ViewEditor({
       if (dx !== 0 || dy !== 0) {
         event.preventDefault();
         current.nudge(dx, dy);
+      }
+    } else if (event.key === 'F2') {
+      event.preventDefault();
+      const primary = current.selection().primary;
+      if (primary !== undefined) {
+        startLabelEdit(primary);
       }
     } else if ((event.ctrlKey || event.metaKey) && event.key === '/') {
       event.preventDefault();
@@ -1305,6 +1525,21 @@ function ViewEditor({
             openMenu({ x: event.clientX, y: event.clientY });
           }}
         />
+        {labelEdit === undefined || diagram.current === undefined ? null : (
+          <LabelEditor
+            edit={labelEdit}
+            viewport={diagram.current.viewport()}
+            onChange={(value) => {
+              setLabelEdit((current) =>
+                current === undefined
+                  ? undefined
+                  : { ...current, value: current.multiLine ? value : nameText(value) },
+              );
+            }}
+            onCommit={commitLabelEdit}
+            onCancel={cancelLabelEdit}
+          />
+        )}
         <Palette
           viewpoint={viewSelection?.viewpoint}
           profiles={profiles}

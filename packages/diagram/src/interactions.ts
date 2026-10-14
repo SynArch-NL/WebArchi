@@ -143,6 +143,51 @@ export function keptSelection(scene: Scene, selection: Selection): Selection {
 }
 
 /** The topmost object at a point: the last in paint order whose bounds hold it. */
+/**
+ * The box around the lines of an object's label, absolute (Archi's `didClickTextControl` asks
+ * the text figure); without lines, a line's height across the top of the object, where an empty
+ * name would be.
+ */
+export function labelBox(scene: Scene, object: SceneObject): Bounds {
+  const { measure } = scene;
+  const font = object.style.font;
+  const lineHeight = measure.lineHeight(font);
+  const ascent = measure.ascent?.(font) ?? lineHeight * 0.8;
+  const { x: ox, y: oy } = object.bounds;
+  if (object.label.length === 0) {
+    return { x: ox, y: oy, width: object.bounds.width, height: lineHeight };
+  }
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  for (const line of object.label) {
+    const width = measure.width(line.text, font);
+    const start =
+      line.anchor === 'start'
+        ? line.at.x
+        : line.anchor === 'middle'
+          ? line.at.x - width / 2
+          : line.at.x - width;
+    left = Math.min(left, start);
+    right = Math.max(right, start + width);
+    top = Math.min(top, line.at.y - ascent);
+    bottom = Math.max(bottom, line.at.y - ascent + lineHeight);
+  }
+  return { x: ox + left, y: oy + top, width: right - left, height: bottom - top };
+}
+
+/** Whether a point lies on the label of an object, with a little room around it. */
+export function clickedLabel(scene: Scene, object: SceneObject, at: Point, room = 2): boolean {
+  const box = labelBox(scene, object);
+  return (
+    at.x >= box.x - room &&
+    at.x <= box.x + box.width + room &&
+    at.y >= box.y - room &&
+    at.y <= box.y + box.height + room
+  );
+}
+
 export function objectAt(scene: Scene, at: Point): SceneObject | undefined {
   for (let index = scene.objects.length - 1; index >= 0; index--) {
     const object = scene.objects[index];
