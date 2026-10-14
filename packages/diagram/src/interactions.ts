@@ -8,6 +8,7 @@ import {
   centre,
   connectionStyle,
   drawnLines,
+  hiddenConnections,
   midpoint,
   moveObject,
   resizedObject,
@@ -633,4 +634,179 @@ export function guideMove(
     return delta + best.diff;
   };
   return { dx: snapAxis('x', dx), dy: snapAxis('y', dy), guides };
+}
+
+// ---- Nesting (rebuilt from GEF's drop targets and Archi's DiagramLayoutPolicy.createAddCommand
+// and ContainerHighlightEditPolicy, MIT; no GEF code) ----
+
+/**
+ * Whether an object can hold other objects: a group, or an object that shows an element other
+ * than a junction (Archi: IDiagramModelContainer; a junction is a LeafEditPart). Notes, view
+ * references, and images hold nothing.
+ */
+export function canHold(object: SceneObject): boolean {
+  return (
+    object.eClass === 'DiagramModelGroup' ||
+    (object.eClass === 'DiagramModelArchimateObject' && object.elementClass !== 'Junction')
+  );
+}
+
+/** The objects nested in any of the given ones, at any depth, with the given ones. */
+export function withNested(scene: Scene, ids: readonly string[]): Set<string> {
+  const result = new Set(ids);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const object of scene.objects) {
+      if (!result.has(object.id) && object.parentId !== undefined && result.has(object.parentId)) {
+        result.add(object.id);
+        grew = true;
+      }
+    }
+  }
+  return result;
+}
+
+/**
+ * The container that a drop at a point lands in: the topmost object under the point that is not
+ * being dragged, or the nearest container above it that can hold objects; `undefined` for the
+ * view itself (GEF asks the part under the pointer and then its ancestors for a target).
+ */
+export function containerAt(
+  scene: Scene,
+  at: Point,
+  movingIds: ReadonlySet<string>,
+): string | undefined {
+  const byId = new Map(scene.objects.map((object) => [object.id, object]));
+  for (let index = scene.objects.length - 1; index >= 0; index--) {
+    const object = scene.objects[index];
+    if (object === undefined || movingIds.has(object.id)) {
+      continue;
+    }
+    const { x, y, width, height } = object.bounds;
+    if (at.x < x || at.x >= x + width || at.y < y || at.y >= y + height) {
+      continue;
+    }
+    for (let current: SceneObject | undefined = object; current !== undefined;) {
+      if (canHold(current)) {
+        return current.id;
+      }
+      current = current.parentId === undefined ? undefined : byId.get(current.parentId);
+    }
+    return undefined;
+  }
+  return undefined;
+}
+
+/**
+ * The scene with the objects moved into another container (the view for `undefined`), at the end
+ * of its children in the paint order, each kept within it (DiagramLayoutPolicy.createAddCommand
+ * puts a negative place at 0); the hidden nested connections are found again, and the connections
+ * of the moved objects routed again.
+ */
+export function reparentObjects(
+  scene: Scene,
+  ids: readonly string[],
+  containerId: string | undefined,
+): Scene {
+  const moving = withNested(scene, topLevelIds(scene, ids));
+  const container = scene.objects.find((object) => object.id === containerId);
+  if (containerId !== undefined && (container === undefined || moving.has(containerId))) {
+    return scene;
+  }
+  const top = new Set(topLevelIds(scene, ids));
+  // The moved subtrees, in their paint order, each top-level object kept within the container.
+  const moved = scene.objects
+    .filter((object) => moving.has(object.id))
+    .map((object) => {
+      if (!top.has(object.id)) {
+        return object;
+      }
+      const bounds =
+        container === undefined
+          ? object.bounds
+          : {
+              ...object.bounds,
+              x: Math.max(object.bounds.x, container.bounds.x),
+              y: Math.max(object.bounds.y, container.bounds.y),
+            };
+      return { ...object, parentId: containerId, bounds };
+    });
+  // A nested object follows the shift of its top-level object.
+  const shifted = new Map<string, { dx: number; dy: number }>();
+  for (const object of moved) {
+    if (top.has(object.id)) {
+      const before = scene.objects.find((each) => each.id === object.id);
+      shifted.set(object.id, {
+        dx: object.bounds.x - (before?.bounds.x ?? object.bounds.x),
+        dy: object.bounds.y - (before?.bounds.y ?? object.bounds.y),
+      });
+    }
+  }
+  const shiftOf = (object: SceneObject): { dx: number; dy: number } => {
+    for (let parent = object.parentId; parent !== undefined;) {
+      const shift = shifted.get(parent);
+      if (shift !== undefined) {
+        return shift;
+      }
+      parent = scene.objects.find((each) => each.id === parent)?.parentId;
+    }
+    return { dx: 0, dy: 0 };
+  };
+  const placed = moved.map((object) => {
+    if (top.has(object.id)) {
+      return object;
+    }
+    const { dx, dy } = shiftOf(object);
+    return dx === 0 && dy === 0
+      ? object
+      : {
+          ...object,
+          bounds: { ...object.bounds, x: object.bounds.x + dx, y: object.bounds.y + dy },
+        };
+  });
+  const staying = scene.objects.filter((object) => !moving.has(object.id));
+  // After the container and everything nested in it, in paint order; at the end for the view.
+  let insertAt = staying.length;
+  if (containerId !== undefined) {
+    const inside = withNested({ ...scene, objects: staying }, [containerId]);
+    insertAt = staying.reduce(
+      (last, object, index) => (inside.has(object.id) ? index + 1 : last),
+      0,
+    );
+  }
+  const objects = [...staying.slice(0, insertAt), ...placed, ...staying.slice(insertAt)];
+  const hidden = hiddenConnections(objects, scene.connections);
+  const affected = new Set<string>();
+  for (const connection of scene.connections) {
+    const wasHidden = connection.hidden;
+    if (
+      moving.has(connection.sourceId) ||
+      moving.has(connection.targetId) ||
+      wasHidden !== hidden.has(connection.id)
+    ) {
+      affected.add(connection.id);
+    }
+  }
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const connection of scene.connections) {
+      if (
+        !affected.has(connection.id) &&
+        (affected.has(connection.sourceId) || affected.has(connection.targetId))
+      ) {
+        affected.add(connection.id);
+        grew = true;
+      }
+    }
+  }
+  const connections = scene.connections.map((connection) =>
+    connection.hidden === hidden.has(connection.id)
+      ? connection
+      : { ...connection, hidden: hidden.has(connection.id) },
+  );
+  return {
+    ...scene,
+    objects,
+    connections: drawnLines(routeConnections(objects, connections, affected, scene.router)),
+  };
 }

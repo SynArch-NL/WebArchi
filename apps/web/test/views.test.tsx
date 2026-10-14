@@ -786,3 +786,46 @@ describe('moving and resizing in a view', () => {
     ).toBe('true');
   });
 });
+
+describe('nesting in a view', () => {
+  it('sends a drag out of a group onto the background as a reparent to the view', async () => {
+    window.localStorage.setItem(
+      GRID_KEY,
+      JSON.stringify({ size: 12, snap: false, visible: false, guides: false }),
+    );
+    await openLayeredView();
+    const client = componentShowing('1337');
+    const sent = operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [{ target: { kind: 'component', id: client.id }, version: 'moved' }],
+      inverse: body.operation,
+    }));
+    // Far below everything of the view: the background.
+    dragFigure('Client', 0, 2000);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toEqual({
+      type: 'reparentComponents',
+      moves: [
+        {
+          target: { kind: 'component', id: client.id },
+          expected: fixtures.views[LAYERED]?.versions[client.id],
+          container: { kind: 'view', id: LAYERED },
+          bounds: {
+            x: client.parentBounds.x + client.bounds.x,
+            y: client.parentBounds.y + client.bounds.y + 2000,
+            width: client.bounds.width,
+            height: client.bounds.height,
+          },
+        },
+      ],
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Undo Move/Resize' })).toBeTruthy();
+    });
+  });
+});

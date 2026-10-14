@@ -94,3 +94,51 @@ test('resizes a figure by its handle, and keeps its nested objects within', asyn
   await page.getByRole('button', { name: 'Undo Move/Resize' }).click();
   await expect.poll(async () => (await group.boundingBox())?.width).toBe(before.width);
 });
+
+test('drags a figure into another group and out to the view, with undo', async ({ page }) => {
+  const client = figure(page, LAYERED, 'Client');
+  const services = figure(page, LAYERED, 'External Business Services');
+  const before = await placeOf(page, 'Client');
+  const box = await client.boundingBox();
+  const target = await services.boundingBox();
+  if (box === null || target === null) {
+    throw new Error('The figures have no box');
+  }
+  // Into the empty right part of the group "External Business Services": the group shows as the
+  // drop target while the pointer is over it.
+  const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  const into = { x: target.x + target.width - 60, y: target.y + target.height - 30 };
+  await page.mouse.move(centre.x, centre.y);
+  await page.mouse.down();
+  await page.mouse.move(into.x, into.y, { steps: 8 });
+  await expect(viewCanvas(page, LAYERED).locator('[data-drop-target]')).toHaveCount(1);
+  await page.mouse.up();
+  await expect(page.getByRole('button', { name: 'Undo Move/Resize' })).toBeVisible();
+  // Nested: Client is drawn after the group, with the group's objects.
+  const order = async () =>
+    viewCanvas(page, LAYERED)
+      .locator(':scope > g > g:first-child > g')
+      .evaluateAll((nodes) => nodes.map((node) => node.textContent.trim()));
+  await expect.poll(order).toContain('Client');
+  const nested = await order();
+  expect(nested.indexOf('Client')).toBeGreaterThan(nested.indexOf('External Business Services'));
+  expect(nested.indexOf('Client')).toBeGreaterThan(nested.indexOf('Claims Payment Service'));
+  // Undo puts it back in its own group, at its old place.
+  await page.getByRole('button', { name: 'Undo Move/Resize' }).click();
+  await expect(client).toHaveAttribute('transform', before ?? '');
+
+  // Out to the view: dropped far below everything, Client leaves its group.
+  const canvas = await viewCanvas(page, LAYERED).boundingBox();
+  if (canvas === null) {
+    throw new Error('The view has no box');
+  }
+  await page.mouse.move(centre.x, centre.y);
+  await page.mouse.down();
+  await page.mouse.move(canvas.x + canvas.width - 40, canvas.y + canvas.height - 40, { steps: 8 });
+  await expect(viewCanvas(page, LAYERED).locator('[data-drop-target]')).toHaveCount(0);
+  await page.mouse.up();
+  await expect(page.getByRole('button', { name: 'Undo Move/Resize' })).toBeVisible();
+  await expect.poll(async () => (await order()).at(-1)).toBe('Client');
+  await page.getByRole('button', { name: 'Undo Move/Resize' }).click();
+  await expect(client).toHaveAttribute('transform', before ?? '');
+});

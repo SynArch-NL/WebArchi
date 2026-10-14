@@ -28,7 +28,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { defaultName } from '@webarchi/core';
-import type { ViewContent } from '@webarchi/app-api-client';
+import type { Operation, ViewContent } from '@webarchi/app-api-client';
 import {
   DEFAULT_GRID,
   mountDiagram,
@@ -361,9 +361,11 @@ function ViewEditor({
   apply.current = applySelection;
 
   /**
-   * A gesture that moved or resized objects, as one `setBounds` of every object whose bounds
-   * changed, with the versions of the view as read (Archi: SetConstraintObjectCommand,
-   * "Move/Resize"). The engine keeps the moved scene until the view is read again.
+   * A gesture that moved, resized, or nested objects, as one edit with the versions of the view as
+   * read: a `reparentComponents` of the objects whose container changed and a `setBounds` of
+   * the others whose bounds did (Archi: the layout policy's AddObjectCommand and
+   * SetConstraintObjectCommand, "Move/Resize"), as a compound when both. The engine keeps the
+   * changed scene until the view is read again.
    */
   const applyEdit = (changed: Scene) => {
     const before = shown.current;
@@ -377,18 +379,20 @@ function ViewEditor({
       const bounds = found?.bounds;
       return typeof bounds === 'object' && bounds !== null ? bounds : {};
     };
-    const changes = changed.objects.flatMap((object) => {
+    const sameBounds = (a: ReturnType<typeof relativeTo>, b: ReturnType<typeof relativeTo>) =>
+      a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+    const moves: Extract<Operation, { type: 'reparentComponents' }>['moves'][number][] = [];
+    const changes: Extract<Operation, { type: 'setBounds' }>['changes'][number][] = [];
+    for (const object of changed.objects) {
       const was = previous.get(object.id);
-      if (
-        was === undefined ||
-        (was.bounds.x === object.bounds.x &&
-          was.bounds.y === object.bounds.y &&
-          was.bounds.width === object.bounds.width &&
-          was.bounds.height === object.bounds.height)
-      ) {
-        return [];
+      if (was === undefined) {
+        continue;
       }
       const relative = relativeTo(object, changed.objects);
+      const wasRelative = relativeTo(was, before.objects);
+      if (was.parentId === object.parentId && sameBounds(relative, wasRelative)) {
+        continue;
+      }
       // A default size (-1) stays one while only the place changed, as Archi keeps it.
       const stored = storedOf(object.id);
       const sameSize =
@@ -398,18 +402,38 @@ function ViewEditor({
         width: sameSize && stored.width === -1 ? -1 : relative.width,
         height: sameSize && stored.height === -1 ? -1 : relative.height,
       };
-      return [
-        {
-          target: { kind: 'component' as const, id: object.id },
-          expected: latest.current.versions?.[object.id] ?? '',
+      const target = { kind: 'component' as const, id: object.id };
+      const expected = latest.current.versions?.[object.id] ?? '';
+      if (was.parentId !== object.parentId) {
+        moves.push({
+          target,
+          expected,
+          container:
+            object.parentId === undefined
+              ? { kind: 'view', id: viewId }
+              : { kind: 'component', id: object.parentId },
           bounds,
-        },
-      ];
-    });
-    if (changes.length === 0) {
+        });
+      } else {
+        changes.push({ target, expected, bounds });
+      }
+    }
+    const operations: Operation[] = [
+      ...(moves.length > 0 ? [{ type: 'reparentComponents' as const, moves }] : []),
+      ...(changes.length > 0 ? [{ type: 'setBounds' as const, changes }] : []),
+    ];
+    const [single] = operations;
+    if (single === undefined) {
       return;
     }
-    void editing.run(t('editing.labels.setBounds'), { type: 'setBounds', changes });
+    const operation: Operation =
+      operations.length === 1
+        ? single
+        : {
+            type: 'compound',
+            operations: operations as Extract<Operation, { type: 'compound' }>['operations'],
+          };
+    void editing.run(t('editing.labels.setBounds'), operation);
   };
   const edit = useRef(applyEdit);
   edit.current = applyEdit;

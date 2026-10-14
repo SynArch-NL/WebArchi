@@ -44,7 +44,9 @@ import {
 
 import {
   connectTo,
+  canHold,
   connectionAt,
+  containerAt,
   DEFAULT_GRID,
   finishConnect,
   gridMove,
@@ -62,12 +64,14 @@ import {
   objectAt,
   pressSelection,
   rectangleBetween,
+  reparentObjects,
   resizedBounds,
   resizeObject,
   selectAll,
   startConnect,
   topLevelIds,
   withinContainer,
+  withNested,
   type Connect,
   type GridSettings,
   type Guide,
@@ -303,6 +307,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   let nudgeBase: Scene | undefined;
   let nudgeTimer: ReturnType<typeof setTimeout> | undefined;
   let guides: readonly Guide[] = [];
+  /** The container under the pointer while dragging: an object, or the view (`undefined`); and
+   * whether it differs from the container of a dragged object. */
+  let dropTarget: { readonly id: string | undefined; readonly changed: boolean } | undefined;
   let spaceDown = false;
   let next = 0;
   let selected: Selection = NO_SELECTION;
@@ -431,6 +438,28 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
 
   const showFeedback = () => {
     feedbackLayer.replaceChildren();
+    const target =
+      dropTarget?.id === undefined
+        ? undefined
+        : scene.objects.find((object) => object.id === dropTarget?.id);
+    if (target !== undefined && canHold(target)) {
+      // Archi's drop target: a blue line of 2 inside the container's bounds.
+      feedbackLayer.appendChild(
+        createSvgElement(document, {
+          tag: 'rect',
+          attributes: {
+            x: target.bounds.x + 1,
+            y: target.bounds.y + 1,
+            width: Math.max(0, target.bounds.width - 2),
+            height: Math.max(0, target.bounds.height - 2),
+            fill: 'none',
+            stroke: '#0000ff',
+            'stroke-width': 2 / viewport.k,
+            'data-drop-target': target.id,
+          },
+        }),
+      );
+    }
     for (const guide of guides) {
       feedbackLayer.appendChild(
         createSvgElement(document, {
@@ -707,7 +736,16 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
           guides = snappedMove.guides;
         }
       }
-      ({ dx, dy } = limitedMove(drag.base, drag.ids, dx, dy));
+      // The container under the pointer takes the drop (ContainerHighlightEditPolicy shows it);
+      // an object leaves its own container only for another one.
+      const moving = withNested(drag.base, drag.ids);
+      const target = containerAt(drag.base, at, moving);
+      const parents = new Map(drag.base.objects.map((object) => [object.id, object.parentId]));
+      const leaving = drag.ids.some((id) => parents.get(id) !== target);
+      dropTarget = { id: target, changed: leaving };
+      if (!leaving) {
+        ({ dx, dy } = limitedMove(drag.base, drag.ids, dx, dy));
+      }
       if (dx !== 0 || dy !== 0) {
         pendingPress = undefined;
         drag.moved = true;
@@ -743,6 +781,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     backgroundPress = undefined;
     pendingPress = undefined;
     guides = [];
+    dropTarget = undefined;
     if (drag !== undefined) {
       scene = drag.base;
       drag = undefined;
@@ -792,9 +831,15 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       changeSelection({ ids: [id], primary: id });
     }
     if (drag !== undefined) {
-      const { moved } = drag;
+      const { moved, ids } = drag;
+      const target = dropTarget;
       drag = undefined;
+      dropTarget = undefined;
       guides = [];
+      if (moved && target?.changed === true) {
+        scene = reparentObjects(scene, ids, target.id);
+        render();
+      }
       showFeedback();
       if (moved) {
         options.onChange?.(scene);
@@ -940,6 +985,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       marquee = undefined;
       pendingPress = undefined;
       guides = [];
+      dropTarget = undefined;
       if (nudgeTimer !== undefined) {
         clearTimeout(nudgeTimer);
         nudgeTimer = undefined;

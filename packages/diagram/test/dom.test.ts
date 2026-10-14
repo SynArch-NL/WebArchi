@@ -13,10 +13,12 @@ import {
 } from '@webarchi/notation';
 
 import {
+  containerAt,
   DEFAULT_GRID,
   MAX_SCALE,
   NUDGE_REST_MS,
   mountDiagram,
+  reparentObjects,
   type Diagram,
   type DiagramTarget,
   type GridSettings,
@@ -660,5 +662,125 @@ describe('the own engine, editing: moving and resizing', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('the own engine, editing: nesting', () => {
+  function fireWith(target: Element, type: string, x: number, y: number) {
+    target.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        pointerId: 1,
+        button: 0,
+        clientX: x,
+        clientY: y,
+      }),
+    );
+  }
+  function mountEditable() {
+    const host = document.createElement('div');
+    Object.defineProperty(host, 'clientWidth', { value: 800 });
+    Object.defineProperty(host, 'clientHeight', { value: 600 });
+    document.body.append(host);
+    const changes: Scene[] = [];
+    mounted = mountDiagram(host, scene, {
+      onChange: (changed) => changes.push(changed),
+      grid: { size: 12, snap: false, visible: false, guides: false },
+    });
+    const layers = [...(mounted.svg.firstElementChild?.children ?? [])];
+    return { diagram: mounted, objects: layers[0], feedback: layers[2], changes };
+  }
+  const objectOf = (diagram: Diagram, id: string) =>
+    diagram.scene().objects.find((object) => object.id === id);
+
+  it('drags an object into another, shown as the drop target, and out again to the view', () => {
+    const { diagram, objects, feedback, changes } = mountEditable();
+    // r2 (500, 40) dragged into a (0, 0, 300, 200): the pointer over a shows it as the target.
+    diagram.select(['r2']);
+    fireWith(diagram.svg, 'pointerdown', 560, 60);
+    fireWith(diagram.svg, 'pointermove', 250, 120);
+    expect(feedback?.querySelector('[data-drop-target]')?.getAttribute('data-drop-target')).toBe(
+      'a',
+    );
+    fireWith(diagram.svg, 'pointerup', 250, 120);
+    expect(feedback?.children).toHaveLength(0);
+    const nested = objectOf(diagram, 'r2');
+    expect(nested?.parentId).toBe('a');
+    expect(nested?.bounds).toEqual(at(190, 100, 120, 55));
+    // In the paint order after a and what it held; the connections of r2 are routed again.
+    expect([...(objects?.children ?? [])].map((node) => node.getAttribute('data-id'))).toEqual([
+      'a',
+      'r',
+      'r2',
+      's',
+    ]);
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.objects.find((object) => object.id === 'r2')?.parentId).toBe('a');
+    // The connection from a to r2 is now nested: Archi hides it.
+    expect(diagram.scene().connections.find((connection) => connection.id === 'c1')?.hidden).toBe(
+      true,
+    );
+
+    // Out again: r (nested in a) dragged onto the background, past the edge of a.
+    diagram.select(['r']);
+    fireWith(diagram.svg, 'pointerdown', 60, 60);
+    fireWith(diagram.svg, 'pointermove', 460, 460);
+    expect(feedback?.querySelector('[data-drop-target]')).toBeNull();
+    fireWith(diagram.svg, 'pointerup', 460, 460);
+    const out = objectOf(diagram, 'r');
+    expect(out?.parentId).toBeUndefined();
+    expect(out?.bounds).toEqual(at(420, 440, 120, 55));
+    expect([...(objects?.children ?? [])].map((node) => node.getAttribute('data-id'))).toEqual([
+      'a',
+      'r2',
+      's',
+      'r',
+    ]);
+    expect(changes).toHaveLength(2);
+  });
+
+  it('keeps an object within its container while it is dragged inside it, and clamps a drop at the edge', () => {
+    const { diagram, feedback } = mountEditable();
+    diagram.select(['r']);
+    // Towards the top-left corner of a, still over a: the object stops at the corner.
+    fireWith(diagram.svg, 'pointerdown', 60, 60);
+    fireWith(diagram.svg, 'pointermove', 30, 30);
+    expect(feedback?.querySelector('[data-drop-target]')?.getAttribute('data-drop-target')).toBe(
+      'a',
+    );
+    fireWith(diagram.svg, 'pointerup', 30, 30);
+    // Left: stopped at the edge; up: still 10 within it.
+    expect(objectOf(diagram, 'r')?.bounds).toEqual(at(0, 10, 120, 55));
+    expect(objectOf(diagram, 'r')?.parentId).toBe('a');
+    // s dropped on a, past its left edge, lands within a (createAddCommand puts it at 0).
+    diagram.select(['s']);
+    fireWith(diagram.svg, 'pointerdown', 560, 320);
+    fireWith(diagram.svg, 'pointermove', 5, 190);
+    fireWith(diagram.svg, 'pointerup', 5, 190);
+    expect(objectOf(diagram, 's')?.parentId).toBe('a');
+    expect(objectOf(diagram, 's')?.bounds).toEqual(at(0, 170, 120, 55));
+  });
+
+  it('drops into no object that cannot hold one, and never into a dragged object', () => {
+    const note = buildScene(
+      {
+        id: 'v',
+        children: [
+          element('a', 'actor', at(0, 0, 300, 200), {
+            children: [element('r', 'role', at(20, 40, 120, 55))],
+          }),
+          { eClass: 'DiagramModelNote', id: 'n', content: 'A note', bounds: at(500, 300, 185, 80) },
+        ],
+      },
+      CONCEPTS,
+      APPROXIMATE_MEASURE,
+    );
+    expect(containerAt(note, { x: 550, y: 320 }, new Set())).toBeUndefined();
+    expect(containerAt(note, { x: 60, y: 60 }, new Set())).toBe('r');
+    expect(containerAt(note, { x: 60, y: 60 }, new Set(['r']))).toBe('a');
+    expect(containerAt(note, { x: 60, y: 60 }, new Set(['a', 'r']))).toBeUndefined();
+    // Reparenting into itself or what it holds changes nothing.
+    expect(reparentObjects(note, ['a'], 'r')).toBe(note);
   });
 });
