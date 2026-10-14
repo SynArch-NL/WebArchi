@@ -49,7 +49,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Views become
 
 ## Next step
 
-The pull request of iteration 11 (`iteration11` to `main`) is open with the Claude review of AGENTS.md on it; the findings are fixed on the branch in `commit-summary-iteration11-review-fixes.md`, or listed there with the reason. The user merges the pull request after the review and with green CI; this is the first pull request under the CI triggers of workset 13. Then iteration 12 (connections, the Magic Connector, and ARM) starts with its refinement into worksets, on a new branch that the user asks for.
+The pull request of iteration 11 (`iteration11` to `main`, [#15](https://github.com/SynArch-NL/WebArchi/pull/15)) is open with the Claude review of AGENTS.md on it (five findings), and the fixes of every finding are on the branch (`commit-summary-iteration11-review-fixes.md`), with a reply on every inline comment. **Waiting for the user:** merge the pull request after the review and with green CI; this is the first pull request under the CI triggers of workset 13. Then iteration 12 (connections, the Magic Connector, and ARM) starts with its refinement into worksets, on a new branch that the user asks for.
 
 ## Decisions taken
 

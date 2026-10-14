@@ -25,7 +25,7 @@ Archi's own code (MIT), whose behaviour is rebuilt, and GEF's (EPL), described o
 
 **`packages/diagram/src/interactions.ts`:** `labelBox` (the box around the lines of an object's label, or a line's height across the top for an empty label) and `clickedLabel`.
 
-**`packages/diagram/src/dom.ts`:** the options `onEdit` (a click on the label of an object that was selected already, with the second click of a double click left to it) and `onOpen` (a double click elsewhere on an object or connection); a double click on a label asks to edit it.
+**`packages/diagram/src/dom.ts`:** the options `onEdit` (a click on the label of an object that was selected already) and `onOpen` (a double click elsewhere on an object or connection); a double click on a label asks to edit it.
 
 **`apps/web/src/workbench/views/directEdit.ts` (new):** `labelEditOf`, a pure function of the scene and the stored texts to what a direct edit changes (the target, the field, the text, one line or several, the bounds, the alignment), and `labelEditOperation`.
 
@@ -45,7 +45,7 @@ Archi's own code (MIT), whose behaviour is rebuilt, and GEF's (EPL), described o
 ## Deviations from Archi
 
 - **The editor of a connection's label** opens with F2 or Rename and sits around the middle of the route; the click on the label of a connection is not a direct edit yet (Archi's `didClickConnectionLabel`).
-- **A single click on the label of a selected object edits it,** as GEF's tracker does; the second click of a double click is left to the double click, so that a double click on a label edits once.
+- **A single click on the label of a selected object edits it,** as GEF's tracker does; a double click on a label asks for the edit again, which the editor already has (corrected in the review fixes: pointer events carry no click count).
 - **The editor is a plain text field;** Archi's cell editor takes the figure's font and grows with the text.
 
 ## Validation

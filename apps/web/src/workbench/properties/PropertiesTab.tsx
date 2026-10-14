@@ -39,6 +39,7 @@ import { useEditing } from '../../editing/EditingContext.tsx';
 import { targetOf } from '../../editing/targets.ts';
 import { nameText } from '../../editing/text.ts';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
+import { componentIn } from '../componentIn.ts';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import styles from './PropertiesPanel.module.css';
 import {
@@ -58,26 +59,6 @@ const textOf = (object: Record<string, unknown>, key: string): string => {
   const value = object[key];
   return typeof value === 'string' ? value : '';
 };
-
-/** The diagram component with the ID, anywhere in the view's object. */
-function componentIn(
-  view: Record<string, unknown>,
-  id: string,
-): Record<string, unknown> | undefined {
-  for (const name of ['children', 'sourceConnections']) {
-    const list = view[name];
-    for (const child of Array.isArray(list) ? (list as Record<string, unknown>[]) : []) {
-      if (child.id === id) {
-        return child;
-      }
-      const found = componentIn(child, id);
-      if (found !== undefined) {
-        return found;
-      }
-    }
-  }
-  return undefined;
-}
 
 /** The read of a selected object, as the table's owner of properties. */
 function ownerQuery(modelId: string, selected: Selected): OwnerQuery {

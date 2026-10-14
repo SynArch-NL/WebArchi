@@ -1532,3 +1532,57 @@ describe('direct editing in a view', { timeout: 30_000 }, () => {
     });
   });
 });
+
+describe('deleting nested containers from a view', { timeout: 30_000 }, () => {
+  it('keeps the children of a container inside a deleted container on the view (review fix)', async () => {
+    await openLayeredView();
+    // The group "Business processes and internal actors / roles" (4082) holds Handle Claim (556),
+    // which holds Register (564) and the other steps; both containers selected, keep children.
+    const group = '4082';
+    const handleClaim = componentShowing('556');
+    const register = componentShowing('564');
+    const sent = operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [],
+      inverse: body.operation,
+      lastChange: { by: 'test', at: '2026-10-14T00:00:00.000Z', operation: body.operation.type },
+    }));
+    clickOn('Business processes and internal actors / roles');
+    const at = clickOn('Handle Claim', { ctrlKey: true });
+    await waitFor(() => {
+      expect(heading()).toBe('(Multiple Selection)');
+    });
+    fireEvent.contextMenu(canvas() ?? document.body, at);
+    const menu = await screen.findByRole('menu', { name: 'View menu' });
+    fireEvent.click(within(menu).getByRole('menuitem', { name: /^Delete from View \(keep/ }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    const operation = sent[0]?.operation as unknown as {
+      operations: [
+        {
+          moves: {
+            target: { id: string };
+            container: { kind: string };
+            bounds: { x: number; y: number };
+          }[];
+        },
+        { targets: { target: { id: string } }[] },
+      ];
+    };
+    const [reparent, remove] = operation.operations;
+    // Every child of both containers goes to the view, Register at its place on the canvas.
+    expect(reparent.moves.every((move) => move.container.kind === 'view')).toBe(true);
+    expect(reparent.moves.map((move) => move.target.id)).toContain(register.id);
+    expect(reparent.moves.map((move) => move.target.id)).toContain(handleClaim.id);
+    const registerMove = reparent.moves.find((move) => move.target.id === register.id);
+    expect(registerMove?.bounds).toMatchObject({
+      x: register.bounds.x + register.parentBounds.x,
+      y: register.bounds.y + register.parentBounds.y,
+    });
+    expect(remove.targets.map((each) => each.target.id)).toEqual([group, handleClaim.id]);
+  });
+});

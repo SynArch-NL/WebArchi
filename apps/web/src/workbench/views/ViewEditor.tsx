@@ -76,6 +76,7 @@ import { nameText } from '../../editing/text.ts';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
 import { useRevealInTree } from '../properties/sections.tsx';
 import { useDelete } from '../tree/removeAndDuplicate.tsx';
+import { componentIn } from '../componentIn.ts';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import type { ActiveDiagram } from '../diagrams.ts';
 import type { MenuProfile } from '../tree/treeMenu.ts';
@@ -207,26 +208,6 @@ function storeGrid(grid: GridSettings): void {
   }
 }
 
-/** The diagram component with the ID, anywhere in the view's object as read. */
-function componentIn(
-  view: Record<string, unknown>,
-  id: string,
-): Record<string, unknown> | undefined {
-  for (const name of ['children', 'sourceConnections']) {
-    const list = view[name];
-    for (const child of Array.isArray(list) ? (list as Record<string, unknown>[]) : []) {
-      if (child.id === id) {
-        return child;
-      }
-      const found = componentIn(child, id);
-      if (found !== undefined) {
-        return found;
-      }
-    }
-  }
-  return undefined;
-}
-
 /** The bounds of a diagram object relative to its container, as the model stores them. */
 function relativeTo(
   object: SceneObject,
@@ -346,8 +327,9 @@ function ViewEditor({
   const [labelEdit, setLabelEdit] = useState<(LabelEdit & { value: string }) | undefined>(
     undefined,
   );
-  /** Changes with the viewport, so that the editor over a label follows it. */
+  /** Changes with the viewport while a label is under edit, so that its editor follows it. */
   const [, setViewportTick] = useState(0);
+  const editingLabel = useRef(false);
   /** Whether the object selected next edits its name at once (a new object of the palette). */
   const pendingEdit = useRef(false);
 
@@ -710,8 +692,20 @@ function ViewEditor({
       return;
     }
     const versionOf = (id: string) => latest.current.versions?.[id] ?? '';
+    // The nearest container above that the delete does not take: Archi's action handles the
+    // containers one after the other, so the children of a container in a deleted container end
+    // up where that container's children go.
+    const deleted = new Set(containers.map((container) => container.id));
+    const keptAbove = (container: SceneObject): SceneObject | undefined => {
+      let parent = figure.objects.find((each) => each.id === container.parentId);
+      while (parent !== undefined && deleted.has(parent.id)) {
+        const above = parent.parentId;
+        parent = figure.objects.find((each) => each.id === above);
+      }
+      return parent;
+    };
     const moves = containers.flatMap((container) => {
-      const parent = figure.objects.find((each) => each.id === container.parentId);
+      const parent = keptAbove(container);
       const origin = { x: parent?.bounds.x ?? 0, y: parent?.bounds.y ?? 0 };
       return figure.objects
         .filter((child) => child.parentId === container.id)
@@ -902,10 +896,12 @@ function ViewEditor({
       return;
     }
     current.cancel();
+    editingLabel.current = true;
     setLabelEdit({ ...edit, value: edit.text });
   };
   const commitLabelEdit = () => {
     const edit = labelEdit;
+    editingLabel.current = false;
     setLabelEdit(undefined);
     host.current?.focus({ preventScroll: true });
     if (edit === undefined || edit.value === edit.text) {
@@ -934,6 +930,7 @@ function ViewEditor({
     );
   };
   const cancelLabelEdit = () => {
+    editingLabel.current = false;
     setLabelEdit(undefined);
     host.current?.focus({ preventScroll: true });
   };
@@ -1062,7 +1059,6 @@ function ViewEditor({
         }
         return;
       }
-      pendingEdit.current = false;
       // What the edit took out of the view leaves the selection.
       if (!sameSelection(before, current.selection())) {
         apply.current(current.selection());
@@ -1088,7 +1084,9 @@ function ViewEditor({
           create.current(creation);
         },
         onViewport: (viewport) => {
-          setViewportTick((tick) => tick + 1);
+          if (editingLabel.current) {
+            setViewportTick((tick) => tick + 1);
+          }
           setScale(viewport.k);
           if (latest.current.workbench.diagrams.active()?.viewId === viewId) {
             latest.current.workbench.diagrams.changed();

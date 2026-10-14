@@ -225,13 +225,17 @@ test('edits a view: adds, moves, nests, resizes, orders, renames, and deletes, w
     throw new Error('The view has no box');
   }
   const undo = (label: string) => page.getByRole('button', { name: `Undo ${label}` });
+  // The view is read again after every edit; a read that lands during the next gesture cancels
+  // that gesture (ADR-0008), so each gesture starts once the network is quiet.
+  const settled = () => page.waitForLoadState('networkidle');
 
   // Add: a new Business Role from the palette, named at once; and Customer from the tree.
   await page
     .getByRole('complementary', { name: 'Palette' })
     .getByRole('button', { name: 'Business Role' })
     .click();
-  await page.mouse.click(box.x + box.width - 200, box.y + box.height - 90);
+  // Well left of the palette, so that the move and the resize below stay within the canvas.
+  await page.mouse.click(box.x + box.width - 360, box.y + box.height - 90);
   const editor = page.getByRole('textbox', { name: 'Label' });
   await expect(editor).toHaveValue('Business Role');
   await editor.fill('Agent');
@@ -239,11 +243,12 @@ test('edits a view: adds, moves, nests, resizes, orders, renames, and deletes, w
   const agent = figureIn(page, 'Agent');
   await expect(agent).toBeVisible();
   await treeRow(page, 'Customer', 4).dragTo(canvas, {
-    targetPosition: { x: box.width - 360, y: box.height - 90 },
+    targetPosition: { x: box.width - 520, y: box.height - 90 },
   });
   const customer = figureIn(page, 'Customer');
   await expect(customer).toBeVisible();
   await expect(undo('Add Elements')).toBeVisible();
+  await settled();
 
   // Move: Agent 60 to the right; resize: Agent by its east handle.
   const placeOf = (text: string) => figureIn(page, text).getAttribute('transform');
@@ -258,7 +263,12 @@ test('edits a view: adds, moves, nests, resizes, orders, renames, and deletes, w
     { x: agentBox.x + agentBox.width / 2 + 60, y: agentBox.y + agentBox.height / 2 },
   );
   await expect(undo('Move/Resize')).toBeVisible();
-  expect(await placeOf('Agent')).not.toBe(agentBefore);
+  const agentMoved = await placeOf('Agent');
+  expect(agentMoved).not.toBe(agentBefore);
+  // The view is read again after the move; the handles are measured once it is drawn again.
+  await expect(agent).toHaveAttribute('transform', agentMoved ?? '');
+  await settled();
+  await agent.click({ position: { x: 8, y: 30 } });
   const widthOf = async () => Math.round((await agent.boundingBox())?.width ?? 0);
   const widthBefore = await widthOf();
   const handles = canvas.locator('[data-handle="primary"]');
@@ -273,6 +283,7 @@ test('edits a view: adds, moves, nests, resizes, orders, renames, and deletes, w
     { x: east.x + east.width / 2 + 36, y: east.y + east.height / 2 },
   );
   await expect.poll(widthOf).toBeGreaterThan(widthBefore + 20);
+  await settled();
 
   // Nest: Customer into the group External Business Services, shown as a drop target.
   const services = figureIn(page, 'External Business Services');

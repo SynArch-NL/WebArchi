@@ -928,11 +928,11 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       const id = pendingPress;
       pendingPress = undefined;
       changeSelection({ ids: [id], primary: id });
-      // A click on the label of an object that was selected already edits it; the second click of
-      // a double click leaves that to the double click.
+      // A click on the label of an object that was selected already edits it. Pointer events
+      // carry no click count, so the second click of a double click asks as well, and the double
+      // click once more; the editor keeps the edit it has.
       const object = scene.objects.find((each) => each.id === id);
       if (
-        event.detail <= 1 &&
         object !== undefined &&
         clickedLabel(scene, object, modelPoint({ x: event.clientX, y: event.clientY }))
       ) {
