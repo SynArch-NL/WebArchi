@@ -6,7 +6,7 @@ import { Type, type Static } from 'typebox';
 
 import { ErrorResponse } from '../errors.ts';
 import { Violation } from './contract.ts';
-import { ArchiId, KeyValue, LastChange, Version } from './read-contract.ts';
+import { ArchiId, ArmSettings, KeyValue, LastChange, Version } from './read-contract.ts';
 
 /**
  * The kinds of object that an operation addresses by their Archi ID: a folder, a concept, a view,
@@ -771,6 +771,137 @@ export const SetConnectionRouterOperation = Type.Object(
   },
 );
 
+// The connection operations of the model (iteration 12): what changes the ends of relationships,
+// and with them their connections in every view, and the ARM settings.
+
+const ConnectionComponent = Type.Object(
+  { kind: Type.Literal('component'), id: ArchiId },
+  { description: 'A connection of a view, by its Archi ID.' },
+);
+const RelationshipConcept = Type.Object(
+  { kind: Type.Literal('concept'), id: ArchiId },
+  { description: 'A relationship, by its Archi ID.' },
+);
+
+export const ReconnectOperation = Type.Object(
+  {
+    type: Type.Literal('reconnect'),
+    target: ConnectionComponent,
+    expected: Expected,
+    end: Type.Union([Type.Literal('source'), Type.Literal('target')]),
+    component: Type.String({
+      minLength: 1,
+      maxLength: 200,
+      description:
+        'The object or connection of the same view that becomes that end, by its Archi ID.',
+    }),
+  },
+  {
+    description:
+      'Moves an end of a connection to another component of its view (Archi: ' +
+      'ReconnectDiagramConnectionCommand, "Change Source Connection" and "Change Target ' +
+      'Connection", with the propagation of ArchimateDiagramConnectionPolicy). A plain ' +
+      'connection keeps a note, a group, or a view reference at an end (400 InvalidConnection). ' +
+      "A relationship's connection moves the relationship's end in the model when the new " +
+      'component shows another concept, under the relationship rules (400 ' +
+      "InvalidRelationship); then the relationship's other connections in this view move too, " +
+      'and in every other view a connection moves to the first object of the new concept, or ' +
+      'is deleted with what is attached to it when the view has none. The answer names those ' +
+      'other views in affectedViews, which a dry run gives before the change. A connection from ' +
+      'an object to itself without bendpoints gets the three of a new circular connection. The ' +
+      'inverse puts every end back exactly and restores what was deleted.',
+  },
+);
+
+export const InvertRelationshipsOperation = Type.Object(
+  {
+    type: Type.Literal('invertRelationships'),
+    targets: Type.Array(Type.Object({ target: RelationshipConcept, expected: Expected }), {
+      minItems: 1,
+      description: 'The relationships to turn round, with their versions as read.',
+    }),
+  },
+  {
+    description:
+      'Turns relationships round (Archi: InvertConnectionAction and InvertConnectionCommand, ' +
+      '"Invert Connection Direction"): source and target swap in the model and in every ' +
+      'connection of every view, whose bendpoints go in reverse order with their offsets ' +
+      'swapped, so that the line stays where it was. Only a relationship that the rules allow ' +
+      'the other way round (400 InvalidRelationship). The inverse sets the ends back exactly.',
+  },
+);
+
+const Ends = Type.Object({ source: ArchiId, target: ArchiId });
+
+export const SetConnectionEndsOperation = Type.Object(
+  {
+    type: Type.Literal('setConnectionEnds'),
+    relationships: Type.Array(
+      Type.Object({
+        target: RelationshipConcept,
+        expected: Expected,
+        ends: Type.Object(Ends.properties, {
+          description: 'The concepts at its ends, by Archi ID.',
+        }),
+      }),
+      {
+        description:
+          'The relationships whose ends change. Every connection of a changed relationship ' +
+          'is among the connections (400 InvalidRelationship).',
+      },
+    ),
+    connections: Type.Array(
+      Type.Object({
+        target: ConnectionComponent,
+        expected: Expected,
+        ends: Type.Object(Ends.properties, {
+          description: 'The components at its ends, in its view, by Archi ID.',
+        }),
+        position: Type.Optional(
+          Type.Integer({
+            minimum: 0,
+            description:
+              'Its place among the connections of its source; kept when the source stays, ' +
+              'and after the last one without it, or when another connection has it.',
+          }),
+        ),
+        targetPosition: Type.Optional(
+          Type.Integer({
+            minimum: 0,
+            description: 'Its place among the connections that end at its target, as for position.',
+          }),
+        ),
+        bendpoints: Type.Array(Bendpoint, { maxItems: 1000 }),
+      }),
+      { description: 'The connections with their new ends.' },
+    ),
+  },
+  {
+    description:
+      'Sets the ends of connections and relationships exactly, with the places and bendpoints ' +
+      'of the connections: the inverse of reconnect and invertRelationships. The ends of every ' +
+      "relationship's connection show the relationship's ends (400 InvalidRelationship); a " +
+      'plain connection keeps a note, a group, or a view reference at an end (400 ' +
+      'InvalidConnection); a relationship takes new ends only under the relationship rules. ' +
+      'The inverse sets the ends back.',
+  },
+);
+
+export const SetArmSettingsOperation = Type.Object(
+  {
+    type: Type.Literal('setArmSettings'),
+    settings: ArmSettings,
+    expected: Expected,
+  },
+  {
+    description:
+      "Changes the model's ARM settings (Archi: the preference page Connections ▸ ARM), which " +
+      'decide the nested connections that every view hides and what a nesting offers. They ' +
+      'are stored as features of the model; a setting at its default is not stored. The ' +
+      'inverse sets the settings back.',
+  },
+);
+
 export const SingleOperation = Type.Union(
   [
     RenameOperation,
@@ -803,6 +934,10 @@ export const SingleOperation = Type.Union(
     ReorderComponentsOperation,
     SetBendpointsOperation,
     SetConnectionRouterOperation,
+    ReconnectOperation,
+    InvertRelationshipsOperation,
+    SetConnectionEndsOperation,
+    SetArmSettingsOperation,
   ],
   { description: 'One edit of a model.' },
 );
@@ -888,6 +1023,13 @@ export const OperationResult = Type.Object(
     }),
     inverse: Operation,
     impact: Type.Optional(DeleteImpact),
+    affectedViews: Type.Optional(
+      Type.Array(ArchiId, {
+        description:
+          'The other views whose connections a reconnect moves or deletes; Archi warns when there ' +
+          'are any.',
+      }),
+    ),
     lastChange: Type.Optional(LastChange),
   },
   {
@@ -911,6 +1053,10 @@ export type ReorderComponentsOperation = Static<typeof ReorderComponentsOperatio
 export type Bendpoint = Static<typeof Bendpoint>;
 export type SetBendpointsOperation = Static<typeof SetBendpointsOperation>;
 export type SetConnectionRouterOperation = Static<typeof SetConnectionRouterOperation>;
+export type ReconnectOperation = Static<typeof ReconnectOperation>;
+export type InvertRelationshipsOperation = Static<typeof InvertRelationshipsOperation>;
+export type SetConnectionEndsOperation = Static<typeof SetConnectionEndsOperation>;
+export type SetArmSettingsOperation = Static<typeof SetArmSettingsOperation>;
 
 export const Conflict = Type.Object({
   target: Target,

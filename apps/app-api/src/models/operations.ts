@@ -24,6 +24,8 @@ import {
   RDF_FEATURES,
   RDF_TERMS,
   allFeatures,
+  armSettingsOf,
+  circularConnectionBendpoints,
   createArchiId,
   createObject,
   createRelationshipGraph,
@@ -31,10 +33,12 @@ import {
   defaultName,
   getValidRelationships,
   isSubtypeOf,
+  invertedBendpoints,
   isValidPlainConnection,
   isValidRelationship,
   PLAIN_CONNECTION,
   visitModel,
+  withArmSettings,
   type ConceptRef,
   type ConceptType,
   type ModelObject,
@@ -88,6 +92,9 @@ import type {
   ComponentContainer,
   Conflict,
   CreateElementOperation,
+  InvertRelationshipsOperation,
+  ReconnectOperation,
+  SetConnectionEndsOperation,
   CreateFolderOperation,
   CreateRelationshipOperation,
   CompoundOperation,
@@ -270,6 +277,9 @@ type TextOperation = Exclude<
   | ReparentComponentsOperation
   | ReorderComponentsOperation
   | SetBendpointsOperation
+  | ReconnectOperation
+  | InvertRelationshipsOperation
+  | SetConnectionEndsOperation
   | CompoundOperation
 >;
 
@@ -347,7 +357,9 @@ const CONCEPT_CLASSES = new Set(
 );
 
 function targetOf(operation: TextOperation): Target {
-  return operation.type === 'setPurpose' ? { kind: 'model' } : operation.target;
+  return operation.type === 'setPurpose' || operation.type === 'setArmSettings'
+    ? { kind: 'model' }
+    : operation.target;
 }
 
 /** The operations on the property list of an object (Archi: UserPropertiesSection). */
@@ -418,6 +430,8 @@ interface Built {
   readonly inverse: Operation;
   /** What a delete takes along. */
   readonly impact?: DeleteImpact;
+  /** The other views whose connections a reconnect moves or deletes. */
+  readonly affectedViews?: readonly string[];
 }
 
 export function createModelEditor(options: ModelEditorOptions): ModelEditor {
@@ -827,6 +841,32 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
               type: 'setProperties',
               target: operation.target,
               properties: previous,
+              expected: version,
+            }),
+          };
+        }
+        case 'setArmSettings': {
+          // Stored as features of the model, in place of those of the settings.
+          const features = (Array.isArray(values.features) ? values.features : []) as {
+            readonly name: string;
+            readonly value: string;
+          }[];
+          const previous = armSettingsOf(features);
+          return {
+            changed: {
+              ...object,
+              features: withArmSettings(features, operation.settings, (name, value) =>
+                createObject('Feature', { name, value }),
+              ),
+            } as unknown as ModelObject,
+            inverse: (version) => ({
+              type: 'setArmSettings',
+              settings: {
+                ...previous,
+                newRelationsTypes: [...previous.newRelationsTypes],
+                newReverseRelationsTypes: [...previous.newReverseRelationsTypes],
+                hiddenRelationsTypes: [...previous.hiddenRelationsTypes],
+              },
               expected: version,
             }),
           };
@@ -1375,6 +1415,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       type: RelationshipType,
       sourceId: string,
       targetId: string,
+      /** A relationship that moves to these ends, which the rules do not see at its old ones. */
+      moving?: string,
     ): Promise<void> {
       const ends = [sourceId, targetId].map((id) => resourceIri(model, 'concept', id));
       const endObjects = ends.map((value) => ({ termType: 'iri' as const, value }));
@@ -1470,7 +1512,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           },
         ];
       });
-      const graph = createRelationshipGraph(refs);
+      const graph = createRelationshipGraph(refs.filter((ref) => ref.id !== moving));
       if (!isValidRelationship(graph, source, target, type, matrix)) {
         const valid = getValidRelationships(graph, source, target, matrix);
         throw new OperationError(
@@ -2741,6 +2783,793 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       };
     }
 
+    /** The connections of relationships, in every view: their stored resources. */
+    async function connectionsOf(model: string, relationshipIds: readonly string[]) {
+      if (relationshipIds.length === 0) {
+        return [];
+      }
+      return read(() =>
+        client.subjectGraphsMatching([
+          {
+            predicate: COMPONENT_PREDICATES.relationship,
+            objects: relationshipIds.map((id) => ({
+              termType: 'iri' as const,
+              value: resourceIri(model, 'concept', id),
+            })),
+          },
+        ]),
+      );
+    }
+
+    /** The bendpoints of a connection as stored, with 0 for an offset that is not. */
+    const bendpointsIn = (object: ModelObject | undefined): Bendpoint[] =>
+      (
+        (object as { bendpoints?: readonly Partial<Bendpoint>[] } | undefined)?.bendpoints ?? []
+      ).map((bendpoint) => ({
+        startX: bendpoint.startX ?? 0,
+        startY: bendpoint.startY ?? 0,
+        endX: bendpoint.endX ?? 0,
+        endY: bendpoint.endY ?? 0,
+      }));
+
+    /** The object of a snapshot. */
+    const objectIn = (snap: Snapshot, model: string): ModelObject | undefined =>
+      triplesToObjects(
+        snap.stored.map(({ triple }) => triple),
+        model,
+        [snap.subject],
+      ).get(snap.subject);
+
+    /** A string field of an object, or the empty string. */
+    const idField = (object: ModelObject | undefined, name: string): string => {
+      const value = (object as Readonly<Record<string, unknown>> | undefined)?.[name];
+      return typeof value === 'string' ? value : '';
+    };
+
+    /** The concept that a stored component shows: its element or relationship. */
+    const conceptShown = (model: string, triples: readonly StoredTriple[]) => {
+      const iri =
+        valueIn(triples, COMPONENT_PREDICATES.element) ??
+        valueIn(triples, COMPONENT_PREDICATES.relationship);
+      return iri === undefined ? undefined : refOf(model, iri)?.id;
+    };
+
+    /**
+     * Sets the ends of connections and relationships exactly, with the places and bendpoints of
+     * the connections: the inverse of reconnect and invertRelationships (Archi undoes
+     * ReconnectDiagramConnectionCommand and InvertConnectionCommand by restoring the ends and the
+     * places in the connection lists). Every component is read with its version, changed, and
+     * written back, in one change with one last change of the model.
+     */
+    async function buildSetConnectionEnds(
+      model: string,
+      modelId: string,
+      operation: SetConnectionEndsOperation,
+      at: string,
+      as: string = operation.type,
+    ): Promise<Built> {
+      const named = new Set<string>();
+      for (const { target } of [...operation.relationships, ...operation.connections]) {
+        if (named.has(describe(target))) {
+          throw new OperationError('InvalidObject', `The edit names ${describe(target)} twice`);
+        }
+        named.add(describe(target));
+      }
+      if (named.size === 0) {
+        throw new OperationError('InvalidObject', 'The edit names no connection or relationship');
+      }
+      const [relationshipReads, connectionReads] = await Promise.all([
+        Promise.all(operation.relationships.map((item) => snapshot(model, modelId, item.target))),
+        Promise.all(operation.connections.map((item) => snapshot(model, modelId, item.target))),
+      ]);
+      const conflicts: Conflict[] = [
+        ...operation.relationships.map((item, index) => ({
+          target: item.target,
+          expected: item.expected,
+          version: relationshipReads[index]?.version ?? '',
+        })),
+        ...operation.connections.map((item, index) => ({
+          target: item.target,
+          expected: item.expected,
+          version: connectionReads[index]?.version ?? '',
+        })),
+      ].filter((conflict) => conflict.version !== conflict.expected);
+      if (conflicts.length > 0) {
+        throw new OperationError(
+          'ConflictingChange',
+          'A connection or relationship to edit has changed since it was read',
+          { conflicts },
+        );
+      }
+
+      // The relationships: new ends under the relationship rules, with every connection named.
+      const relationshipEnds = new Map<string, { source: string; target: string }>();
+      const relationships = operation.relationships.map((item, index) => {
+        const snap = relationshipReads[index];
+        if (snap === undefined) {
+          throw new OperationError('ObjectNotFound', `The model has no ${describe(item.target)}`);
+        }
+        const object = objectIn(snap, model);
+        if (object === undefined || !isSubtypeOf(object.eClass, 'ArchimateRelationship')) {
+          throw new OperationError(
+            'NotApplicable',
+            `${describe(item.target)} is a ${object?.eClass ?? 'resource'}, not a relationship`,
+          );
+        }
+        relationshipEnds.set(item.target.id, item.ends);
+        return {
+          item,
+          snap,
+          object,
+          before: { source: idField(object, 'source'), target: idField(object, 'target') },
+        };
+      });
+      const changedRelationships = relationships.filter(
+        ({ item, before }) =>
+          item.ends.source !== before.source || item.ends.target !== before.target,
+      );
+      for (const { item, object } of changedRelationships) {
+        // The relationship moves: the rules see it as gone from its old ends.
+        await checkRelationship(
+          model,
+          object.eClass as RelationshipType,
+          item.ends.source,
+          item.ends.target,
+          item.target.id,
+        );
+      }
+      const namedConnections = new Set(operation.connections.map(({ target }) => target.id));
+      for (const graph of await connectionsOf(
+        model,
+        changedRelationships.map(({ item }) => item.target.id),
+      )) {
+        const id = refOf(model, graph.subject)?.id;
+        if (id !== undefined && !namedConnections.has(id)) {
+          throw new OperationError(
+            'InvalidRelationship',
+            `connection ${id} shows a relationship whose ends change, and is not among the connections`,
+          );
+        }
+      }
+
+      // The connections: their ends in their view, showing their relationship's ends.
+      const connections = operation.connections.map((item, index) => {
+        const snap = connectionReads[index];
+        if (snap === undefined) {
+          throw new OperationError('ObjectNotFound', `The model has no ${describe(item.target)}`);
+        }
+        const object = objectIn(snap, model);
+        if (object === undefined || !isSubtypeOf(object.eClass, 'DiagramModelConnection')) {
+          throw new OperationError(
+            'NotApplicable',
+            `${describe(item.target)} is a ${object?.eClass ?? 'resource'}, which has no ends`,
+          );
+        }
+        if (item.ends.source === item.target.id || item.ends.target === item.target.id) {
+          throw new OperationError(
+            'InvalidObject',
+            `${describe(item.target)} cannot connect to itself`,
+          );
+        }
+        const targetPosition = valueIn(snap.own, RDF_TERMS.targetPosition);
+        return {
+          item,
+          snap,
+          object,
+          before: { source: idField(object, 'source'), target: idField(object, 'target') },
+          relationship: idField(object, 'archimateRelationship'),
+          bendpoints: bendpointsIn(object),
+          container: valueIn(snap.own, RDF_TERMS.container) ?? '',
+          position: Number(valueIn(snap.own, RDF_TERMS.position) ?? 0),
+          targetPosition: targetPosition === undefined ? undefined : Number(targetPosition),
+        };
+      });
+      const unread = [
+        ...new Set(
+          connections
+            .map(({ relationship }) => relationship)
+            .filter((id) => id !== '' && !relationshipEnds.has(id)),
+        ),
+      ];
+      const [ends, others] = await Promise.all([
+        byIds(
+          model,
+          connections.flatMap(({ item }) => [item.ends.source, item.ends.target]),
+        ),
+        byIds(model, unread),
+      ]);
+      for (const id of unread) {
+        const triples = others.get(id)?.triples ?? [];
+        relationshipEnds.set(id, {
+          source: refOf(model, valueIn(triples, COMPONENT_PREDICATES.source) ?? '')?.id ?? '',
+          target: refOf(model, valueIn(triples, COMPONENT_PREDICATES.target) ?? '')?.id ?? '',
+        });
+      }
+      const classOfEnd = (id: string) => classOf(ends.get(id)?.triples ?? [])?.[0] ?? '';
+      for (const { item, snap, object, before, relationship } of connections) {
+        const what = describe(item.target);
+        for (const end of [item.ends.source, item.ends.target]) {
+          const graph = ends.get(end);
+          if (graph === undefined || classOf(graph.triples)?.[1].iriKind !== 'component') {
+            throw new OperationError('ObjectNotFound', `The model has no component ${end}`);
+          }
+        }
+        const moved = [item.ends.source, item.ends.target].filter(
+          (end) => end !== before.source && end !== before.target,
+        );
+        if (moved.length > 0) {
+          const view = viewOfChain(await ancestry(snap.subject, snap.own));
+          for (const end of moved) {
+            const graph = ends.get(end);
+            if (
+              graph !== undefined &&
+              viewOfChain(await ancestry(graph.subject, graph.triples)) !== view
+            ) {
+              throw new OperationError(
+                'WrongContainer',
+                `${what} connects ${end}, which is in another view`,
+              );
+            }
+          }
+        }
+        if (object.eClass === PLAIN_CONNECTION) {
+          if (!isValidPlainConnection(classOfEnd(item.ends.source), classOfEnd(item.ends.target))) {
+            throw new OperationError(
+              'InvalidConnection',
+              `${what} is a plain connection, which needs a note, a group, or a view reference at one of its ends`,
+            );
+          }
+        } else {
+          const shown = relationshipEnds.get(relationship);
+          if (
+            shown === undefined ||
+            conceptShown(model, ends.get(item.ends.source)?.triples ?? []) !== shown.source ||
+            conceptShown(model, ends.get(item.ends.target)?.triples ?? []) !== shown.target
+          ) {
+            throw new OperationError(
+              'InvalidRelationship',
+              `${what} shows relationship ${relationship}, whose ends would not be the concepts that ${item.ends.source} and ${item.ends.target} show`,
+            );
+          }
+        }
+      }
+
+      // The places: in the list of the source, and among the connections that end at the target.
+      // The named connections leave their places first; one that keeps its source or target keeps
+      // its place there, a given place is taken when it is free, and the others come after the
+      // last one.
+      const componentIri = (id: string) => resourceIri(model, 'component', id);
+      const sources = [...new Set(connections.map(({ item }) => componentIri(item.ends.source)))];
+      const targets = [...new Set(connections.map(({ item }) => componentIri(item.ends.target)))];
+      const [takenInSources, endingAt] = await Promise.all([
+        takenPositions(sources),
+        read(() =>
+          client.subjectGraphsMatching([
+            {
+              predicate: CONNECTION_TARGET,
+              objects: targets.map((value) => ({ termType: 'iri' as const, value })),
+            },
+          ]),
+        ),
+      ]);
+      const setOf = (taken: Map<string, Set<number>>, key: string): Set<number> => {
+        let found = taken.get(key);
+        if (found === undefined) {
+          found = new Set<number>();
+          taken.set(key, found);
+        }
+        return found;
+      };
+      const own = new Set(connections.map(({ snap }) => snap.subject));
+      const takenAtTargets = new Map<string, Set<number>>();
+      for (const graph of endingAt) {
+        const target = valueIn(graph.triples, CONNECTION_TARGET);
+        const position = valueIn(graph.triples, RDF_TERMS.targetPosition);
+        if (!own.has(graph.subject) && target !== undefined && position !== undefined) {
+          setOf(takenAtTargets, target).add(Number(position));
+        }
+      }
+      for (const { container, position } of connections) {
+        setOf(takenInSources, `${container} connections`).delete(position);
+      }
+      const claim = (taken: Set<number>, wanted: number | undefined): number | undefined => {
+        if (wanted !== undefined && !taken.has(wanted)) {
+          taken.add(wanted);
+          return wanted;
+        }
+        return undefined;
+      };
+      const places = connections.map(({ item, before, container, position, targetPosition }) => {
+        const source = componentIri(item.ends.source);
+        const target = componentIri(item.ends.target);
+        return {
+          source,
+          target,
+          position: claim(
+            setOf(takenInSources, `${source} connections`),
+            item.position ?? (source === container ? position : undefined),
+          ),
+          targetPosition: claim(
+            setOf(takenAtTargets, target),
+            item.targetPosition ??
+              (item.ends.target === before.target ? targetPosition : undefined),
+          ),
+        };
+      });
+      const after = (taken: Set<number>): number => {
+        const place = taken.size === 0 ? 0 : Math.max(...taken) + 1;
+        taken.add(place);
+        return place;
+      };
+      for (const place of places) {
+        place.position ??= after(setOf(takenInSources, `${place.source} connections`));
+        place.targetPosition ??= after(setOf(takenAtTargets, place.target));
+      }
+
+      // Every component is written as a text operation writes it.
+      const versions: OperationResult['versions'] = [];
+      const sets: ReturnType<typeof tripleChange>[] = [];
+      for (const { item, snap, object } of relationships) {
+        const container = valueIn(snap.own, RDF_TERMS.container);
+        const position = valueIn(snap.own, RDF_TERMS.position);
+        const next = objectsToTriples(
+          [
+            {
+              object: {
+                ...object,
+                source: item.ends.source,
+                target: item.ends.target,
+              } as ModelObject,
+              ...(container === undefined ? {} : { container }),
+              ...(position === undefined ? {} : { position: Number(position) }),
+            },
+          ],
+          { baseIri: options.baseIri, modelId },
+        );
+        versions.push({ target: item.target, version: objectVersion(snap.subject, next) });
+        sets.push(tripleChange(snap.stored, next));
+      }
+      connections.forEach(({ item, snap, object }, index) => {
+        const place = places[index];
+        const next = objectsToTriples(
+          [
+            {
+              object: {
+                ...object,
+                source: item.ends.source,
+                target: item.ends.target,
+                bendpoints: item.bendpoints.map((bendpoint) =>
+                  createObject('DiagramModelBendpoint', { ...bendpoint }),
+                ),
+              } as ModelObject,
+              container: place?.source ?? '',
+              position: place?.position ?? 0,
+            },
+          ],
+          {
+            baseIri: options.baseIri,
+            modelId,
+            targetPositions: new Map([[item.target.id, place?.targetPosition ?? 0]]),
+          },
+        );
+        versions.push({ target: item.target, version: objectVersion(snap.subject, next) });
+        sets.push(tripleChange(snap.stored, next));
+      });
+      const versionOf = (target: Target) =>
+        versions.find((each) => describe(each.target) === describe(target))?.version ?? '';
+      const inverse: Operation = {
+        type: 'setConnectionEnds',
+        relationships: relationships.map(({ item, before }) => ({
+          target: item.target,
+          expected: versionOf(item.target),
+          ends: before,
+        })),
+        connections: connections.map(({ item, before, position, targetPosition, bendpoints }) => ({
+          target: item.target,
+          expected: versionOf(item.target),
+          ends: before,
+          position,
+          ...(targetPosition === undefined ? {} : { targetPosition }),
+          bendpoints,
+        })),
+      };
+      if (sets.every((set) => set.deleteIds.length === 0 && set.insert.length === 0)) {
+        return { change: undefined, versions, inverse };
+      }
+      const modelOwn = (relationshipReads[0] ?? connectionReads[0])?.modelOwn ?? [];
+      const last = lastChange(model, modelOwn, { by: actor, at, operation: as });
+      return {
+        change: {
+          deleteTripleIds: [...sets.flatMap((set) => set.deleteIds), ...last.deleteIds],
+          insert: [...sets.flatMap((set) => set.insert), ...last.insert].map(toTripleInput),
+        },
+        versions,
+        inverse,
+      };
+    }
+
+    /**
+     * The order of a component in the depth-first order of its view, in which Archi finds the
+     * components of a concept (an iterator over the view's contents): the places from the view
+     * down, the connections of an object before its children.
+     */
+    function orderOf(
+      chain: readonly { readonly subject: string; readonly triples: readonly StoredTriple[] }[],
+    ): number[] {
+      return [...chain]
+        .reverse()
+        .slice(1)
+        .flatMap(({ triples }) => {
+          const position = Number(valueIn(triples, RDF_TERMS.position) ?? 0);
+          const className = classOf(triples)?.[0] ?? '';
+          return isSubtypeOf(className, 'DiagramModelConnection') ? [-1, position] : [position];
+        });
+    }
+
+    /** Whether one order comes before another. */
+    function comesBefore(a: readonly number[], b: readonly number[]): boolean {
+      for (let index = 0; index < Math.min(a.length, b.length); index++) {
+        const x = a[index] ?? 0;
+        const y = b[index] ?? 0;
+        if (x !== y) {
+          return x < y;
+        }
+      }
+      return a.length < b.length;
+    }
+
+    /**
+     * Moves an end of a connection to another component of its view
+     * (ReconnectDiagramConnectionCommand with the propagation of ArchimateDiagramConnectionPolicy):
+     * the relationship's end in the model, its other connections in this view, the first component
+     * of the new concept in every other view, or a delete of the connection where there is none; a
+     * circular connection without bendpoints gets three. Built as a delete of those connections
+     * and a setConnectionEnds of the others, whose inverses put everything back.
+     */
+    async function buildReconnect(
+      model: string,
+      modelId: string,
+      operation: ReconnectOperation,
+      at: string,
+    ): Promise<Built> {
+      const target = operation.target;
+      const snap = await snapshot(model, modelId, target);
+      if (snap.version !== operation.expected) {
+        throw new OperationError(
+          'ConflictingChange',
+          `${describe(target)} has changed since it was read`,
+          { conflicts: [{ target, expected: operation.expected, version: snap.version }] },
+        );
+      }
+      const object = objectIn(snap, model);
+      if (object === undefined || !isSubtypeOf(object.eClass, 'DiagramModelConnection')) {
+        throw new OperationError(
+          'NotApplicable',
+          `${describe(target)} is a ${object?.eClass ?? 'resource'}, which has no ends`,
+        );
+      }
+      const ends = { source: idField(object, 'source'), target: idField(object, 'target') };
+      const isSource = operation.end === 'source';
+      if (operation.component === (isSource ? ends.source : ends.target)) {
+        return {
+          change: undefined,
+          versions: [{ target, version: snap.version }],
+          inverse: { ...operation, expected: snap.version },
+        };
+      }
+      if (operation.component === target.id) {
+        throw new OperationError('InvalidObject', `${describe(target)} cannot connect to itself`);
+      }
+      const other = isSource ? ends.target : ends.source;
+      const found = await byIds(model, [operation.component, other]);
+      const newEnd = found.get(operation.component);
+      if (newEnd === undefined || classOf(newEnd.triples)?.[1].iriKind !== 'component') {
+        throw new OperationError(
+          'ObjectNotFound',
+          `The model has no component ${operation.component}`,
+        );
+      }
+      const view = viewOfChain(await ancestry(snap.subject, snap.own));
+      if (viewOfChain(await ancestry(newEnd.subject, newEnd.triples)) !== view) {
+        throw new OperationError(
+          'WrongContainer',
+          `${describe(target)} cannot connect ${operation.component}, which is in another view`,
+        );
+      }
+      const newClass = classOf(newEnd.triples)?.[0] ?? '';
+      const otherClass = classOf(found.get(other)?.triples ?? [])?.[0] ?? '';
+      const withEnd = (current: { source: string; target: string }, component: string) =>
+        isSource ? { ...current, source: component } : { ...current, target: component };
+      /** The connections that move, with their new ends, and those that leave their views. */
+      const moves = new Map([[target.id, withEnd(ends, operation.component)]]);
+      const deletes: string[] = [];
+      const affected = new Set<string>();
+      let relationship: { id: string; ends: { source: string; target: string } } | undefined;
+      if (object.eClass === PLAIN_CONNECTION) {
+        if (
+          !isValidPlainConnection(
+            isSource ? newClass : otherClass,
+            isSource ? otherClass : newClass,
+          )
+        ) {
+          throw new OperationError(
+            'InvalidConnection',
+            `${describe(target)} is a plain connection, which needs a note, a group, or a view reference at one of its ends`,
+          );
+        }
+      } else {
+        const newConcept = conceptShown(model, newEnd.triples);
+        const isConnection = (className: string) =>
+          isSubtypeOf(className, 'DiagramModelConnection');
+        if (newConcept === undefined || (isConnection(newClass) && isConnection(otherClass))) {
+          throw new OperationError(
+            'InvalidConnection',
+            `${describe(target)} shows a relationship, whose ends are concepts and not both relationships`,
+          );
+        }
+        const relationshipId = idField(object, 'archimateRelationship');
+        const stored = (await byIds(model, [relationshipId])).get(relationshipId);
+        const relationshipClass = classOf(stored?.triples ?? [])?.[0];
+        if (stored === undefined || relationshipClass === undefined) {
+          throw new OperationError(
+            'ObjectNotFound',
+            `The model has no relationship ${relationshipId}`,
+          );
+        }
+        const storedEnds = {
+          source:
+            refOf(model, valueIn(stored.triples, COMPONENT_PREDICATES.source) ?? '')?.id ?? '',
+          target:
+            refOf(model, valueIn(stored.triples, COMPONENT_PREDICATES.target) ?? '')?.id ?? '',
+        };
+        if (newConcept !== (isSource ? storedEnds.source : storedEnds.target)) {
+          const next = withEnd(storedEnds, newConcept);
+          // As ArchimateDiagramConnectionPolicy checks it: with the relationship where it is.
+          await checkRelationship(
+            model,
+            relationshipClass as RelationshipType,
+            next.source,
+            next.target,
+          );
+          relationship = { id: relationshipId, ends: next };
+          // Every connection of the relationship follows: in this view to the new component, in
+          // another view to the first component of the new concept, or out of that view.
+          const [all, candidates] = await Promise.all([
+            connectionsOf(model, [relationshipId]),
+            read(() =>
+              client.subjectGraphsMatching([
+                {
+                  predicate: isConnection(newClass)
+                    ? COMPONENT_PREDICATES.relationship
+                    : COMPONENT_PREDICATES.element,
+                  objects: [{ termType: 'iri', value: resourceIri(model, 'concept', newConcept) }],
+                },
+              ]),
+            ),
+          ]);
+          const firstIn = new Map<string, { id: string; order: number[] }>();
+          for (const candidate of candidates) {
+            const chain = await ancestry(candidate.subject, candidate.triples);
+            const candidateView = viewOfChain(chain);
+            const id = refOf(model, candidate.subject)?.id;
+            if (candidateView === undefined || id === undefined) {
+              continue;
+            }
+            const order = orderOf(chain);
+            const current = firstIn.get(candidateView);
+            if (current === undefined || comesBefore(order, current.order)) {
+              firstIn.set(candidateView, { id, order });
+            }
+          }
+          for (const graph of all) {
+            const id = refOf(model, graph.subject)?.id;
+            if (id === undefined || graph.subject === snap.subject) {
+              continue;
+            }
+            const connectionEnds = {
+              source: refOf(model, valueIn(graph.triples, RDF_TERMS.container) ?? '')?.id ?? '',
+              target: refOf(model, valueIn(graph.triples, CONNECTION_TARGET) ?? '')?.id ?? '',
+            };
+            const connectionView = viewOfChain(await ancestry(graph.subject, graph.triples));
+            if (connectionView === view) {
+              moves.set(id, withEnd(connectionEnds, operation.component));
+              continue;
+            }
+            if (connectionView === undefined) {
+              continue;
+            }
+            affected.add(connectionView);
+            const first = firstIn.get(connectionView);
+            if (first === undefined) {
+              deletes.push(id);
+            } else {
+              moves.set(id, withEnd(connectionEnds, first.id));
+            }
+          }
+        }
+      }
+      // The versions as read, and the bendpoints of a connection that becomes circular.
+      const reads = new Map(
+        await Promise.all(
+          [...moves.keys(), ...deletes].map(
+            async (id) => [id, await snapshot(model, modelId, { kind: 'component', id })] as const,
+          ),
+        ),
+      );
+      const connectionChanges: SetConnectionEndsOperation['connections'][number][] = [];
+      for (const [id, next] of moves) {
+        const read = reads.get(id);
+        if (read === undefined) {
+          throw new OperationError('ObjectNotFound', `The model has no component ${id}`);
+        }
+        let bendpoints = bendpointsIn(objectIn(read, model));
+        if (next.source === next.target && bendpoints.length === 0) {
+          const end = objectIn(
+            await snapshot(model, modelId, { kind: 'component', id: next.source }),
+            model,
+          );
+          const bounds = end === undefined ? undefined : boundsOf(end);
+          bendpoints = circularConnectionBendpoints(bounds?.width ?? -1, bounds?.height ?? -1);
+        }
+        connectionChanges.push({
+          target: { kind: 'component', id },
+          expected: read.version,
+          ends: next,
+          bendpoints,
+        });
+      }
+      const relationshipChanges: SetConnectionEndsOperation['relationships'][number][] =
+        relationship === undefined
+          ? []
+          : [
+              {
+                target: { kind: 'concept', id: relationship.id },
+                expected: (await snapshot(model, modelId, { kind: 'concept', id: relationship.id }))
+                  .version,
+                ends: relationship.ends,
+              },
+            ];
+      // A delete of the connections that leave their views, then the new ends, as one change.
+      const overlay = overlayClient(client);
+      const builder = builderFor(overlay.client);
+      const removed =
+        deletes.length === 0
+          ? undefined
+          : await builder.build(
+              model,
+              modelId,
+              {
+                type: 'delete',
+                targets: deletes.map((id) => ({
+                  target: { kind: 'component', id },
+                  expected: reads.get(id)?.version ?? '',
+                })),
+              },
+              at,
+            );
+      if (removed?.change !== undefined) {
+        overlay.apply(removed.change);
+      }
+      const set = await builder.build(
+        model,
+        modelId,
+        {
+          type: 'setConnectionEnds',
+          relationships: relationshipChanges,
+          connections: connectionChanges,
+        },
+        at,
+      );
+      if (set.change !== undefined) {
+        overlay.apply(set.change);
+      }
+      const inverse: Operation =
+        removed === undefined
+          ? set.inverse
+          : {
+              type: 'compound',
+              operations: [set.inverse as SingleOperation, removed.inverse as SingleOperation],
+            };
+      const affectedViews = [...affected].flatMap((iri) => {
+        const ref = refOf(model, iri);
+        return ref === undefined ? [] : [ref.id];
+      });
+      const sum = overlay.change();
+      if (sum.deleteTripleIds.length === 0 && sum.insert.length === 0) {
+        return { change: undefined, versions: set.versions, inverse, affectedViews };
+      }
+      const modelOwn = await read(() => overlay.client.triplesOfSubject(model));
+      const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+      overlay.apply({ deleteTripleIds: last.deleteIds, insert: last.insert.map(toTripleInput) });
+      return { change: overlay.change(), versions: set.versions, inverse, affectedViews };
+    }
+
+    /**
+     * Turns relationships round (InvertConnectionCommand): the relationship's ends swap, and so do
+     * the ends of every connection of it in every view, whose bendpoints go in reverse order with
+     * their offsets swapped. Only under the relationship rules the other way round, with the
+     * relationship where it is, as Archi's canExecute checks it. Built as a setConnectionEnds.
+     */
+    async function buildInvert(
+      model: string,
+      modelId: string,
+      operation: InvertRelationshipsOperation,
+      at: string,
+    ): Promise<Built> {
+      const named = new Set<string>();
+      for (const { target } of operation.targets) {
+        if (named.has(target.id)) {
+          throw new OperationError('InvalidObject', `The edit names ${describe(target)} twice`);
+        }
+        named.add(target.id);
+      }
+      const reads = await Promise.all(
+        operation.targets.map(({ target }) => snapshot(model, modelId, target)),
+      );
+      const relationships = operation.targets.map(({ target, expected }, index) => {
+        const snap = reads[index];
+        if (snap === undefined) {
+          throw new OperationError('ObjectNotFound', `The model has no ${describe(target)}`);
+        }
+        if (snap.version !== expected) {
+          throw new OperationError(
+            'ConflictingChange',
+            `${describe(target)} has changed since it was read`,
+            { conflicts: [{ target, expected, version: snap.version }] },
+          );
+        }
+        const className = classOf(snap.own)?.[0] ?? '';
+        if (!isSubtypeOf(className, 'ArchimateRelationship')) {
+          throw new OperationError(
+            'NotApplicable',
+            `${describe(target)} is a ${className}, not a relationship`,
+          );
+        }
+        return {
+          target,
+          expected,
+          className,
+          source: refOf(model, valueIn(snap.own, COMPONENT_PREDICATES.source) ?? '')?.id ?? '',
+          end: refOf(model, valueIn(snap.own, COMPONENT_PREDICATES.target) ?? '')?.id ?? '',
+        };
+      });
+      for (const { className, source, end } of relationships) {
+        await checkRelationship(model, className as RelationshipType, end, source);
+      }
+      const graphs = await connectionsOf(
+        model,
+        relationships.map(({ target }) => target.id),
+      );
+      const connections = await Promise.all(
+        graphs.map(async (graph) => {
+          const id = refOf(model, graph.subject)?.id ?? '';
+          const read = await snapshot(model, modelId, { kind: 'component', id });
+          const stored = objectIn(read, model);
+          return {
+            target: { kind: 'component' as const, id },
+            expected: read.version,
+            ends: { source: idField(stored, 'target'), target: idField(stored, 'source') },
+            bendpoints: invertedBendpoints(bendpointsIn(stored)),
+          };
+        }),
+      );
+      return buildSetConnectionEnds(
+        model,
+        modelId,
+        {
+          type: 'setConnectionEnds',
+          relationships: relationships.map(({ target, expected, source, end }) => ({
+            target,
+            expected,
+            ends: { source: end, target: source },
+          })),
+          connections,
+        },
+        at,
+        operation.type,
+      );
+    }
+
     function build(
       model: string,
       modelId: string,
@@ -2755,6 +3584,12 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         case 'reorderComponents':
         case 'setBendpoints':
           return buildComponentEdits(model, modelId, operation, at);
+        case 'setConnectionEnds':
+          return buildSetConnectionEnds(model, modelId, operation, at);
+        case 'reconnect':
+          return buildReconnect(model, modelId, operation, at);
+        case 'invertRelationships':
+          return buildInvert(model, modelId, operation, at);
         case 'delete':
           return buildDelete(model, operation, at);
         case 'restore':
@@ -2797,8 +3632,13 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       if (built.change !== undefined) {
         overlay.apply(built.change);
       }
-      // A compound holds single operations only, so their inverses are single operations too.
-      inverses.unshift(built.inverse as SingleOperation);
+      // A compound holds single operations only; an inverse that is a compound, as that of a
+      // reconnect, gives its operations in their order.
+      if (built.inverse.type === 'compound') {
+        inverses.unshift(...built.inverse.operations);
+      } else {
+        inverses.unshift(built.inverse);
+      }
       for (const version of built.versions) {
         versions.set(JSON.stringify(version.target), version);
       }
@@ -2878,6 +3718,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           versions: first.versions,
           inverse: first.inverse,
           ...(first.impact === undefined ? {} : { impact: first.impact }),
+          ...(first.affectedViews === undefined ? {} : { affectedViews: [...first.affectedViews] }),
         };
       }
       if (first.change === undefined) {
@@ -2909,6 +3750,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         versions: latest.versions,
         inverse: latest.inverse,
         ...(latest.impact === undefined ? {} : { impact: latest.impact }),
+        ...(latest.affectedViews === undefined ? {} : { affectedViews: [...latest.affectedViews] }),
         ...(latest.change === undefined
           ? {}
           : { lastChange: { by: actor, at, operation: operation.type } }),

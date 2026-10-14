@@ -2,6 +2,7 @@
 // and the views that use it, a view, and the search. The TypeBox schemas are the single source for
 // validation, OpenAPI, and the TypeScript types.
 
+import { RELATIONSHIP_TYPES } from '@webarchi/core';
 import { Type, type Static } from 'typebox';
 
 import { ModelSummary } from './contract.ts';
@@ -151,6 +152,45 @@ export const Profile = Type.Object({
 });
 export type Profile = Static<typeof Profile>;
 
+const RelationshipTypes = Type.Array(
+  Type.Unsafe<(typeof RELATIONSHIP_TYPES)[number]>({
+    type: 'string',
+    enum: [...RELATIONSHIP_TYPES],
+  }),
+  { maxItems: 11, uniqueItems: true, description: 'Relationship types, in the order of ARM.' },
+);
+
+export const ArmSettings = Type.Object(
+  {
+    useNestedConnections: Type.Boolean({
+      description: 'Enable implicit connections in views for nested elements.',
+    }),
+    createRelationWhenAddingNewElement: Type.Boolean({
+      description:
+        'Offer to create a new relationship when a new element of the palette is nested.',
+    }),
+    createRelationWhenAddingModelTreeElement: Type.Boolean({
+      description:
+        'Offer to create a new relationship when an element from the model tree is nested.',
+    }),
+    createRelationWhenMovingElement: Type.Boolean({
+      description: 'Offer to create a new relationship when an element moves into another.',
+    }),
+    newRelationsTypes: RelationshipTypes,
+    newReverseRelationsTypes: RelationshipTypes,
+    hiddenRelationsTypes: RelationshipTypes,
+  },
+  {
+    description:
+      "The model's ARM settings (Automatic Relationship Management; Archi's preferences " +
+      'Connections ▸ ARM): whether nested objects stand for their relationships, when a nesting ' +
+      'offers a new relationship, the types it offers from the parent to the child and the other ' +
+      'way round, and the types whose connections a nesting hides. Archi keeps them per ' +
+      'workspace; WebArchi per model, as features of the model, with Archi’s defaults.',
+  },
+);
+export type ArmSettings = Static<typeof ArmSettings>;
+
 export const ModelDetails = Type.Object(
   {
     ...ModelSummary.properties,
@@ -158,6 +198,7 @@ export const ModelDetails = Type.Object(
     properties: Type.Array(KeyValue, { description: 'The user properties, in order.' }),
     metadata: Type.Array(KeyValue, { description: "The model's metadata entries, in order." }),
     profiles: Type.Array(Profile, { description: 'The specializations, in order.' }),
+    arm: ArmSettings,
     version: Version,
     lastChange: Type.Optional(LastChange),
   },

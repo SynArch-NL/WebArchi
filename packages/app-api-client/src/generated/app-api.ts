@@ -504,6 +504,59 @@ export interface paths {
           };
           content: {
             'application/json': {
+              /** @description The model's ARM settings (Automatic Relationship Management; Archi's preferences Connections ▸ ARM): whether nested objects stand for their relationships, when a nesting offers a new relationship, the types it offers from the parent to the child and the other way round, and the types whose connections a nesting hides. Archi keeps them per workspace; WebArchi per model, as features of the model, with Archi’s defaults. */
+              arm: {
+                /** @description Offer to create a new relationship when an element from the model tree is nested. */
+                createRelationWhenAddingModelTreeElement: boolean;
+                /** @description Offer to create a new relationship when a new element of the palette is nested. */
+                createRelationWhenAddingNewElement: boolean;
+                /** @description Offer to create a new relationship when an element moves into another. */
+                createRelationWhenMovingElement: boolean;
+                /** @description Relationship types, in the order of ARM. */
+                hiddenRelationsTypes: (
+                  | 'CompositionRelationship'
+                  | 'AggregationRelationship'
+                  | 'AssignmentRelationship'
+                  | 'RealizationRelationship'
+                  | 'ServingRelationship'
+                  | 'AccessRelationship'
+                  | 'InfluenceRelationship'
+                  | 'TriggeringRelationship'
+                  | 'FlowRelationship'
+                  | 'SpecializationRelationship'
+                  | 'AssociationRelationship'
+                )[];
+                /** @description Relationship types, in the order of ARM. */
+                newRelationsTypes: (
+                  | 'CompositionRelationship'
+                  | 'AggregationRelationship'
+                  | 'AssignmentRelationship'
+                  | 'RealizationRelationship'
+                  | 'ServingRelationship'
+                  | 'AccessRelationship'
+                  | 'InfluenceRelationship'
+                  | 'TriggeringRelationship'
+                  | 'FlowRelationship'
+                  | 'SpecializationRelationship'
+                  | 'AssociationRelationship'
+                )[];
+                /** @description Relationship types, in the order of ARM. */
+                newReverseRelationsTypes: (
+                  | 'CompositionRelationship'
+                  | 'AggregationRelationship'
+                  | 'AssignmentRelationship'
+                  | 'RealizationRelationship'
+                  | 'ServingRelationship'
+                  | 'AccessRelationship'
+                  | 'InfluenceRelationship'
+                  | 'TriggeringRelationship'
+                  | 'FlowRelationship'
+                  | 'SpecializationRelationship'
+                  | 'AssociationRelationship'
+                )[];
+                /** @description Enable implicit connections in views for nested elements. */
+                useNestedConnections: boolean;
+              };
               id: string;
               /** Format: date-time */
               importedAt?: string;
@@ -2136,6 +2189,149 @@ export interface paths {
                       /** @enum {string} */
                       type: 'setConnectionRouter';
                     }
+                  | {
+                      /** @description The object or connection of the same view that becomes that end, by its Archi ID. */
+                      component: string;
+                      end: 'source' | 'target';
+                      /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                      expected: string;
+                      /** @description A connection of a view, by its Archi ID. */
+                      target: {
+                        /** @description An Archi ID, unique within its model. */
+                        id: string;
+                        /** @enum {string} */
+                        kind: 'component';
+                      };
+                      /** @enum {string} */
+                      type: 'reconnect';
+                    }
+                  | {
+                      /** @description The relationships to turn round, with their versions as read. */
+                      targets: {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description A relationship, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'concept';
+                        };
+                      }[];
+                      /** @enum {string} */
+                      type: 'invertRelationships';
+                    }
+                  | {
+                      /** @description The connections with their new ends. */
+                      connections: {
+                        bendpoints: {
+                          endX: number;
+                          endY: number;
+                          startX: number;
+                          startY: number;
+                        }[];
+                        /** @description The components at its ends, in its view, by Archi ID. */
+                        ends: {
+                          /** @description An Archi ID, unique within its model. */
+                          source: string;
+                          /** @description An Archi ID, unique within its model. */
+                          target: string;
+                        };
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description Its place among the connections of its source; kept when the source stays, and after the last one without it, or when another connection has it. */
+                        position?: number;
+                        /** @description A connection of a view, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'component';
+                        };
+                        /** @description Its place among the connections that end at its target, as for position. */
+                        targetPosition?: number;
+                      }[];
+                      /** @description The relationships whose ends change. Every connection of a changed relationship is among the connections (400 InvalidRelationship). */
+                      relationships: {
+                        /** @description The concepts at its ends, by Archi ID. */
+                        ends: {
+                          /** @description An Archi ID, unique within its model. */
+                          source: string;
+                          /** @description An Archi ID, unique within its model. */
+                          target: string;
+                        };
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description A relationship, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'concept';
+                        };
+                      }[];
+                      /** @enum {string} */
+                      type: 'setConnectionEnds';
+                    }
+                  | {
+                      /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                      expected: string;
+                      /** @description The model's ARM settings (Automatic Relationship Management; Archi's preferences Connections ▸ ARM): whether nested objects stand for their relationships, when a nesting offers a new relationship, the types it offers from the parent to the child and the other way round, and the types whose connections a nesting hides. Archi keeps them per workspace; WebArchi per model, as features of the model, with Archi’s defaults. */
+                      settings: {
+                        /** @description Offer to create a new relationship when an element from the model tree is nested. */
+                        createRelationWhenAddingModelTreeElement: boolean;
+                        /** @description Offer to create a new relationship when a new element of the palette is nested. */
+                        createRelationWhenAddingNewElement: boolean;
+                        /** @description Offer to create a new relationship when an element moves into another. */
+                        createRelationWhenMovingElement: boolean;
+                        /** @description Relationship types, in the order of ARM. */
+                        hiddenRelationsTypes: (
+                          | 'CompositionRelationship'
+                          | 'AggregationRelationship'
+                          | 'AssignmentRelationship'
+                          | 'RealizationRelationship'
+                          | 'ServingRelationship'
+                          | 'AccessRelationship'
+                          | 'InfluenceRelationship'
+                          | 'TriggeringRelationship'
+                          | 'FlowRelationship'
+                          | 'SpecializationRelationship'
+                          | 'AssociationRelationship'
+                        )[];
+                        /** @description Relationship types, in the order of ARM. */
+                        newRelationsTypes: (
+                          | 'CompositionRelationship'
+                          | 'AggregationRelationship'
+                          | 'AssignmentRelationship'
+                          | 'RealizationRelationship'
+                          | 'ServingRelationship'
+                          | 'AccessRelationship'
+                          | 'InfluenceRelationship'
+                          | 'TriggeringRelationship'
+                          | 'FlowRelationship'
+                          | 'SpecializationRelationship'
+                          | 'AssociationRelationship'
+                        )[];
+                        /** @description Relationship types, in the order of ARM. */
+                        newReverseRelationsTypes: (
+                          | 'CompositionRelationship'
+                          | 'AggregationRelationship'
+                          | 'AssignmentRelationship'
+                          | 'RealizationRelationship'
+                          | 'ServingRelationship'
+                          | 'AccessRelationship'
+                          | 'InfluenceRelationship'
+                          | 'TriggeringRelationship'
+                          | 'FlowRelationship'
+                          | 'SpecializationRelationship'
+                          | 'AssociationRelationship'
+                        )[];
+                        /** @description Enable implicit connections in views for nested elements. */
+                        useNestedConnections: boolean;
+                      };
+                      /** @enum {string} */
+                      type: 'setArmSettings';
+                    }
                 )
               | {
                   /** @description The operations in their order; each sees the changes of the ones before it. */
@@ -2673,6 +2869,149 @@ export interface paths {
                         /** @enum {string} */
                         type: 'setConnectionRouter';
                       }
+                    | {
+                        /** @description The object or connection of the same view that becomes that end, by its Archi ID. */
+                        component: string;
+                        end: 'source' | 'target';
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description A connection of a view, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'component';
+                        };
+                        /** @enum {string} */
+                        type: 'reconnect';
+                      }
+                    | {
+                        /** @description The relationships to turn round, with their versions as read. */
+                        targets: {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description A relationship, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'concept';
+                          };
+                        }[];
+                        /** @enum {string} */
+                        type: 'invertRelationships';
+                      }
+                    | {
+                        /** @description The connections with their new ends. */
+                        connections: {
+                          bendpoints: {
+                            endX: number;
+                            endY: number;
+                            startX: number;
+                            startY: number;
+                          }[];
+                          /** @description The components at its ends, in its view, by Archi ID. */
+                          ends: {
+                            /** @description An Archi ID, unique within its model. */
+                            source: string;
+                            /** @description An Archi ID, unique within its model. */
+                            target: string;
+                          };
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description Its place among the connections of its source; kept when the source stays, and after the last one without it, or when another connection has it. */
+                          position?: number;
+                          /** @description A connection of a view, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'component';
+                          };
+                          /** @description Its place among the connections that end at its target, as for position. */
+                          targetPosition?: number;
+                        }[];
+                        /** @description The relationships whose ends change. Every connection of a changed relationship is among the connections (400 InvalidRelationship). */
+                        relationships: {
+                          /** @description The concepts at its ends, by Archi ID. */
+                          ends: {
+                            /** @description An Archi ID, unique within its model. */
+                            source: string;
+                            /** @description An Archi ID, unique within its model. */
+                            target: string;
+                          };
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description A relationship, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'concept';
+                          };
+                        }[];
+                        /** @enum {string} */
+                        type: 'setConnectionEnds';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The model's ARM settings (Automatic Relationship Management; Archi's preferences Connections ▸ ARM): whether nested objects stand for their relationships, when a nesting offers a new relationship, the types it offers from the parent to the child and the other way round, and the types whose connections a nesting hides. Archi keeps them per workspace; WebArchi per model, as features of the model, with Archi’s defaults. */
+                        settings: {
+                          /** @description Offer to create a new relationship when an element from the model tree is nested. */
+                          createRelationWhenAddingModelTreeElement: boolean;
+                          /** @description Offer to create a new relationship when a new element of the palette is nested. */
+                          createRelationWhenAddingNewElement: boolean;
+                          /** @description Offer to create a new relationship when an element moves into another. */
+                          createRelationWhenMovingElement: boolean;
+                          /** @description Relationship types, in the order of ARM. */
+                          hiddenRelationsTypes: (
+                            | 'CompositionRelationship'
+                            | 'AggregationRelationship'
+                            | 'AssignmentRelationship'
+                            | 'RealizationRelationship'
+                            | 'ServingRelationship'
+                            | 'AccessRelationship'
+                            | 'InfluenceRelationship'
+                            | 'TriggeringRelationship'
+                            | 'FlowRelationship'
+                            | 'SpecializationRelationship'
+                            | 'AssociationRelationship'
+                          )[];
+                          /** @description Relationship types, in the order of ARM. */
+                          newRelationsTypes: (
+                            | 'CompositionRelationship'
+                            | 'AggregationRelationship'
+                            | 'AssignmentRelationship'
+                            | 'RealizationRelationship'
+                            | 'ServingRelationship'
+                            | 'AccessRelationship'
+                            | 'InfluenceRelationship'
+                            | 'TriggeringRelationship'
+                            | 'FlowRelationship'
+                            | 'SpecializationRelationship'
+                            | 'AssociationRelationship'
+                          )[];
+                          /** @description Relationship types, in the order of ARM. */
+                          newReverseRelationsTypes: (
+                            | 'CompositionRelationship'
+                            | 'AggregationRelationship'
+                            | 'AssignmentRelationship'
+                            | 'RealizationRelationship'
+                            | 'ServingRelationship'
+                            | 'AccessRelationship'
+                            | 'InfluenceRelationship'
+                            | 'TriggeringRelationship'
+                            | 'FlowRelationship'
+                            | 'SpecializationRelationship'
+                            | 'AssociationRelationship'
+                          )[];
+                          /** @description Enable implicit connections in views for nested elements. */
+                          useNestedConnections: boolean;
+                        };
+                        /** @enum {string} */
+                        type: 'setArmSettings';
+                      }
                   )[];
                   /** @enum {string} */
                   type: 'compound';
@@ -2688,6 +3027,8 @@ export interface paths {
           };
           content: {
             'application/json': {
+              /** @description The other views whose connections a reconnect moves or deletes; Archi warns when there are any. */
+              affectedViews?: string[];
               /** @description Whether the operation changes anything; an operation that does not is not written. */
               changed: boolean;
               dryRun: boolean;
@@ -3251,6 +3592,149 @@ export interface paths {
                         /** @enum {string} */
                         type: 'setConnectionRouter';
                       }
+                    | {
+                        /** @description The object or connection of the same view that becomes that end, by its Archi ID. */
+                        component: string;
+                        end: 'source' | 'target';
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description A connection of a view, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'component';
+                        };
+                        /** @enum {string} */
+                        type: 'reconnect';
+                      }
+                    | {
+                        /** @description The relationships to turn round, with their versions as read. */
+                        targets: {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description A relationship, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'concept';
+                          };
+                        }[];
+                        /** @enum {string} */
+                        type: 'invertRelationships';
+                      }
+                    | {
+                        /** @description The connections with their new ends. */
+                        connections: {
+                          bendpoints: {
+                            endX: number;
+                            endY: number;
+                            startX: number;
+                            startY: number;
+                          }[];
+                          /** @description The components at its ends, in its view, by Archi ID. */
+                          ends: {
+                            /** @description An Archi ID, unique within its model. */
+                            source: string;
+                            /** @description An Archi ID, unique within its model. */
+                            target: string;
+                          };
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description Its place among the connections of its source; kept when the source stays, and after the last one without it, or when another connection has it. */
+                          position?: number;
+                          /** @description A connection of a view, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'component';
+                          };
+                          /** @description Its place among the connections that end at its target, as for position. */
+                          targetPosition?: number;
+                        }[];
+                        /** @description The relationships whose ends change. Every connection of a changed relationship is among the connections (400 InvalidRelationship). */
+                        relationships: {
+                          /** @description The concepts at its ends, by Archi ID. */
+                          ends: {
+                            /** @description An Archi ID, unique within its model. */
+                            source: string;
+                            /** @description An Archi ID, unique within its model. */
+                            target: string;
+                          };
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description A relationship, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'concept';
+                          };
+                        }[];
+                        /** @enum {string} */
+                        type: 'setConnectionEnds';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The model's ARM settings (Automatic Relationship Management; Archi's preferences Connections ▸ ARM): whether nested objects stand for their relationships, when a nesting offers a new relationship, the types it offers from the parent to the child and the other way round, and the types whose connections a nesting hides. Archi keeps them per workspace; WebArchi per model, as features of the model, with Archi’s defaults. */
+                        settings: {
+                          /** @description Offer to create a new relationship when an element from the model tree is nested. */
+                          createRelationWhenAddingModelTreeElement: boolean;
+                          /** @description Offer to create a new relationship when a new element of the palette is nested. */
+                          createRelationWhenAddingNewElement: boolean;
+                          /** @description Offer to create a new relationship when an element moves into another. */
+                          createRelationWhenMovingElement: boolean;
+                          /** @description Relationship types, in the order of ARM. */
+                          hiddenRelationsTypes: (
+                            | 'CompositionRelationship'
+                            | 'AggregationRelationship'
+                            | 'AssignmentRelationship'
+                            | 'RealizationRelationship'
+                            | 'ServingRelationship'
+                            | 'AccessRelationship'
+                            | 'InfluenceRelationship'
+                            | 'TriggeringRelationship'
+                            | 'FlowRelationship'
+                            | 'SpecializationRelationship'
+                            | 'AssociationRelationship'
+                          )[];
+                          /** @description Relationship types, in the order of ARM. */
+                          newRelationsTypes: (
+                            | 'CompositionRelationship'
+                            | 'AggregationRelationship'
+                            | 'AssignmentRelationship'
+                            | 'RealizationRelationship'
+                            | 'ServingRelationship'
+                            | 'AccessRelationship'
+                            | 'InfluenceRelationship'
+                            | 'TriggeringRelationship'
+                            | 'FlowRelationship'
+                            | 'SpecializationRelationship'
+                            | 'AssociationRelationship'
+                          )[];
+                          /** @description Relationship types, in the order of ARM. */
+                          newReverseRelationsTypes: (
+                            | 'CompositionRelationship'
+                            | 'AggregationRelationship'
+                            | 'AssignmentRelationship'
+                            | 'RealizationRelationship'
+                            | 'ServingRelationship'
+                            | 'AccessRelationship'
+                            | 'InfluenceRelationship'
+                            | 'TriggeringRelationship'
+                            | 'FlowRelationship'
+                            | 'SpecializationRelationship'
+                            | 'AssociationRelationship'
+                          )[];
+                          /** @description Enable implicit connections in views for nested elements. */
+                          useNestedConnections: boolean;
+                        };
+                        /** @enum {string} */
+                        type: 'setArmSettings';
+                      }
                   )
                 | {
                     /** @description The operations in their order; each sees the changes of the ones before it. */
@@ -3787,6 +4271,149 @@ export interface paths {
                           };
                           /** @enum {string} */
                           type: 'setConnectionRouter';
+                        }
+                      | {
+                          /** @description The object or connection of the same view that becomes that end, by its Archi ID. */
+                          component: string;
+                          end: 'source' | 'target';
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description A connection of a view, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'component';
+                          };
+                          /** @enum {string} */
+                          type: 'reconnect';
+                        }
+                      | {
+                          /** @description The relationships to turn round, with their versions as read. */
+                          targets: {
+                            /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                            expected: string;
+                            /** @description A relationship, by its Archi ID. */
+                            target: {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              /** @enum {string} */
+                              kind: 'concept';
+                            };
+                          }[];
+                          /** @enum {string} */
+                          type: 'invertRelationships';
+                        }
+                      | {
+                          /** @description The connections with their new ends. */
+                          connections: {
+                            bendpoints: {
+                              endX: number;
+                              endY: number;
+                              startX: number;
+                              startY: number;
+                            }[];
+                            /** @description The components at its ends, in its view, by Archi ID. */
+                            ends: {
+                              /** @description An Archi ID, unique within its model. */
+                              source: string;
+                              /** @description An Archi ID, unique within its model. */
+                              target: string;
+                            };
+                            /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                            expected: string;
+                            /** @description Its place among the connections of its source; kept when the source stays, and after the last one without it, or when another connection has it. */
+                            position?: number;
+                            /** @description A connection of a view, by its Archi ID. */
+                            target: {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              /** @enum {string} */
+                              kind: 'component';
+                            };
+                            /** @description Its place among the connections that end at its target, as for position. */
+                            targetPosition?: number;
+                          }[];
+                          /** @description The relationships whose ends change. Every connection of a changed relationship is among the connections (400 InvalidRelationship). */
+                          relationships: {
+                            /** @description The concepts at its ends, by Archi ID. */
+                            ends: {
+                              /** @description An Archi ID, unique within its model. */
+                              source: string;
+                              /** @description An Archi ID, unique within its model. */
+                              target: string;
+                            };
+                            /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                            expected: string;
+                            /** @description A relationship, by its Archi ID. */
+                            target: {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              /** @enum {string} */
+                              kind: 'concept';
+                            };
+                          }[];
+                          /** @enum {string} */
+                          type: 'setConnectionEnds';
+                        }
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description The model's ARM settings (Automatic Relationship Management; Archi's preferences Connections ▸ ARM): whether nested objects stand for their relationships, when a nesting offers a new relationship, the types it offers from the parent to the child and the other way round, and the types whose connections a nesting hides. Archi keeps them per workspace; WebArchi per model, as features of the model, with Archi’s defaults. */
+                          settings: {
+                            /** @description Offer to create a new relationship when an element from the model tree is nested. */
+                            createRelationWhenAddingModelTreeElement: boolean;
+                            /** @description Offer to create a new relationship when a new element of the palette is nested. */
+                            createRelationWhenAddingNewElement: boolean;
+                            /** @description Offer to create a new relationship when an element moves into another. */
+                            createRelationWhenMovingElement: boolean;
+                            /** @description Relationship types, in the order of ARM. */
+                            hiddenRelationsTypes: (
+                              | 'CompositionRelationship'
+                              | 'AggregationRelationship'
+                              | 'AssignmentRelationship'
+                              | 'RealizationRelationship'
+                              | 'ServingRelationship'
+                              | 'AccessRelationship'
+                              | 'InfluenceRelationship'
+                              | 'TriggeringRelationship'
+                              | 'FlowRelationship'
+                              | 'SpecializationRelationship'
+                              | 'AssociationRelationship'
+                            )[];
+                            /** @description Relationship types, in the order of ARM. */
+                            newRelationsTypes: (
+                              | 'CompositionRelationship'
+                              | 'AggregationRelationship'
+                              | 'AssignmentRelationship'
+                              | 'RealizationRelationship'
+                              | 'ServingRelationship'
+                              | 'AccessRelationship'
+                              | 'InfluenceRelationship'
+                              | 'TriggeringRelationship'
+                              | 'FlowRelationship'
+                              | 'SpecializationRelationship'
+                              | 'AssociationRelationship'
+                            )[];
+                            /** @description Relationship types, in the order of ARM. */
+                            newReverseRelationsTypes: (
+                              | 'CompositionRelationship'
+                              | 'AggregationRelationship'
+                              | 'AssignmentRelationship'
+                              | 'RealizationRelationship'
+                              | 'ServingRelationship'
+                              | 'AccessRelationship'
+                              | 'InfluenceRelationship'
+                              | 'TriggeringRelationship'
+                              | 'FlowRelationship'
+                              | 'SpecializationRelationship'
+                              | 'AssociationRelationship'
+                            )[];
+                            /** @description Enable implicit connections in views for nested elements. */
+                            useNestedConnections: boolean;
+                          };
+                          /** @enum {string} */
+                          type: 'setArmSettings';
                         }
                     )[];
                     /** @enum {string} */

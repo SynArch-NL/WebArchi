@@ -350,3 +350,113 @@ export function missingNestedConnections(
   }
   return missing;
 }
+
+/**
+ * The features of a model that hold its ARM settings (WebArchi: the settings are the model's,
+ * archi-analysis §4.4). A setting at Archi's default is not stored. An `.archimate` file keeps the
+ * features, and Archi ignores them.
+ */
+export const ARM_FEATURES = {
+  useNestedConnections: 'arm.useNestedConnections',
+  createRelationWhenAddingNewElement: 'arm.createRelationWhenAddingNewElement',
+  createRelationWhenAddingModelTreeElement: 'arm.createRelationWhenAddingModelTreeElement',
+  createRelationWhenMovingElement: 'arm.createRelationWhenMovingElement',
+  newRelationsTypes: 'arm.newRelationsTypes',
+  newReverseRelationsTypes: 'arm.newReverseRelationsTypes',
+  hiddenRelationsTypes: 'arm.hiddenRelationsTypes',
+} as const satisfies Record<keyof ArmSettings, string>;
+
+type FlagSetting = {
+  [Key in keyof ArmSettings]: ArmSettings[Key] extends boolean ? Key : never;
+}[keyof ArmSettings];
+type TypesSetting = Exclude<keyof ArmSettings, FlagSetting>;
+
+const FLAG_SETTINGS: readonly FlagSetting[] = [
+  'useNestedConnections',
+  'createRelationWhenAddingNewElement',
+  'createRelationWhenAddingModelTreeElement',
+  'createRelationWhenMovingElement',
+];
+const TYPES_SETTINGS: readonly TypesSetting[] = [
+  'newRelationsTypes',
+  'newReverseRelationsTypes',
+  'hiddenRelationsTypes',
+];
+
+/**
+ * The ARM settings that a model's features hold, Archi's defaults for those it does not: a flag
+ * is `true` or `false`, a list of types the class names in ARM's order, separated by commas. A
+ * value that is not one of these, or a name that is not a relationship type, gives the default.
+ */
+export function armSettingsOf(
+  features: readonly { readonly name: string; readonly value: string }[],
+): ArmSettings {
+  const valueOf = (name: string) => features.find((feature) => feature.name === name)?.value;
+  const settings: Record<string, unknown> = { ...DEFAULT_ARM_SETTINGS };
+  for (const key of FLAG_SETTINGS) {
+    const value = valueOf(ARM_FEATURES[key]);
+    if (value === 'true' || value === 'false') {
+      settings[key] = value === 'true';
+    }
+  }
+  for (const key of TYPES_SETTINGS) {
+    const value = valueOf(ARM_FEATURES[key]);
+    if (value === undefined) {
+      continue;
+    }
+    const names = value === '' ? [] : value.split(',');
+    if (names.every((name) => ARM_RELATIONSHIP_ORDER.includes(name as RelationshipType))) {
+      settings[key] = inArmOrder(names as RelationshipType[]);
+    }
+  }
+  return settings as unknown as ArmSettings;
+}
+
+/**
+ * The features of a model with its ARM settings: the settings at Archi's default leave the model,
+ * the others replace their feature or are added at the end, once each; the other features stay as
+ * they are.
+ */
+export function withArmSettings<Feature extends { readonly name: string; readonly value: string }>(
+  features: readonly Feature[],
+  settings: ArmSettings,
+  create: (name: string, value: string) => Feature,
+): Feature[] {
+  const values = new Map<string, string | undefined>();
+  for (const key of FLAG_SETTINGS) {
+    values.set(
+      ARM_FEATURES[key],
+      settings[key] === DEFAULT_ARM_SETTINGS[key] ? undefined : String(settings[key]),
+    );
+  }
+  for (const key of TYPES_SETTINGS) {
+    const types = inArmOrder(settings[key]);
+    const same =
+      types.length === DEFAULT_ARM_SETTINGS[key].length &&
+      inArmOrder(DEFAULT_ARM_SETTINGS[key]).every((type, index) => types[index] === type);
+    values.set(ARM_FEATURES[key], same ? undefined : types.join(','));
+  }
+  const names = new Set<string>(Object.values(ARM_FEATURES));
+  const result: Feature[] = [];
+  for (const feature of features) {
+    if (!names.has(feature.name)) {
+      result.push(feature);
+      continue;
+    }
+    // A second feature of the same setting leaves.
+    if (!values.has(feature.name)) {
+      continue;
+    }
+    const value = values.get(feature.name);
+    if (value !== undefined) {
+      result.push(create(feature.name, value));
+    }
+    values.delete(feature.name);
+  }
+  for (const [name, value] of values) {
+    if (value !== undefined) {
+      result.push(create(name, value));
+    }
+  }
+  return result;
+}

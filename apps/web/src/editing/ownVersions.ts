@@ -60,6 +60,7 @@ function changeOf(type: Single['type']): Change {
     case 'reorderComponents':
     case 'setBendpoints':
     case 'setConnectionRouter':
+    case 'setArmSettings':
       return 'fields';
     default:
       return 'other';
@@ -118,7 +119,20 @@ export function expectations(operation: Operation): Expectation[] {
         expected,
         type: operation.type,
       }));
+    case 'invertRelationships':
+      return operation.targets.map(({ target, expected }) => ({
+        target,
+        expected,
+        type: operation.type,
+      }));
+    case 'setConnectionEnds':
+      return [...operation.relationships, ...operation.connections].map(({ target, expected }) => ({
+        target,
+        expected,
+        type: operation.type,
+      }));
     case 'setPurpose':
+    case 'setArmSettings':
       return [{ target: { kind: 'model' }, expected: operation.expected, type: operation.type }];
     default:
       return 'expected' in operation && 'target' in operation
@@ -167,7 +181,25 @@ function replaced(
         ...operation,
         moves: operation.moves.map((each) => ({ ...each, expected: replace(each, operation) })),
       };
+    case 'invertRelationships':
+      return {
+        ...operation,
+        targets: operation.targets.map((each) => ({ ...each, expected: replace(each, operation) })),
+      };
+    case 'setConnectionEnds':
+      return {
+        ...operation,
+        relationships: operation.relationships.map((each) => ({
+          ...each,
+          expected: replace(each, operation),
+        })),
+        connections: operation.connections.map((each) => ({
+          ...each,
+          expected: replace(each, operation),
+        })),
+      };
     case 'setPurpose':
+    case 'setArmSettings':
       return {
         ...operation,
         expected: replace({ target: { kind: 'model' }, expected: operation.expected }, operation),

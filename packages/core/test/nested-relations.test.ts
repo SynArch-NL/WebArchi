@@ -8,9 +8,11 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  ARM_FEATURES,
   ARM_RELATIONSHIP_ORDER,
   DEFAULT_ARM_SETTINGS,
   RELATIONSHIP_TYPES,
+  armSettingsOf,
   canAddNewRelationship,
   hasRelationshipConnection,
   hidesNestedConnection,
@@ -20,6 +22,7 @@ import {
   missingNestedConnections,
   nestedRelationshipOptions,
   offersNewRelationship,
+  withArmSettings,
   type ArmSettings,
 } from '../src/index.ts';
 import { TestModel } from './test-model.ts';
@@ -301,5 +304,58 @@ describe('missingNestedConnections (createNewConnectionCommands)', () => {
         DEFAULT_ARM_SETTINGS,
       ),
     ).toEqual([]);
+  });
+});
+
+describe('the ARM settings as features of the model', () => {
+  const feature = (name: string, value: string) => ({ name, value });
+
+  it('reads Archi’s defaults from a model without them', () => {
+    expect(armSettingsOf([])).toEqual(DEFAULT_ARM_SETTINGS);
+    expect(armSettingsOf([feature('other', 'x')])).toEqual(DEFAULT_ARM_SETTINGS);
+  });
+
+  it('stores only what differs from the defaults, and reads it back', () => {
+    const settings: ArmSettings = {
+      ...DEFAULT_ARM_SETTINGS,
+      createRelationWhenMovingElement: false,
+      newReverseRelationsTypes: ['FlowRelationship', 'ServingRelationship'],
+      hiddenRelationsTypes: [],
+    };
+    const features = withArmSettings([feature('other', 'x')], settings, feature);
+    expect(features).toEqual([
+      feature('other', 'x'),
+      feature(ARM_FEATURES.createRelationWhenMovingElement, 'false'),
+      feature(ARM_FEATURES.newReverseRelationsTypes, 'ServingRelationship,FlowRelationship'),
+      feature(ARM_FEATURES.hiddenRelationsTypes, ''),
+    ]);
+    expect(armSettingsOf(features)).toEqual({
+      ...settings,
+      newReverseRelationsTypes: ['ServingRelationship', 'FlowRelationship'],
+    });
+    // Back to the defaults: the features leave, the others stay.
+    expect(withArmSettings(features, DEFAULT_ARM_SETTINGS, feature)).toEqual([
+      feature('other', 'x'),
+    ]);
+  });
+
+  it('replaces a stored setting in its place, once', () => {
+    const stored = [
+      feature(ARM_FEATURES.useNestedConnections, 'false'),
+      feature('other', 'x'),
+      feature(ARM_FEATURES.useNestedConnections, 'true'),
+    ];
+    expect(
+      withArmSettings(stored, { ...DEFAULT_ARM_SETTINGS, useNestedConnections: false }, feature),
+    ).toEqual([feature(ARM_FEATURES.useNestedConnections, 'false'), feature('other', 'x')]);
+  });
+
+  it('reads the default for a value that is not one', () => {
+    expect(
+      armSettingsOf([
+        feature(ARM_FEATURES.useNestedConnections, 'yes'),
+        feature(ARM_FEATURES.newRelationsTypes, 'CompositionRelationship,BusinessActor'),
+      ]),
+    ).toEqual(DEFAULT_ARM_SETTINGS);
   });
 });

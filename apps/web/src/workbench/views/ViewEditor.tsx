@@ -23,11 +23,17 @@
 // - the images that the view shows load before it is drawn, and a view reference shows the name
 //   of its view;
 // - a component with a label expression shows the text that the app-api rendered for it;
+// - the nested connections that it hides follow the model's ARM settings;
 // - building the scene and drawing it are timed in the browser's performance timeline
 //   (`webarchi:scene`, `webarchi:draw`), for the measurement of opening a view (pnpm measure:view).
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { createArchiId, defaultFolderType, defaultName } from '@webarchi/core';
+import {
+  DEFAULT_ARM_SETTINGS,
+  createArchiId,
+  defaultFolderType,
+  defaultName,
+} from '@webarchi/core';
 import { labelEditOf, labelEditOperation, type LabelEdit } from './directEdit.ts';
 import { alignedBounds, matchedBounds, reordered, type Alignment, type Match } from './position.ts';
 import type { Operation, ViewContent } from '@webarchi/app-api-client';
@@ -355,19 +361,22 @@ function ViewEditor({
     enabled: imagePaths.length > 0,
   });
   const images = imagePaths.length === 0 ? NO_IMAGES : loadedImages.data;
+  // The model's ARM settings decide the nested connections that the view hides; the scene waits
+  // for them, so that a hidden connection does not show for a moment; without them, Archi's defaults.
+  const arm = model.data?.arm ?? (model.isError ? DEFAULT_ARM_SETTINGS : undefined);
   const scene = useMemo(
     () =>
-      content.data === undefined || images === undefined
+      content.data === undefined || images === undefined || arm === undefined
         ? undefined
         : timed('webarchi:scene', () =>
             buildScene(
               content.data.view as unknown as ViewInput,
               concepts as ReadonlyMap<string, SceneConcept>,
               textMeasure(),
-              { images, views, labels: new Map(Object.entries(content.data.labels)) },
+              { images, views, labels: new Map(Object.entries(content.data.labels)), arm },
             ),
           ),
-    [content.data, concepts, images, views],
+    [content.data, concepts, images, views, arm],
   );
   const viewSelection = useMemo<Selected | undefined>(
     () =>

@@ -23,6 +23,7 @@ import {
   RDF_FEATURES,
   RDF_TERMS,
   RELATIONSHIP_TYPES,
+  armSettingsOf,
   compareLabels,
   compareTreeNodes,
   isSubtypeOf,
@@ -35,6 +36,7 @@ import {
   supportsLabelExpression,
   sortTreeNodes,
   treeLabel,
+  type ArmSettings,
   type LabelContext,
   type ModelObject,
 } from '@webarchi/core';
@@ -66,6 +68,7 @@ import { CLASS_BY_IRI, OWNED_CLASSES } from './mapping.ts';
 import { markdownText } from './markdown-text.ts';
 import { storedVersion } from './versions.ts';
 import type {
+  ArmSettings as ArmSettingsResponse,
   ConceptDetails,
   ConceptRef,
   ConceptViewsResponse,
@@ -310,6 +313,29 @@ function keyValues(list: unknown): KeyValue[] {
         return {
           key: typeof property.key === 'string' ? property.key : '',
           value: typeof property.value === 'string' ? property.value : '',
+        };
+      })
+    : [];
+}
+
+/** The ARM settings as the read model answers them, with lists of their own. */
+function armSettingsResponse(settings: ArmSettings): ArmSettingsResponse {
+  return {
+    ...settings,
+    newRelationsTypes: [...settings.newRelationsTypes],
+    newReverseRelationsTypes: [...settings.newReverseRelationsTypes],
+    hiddenRelationsTypes: [...settings.hiddenRelationsTypes],
+  };
+}
+
+/** The features (name and value) of an object as read. */
+function featureValues(list: unknown): { name: string; value: string }[] {
+  return Array.isArray(list)
+    ? list.map((item) => {
+        const feature = item as Readonly<Record<string, unknown>>;
+        return {
+          name: typeof feature.name === 'string' ? feature.name : '',
+          value: typeof feature.value === 'string' ? feature.value : '',
         };
       })
     : [];
@@ -1163,6 +1189,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             properties: keyValues(values.properties),
             metadata: keyValues(metadata?.entries),
             profiles,
+            arm: armSettingsResponse(armSettingsOf(featureValues(values.features))),
             version: storedVersion(model, [...own, ...triplesOf(parts)]),
             ...lastChangeOf(own),
           };

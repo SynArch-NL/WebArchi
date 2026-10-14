@@ -209,6 +209,44 @@ const steps: ((app: AppInstance) => Promise<Operation>)[] = [
     connectionRouterType: 2,
     expected: await versionOf(app, { kind: 'view', id: GOAL_VIEW }),
   }),
+  // The connection operations of the model: the plain connection to the group and back, an
+  // association turned round in every view, and the model's ARM settings.
+  async (app) => ({
+    type: 'reconnect',
+    target: { kind: 'component', id: 'id-connection' },
+    expected: await versionOf(app, { kind: 'component', id: 'id-connection' }),
+    end: 'target',
+    component: GROUP,
+  }),
+  async (app) => ({
+    type: 'setConnectionEnds',
+    relationships: [],
+    connections: [
+      {
+        target: { kind: 'component', id: 'id-connection' },
+        expected: await versionOf(app, { kind: 'component', id: 'id-connection' }),
+        ends: { source: NOTE, target: 'id-object' },
+        bendpoints: [{ startX: 10, startY: 20, endX: 30, endY: 40 }],
+      },
+    ],
+  }),
+  async (app) => ({
+    type: 'invertRelationships',
+    targets: [{ target: association, expected: await versionOf(app, association) }],
+  }),
+  async (app) => ({
+    type: 'setArmSettings',
+    settings: {
+      useNestedConnections: true,
+      createRelationWhenAddingNewElement: true,
+      createRelationWhenAddingModelTreeElement: false,
+      createRelationWhenMovingElement: true,
+      newRelationsTypes: ['CompositionRelationship', 'AggregationRelationship'],
+      newReverseRelationsTypes: ['ServingRelationship'],
+      hiddenRelationsTypes: ['CompositionRelationship', 'AggregationRelationship'],
+    },
+    expected: await versionOf(app, { kind: 'model' }),
+  }),
   async (app) => ({
     type: 'addProperty',
     target: actor,

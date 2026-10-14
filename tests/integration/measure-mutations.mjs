@@ -394,8 +394,60 @@ async function measureModel(label, modelId, model, times) {
         ],
       }),
     );
+    // The connection's source moved to the object of another element (the relationship's
+    // source in the model with it), and the relationship turned round in every view.
+    const otherElement = allObjects(content.view).find(
+      (child) =>
+        child.eClass === 'DiagramModelArchimateObject' &&
+        child.id !== elementChild.id &&
+        child.archimateElement !== elementChild.archimateElement &&
+        !content.concepts.some(
+          (concept) => concept.id === child.archimateElement && concept.type === 'Junction',
+        ),
+    );
+    if (otherElement !== undefined) {
+      results.reconnect = await measure(
+        modelId,
+        'reconnect of a connection to an object of another element',
+        times,
+        async () => ({
+          type: 'reconnect',
+          target: component('measured-connection-kept'),
+          expected: await componentVersion('measured-connection-kept'),
+          end: 'source',
+          component: otherElement.id,
+        }),
+      );
+    }
+    results.invertRelationships = await measure(
+      modelId,
+      'invertRelationships of one relationship with its connection',
+      times,
+      async () => ({
+        type: 'invertRelationships',
+        targets: [
+          {
+            target: { kind: 'concept', id: 'measured-relationship-kept' },
+            expected: await version('concept', 'measured-relationship-kept'),
+          },
+        ],
+      }),
+    );
     await request('POST', `${base}/operations`, { operation: keptConnection.json.inverse });
   }
+  results.setArmSettings = await measure(
+    modelId,
+    'setArmSettings of the model',
+    times,
+    async () => {
+      const details = await readJson(base);
+      return {
+        type: 'setArmSettings',
+        settings: { ...details.arm, hiddenRelationsTypes: ['CompositionRelationship'] },
+        expected: details.version,
+      };
+    },
+  );
   results.setConnectionRouter = await measure(
     modelId,
     'setConnectionRouter of the view',
