@@ -161,6 +161,10 @@ export interface Diagram {
   selectAll(): Selection;
   /** The object or connection at a point of the window, such as where a menu was asked. */
   targetAt(client: Point): DiagramTarget | undefined;
+  /** A point of the window in the model's coordinates, such as where something was dropped. */
+  pointAt(client: Point): Point;
+  /** The container at a point of the window that takes a dropped object; the view for none. */
+  containerAt(client: Point): string | undefined;
   /** Ends a gesture under way without its result. */
   cancel(): void;
   /** The grid and snapping. */
@@ -1017,6 +1021,8 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       return selected;
     },
     targetAt,
+    pointAt: modelPoint,
+    containerAt: (client) => containerAt(scene, modelPoint(client), new Set()),
     cancel: cancelGesture,
     grid: () => gridSettings,
     setGrid(settings) {

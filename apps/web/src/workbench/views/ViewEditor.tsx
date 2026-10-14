@@ -26,7 +26,7 @@
 // - building the scene and drawing it are timed in the browser's performance timeline
 //   (`webarchi:scene`, `webarchi:draw`), for the measurement of opening a view (pnpm measure:view).
 
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createArchiId, defaultFolderType, defaultName } from '@webarchi/core';
 import type { Operation, ViewContent } from '@webarchi/app-api-client';
 import {
@@ -54,10 +54,17 @@ import {
   type ViewInput,
 } from '@webarchi/notation';
 import type { DockviewPanelApi, IDockviewPanelProps } from 'dockview-react';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { modelQuery, treeQuery, viewImagesQuery, viewQuery } from '../../api/queries.ts';
+import {
+  conceptQuery,
+  modelQuery,
+  relationsQuery,
+  treeQuery,
+  viewImagesQuery,
+  viewQuery,
+} from '../../api/queries.ts';
 import { useEditing } from '../../editing/EditingContext.tsx';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
 import { useRevealInTree } from '../properties/sections.tsx';
@@ -66,6 +73,7 @@ import type { ActiveDiagram } from '../diagrams.ts';
 import type { MenuProfile } from '../tree/treeMenu.ts';
 import { ExportMenu } from './ExportMenu.tsx';
 import { Palette, SELECT_TOOL, type PaletteTool } from './Palette.tsx';
+import { draggedObjects, dropPlan, TREE_DRAG_FORMAT, type KnownRelationship } from './treeDrop.ts';
 import styles from './ViewEditor.module.css';
 import { viewMenu, type ViewActionId, type ViewMenuState } from './viewMenu.ts';
 
@@ -221,14 +229,15 @@ function ViewEditor({
   const { t } = useTranslation();
   const workbench = useWorkbench();
   const editing = useEditing();
+  const queries = useQueryClient();
   const { modelId, selected, selection, linked } = workbench;
   const content = useQuery(viewQuery(modelId, viewId));
   // The top-level folders, for the folder of a new element, and the model's specializations.
   const tree = useQuery(treeQuery(modelId));
   const model = useQuery(modelQuery(modelId));
   const profiles: readonly MenuProfile[] = model.data?.profiles ?? [];
-  /** The new object to select once the view that holds it is read. */
-  const pendingSelect = useRef<string | undefined>(undefined);
+  /** The new objects to select once the view that holds them is read. */
+  const pendingSelect = useRef<readonly string[]>([]);
   const revealInTree = useRevealInTree();
   const host = useRef<HTMLDivElement>(null);
   const diagram = useRef<Diagram | undefined>(undefined);
@@ -530,10 +539,10 @@ function ViewEditor({
         ],
       };
     }
-    pendingSelect.current = id;
+    pendingSelect.current = [id];
     void editing.run(t('editing.labels.createDiagramObject'), operation, {
       redone: () => {
-        pendingSelect.current = id;
+        pendingSelect.current = [id];
       },
     });
     if (!keepTool) {
@@ -542,6 +551,79 @@ function ViewEditor({
   };
   const create = useRef(createAt);
   create.current = createAt;
+
+  /** Whether a drag over the canvas is the tree's, of this model (checked again at the drop). */
+  const acceptsDrag = (event: DragEvent) => event.dataTransfer.types.includes(TREE_DRAG_FORMAT);
+
+  /**
+   * A drop of objects of the model tree (Archi: ArchimateDNDEditPolicy, "Add Elements"): their
+   * objects, references, and connections in the container under the pointer, as one
+   * addComponents, after the relationships of the dropped elements and the ends of the dropped
+   * relationships are read; with Ctrl held, a copy, which adds no connections to the elements.
+   */
+  const dropAt = async (event: DragEvent) => {
+    const current = diagram.current;
+    const dragged = draggedObjects(event.dataTransfer);
+    if (current === undefined || dragged?.modelId !== modelId) {
+      return;
+    }
+    const client = { x: event.clientX, y: event.clientY };
+    const copy = event.ctrlKey || event.dataTransfer.dropEffect === 'copy';
+    const at = current.pointAt(client);
+    const containerId = current.containerAt(client);
+    const known = (item: {
+      readonly id: string;
+      readonly type: string;
+      readonly source?: { readonly id: string; readonly kind: 'element' | 'relationship' };
+      readonly target?: { readonly id: string; readonly kind: 'element' | 'relationship' };
+    }): KnownRelationship[] =>
+      item.source === undefined || item.target === undefined
+        ? []
+        : [{ id: item.id, type: item.type, source: item.source, target: item.target }];
+    const relationships = new Map<string, readonly KnownRelationship[]>();
+    const label = t('editing.labels.addElements');
+    try {
+      await Promise.all(
+        dragged.items.map(async (item) => {
+          if (item.kind === 'element') {
+            const response = await queries.query(relationsQuery(modelId, item.id));
+            relationships.set(
+              item.id,
+              response.items.map((each) => ({
+                id: each.relationship.id,
+                type: each.relationship.type,
+                source: each.source,
+                target: each.target,
+              })),
+            );
+          } else if (item.kind === 'relationship') {
+            relationships.set(item.id, known(await queries.query(conceptQuery(modelId, item.id))));
+          }
+        }),
+      );
+    } catch (error: unknown) {
+      editing.report(label, error);
+      return;
+    }
+    const plan = dropPlan({
+      dragged,
+      viewId,
+      scene: current.scene(),
+      containerId,
+      at,
+      relationships,
+      copy,
+    });
+    if (plan === undefined) {
+      return;
+    }
+    pendingSelect.current = plan.objectIds;
+    void editing.run(label, plan.operation, {
+      redone: () => {
+        pendingSelect.current = plan.objectIds;
+      },
+    });
+  };
 
   // The engine, mounted once the scene is there and kept while the view is read again.
   useEffect(() => {
@@ -554,12 +636,14 @@ function ViewEditor({
       const before = current.selection();
       current.update(scene);
       shown.current = scene;
-      // A new object is selected once the view that holds it is read (Archi selects it and
-      // edits its name; the direct edit comes with workset 11).
-      const created = pendingSelect.current;
-      if (created !== undefined && scene.objects.some((object) => object.id === created)) {
-        pendingSelect.current = undefined;
-        current.select([created]);
+      // New objects are selected once the view that holds them is read (Archi selects them and
+      // edits the name of a created one; the direct edit comes with workset 11).
+      const created = pendingSelect.current.filter((id) =>
+        scene.objects.some((object) => object.id === id),
+      );
+      if (created.length > 0) {
+        pendingSelect.current = [];
+        current.select(created);
         apply.current(current.selection());
         return;
       }
@@ -927,6 +1011,18 @@ function ViewEditor({
             host.current?.focus({ preventScroll: true });
           }}
           onKeyDown={onKeyDown}
+          onDragOver={(event) => {
+            if (acceptsDrag(event)) {
+              event.preventDefault();
+              event.dataTransfer.dropEffect = event.ctrlKey ? 'copy' : 'move';
+            }
+          }}
+          onDrop={(event) => {
+            if (acceptsDrag(event)) {
+              event.preventDefault();
+              void dropAt(event);
+            }
+          }}
           onContextMenu={(event) => {
             const current = diagram.current;
             if (current === undefined) {

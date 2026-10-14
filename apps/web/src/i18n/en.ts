@@ -374,6 +374,7 @@ export const en = {
       setSpecialization: 'Set Specialization',
       setBounds: 'Move/Resize',
       createDiagramObject: 'Create Element',
+      addElements: 'Add Elements',
       compound: 'Edit',
     },
   },

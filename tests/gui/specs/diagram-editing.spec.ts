@@ -1,4 +1,4 @@
-// Editing in a view (iteration 11): moving and resizing, on a copy of Archisurance that each test
+// Editing in a view (iteration 11): moving, resizing, nesting, creating, and dropping, on a copy of Archisurance that each test
 // imports and deletes again, never on the demo model.
 
 import { expect, test, type Page } from '@playwright/test';
@@ -7,6 +7,7 @@ import {
   deleteModel,
   figure,
   importArchisurance,
+  openFolders,
   openModel,
   treeRow,
   viewCanvas,
@@ -186,4 +187,35 @@ test('creates an element and a note from the palette, and undoes them', async ({
   ).toBeHidden();
   await page.getByRole('button', { name: 'Undo Create Element' }).click();
   await expect(actor).toHaveCount(0);
+});
+
+test('drops an element of the tree on the view with its connections, and undoes it', async ({
+  page,
+}) => {
+  const canvas = viewCanvas(page, LAYERED);
+  const connections = canvas.locator(':scope > g > g:nth-child(2) > g');
+  const before = await connections.count();
+  // Customer, a business role that the Layered View does not show, served by shown services.
+  await openFolders(page, ['Business', 2], ['Actors', 3]);
+  const customer = treeRow(page, 'Customer', 4);
+  await expect(customer).toBeVisible();
+  const box = await canvas.boundingBox();
+  if (box === null) {
+    throw new Error('The view has no box');
+  }
+  // Dropped bottom right of the area, where the view shows nothing at 100%.
+  await customer.dragTo(canvas, {
+    targetPosition: { x: box.width - 200, y: box.height - 100 },
+  });
+  const dropped = figure(page, LAYERED, 'Customer');
+  await expect(dropped).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Undo Add Elements' })).toBeVisible();
+  // The new object is selected, and its relationships to the shown services came along.
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Customer (Business Role)' }),
+  ).toBeVisible();
+  await expect.poll(() => connections.count()).toBeGreaterThan(before);
+  await page.getByRole('button', { name: 'Undo Add Elements' }).click();
+  await expect(dropped).toHaveCount(0);
+  await expect.poll(() => connections.count()).toBe(before);
 });

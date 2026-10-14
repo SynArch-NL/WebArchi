@@ -7,6 +7,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 
 import { IMAGE_LOAD_LIMIT_MS, imageUrl, viewImagesQuery } from '../src/api/queries.ts';
 import { imageFileName } from '../src/workbench/views/exportView.ts';
+import { TREE_DRAG_FORMAT } from '../src/workbench/views/treeDrop.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import { renderWithProviders, server, useFixtureServer } from './render.tsx';
@@ -523,8 +524,8 @@ describe('the selection and the menu of a view', () => {
       'RenameF2',
       'Select in Model Tree',
       'Select Objects of Same Type',
-      'Order▸',
-      'Position▸',
+      'Orderâ–¸',
+      'Positionâ–¸',
       'PropertiesAlt+Enter',
     ]);
     const item = (name: RegExp) => within(menu).getByRole('menuitem', { name });
@@ -552,7 +553,7 @@ describe('the selection and the menu of a view', () => {
       'PasteCtrl+V',
       'Delete from ViewDelete',
       'RenameF2',
-      'Position▸',
+      'Positionâ–¸',
       'PropertiesAlt+Enter',
     ]);
     await waitFor(() => {
@@ -747,7 +748,7 @@ describe('moving and resizing in a view', () => {
     });
   });
 
-  it('toggles the grid and snapping from Position ▸, and keeps them for the browser', async () => {
+  it('toggles the grid and snapping from Position â–¸, and keeps them for the browser', async () => {
     await openLayeredView();
     const svg = canvas();
     if (svg === null) {
@@ -1004,5 +1005,118 @@ describe('the palette of a view', () => {
     }
     fireEvent.keyDown(canvasHost, { key: 'Escape' });
     expect(actor.getAttribute('aria-pressed')).toBe('false');
+  });
+});
+
+describe('dropping objects of the tree on a view', { timeout: 30_000 }, () => {
+  const dragData = (items: { id: string; kind: string; type?: string }[]) => ({
+    types: [TREE_DRAG_FORMAT],
+    dropEffect: 'move',
+    getData: () => JSON.stringify({ modelId: fixtures.MODEL_ID, items }),
+  });
+  const dropped = (body: OperationRequest | undefined) =>
+    (body?.operation as { components: unknown[] } | undefined)?.components ?? [];
+  const added = (body: OperationRequest): OperationResult => ({
+    dryRun: false,
+    changed: true,
+    valid: true,
+    violations: [],
+    versions: [],
+    inverse: body.operation,
+    lastChange: { by: 'test', at: '2026-10-14T00:00:00.000Z', operation: 'addComponents' },
+  });
+  /**
+   * A drag event with the drag data as given, dispatched as the browser does; testing-library
+   * would copy the data into a DataTransfer of its own, read-only.
+   */
+  const dispatchDrag = (
+    target: Element,
+    type: string,
+    dataTransfer: object,
+    init: MouseEventInit = {},
+  ) => {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, ...init });
+    Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
+    target.dispatchEvent(event);
+  };
+  const viewHost = () => {
+    const host = document.querySelector(`[data-view="${LAYERED}"]`);
+    if (host === null) {
+      throw new Error('No view');
+    }
+    return host;
+  };
+  // Above and left of the view's origin: no object there, so the drop lands in the view itself.
+  const OUTSIDE = { clientX: -50, clientY: -50 };
+
+  it('adds a dropped element with its connections as one Add Elements', async () => {
+    await openLayeredView();
+    const sent = operationsRoute(added);
+    // Customer (521) is not in the view; five shown services serve it.
+    const dataTransfer = dragData([{ id: '521', kind: 'element', type: 'BusinessRole' }]);
+    dispatchDrag(viewHost(), 'dragover', dataTransfer, OUTSIDE);
+    dispatchDrag(viewHost(), 'drop', dataTransfer, OUTSIDE);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    const components = dropped(sent[0]);
+    expect(components).toHaveLength(6);
+    expect(components[0]).toMatchObject({
+      container: { kind: 'view', id: LAYERED },
+      object: { eClass: 'DiagramModelArchimateObject', archimateElement: '521' },
+    });
+    expect(
+      components
+        .slice(1)
+        .map((each) => (each as { object: { archimateRelationship: string } }).object),
+    ).toMatchObject(
+      ['1293', '1295', '1297', '1282', '1299'].map((archimateRelationship) => ({
+        eClass: 'DiagramModelArchimateConnection',
+        archimateRelationship,
+      })),
+    );
+    expect(await screen.findByRole('button', { name: 'Undo Add Elements' })).toBeTruthy();
+  });
+
+  it('adds the element alone when the drop is a copy, and ignores a drag of another model', async () => {
+    await openLayeredView();
+    const sent = operationsRoute(added);
+    const other = {
+      ...dragData([]),
+      getData: () =>
+        JSON.stringify({ modelId: 'another-model', items: [{ id: '521', kind: 'element' }] }),
+    };
+    dispatchDrag(viewHost(), 'drop', other, OUTSIDE);
+    const dataTransfer = dragData([{ id: '521', kind: 'element', type: 'BusinessRole' }]);
+    dispatchDrag(viewHost(), 'drop', dataTransfer, { ...OUTSIDE, ctrlKey: true });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(dropped(sent[0])).toHaveLength(1);
+  });
+
+  it('starts a drag of the tree with the objects of the model in its data', async () => {
+    await openLayeredView();
+    const twisty = row('Business').firstElementChild;
+    if (twisty === null) {
+      throw new Error('The folder has no twisty');
+    }
+    fireEvent.click(twisty);
+    fireEvent.doubleClick(await screen.findByRole('treeitem', { name: 'Actors' }));
+    const client = await screen.findByRole('treeitem', { name: 'Client' });
+    const data = new Map<string, string>();
+    const dataTransfer = {
+      types: [] as string[],
+      effectAllowed: 'uninitialized',
+      setData: (format: string, value: string) => data.set(format, value),
+      getData: (format: string) => data.get(format) ?? '',
+      setDragImage: () => undefined,
+    };
+    dispatchDrag(client, 'dragstart', dataTransfer);
+    expect(JSON.parse(data.get(TREE_DRAG_FORMAT) ?? '{}')).toEqual({
+      modelId: fixtures.MODEL_ID,
+      items: [{ id: '1337', kind: 'element', type: 'BusinessActor' }],
+    });
+    expect(dataTransfer.effectAllowed).toBe('copyMove');
   });
 });
