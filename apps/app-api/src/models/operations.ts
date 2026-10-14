@@ -31,7 +31,9 @@ import {
   defaultName,
   getValidRelationships,
   isSubtypeOf,
+  isValidPlainConnection,
   isValidRelationship,
+  PLAIN_CONNECTION,
   visitModel,
   type ConceptRef,
   type ConceptType,
@@ -81,6 +83,7 @@ import {
 } from './model-store.ts';
 import type {
   AddComponentsOperation,
+  Bendpoint,
   Bounds,
   ComponentContainer,
   Conflict,
@@ -98,6 +101,7 @@ import type {
   ReorderComponentsOperation,
   ReparentComponentsOperation,
   RestoreOperation,
+  SetBendpointsOperation,
   SetBoundsOperation,
   SingleOperation,
   Target,
@@ -135,6 +139,8 @@ export type OperationErrorCode =
   | 'WrongContainer'
   /** A relationship that the installed relationship rules do not allow. */
   | 'InvalidRelationship'
+  /** A plain connection without a note, a group, or a view reference at one of its ends. */
+  | 'InvalidConnection'
   /**
    * An attribute or a profile that does not apply to the class of the object, such as the
    * strength of a serving or a profile of another concept type.
@@ -263,6 +269,7 @@ type TextOperation = Exclude<
   | SetBoundsOperation
   | ReparentComponentsOperation
   | ReorderComponentsOperation
+  | SetBendpointsOperation
   | CompoundOperation
 >;
 
@@ -314,6 +321,7 @@ const ACCESS_VALUES = { write: 0, read: 1, access: 2, readWrite: 3 } as const;
 type AccessName = keyof typeof ACCESS_VALUES;
 
 const RELATIONSHIP_SOURCE = predicateOf('ArchimateRelationship.source');
+const CONNECTION_TARGET = predicateOf('DiagramModelConnection.target');
 const RELATIONSHIP_TARGET = predicateOf('ArchimateRelationship.target');
 
 /** The names of new objects in Archi's model tree (TreeModelViewActionFactory, messages). */
@@ -633,6 +641,23 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
               type: 'setViewpoint',
               target: operation.target,
               viewpoint: previous,
+              expected: version,
+            }),
+          };
+        }
+        case 'setConnectionRouter': {
+          requireInterface('DiagramModel', 'connection router');
+          const stored = values.connectionRouterType;
+          const previous = stored === 1 || stored === 2 ? stored : 0;
+          return {
+            changed: {
+              ...object,
+              connectionRouterType: operation.connectionRouterType,
+            } as ModelObject,
+            inverse: (version) => ({
+              type: 'setConnectionRouter',
+              target: operation.target,
+              connectionRouterType: previous,
               expected: version,
             }),
           };
@@ -993,7 +1018,24 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         ),
       ];
       const outside = containers.filter(([, ref]) => !restored.has(ref.id));
-      const [modelOwn, existing, containerGraphs, siblings] = await read(() =>
+      // The restored connections that end at a stored component, which other connections may end
+      // at too.
+      const connectionTargets = new Map<string, string>();
+      for (const item of objects) {
+        visitModel(item.object, (object) => {
+          const values = object as unknown as { readonly id?: unknown; readonly target?: unknown };
+          if (
+            isSubtypeOf(object.eClass, 'DiagramModelConnection') &&
+            typeof values.id === 'string' &&
+            typeof values.target === 'string' &&
+            !restored.has(values.target)
+          ) {
+            connectionTargets.set(values.id, resourceIri(model, 'component', values.target));
+          }
+        });
+      }
+      const storedTargets = [...new Set(connectionTargets.values())];
+      const [modelOwn, existing, containerGraphs, siblings, endingAt] = await read(() =>
         Promise.all([
           client.triplesOfSubject(model),
           Promise.all(
@@ -1021,6 +1063,14 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
                     termType: 'iri' as const,
                     value: subject,
                   })),
+                },
+              ]),
+          storedTargets.length === 0
+            ? Promise.resolve([])
+            : client.subjectGraphsMatching([
+                {
+                  predicate: CONNECTION_TARGET,
+                  objects: storedTargets.map((value) => ({ termType: 'iri' as const, value })),
                 },
               ]),
         ]),
@@ -1072,12 +1122,46 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         taken.set(key, used.add(place));
         return { object, container: containerIri, position: place };
       });
+      // A connection to a stored component takes its place among the connections that end there:
+      // the place it is given when no other connection has it, else after the last one. The given
+      // places go first, so that a connection without one does not take another's.
+      const targetPositions = new Map(Object.entries(operation.targetPositions));
+      const takenAt = new Map<string, Set<number>>();
+      for (const graph of endingAt) {
+        const target = graph.triples.find((triple) => triple.predicate === CONNECTION_TARGET);
+        const position = graph.triples.find(
+          (triple) => triple.predicate === RDF_TERMS.targetPosition,
+        );
+        if (target !== undefined && position !== undefined) {
+          takenAt.set(
+            target.object,
+            (takenAt.get(target.object) ?? new Set()).add(Number(position.object)),
+          );
+        }
+      }
+      const unplaced: string[] = [];
+      for (const [id, target] of connectionTargets) {
+        const used = takenAt.get(target) ?? new Set<number>();
+        const wanted = targetPositions.get(id);
+        if (wanted !== undefined && !used.has(wanted)) {
+          takenAt.set(target, used.add(wanted));
+        } else {
+          unplaced.push(id);
+        }
+      }
+      for (const id of unplaced) {
+        const target = connectionTargets.get(id) ?? '';
+        const used = takenAt.get(target) ?? new Set<number>();
+        const place = used.size === 0 ? 0 : Math.max(...used) + 1;
+        takenAt.set(target, used.add(place));
+        targetPositions.set(id, place);
+      }
       let next: RdfTriple[];
       try {
         next = objectsToTriples(placed, {
           baseIri: options.baseIri,
           modelId,
-          targetPositions: new Map(Object.entries(operation.targetPositions)),
+          targetPositions,
           positions: new Map(Object.entries(operation.positions ?? {})),
         });
       } catch (error: unknown) {
@@ -2254,10 +2338,23 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           }
         }
         // A connection joins two components of the same view, and shows a relationship between
-        // the concepts they show (ArchimateDNDEditPolicy adds a connection only between them).
+        // the concepts they show (ArchimateDNDEditPolicy adds a connection only between them). It
+        // may join an object to itself, as Archi's circular connections do; a plain connection has
+        // a note, a group, or a view reference at one of its ends (ArchimateDiagramConnectionPolicy
+        // isValidConnection).
         if (item.isConnection && item.source !== undefined && item.target !== undefined) {
-          if (item.source === item.target || item.target === item.id) {
-            throw new OperationError('InvalidObject', `${what} cannot connect an object to itself`);
+          if (item.source === item.id || item.target === item.id) {
+            throw new OperationError('InvalidObject', `${what} cannot connect to itself`);
+          }
+          if (item.eClass === PLAIN_CONNECTION) {
+            const classOfEnd = (id: string) =>
+              added.get(id)?.eClass ?? classOf(ends.get(id)?.triples ?? [])?.[0] ?? '';
+            if (!isValidPlainConnection(classOfEnd(item.source), classOfEnd(item.target))) {
+              throw new OperationError(
+                'InvalidConnection',
+                `${what} is a plain connection, which needs a note, a group, or a view reference at one of its ends`,
+              );
+            }
           }
           for (const end of [item.source, item.target]) {
             if ((await viewOfEnd(end)) !== view) {
@@ -2309,13 +2406,17 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     }
 
     type ComponentEditOperation =
-      SetBoundsOperation | ReparentComponentsOperation | ReorderComponentsOperation;
+      | SetBoundsOperation
+      | ReparentComponentsOperation
+      | ReorderComponentsOperation
+      | SetBendpointsOperation;
 
     /**
      * Edits the place of diagram objects in their view: their bounds (SetConstraintObjectCommand),
      * their container (the layout policy's AddObjectCommand), or their order among their siblings
-     * (ObjectPositionAction). Every object is read with its version, changed, and written back as
-     * a text operation writes it, in one change with one last change of the model.
+     * (ObjectPositionAction); or the bendpoints of connections (the bendpoint commands). Every
+     * component is read with its version, changed, and written back as a text operation writes
+     * it, in one change with one last change of the model.
      */
     async function buildComponentEdits(
       model: string,
@@ -2358,7 +2459,14 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         if (object === undefined) {
           throw new OperationError('ObjectNotFound', `The model has no ${describe(target)}`);
         }
-        if (!isSubtypeOf(object.eClass, 'DiagramModelObject')) {
+        if (operation.type === 'setBendpoints') {
+          if (!isSubtypeOf(object.eClass, 'DiagramModelConnection')) {
+            throw new OperationError(
+              'NotApplicable',
+              `${describe(target)} is a ${object.eClass}, which has no bendpoints`,
+            );
+          }
+        } else if (!isSubtypeOf(object.eClass, 'DiagramModelObject')) {
           throw new OperationError(
             'NotApplicable',
             `${describe(target)} is a ${object.eClass}, which has no bounds or place among the objects of a view`,
@@ -2366,6 +2474,15 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         }
         return object;
       });
+      // A connection keeps its place among the connections that end at its target, which the part
+      // written here (the connection alone) cannot tell.
+      const targetPositions = new Map(
+        reads.flatMap((read, index) => {
+          const value = valueIn(read.own, RDF_TERMS.targetPosition);
+          const id = items[index]?.target.id;
+          return value === undefined || id === undefined ? [] : [[id, Number(value)] as const];
+        }),
+      );
       const currentContainer = reads.map((read) => valueIn(read.own, RDF_TERMS.container) ?? '');
       const currentPosition = reads.map((read) =>
         Number(valueIn(read.own, RDF_TERMS.position) ?? 0),
@@ -2534,6 +2651,38 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           inverse = { type: 'reorderComponents', changes: back };
           break;
         }
+        case 'setBendpoints': {
+          const back: SetBendpointsOperation['changes'][number][] = [];
+          operation.changes.forEach((change, index) => {
+            const object = objects[index];
+            if (object === undefined) {
+              return;
+            }
+            placed.push({
+              container: currentContainer[index] ?? '',
+              position: currentPosition[index] ?? 0,
+              changed: {
+                ...object,
+                bendpoints: change.bendpoints.map((bendpoint) =>
+                  createObject('DiagramModelBendpoint', { ...bendpoint }),
+                ),
+              } as ModelObject,
+            });
+            const stored = (object as { bendpoints?: readonly Partial<Bendpoint>[] }).bendpoints;
+            back.push({
+              target: change.target,
+              expected: '',
+              bendpoints: (stored ?? []).map((bendpoint) => ({
+                startX: bendpoint.startX ?? 0,
+                startY: bendpoint.startY ?? 0,
+                endX: bendpoint.endX ?? 0,
+                endY: bendpoint.endY ?? 0,
+              })),
+            });
+          });
+          inverse = { type: 'setBendpoints', changes: back };
+          break;
+        }
       }
       const versions: OperationResult['versions'] = [];
       const sets = placed.map(({ container, position, changed }, index) => {
@@ -2542,9 +2691,13 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         if (read === undefined || target === undefined) {
           return { deleteIds: [], insert: [] };
         }
+        const targetPosition = targetPositions.get(target.id);
         const next = objectsToTriples([{ object: changed, container, position }], {
           baseIri: options.baseIri,
           modelId,
+          ...(targetPosition === undefined
+            ? {}
+            : { targetPositions: new Map([[target.id, targetPosition]]) }),
         });
         versions.push({ target, version: objectVersion(read.subject, next) });
         return tripleChange(read.stored, next);
@@ -2552,7 +2705,11 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       // The inverse expects the versions that this edit produces.
       const versionOf = (target: Target) =>
         versions.find((item) => describe(item.target) === describe(target))?.version ?? '';
-      if (inverse.type === 'setBounds' || inverse.type === 'reorderComponents') {
+      if (
+        inverse.type === 'setBounds' ||
+        inverse.type === 'reorderComponents' ||
+        inverse.type === 'setBendpoints'
+      ) {
         inverse = {
           ...inverse,
           changes: inverse.changes.map((change) => ({
@@ -2596,6 +2753,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         case 'setBounds':
         case 'reparentComponents':
         case 'reorderComponents':
+        case 'setBendpoints':
           return buildComponentEdits(model, modelId, operation, at);
         case 'delete':
           return buildDelete(model, operation, at);

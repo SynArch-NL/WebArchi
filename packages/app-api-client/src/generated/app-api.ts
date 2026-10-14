@@ -2098,6 +2098,44 @@ export interface paths {
                       /** @enum {string} */
                       type: 'reorderComponents';
                     }
+                  | {
+                      /** @description The connections with their new bendpoints, in any order. */
+                      changes: {
+                        /** @description All its bendpoints, in their order from the source; none removes them. */
+                        bendpoints: {
+                          endX: number;
+                          endY: number;
+                          startX: number;
+                          startY: number;
+                        }[];
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description A connection of a view, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'component';
+                        };
+                      }[];
+                      /** @enum {string} */
+                      type: 'setBendpoints';
+                    }
+                  | {
+                      /** @description The router of the view's connections: 0 along their bendpoints (Archi's Manual), 2 Manhattan. 1 is the shortest path router that Archi no longer offers and draws as Manual; it is accepted so that an undo can restore a view that has it. */
+                      connectionRouterType: 0 | 1 | 2;
+                      /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                      expected: string;
+                      /** @description A view. */
+                      target: {
+                        /** @description An Archi ID, unique within its model. */
+                        id: string;
+                        /** @enum {string} */
+                        kind: 'view';
+                      };
+                      /** @enum {string} */
+                      type: 'setConnectionRouter';
+                    }
                 )
               | {
                   /** @description The operations in their order; each sees the changes of the ones before it. */
@@ -2596,6 +2634,44 @@ export interface paths {
                         }[];
                         /** @enum {string} */
                         type: 'reorderComponents';
+                      }
+                    | {
+                        /** @description The connections with their new bendpoints, in any order. */
+                        changes: {
+                          /** @description All its bendpoints, in their order from the source; none removes them. */
+                          bendpoints: {
+                            endX: number;
+                            endY: number;
+                            startX: number;
+                            startY: number;
+                          }[];
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description A connection of a view, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'component';
+                          };
+                        }[];
+                        /** @enum {string} */
+                        type: 'setBendpoints';
+                      }
+                    | {
+                        /** @description The router of the view's connections: 0 along their bendpoints (Archi's Manual), 2 Manhattan. 1 is the shortest path router that Archi no longer offers and draws as Manual; it is accepted so that an undo can restore a view that has it. */
+                        connectionRouterType: 0 | 1 | 2;
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description A view. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'view';
+                        };
+                        /** @enum {string} */
+                        type: 'setConnectionRouter';
                       }
                   )[];
                   /** @enum {string} */
@@ -3137,6 +3213,44 @@ export interface paths {
                         /** @enum {string} */
                         type: 'reorderComponents';
                       }
+                    | {
+                        /** @description The connections with their new bendpoints, in any order. */
+                        changes: {
+                          /** @description All its bendpoints, in their order from the source; none removes them. */
+                          bendpoints: {
+                            endX: number;
+                            endY: number;
+                            startX: number;
+                            startY: number;
+                          }[];
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description A connection of a view, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'component';
+                          };
+                        }[];
+                        /** @enum {string} */
+                        type: 'setBendpoints';
+                      }
+                    | {
+                        /** @description The router of the view's connections: 0 along their bendpoints (Archi's Manual), 2 Manhattan. 1 is the shortest path router that Archi no longer offers and draws as Manual; it is accepted so that an undo can restore a view that has it. */
+                        connectionRouterType: 0 | 1 | 2;
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description A view. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'view';
+                        };
+                        /** @enum {string} */
+                        type: 'setConnectionRouter';
+                      }
                   )
                 | {
                     /** @description The operations in their order; each sees the changes of the ones before it. */
@@ -3635,6 +3749,44 @@ export interface paths {
                           }[];
                           /** @enum {string} */
                           type: 'reorderComponents';
+                        }
+                      | {
+                          /** @description The connections with their new bendpoints, in any order. */
+                          changes: {
+                            /** @description All its bendpoints, in their order from the source; none removes them. */
+                            bendpoints: {
+                              endX: number;
+                              endY: number;
+                              startX: number;
+                              startY: number;
+                            }[];
+                            /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                            expected: string;
+                            /** @description A connection of a view, by its Archi ID. */
+                            target: {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              /** @enum {string} */
+                              kind: 'component';
+                            };
+                          }[];
+                          /** @enum {string} */
+                          type: 'setBendpoints';
+                        }
+                      | {
+                          /** @description The router of the view's connections: 0 along their bendpoints (Archi's Manual), 2 Manhattan. 1 is the shortest path router that Archi no longer offers and draws as Manual; it is accepted so that an undo can restore a view that has it. */
+                          connectionRouterType: 0 | 1 | 2;
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description A view. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'view';
+                          };
+                          /** @enum {string} */
+                          type: 'setConnectionRouter';
                         }
                     )[];
                     /** @enum {string} */

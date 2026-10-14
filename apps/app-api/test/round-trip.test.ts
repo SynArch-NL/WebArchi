@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 
 import { loadArchimateFile } from '@webarchi/archimate-io';
 import {
+  circularConnectionBendpoints,
   ARCHI_MODEL_VERSION,
   compareModels,
   createObject,
@@ -161,6 +162,52 @@ const steps: ((app: AppInstance) => Promise<Operation>)[] = [
         position: 4,
       },
     ],
+  }),
+  // The connection operations: a plain connection from the note to the object and a circular
+  // one on the note, with their bendpoints, and Manhattan routing for the view.
+  () =>
+    Promise.resolve({
+      type: 'addComponents',
+      components: [
+        {
+          container: { kind: 'component', id: NOTE },
+          object: {
+            eClass: 'DiagramModelConnection',
+            id: 'id-connection',
+            source: NOTE,
+            target: 'id-object',
+          },
+        },
+        {
+          container: { kind: 'component', id: NOTE },
+          object: {
+            eClass: 'DiagramModelConnection',
+            id: 'id-loop',
+            source: NOTE,
+            target: NOTE,
+            bendpoints: circularConnectionBendpoints(185, 80).map((bendpoint) => ({
+              eClass: 'DiagramModelBendpoint',
+              ...bendpoint,
+            })),
+          },
+        },
+      ],
+    }),
+  async (app) => ({
+    type: 'setBendpoints',
+    changes: [
+      {
+        target: { kind: 'component', id: 'id-connection' },
+        expected: await versionOf(app, { kind: 'component', id: 'id-connection' }),
+        bendpoints: [{ startX: 40, startY: -30, endX: -60, endY: 20 }],
+      },
+    ],
+  }),
+  async (app) => ({
+    type: 'setConnectionRouter',
+    target: { kind: 'view', id: GOAL_VIEW },
+    connectionRouterType: 2,
+    expected: await versionOf(app, { kind: 'view', id: GOAL_VIEW }),
   }),
   async (app) => ({
     type: 'addProperty',

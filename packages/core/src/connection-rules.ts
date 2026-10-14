@@ -59,6 +59,30 @@ export function connectionEndOf(eClass: string, concept?: ConceptRef): Connectio
   }
 }
 
+/** The classes of the components that are not a concept's but take a plain connection. */
+const VISUAL_CLASSES: ReadonlySet<string> = new Set([
+  'DiagramModelNote',
+  'DiagramModelGroup',
+  'DiagramModelReference',
+]);
+
+/**
+ * True if a plain connection may join components of these classes (the plain connection of
+ * `isValidConnection`): a note, a group, or a view reference at one end, and at the other one of
+ * those, an element's object, or a relationship's connection.
+ */
+export function isValidPlainConnection(sourceClass: string, targetClass: string): boolean {
+  const connectable = (eClass: string) =>
+    VISUAL_CLASSES.has(eClass) ||
+    eClass === 'DiagramModelArchimateObject' ||
+    eClass === 'DiagramModelArchimateConnection';
+  return (
+    connectable(sourceClass) &&
+    connectable(targetClass) &&
+    (VISUAL_CLASSES.has(sourceClass) || VISUAL_CLASSES.has(targetClass))
+  );
+}
+
 /** Whether an end shows a relationship: the connection of a relationship. */
 const isConnectionEnd = (end: ConnectionEnd): boolean =>
   end.kind === 'concept' && isRelationshipType(end.concept.type);

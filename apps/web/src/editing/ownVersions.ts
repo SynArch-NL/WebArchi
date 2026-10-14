@@ -58,6 +58,8 @@ function changeOf(type: Single['type']): Change {
     case 'setBounds':
     case 'reparentComponents':
     case 'reorderComponents':
+    case 'setBendpoints':
+    case 'setConnectionRouter':
       return 'fields';
     default:
       return 'other';
@@ -104,6 +106,7 @@ export function expectations(operation: Operation): Expectation[] {
       }));
     case 'setBounds':
     case 'reorderComponents':
+    case 'setBendpoints':
       return operation.changes.map(({ target, expected }) => ({
         target,
         expected,
@@ -151,6 +154,7 @@ function replaced(
       };
     case 'setBounds':
     case 'reorderComponents':
+    case 'setBendpoints':
       return {
         ...operation,
         changes: operation.changes.map((each) => ({

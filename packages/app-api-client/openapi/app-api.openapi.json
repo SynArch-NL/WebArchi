@@ -4012,6 +4012,93 @@
                             },
                             "required": ["type", "changes"],
                             "type": "object"
+                          },
+                          {
+                            "description": "Sets the bendpoints of connections in one edit (Archi: CreateBendpointCommand \"Create Bendpoint\", MoveBendpointCommand \"Move Bendpoint\", DeleteBendpointCommand \"Delete Bendpoint\", and DeleteBendpointsAction \"Delete Bendpoints\"). A diagram object has no bendpoints (400 NotApplicable). The inverse sets the bendpoints back.",
+                            "properties": {
+                              "changes": {
+                                "description": "The connections with their new bendpoints, in any order.",
+                                "items": {
+                                  "properties": {
+                                    "bendpoints": {
+                                      "description": "All its bendpoints, in their order from the source; none removes them.",
+                                      "items": {
+                                        "description": "A bendpoint as Archi stores it: its offsets from the reference points of the connection's source and target (the centre of an object, the middle of a connection).",
+                                        "properties": {
+                                          "endX": { "type": "integer" },
+                                          "endY": { "type": "integer" },
+                                          "startX": { "type": "integer" },
+                                          "startY": { "type": "integer" }
+                                        },
+                                        "required": ["startX", "startY", "endX", "endY"],
+                                        "type": "object"
+                                      },
+                                      "maxItems": 1000,
+                                      "type": "array"
+                                    },
+                                    "expected": {
+                                      "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                      "type": "string"
+                                    },
+                                    "target": {
+                                      "description": "A connection of a view, by its Archi ID.",
+                                      "properties": {
+                                        "id": {
+                                          "description": "An Archi ID, unique within its model.",
+                                          "maxLength": 200,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": { "enum": ["component"], "type": "string" }
+                                      },
+                                      "required": ["kind", "id"],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": ["target", "expected", "bendpoints"],
+                                  "type": "object"
+                                },
+                                "minItems": 1,
+                                "type": "array"
+                              },
+                              "type": { "enum": ["setBendpoints"], "type": "string" }
+                            },
+                            "required": ["type", "changes"],
+                            "type": "object"
+                          },
+                          {
+                            "description": "Changes the connection router of a view (Archi: ConnectionRouterAction and ConnectionRouterTypeCommand, \"Connection Router\"). The bendpoints stay stored under Manhattan, which does not draw them. The inverse sets the router back.",
+                            "properties": {
+                              "connectionRouterType": {
+                                "anyOf": [
+                                  { "enum": [0], "type": "number" },
+                                  { "enum": [1], "type": "number" },
+                                  { "enum": [2], "type": "number" }
+                                ],
+                                "description": "The router of the view's connections: 0 along their bendpoints (Archi's Manual), 2 Manhattan. 1 is the shortest path router that Archi no longer offers and draws as Manual; it is accepted so that an undo can restore a view that has it."
+                              },
+                              "expected": {
+                                "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                "type": "string"
+                              },
+                              "target": {
+                                "description": "A view.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": { "enum": ["view"], "type": "string" }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              },
+                              "type": { "enum": ["setConnectionRouter"], "type": "string" }
+                            },
+                            "required": ["type", "target", "connectionRouterType", "expected"],
+                            "type": "object"
                           }
                         ],
                         "description": "One edit of a model."
@@ -5242,6 +5329,98 @@
                                     "type": { "enum": ["reorderComponents"], "type": "string" }
                                   },
                                   "required": ["type", "changes"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "Sets the bendpoints of connections in one edit (Archi: CreateBendpointCommand \"Create Bendpoint\", MoveBendpointCommand \"Move Bendpoint\", DeleteBendpointCommand \"Delete Bendpoint\", and DeleteBendpointsAction \"Delete Bendpoints\"). A diagram object has no bendpoints (400 NotApplicable). The inverse sets the bendpoints back.",
+                                  "properties": {
+                                    "changes": {
+                                      "description": "The connections with their new bendpoints, in any order.",
+                                      "items": {
+                                        "properties": {
+                                          "bendpoints": {
+                                            "description": "All its bendpoints, in their order from the source; none removes them.",
+                                            "items": {
+                                              "description": "A bendpoint as Archi stores it: its offsets from the reference points of the connection's source and target (the centre of an object, the middle of a connection).",
+                                              "properties": {
+                                                "endX": { "type": "integer" },
+                                                "endY": { "type": "integer" },
+                                                "startX": { "type": "integer" },
+                                                "startY": { "type": "integer" }
+                                              },
+                                              "required": ["startX", "startY", "endX", "endY"],
+                                              "type": "object"
+                                            },
+                                            "maxItems": 1000,
+                                            "type": "array"
+                                          },
+                                          "expected": {
+                                            "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                            "type": "string"
+                                          },
+                                          "target": {
+                                            "description": "A connection of a view, by its Archi ID.",
+                                            "properties": {
+                                              "id": {
+                                                "description": "An Archi ID, unique within its model.",
+                                                "maxLength": 200,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              },
+                                              "kind": { "enum": ["component"], "type": "string" }
+                                            },
+                                            "required": ["kind", "id"],
+                                            "type": "object"
+                                          }
+                                        },
+                                        "required": ["target", "expected", "bendpoints"],
+                                        "type": "object"
+                                      },
+                                      "minItems": 1,
+                                      "type": "array"
+                                    },
+                                    "type": { "enum": ["setBendpoints"], "type": "string" }
+                                  },
+                                  "required": ["type", "changes"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "Changes the connection router of a view (Archi: ConnectionRouterAction and ConnectionRouterTypeCommand, \"Connection Router\"). The bendpoints stay stored under Manhattan, which does not draw them. The inverse sets the router back.",
+                                  "properties": {
+                                    "connectionRouterType": {
+                                      "anyOf": [
+                                        { "enum": [0], "type": "number" },
+                                        { "enum": [1], "type": "number" },
+                                        { "enum": [2], "type": "number" }
+                                      ],
+                                      "description": "The router of the view's connections: 0 along their bendpoints (Archi's Manual), 2 Manhattan. 1 is the shortest path router that Archi no longer offers and draws as Manual; it is accepted so that an undo can restore a view that has it."
+                                    },
+                                    "expected": {
+                                      "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                      "type": "string"
+                                    },
+                                    "target": {
+                                      "description": "A view.",
+                                      "properties": {
+                                        "id": {
+                                          "description": "An Archi ID, unique within its model.",
+                                          "maxLength": 200,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": { "enum": ["view"], "type": "string" }
+                                      },
+                                      "required": ["kind", "id"],
+                                      "type": "object"
+                                    },
+                                    "type": { "enum": ["setConnectionRouter"], "type": "string" }
+                                  },
+                                  "required": [
+                                    "type",
+                                    "target",
+                                    "connectionRouterType",
+                                    "expected"
+                                  ],
                                   "type": "object"
                                 }
                               ],
@@ -6559,6 +6738,93 @@
                               },
                               "required": ["type", "changes"],
                               "type": "object"
+                            },
+                            {
+                              "description": "Sets the bendpoints of connections in one edit (Archi: CreateBendpointCommand \"Create Bendpoint\", MoveBendpointCommand \"Move Bendpoint\", DeleteBendpointCommand \"Delete Bendpoint\", and DeleteBendpointsAction \"Delete Bendpoints\"). A diagram object has no bendpoints (400 NotApplicable). The inverse sets the bendpoints back.",
+                              "properties": {
+                                "changes": {
+                                  "description": "The connections with their new bendpoints, in any order.",
+                                  "items": {
+                                    "properties": {
+                                      "bendpoints": {
+                                        "description": "All its bendpoints, in their order from the source; none removes them.",
+                                        "items": {
+                                          "description": "A bendpoint as Archi stores it: its offsets from the reference points of the connection's source and target (the centre of an object, the middle of a connection).",
+                                          "properties": {
+                                            "endX": { "type": "integer" },
+                                            "endY": { "type": "integer" },
+                                            "startX": { "type": "integer" },
+                                            "startY": { "type": "integer" }
+                                          },
+                                          "required": ["startX", "startY", "endX", "endY"],
+                                          "type": "object"
+                                        },
+                                        "maxItems": 1000,
+                                        "type": "array"
+                                      },
+                                      "expected": {
+                                        "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                        "type": "string"
+                                      },
+                                      "target": {
+                                        "description": "A connection of a view, by its Archi ID.",
+                                        "properties": {
+                                          "id": {
+                                            "description": "An Archi ID, unique within its model.",
+                                            "maxLength": 200,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          },
+                                          "kind": { "enum": ["component"], "type": "string" }
+                                        },
+                                        "required": ["kind", "id"],
+                                        "type": "object"
+                                      }
+                                    },
+                                    "required": ["target", "expected", "bendpoints"],
+                                    "type": "object"
+                                  },
+                                  "minItems": 1,
+                                  "type": "array"
+                                },
+                                "type": { "enum": ["setBendpoints"], "type": "string" }
+                              },
+                              "required": ["type", "changes"],
+                              "type": "object"
+                            },
+                            {
+                              "description": "Changes the connection router of a view (Archi: ConnectionRouterAction and ConnectionRouterTypeCommand, \"Connection Router\"). The bendpoints stay stored under Manhattan, which does not draw them. The inverse sets the router back.",
+                              "properties": {
+                                "connectionRouterType": {
+                                  "anyOf": [
+                                    { "enum": [0], "type": "number" },
+                                    { "enum": [1], "type": "number" },
+                                    { "enum": [2], "type": "number" }
+                                  ],
+                                  "description": "The router of the view's connections: 0 along their bendpoints (Archi's Manual), 2 Manhattan. 1 is the shortest path router that Archi no longer offers and draws as Manual; it is accepted so that an undo can restore a view that has it."
+                                },
+                                "expected": {
+                                  "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                  "type": "string"
+                                },
+                                "target": {
+                                  "description": "A view.",
+                                  "properties": {
+                                    "id": {
+                                      "description": "An Archi ID, unique within its model.",
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "kind": { "enum": ["view"], "type": "string" }
+                                  },
+                                  "required": ["kind", "id"],
+                                  "type": "object"
+                                },
+                                "type": { "enum": ["setConnectionRouter"], "type": "string" }
+                              },
+                              "required": ["type", "target", "connectionRouterType", "expected"],
+                              "type": "object"
                             }
                           ],
                           "description": "One edit of a model."
@@ -7789,6 +8055,98 @@
                                       "type": { "enum": ["reorderComponents"], "type": "string" }
                                     },
                                     "required": ["type", "changes"],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "description": "Sets the bendpoints of connections in one edit (Archi: CreateBendpointCommand \"Create Bendpoint\", MoveBendpointCommand \"Move Bendpoint\", DeleteBendpointCommand \"Delete Bendpoint\", and DeleteBendpointsAction \"Delete Bendpoints\"). A diagram object has no bendpoints (400 NotApplicable). The inverse sets the bendpoints back.",
+                                    "properties": {
+                                      "changes": {
+                                        "description": "The connections with their new bendpoints, in any order.",
+                                        "items": {
+                                          "properties": {
+                                            "bendpoints": {
+                                              "description": "All its bendpoints, in their order from the source; none removes them.",
+                                              "items": {
+                                                "description": "A bendpoint as Archi stores it: its offsets from the reference points of the connection's source and target (the centre of an object, the middle of a connection).",
+                                                "properties": {
+                                                  "endX": { "type": "integer" },
+                                                  "endY": { "type": "integer" },
+                                                  "startX": { "type": "integer" },
+                                                  "startY": { "type": "integer" }
+                                                },
+                                                "required": ["startX", "startY", "endX", "endY"],
+                                                "type": "object"
+                                              },
+                                              "maxItems": 1000,
+                                              "type": "array"
+                                            },
+                                            "expected": {
+                                              "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                              "type": "string"
+                                            },
+                                            "target": {
+                                              "description": "A connection of a view, by its Archi ID.",
+                                              "properties": {
+                                                "id": {
+                                                  "description": "An Archi ID, unique within its model.",
+                                                  "maxLength": 200,
+                                                  "minLength": 1,
+                                                  "type": "string"
+                                                },
+                                                "kind": { "enum": ["component"], "type": "string" }
+                                              },
+                                              "required": ["kind", "id"],
+                                              "type": "object"
+                                            }
+                                          },
+                                          "required": ["target", "expected", "bendpoints"],
+                                          "type": "object"
+                                        },
+                                        "minItems": 1,
+                                        "type": "array"
+                                      },
+                                      "type": { "enum": ["setBendpoints"], "type": "string" }
+                                    },
+                                    "required": ["type", "changes"],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "description": "Changes the connection router of a view (Archi: ConnectionRouterAction and ConnectionRouterTypeCommand, \"Connection Router\"). The bendpoints stay stored under Manhattan, which does not draw them. The inverse sets the router back.",
+                                    "properties": {
+                                      "connectionRouterType": {
+                                        "anyOf": [
+                                          { "enum": [0], "type": "number" },
+                                          { "enum": [1], "type": "number" },
+                                          { "enum": [2], "type": "number" }
+                                        ],
+                                        "description": "The router of the view's connections: 0 along their bendpoints (Archi's Manual), 2 Manhattan. 1 is the shortest path router that Archi no longer offers and draws as Manual; it is accepted so that an undo can restore a view that has it."
+                                      },
+                                      "expected": {
+                                        "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                        "type": "string"
+                                      },
+                                      "target": {
+                                        "description": "A view.",
+                                        "properties": {
+                                          "id": {
+                                            "description": "An Archi ID, unique within its model.",
+                                            "maxLength": 200,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          },
+                                          "kind": { "enum": ["view"], "type": "string" }
+                                        },
+                                        "required": ["kind", "id"],
+                                        "type": "object"
+                                      },
+                                      "type": { "enum": ["setConnectionRouter"], "type": "string" }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "target",
+                                      "connectionRouterType",
+                                      "expected"
+                                    ],
                                     "type": "object"
                                   }
                                 ],

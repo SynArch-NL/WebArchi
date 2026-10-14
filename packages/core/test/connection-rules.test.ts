@@ -14,6 +14,7 @@ import {
   existingRelationshipsOfType,
   isValidConnection,
   isValidConnectionSource,
+  isValidPlainConnection,
   type ConceptRef,
   type ConnectionEnd,
 } from '../src/index.ts';
@@ -190,5 +191,34 @@ describe('getExistingRelationshipsOfType (Archi CreateDiagramArchimateConnection
     expect(existingRelationshipsOfType(model.graph, target, source, 'FlowRelationship')).toEqual(
       [],
     );
+  });
+});
+
+describe('isValidPlainConnection', () => {
+  it('agrees with isValidConnection for a plain connection, for every pair of classes', () => {
+    const model = new TestModel();
+    const classes = [
+      'DiagramModelArchimateObject',
+      'DiagramModelArchimateConnection',
+      'DiagramModelNote',
+      'DiagramModelGroup',
+      'DiagramModelReference',
+      'DiagramModelConnection',
+      'DiagramModelImage',
+    ];
+    const endOf = (eClass: string) =>
+      connectionEndOf(
+        eClass,
+        eClass === 'DiagramModelArchimateConnection'
+          ? model.concept('AssociationRelationship')
+          : model.concept('BusinessActor'),
+      );
+    for (const source of classes) {
+      for (const target of classes) {
+        expect(isValidPlainConnection(source, target), `${source} ${target}`).toBe(
+          isValidConnection(model.graph, endOf(source), endOf(target), PLAIN_CONNECTION),
+        );
+      }
+    }
   });
 });

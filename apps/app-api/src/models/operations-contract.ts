@@ -708,6 +708,69 @@ export const ReorderComponentsOperation = Type.Object(
   },
 );
 
+// The connection operations of a view (iteration 12).
+
+export const Bendpoint = Type.Object(
+  {
+    startX: Type.Integer(),
+    startY: Type.Integer(),
+    endX: Type.Integer(),
+    endY: Type.Integer(),
+  },
+  {
+    description:
+      'A bendpoint as Archi stores it: its offsets from the reference points of the ' +
+      "connection's source and target (the centre of an object, the middle of a connection).",
+  },
+);
+
+export const SetBendpointsOperation = Type.Object(
+  {
+    type: Type.Literal('setBendpoints'),
+    changes: Type.Array(
+      Type.Object({
+        target: Type.Object(
+          { kind: Type.Literal('component'), id: ArchiId },
+          { description: 'A connection of a view, by its Archi ID.' },
+        ),
+        expected: Expected,
+        bendpoints: Type.Array(Bendpoint, {
+          maxItems: 1000,
+          description: 'All its bendpoints, in their order from the source; none removes them.',
+        }),
+      }),
+      { minItems: 1, description: 'The connections with their new bendpoints, in any order.' },
+    ),
+  },
+  {
+    description:
+      'Sets the bendpoints of connections in one edit (Archi: CreateBendpointCommand "Create ' +
+      'Bendpoint", MoveBendpointCommand "Move Bendpoint", DeleteBendpointCommand "Delete ' +
+      'Bendpoint", and DeleteBendpointsAction "Delete Bendpoints"). A diagram object has no ' +
+      'bendpoints (400 NotApplicable). The inverse sets the bendpoints back.',
+  },
+);
+
+export const SetConnectionRouterOperation = Type.Object(
+  {
+    type: Type.Literal('setConnectionRouter'),
+    target: Type.Object({ kind: Type.Literal('view'), id: ArchiId }, { description: 'A view.' }),
+    connectionRouterType: Type.Union([Type.Literal(0), Type.Literal(1), Type.Literal(2)], {
+      description:
+        "The router of the view's connections: 0 along their bendpoints (Archi's Manual), 2 " +
+        'Manhattan. 1 is the shortest path router that Archi no longer offers and draws as ' +
+        'Manual; it is accepted so that an undo can restore a view that has it.',
+    }),
+    expected: Expected,
+  },
+  {
+    description:
+      'Changes the connection router of a view (Archi: ConnectionRouterAction and ' +
+      'ConnectionRouterTypeCommand, "Connection Router"). The bendpoints stay stored under ' +
+      'Manhattan, which does not draw them. The inverse sets the router back.',
+  },
+);
+
 export const SingleOperation = Type.Union(
   [
     RenameOperation,
@@ -738,6 +801,8 @@ export const SingleOperation = Type.Union(
     SetBoundsOperation,
     ReparentComponentsOperation,
     ReorderComponentsOperation,
+    SetBendpointsOperation,
+    SetConnectionRouterOperation,
   ],
   { description: 'One edit of a model.' },
 );
@@ -843,6 +908,9 @@ export type AddComponentsOperation = Static<typeof AddComponentsOperation>;
 export type SetBoundsOperation = Static<typeof SetBoundsOperation>;
 export type ReparentComponentsOperation = Static<typeof ReparentComponentsOperation>;
 export type ReorderComponentsOperation = Static<typeof ReorderComponentsOperation>;
+export type Bendpoint = Static<typeof Bendpoint>;
+export type SetBendpointsOperation = Static<typeof SetBendpointsOperation>;
+export type SetConnectionRouterOperation = Static<typeof SetConnectionRouterOperation>;
 
 export const Conflict = Type.Object({
   target: Target,

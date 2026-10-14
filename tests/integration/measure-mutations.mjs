@@ -330,6 +330,83 @@ async function measureModel(label, modelId, model, times) {
       ],
     }),
   );
+  // The connection operations (iteration 12): a new relationship with its connection from the
+  // measured object to an element's object of the view, the bendpoints of that connection, and
+  // the router of the view.
+  const allObjects = (object) =>
+    list(object, 'children').flatMap((child) => [child, ...allObjects(child)]);
+  const elementChild = allObjects(content.view).find(
+    (child) =>
+      child.eClass === 'DiagramModelArchimateObject' &&
+      !content.concepts.some(
+        (concept) => concept.id === child.archimateElement && concept.type === 'Junction',
+      ),
+  );
+  if (elementChild !== undefined) {
+    const connectionOperation = (run) => ({
+      type: 'compound',
+      operations: [
+        {
+          type: 'createRelationship',
+          relationshipType: 'AssociationRelationship',
+          source: first.id,
+          target: elementChild.archimateElement,
+          id: `measured-relationship-${run}`,
+        },
+        {
+          type: 'addComponents',
+          components: [
+            {
+              container: component(added),
+              object: {
+                eClass: 'DiagramModelArchimateConnection',
+                id: `measured-connection-${run}`,
+                archimateRelationship: `measured-relationship-${run}`,
+                source: added,
+                target: elementChild.id,
+              },
+            },
+          ],
+        },
+      ],
+    });
+    results.createConnection = await measure(
+      modelId,
+      'a new relationship with its connection (compound)',
+      times,
+      (run) => Promise.resolve(connectionOperation(run)),
+    );
+    const keptConnection = await request('POST', `${base}/operations`, {
+      operation: connectionOperation('kept'),
+    });
+    results.setBendpoints = await measure(
+      modelId,
+      'setBendpoints of one connection',
+      times,
+      async (run) => ({
+        type: 'setBendpoints',
+        changes: [
+          {
+            target: component('measured-connection-kept'),
+            expected: await componentVersion('measured-connection-kept'),
+            bendpoints: [{ startX: 40 + run, startY: -30, endX: -60, endY: 20 }],
+          },
+        ],
+      }),
+    );
+    await request('POST', `${base}/operations`, { operation: keptConnection.json.inverse });
+  }
+  results.setConnectionRouter = await measure(
+    modelId,
+    'setConnectionRouter of the view',
+    times,
+    async () => ({
+      type: 'setConnectionRouter',
+      target: { kind: 'view', id: largestView.id },
+      connectionRouterType: 2,
+      expected: await version('view', largestView.id),
+    }),
+  );
   await request('POST', `${base}/operations`, { operation: kept.json.inverse });
   const firstChild = children.find((child) => child.eClass !== 'DiagramModelNote');
   if (firstChild !== undefined) {
