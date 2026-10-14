@@ -1717,3 +1717,53 @@ describe('the clip paths of labels in the view and its outline', { timeout: 30_0
     }
   });
 });
+
+describe('dropping objects of the tree on a zoomed view', { timeout: 30_000 }, () => {
+  it('sends whole bounds for a drop on a view that is zoomed in', async () => {
+    await openLayeredView();
+    const sent = operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [],
+      inverse: body.operation,
+      lastChange: { by: 'test', at: '2026-10-14T00:00:00.000Z', operation: 'addComponents' },
+    }));
+    // At 150% a pixel of the window is two thirds of a unit of the model.
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom In' }));
+    const host = document.querySelector(`[data-view="${LAYERED}"]`);
+    if (host === null) {
+      throw new Error('No view');
+    }
+    const event = new MouseEvent('drop', {
+      bubbles: true,
+      cancelable: true,
+      clientX: -50,
+      clientY: -50,
+    });
+    Object.defineProperty(event, 'dataTransfer', {
+      value: {
+        types: [TREE_DRAG_FORMAT],
+        dropEffect: 'move',
+        getData: () =>
+          JSON.stringify({
+            modelId: fixtures.MODEL_ID,
+            items: [{ id: '521', kind: 'element', type: 'BusinessRole' }],
+          }),
+      },
+    });
+    host.dispatchEvent(event);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    const object = (
+      sent[0]?.operation as unknown as {
+        components: { object: { bounds: { x: number; y: number } } }[];
+      }
+    ).components[0]?.object;
+    expect(Number.isInteger(object?.bounds.x)).toBe(true);
+    expect(Number.isInteger(object?.bounds.y)).toBe(true);
+    expect(object?.bounds).toMatchObject({ x: -33, y: -33 });
+  });
+});

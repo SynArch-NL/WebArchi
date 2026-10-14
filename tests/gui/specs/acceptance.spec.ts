@@ -226,8 +226,24 @@ test('edits a view: adds, moves, nests, resizes, orders, renames, and deletes, w
   }
   const undo = (label: string) => page.getByRole('button', { name: `Undo ${label}` });
   // The view is read again after every edit; a read that lands during the next gesture cancels
-  // that gesture (ADR-0008), so each gesture starts once the network is quiet.
-  const settled = () => page.waitForLoadState('networkidle');
+  // that gesture (ADR-0008), so each gesture starts once no request is under way for a while.
+  // (Playwright's `waitForLoadState('networkidle')` would not do: it answers at once once the
+  // page has loaded.)
+  let underWay = 0;
+  page.on('request', () => {
+    underWay += 1;
+  });
+  const done = () => {
+    underWay -= 1;
+  };
+  page.on('requestfinished', done);
+  page.on('requestfailed', done);
+  const settled = async () => {
+    for (let quiet = 0; quiet < 3;) {
+      await page.waitForTimeout(100);
+      quiet = underWay === 0 ? quiet + 1 : 0;
+    }
+  };
 
   // Add: a new Business Role from the palette, named at once; and Customer from the tree.
   await page

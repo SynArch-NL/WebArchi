@@ -315,3 +315,35 @@ describe('the plan of a drop, after the Codex review', () => {
     });
   });
 });
+
+describe('the place of a drop', () => {
+  it('rounds a drop point between whole units, as the model stores whole bounds only', () => {
+    // At most zooms and pans a point of the window lies between units of the model.
+    const result = plan({
+      dragged: { modelId: fixtures.MODEL_ID, items: [element('e1'), element('e2')] },
+      at: { x: 92.33333333333331, y: 22.5 },
+    });
+    const bounds = componentsOf(result).map((each) => each.object.bounds) as {
+      x: number;
+      y: number;
+    }[];
+    expect(bounds).toMatchObject([
+      { x: 92, y: 23 },
+      { x: 242, y: 23 },
+    ]);
+    expect(bounds.every(({ x, y }) => Number.isInteger(x) && Number.isInteger(y))).toBe(true);
+  });
+
+  it('rounds the drop point before it is made relative to the container under it', () => {
+    const group = scene.objects.find((each) => each.eClass === 'DiagramModelGroup');
+    if (group === undefined) {
+      throw new Error('No group');
+    }
+    const result = plan({
+      dragged: { modelId: fixtures.MODEL_ID, items: [element('e1')] },
+      containerId: group.id,
+      at: { x: group.bounds.x + 30.6, y: group.bounds.y + 40.4 },
+    });
+    expect(componentsOf(result)[0]?.object.bounds).toMatchObject({ x: 31, y: 40 });
+  });
+});

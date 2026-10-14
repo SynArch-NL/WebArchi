@@ -422,3 +422,27 @@ test('keeps every labelled line of a view clipped by its own route while a figur
   await page.getByRole('button', { name: 'Undo Move/Resize' }).click();
   await expect(page.getByRole('button', { name: 'Redo Move/Resize' })).toBeVisible();
 });
+
+test('drops an element of the tree on a view that is zoomed in, and undoes it', async ({
+  page,
+}) => {
+  // At 150% a pixel of the window is a fraction of a unit of the model: the drop rounds it.
+  await page.getByRole('button', { name: 'Zoom In' }).click();
+  await expect(page.getByRole('button', { name: 'Normal (100%)' })).toHaveText('150%');
+  await openFolders(page, ['Business', 2], ['Actors', 3]);
+  const canvas = viewCanvas(page, LAYERED);
+  const box = await canvas.boundingBox();
+  if (box === null) {
+    throw new Error('The view has no box');
+  }
+  for (const offset of [0, 37]) {
+    await treeRow(page, 'Customer', 4).dragTo(canvas, {
+      targetPosition: { x: box.width - 301 + offset, y: box.height - 113 },
+    });
+    await expect(page.getByRole('button', { name: 'Undo Add Elements' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Messages' }).getByRole('alert')).toHaveCount(0);
+    await expect(figure(page, LAYERED, 'Customer')).toBeVisible();
+    await page.getByRole('button', { name: 'Undo Add Elements' }).click();
+    await expect(figure(page, LAYERED, 'Customer')).toHaveCount(0);
+  }
+});

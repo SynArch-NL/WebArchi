@@ -16,7 +16,7 @@ The findings of the Claude review of pull request [#15](https://github.com/SynAr
 
 - `apps/web/test/views.test.tsx`: the group "Business processes and internal actors / roles" and Handle Claim inside it, both selected, Delete from View (keep children): every child of both goes to the view, Register at its place on the canvas, and both containers are deleted (finding 2).
 - The other findings change no behaviour that a test observes (1, 3, 5) or that the existing tests did not already cover (4: the engine's tests of the click on a label and the double click pass unchanged).
-- `tests/gui/specs/acceptance.spec.ts`: the editing flow of a view waits for the network to settle after each edit before the next gesture, since the view is read again after an edit and a read that lands during a gesture cancels it (ADR-0008); and the new element is placed well left of the palette, so that its resize stays within the canvas. The flow failed once in three runs on the rebuilt stack before this; after it, three of three.
+- `tests/gui/specs/acceptance.spec.ts`: the editing flow of a view was meant to wait for the network to settle after each edit before the next gesture, since the view is read again after an edit and a read that lands during a gesture cancels it (ADR-0008); the wait it used, `waitForLoadState('networkidle')`, answers at once after the page has loaded, so it did not wait (corrected in `commit-summary-iteration11-drop-whole-bounds.md`); and the new element is placed well left of the palette, so that its resize stays within the canvas. The flow failed once in three runs on the rebuilt stack before this; after it, three of three.
 
 ## Validation
 
