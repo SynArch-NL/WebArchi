@@ -1,6 +1,8 @@
 // The acceptance of iteration 10 (development plan): the editing flow of the model tree in one
 // test (create, rename, move, undo, redo, delete), and the conflict of two browser sessions that
-// edit the same object, for an edit and for an undo. On a copy of Archisurance that the tests
+// edit the same object, for an edit and for an undo; and of iteration 11: the editing flow of a
+// view in one test with the export checked afterwards, and the conflict of two sessions that move
+// the same object. On a copy of Archisurance that the tests
 // import and delete again: never on the demo model.
 
 import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test';
@@ -171,6 +173,207 @@ test('two sessions edit the same concept: the later edit and an undo meet the co
     );
     await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
     await expect(name).toHaveValue('Customer of Archisurance');
+  } finally {
+    await other.context().close();
+  }
+});
+
+/**
+ * The export of the copy, imported once more: the app-api runs Archi's model checker on every
+ * import, so a second copy means the edited model is one that Archi opens; it is deleted again.
+ */
+async function exportPassesTheChecker(request: APIRequestContext): Promise<void> {
+  const exported = await request.get(`/api/models/${modelId}/export`);
+  expect(exported.status()).toBe(200);
+  const imported = await request.post('/api/models/import?fileName=Edited.archimate', {
+    headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
+    data: await exported.body(),
+    timeout: 60_000,
+  });
+  expect(imported.status()).toBe(201);
+  await deleteModel(request, ((await imported.json()) as { id: string }).id);
+}
+
+/** The figures of the Layered View, by their text. */
+const figureIn = (page: Page, text: string) =>
+  page
+    .locator('[data-view="4056"] > svg')
+    .locator(':scope > g > g:first-child > g')
+    .filter({ hasText: new RegExp(`^${text}$`) })
+    .first();
+
+/** Drags from one point to another with the mouse, in steps. */
+async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+  await page.mouse.up();
+}
+
+test('edits a view: adds, moves, nests, resizes, orders, renames, and deletes, with undo and redo, and the export passes the checker', async ({
+  page,
+  request,
+}) => {
+  await openModel(page, modelId);
+  // The view first: the tree is virtualised, and the open Actors folder pushes the Views down.
+  await treeRow(page, 'Layered View', 3).dblclick();
+  await openFolders(page, ['Business', 2], ['Actors', 3]);
+  const canvas = page.locator('[data-view="4056"] > svg');
+  await expect(figureIn(page, 'Client')).toBeVisible();
+  const box = await canvas.boundingBox();
+  if (box === null) {
+    throw new Error('The view has no box');
+  }
+  const undo = (label: string) => page.getByRole('button', { name: `Undo ${label}` });
+
+  // Add: a new Business Role from the palette, named at once; and Customer from the tree.
+  await page
+    .getByRole('complementary', { name: 'Palette' })
+    .getByRole('button', { name: 'Business Role' })
+    .click();
+  await page.mouse.click(box.x + box.width - 200, box.y + box.height - 90);
+  const editor = page.getByRole('textbox', { name: 'Label' });
+  await expect(editor).toHaveValue('Business Role');
+  await editor.fill('Agent');
+  await editor.press('Enter');
+  const agent = figureIn(page, 'Agent');
+  await expect(agent).toBeVisible();
+  await treeRow(page, 'Customer', 4).dragTo(canvas, {
+    targetPosition: { x: box.width - 360, y: box.height - 90 },
+  });
+  const customer = figureIn(page, 'Customer');
+  await expect(customer).toBeVisible();
+  await expect(undo('Add Elements')).toBeVisible();
+
+  // Move: Agent 60 to the right; resize: Agent by its east handle.
+  const placeOf = (text: string) => figureIn(page, text).getAttribute('transform');
+  const agentBefore = await placeOf('Agent');
+  const agentBox = await agent.boundingBox();
+  if (agentBox === null) {
+    throw new Error('Agent has no box');
+  }
+  await drag(
+    page,
+    { x: agentBox.x + agentBox.width / 2, y: agentBox.y + agentBox.height / 2 },
+    { x: agentBox.x + agentBox.width / 2 + 60, y: agentBox.y + agentBox.height / 2 },
+  );
+  await expect(undo('Move/Resize')).toBeVisible();
+  expect(await placeOf('Agent')).not.toBe(agentBefore);
+  const widthOf = async () => Math.round((await agent.boundingBox())?.width ?? 0);
+  const widthBefore = await widthOf();
+  const handles = canvas.locator('[data-handle="primary"]');
+  await expect(handles).toHaveCount(8);
+  const east = await handles.nth(4).boundingBox();
+  if (east === null) {
+    throw new Error('No east handle');
+  }
+  await drag(
+    page,
+    { x: east.x + east.width / 2, y: east.y + east.height / 2 },
+    { x: east.x + east.width / 2 + 36, y: east.y + east.height / 2 },
+  );
+  await expect.poll(widthOf).toBeGreaterThan(widthBefore + 20);
+
+  // Nest: Customer into the group External Business Services, shown as a drop target.
+  const services = figureIn(page, 'External Business Services');
+  const servicesBox = await services.boundingBox();
+  const customerBox = await customer.boundingBox();
+  if (servicesBox === null || customerBox === null) {
+    throw new Error('No boxes');
+  }
+  await drag(
+    page,
+    { x: customerBox.x + 10, y: customerBox.y + 10 },
+    { x: servicesBox.x + servicesBox.width - 60, y: servicesBox.y + 40 },
+  );
+  await expect(undo('Move/Resize')).toBeVisible();
+  const order = async () =>
+    canvas
+      .locator(':scope > g > g:first-child > g')
+      .evaluateAll((nodes) => nodes.map((node) => node.textContent.trim()));
+  await expect
+    .poll(async () => {
+      const now = await order();
+      return now.indexOf('External Business Services') < now.indexOf('Customer');
+    })
+    .toBe(true);
+
+  // Order: Client to the back of its group; rename: Agent to Broker with F2.
+  const client = figureIn(page, 'Client');
+  await client.click({ button: 'right', position: { x: 8, y: 30 } });
+  await page
+    .getByRole('menu', { name: 'View menu' })
+    .getByRole('menuitem', { name: /^Order/ })
+    .click();
+  await page
+    .getByRole('menu', { name: 'Order' })
+    .getByRole('menuitem', { name: 'Send to Back' })
+    .click();
+  await expect(undo('Send to Back')).toBeVisible();
+  await agent.click({ position: { x: 8, y: 30 } });
+  await page.keyboard.press('F2');
+  await expect(editor).toHaveValue('Agent');
+  await editor.fill('Broker');
+  await editor.press('Enter');
+  await expect(figureIn(page, 'Broker')).toBeVisible();
+  await expect(treeRow(page, 'Broker', 3)).toBeVisible();
+
+  // Delete from the view, undo it, and redo it; then undo the rename too.
+  await figureIn(page, 'Broker').click({ position: { x: 8, y: 30 } });
+  await page.keyboard.press('Delete');
+  await expect(figureIn(page, 'Broker')).toHaveCount(0);
+  await undo('Delete from View').click();
+  await expect(figureIn(page, 'Broker')).toBeVisible();
+  await page.getByRole('button', { name: 'Redo Delete from View' }).click();
+  await expect(figureIn(page, 'Broker')).toHaveCount(0);
+  await undo('Delete from View').click();
+  await undo('Rename').click();
+  await expect(figureIn(page, 'Agent')).toBeVisible();
+
+  // The export of what is left imports again: Archi's checker accepts it.
+  await exportPassesTheChecker(request);
+});
+
+test('two sessions move the same object: the later move meets the conflict, and the view is read again', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const other = await secondSession(browser, baseURL);
+  try {
+    for (const session of [page, other]) {
+      await openModel(session, modelId);
+      await treeRow(session, 'Layered View', 3).dblclick();
+      await expect(figureIn(session, 'Client')).toBeVisible();
+    }
+    const centreOf = async (session: Page) => {
+      const box = await figureIn(session, 'Client').boundingBox();
+      if (box === null) {
+        throw new Error('Client has no box');
+      }
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    };
+    // The first session moves Client down; the second still shows it where it was.
+    const first = await centreOf(page);
+    await drag(page, first, { x: first.x, y: first.y + 36 });
+    await expect(page.getByRole('button', { name: 'Undo Move/Resize' })).toBeVisible();
+    const moved = await figureIn(page, 'Client').getAttribute('transform');
+    const stale = await figureIn(other, 'Client').getAttribute('transform');
+    expect(stale).not.toBe(moved);
+
+    // The second session's move meets the change: the notice, and the view read again.
+    const second = await centreOf(other);
+    await drag(other, second, { x: second.x + 36, y: second.y });
+    await expect(other.getByRole('region', { name: 'Messages' }).getByRole('alert')).toContainText(
+      'Move/Resize was not done: what it changes was changed since it was read, perhaps by someone else. The model has been read again.',
+    );
+    await expect(figureIn(other, 'Client')).toHaveAttribute('transform', moved ?? '');
+    await expect(other.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+
+    // On the version read again, the second session's move goes through.
+    const again = await centreOf(other);
+    await drag(other, again, { x: again.x + 36, y: again.y });
+    await expect(other.getByRole('button', { name: 'Undo Move/Resize' })).toBeEnabled();
   } finally {
     await other.context().close();
   }

@@ -30,9 +30,9 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Views become
 | 9 | Deleting: Delete from View (Delete) without a question, Delete from View (keep children), Delete from Model (Shift+Delete) with the impact of the dry run, the selection afterwards, and undo by `restore` | done | `commit-summary-iteration11-delete.md` |
 | 10 | Order and position: Bring to Front, Bring Forward, Send to Back, Send Backward; Align Left, Center, Right, Top, Middle, Bottom, Match Width, Height, Size to the primary selection; Default Size (Ctrl+/) | done | `commit-summary-iteration11-order-position.md` |
 | 11 | Direct editing: a click on the label of a selected object, F2, or Rename edits the name (an element's name in the concept, a group's name, a note's text, a reference not editable), a double click opens the Properties or the referenced view, a new object named inline; the Main and Properties tabs of components without a concept (deferred from iteration 10) | done | `commit-summary-iteration11-direct-edit.md` |
-| 12 | The acceptance flows: add, move, nest, resize, order, rename, delete, undo, and redo in one Playwright flow with the export checked after it; the conflict of two browser sessions on one object; the mutation measurements; the visual check; the golden images unchanged | next | `commit-summary-iteration11-flows.md` |
+| 12 | The acceptance flows: add, move, nest, resize, order, rename, delete, undo, and redo in one Playwright flow with the export checked after it; the conflict of two browser sessions on one object; the mutation measurements; the visual check; the golden images unchanged | done | `commit-summary-iteration11-flows.md` |
 | 13 | CI on GitHub (asked for by the user on 2026-10-13): the workflow runs on pull requests, daily, and by hand, no longer on pushes, with the checks job left out of the daily run; and the assessment of which smoke runs GitHub still needs when they ran locally (testing.md, "CI") | done | `commit-summary-iteration11-ci.md` |
-| 14 | Iteration close: plan update, the full smoke and GUI suites, acceptance, pull request with GitHub review | open | `commit-summary-iteration11-close.md` |
+| 14 | Iteration close: plan update, the full smoke and GUI suites, acceptance, pull request with GitHub review | next | `commit-summary-iteration11-close.md` |
 
 **Choices of the refinement, with a default until the user decides otherwise** (the refinement of iteration 11 in the development plan):
 
@@ -49,7 +49,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Views become
 
 ## Next step
 
-Workset 12 of iteration 11: the acceptance flows. In `tests/gui`: one Playwright flow on an imported copy of Archisurance that adds an element from the palette and one from the tree, moves, nests, resizes, orders, renames, and deletes, with undo and redo, and exports the view afterwards for Archi's checker (the export flow of iteration 8); the conflict of two browser sessions on one object (a second context moves the object first, the first session's move gets 409 and the notice); in `tests/integration`: the mutation measurements of the view operations (`measure-mutations.mjs`, against the budget of the development agreements) on the smoke stack, recorded in `docs/measurements/iteration11-mutations.md`; the visual check of the editing on the preview; the golden images of the notation unchanged (`pnpm check` covers them). Then workset 14 closes the iteration.
+Workset 14 of iteration 11: the iteration close. Update the development plan (iteration 11 done, with its deviations and what moved to later iterations), run the full smoke suite on a clean smoke stack with HealthyData at `main` (`pnpm stack:test:reset -- --confirm`, `pnpm smoke:integration`) and the full GUI suite, check the acceptance of the plan against the flows, write `commit-summary-iteration11-close.md`, push the branch, open the pull request to `main` with the CI change taking effect there, and review the complete diff as AGENTS.md asks (a comment review on GitHub, findings fixed on the branch in a separate commit with their summary). The user merges.
 
 ## Decisions taken
 
