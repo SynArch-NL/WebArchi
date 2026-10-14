@@ -3,14 +3,17 @@ import { describe, expect, it } from 'vitest';
 import {
   APPROXIMATE_MEASURE,
   DEFAULT_FONT,
+  DEFAULT_ID_PREFIX,
   buildScene,
   connectionLine,
+  drawScene,
   drawSceneConnection,
   idSafe,
   layoutConnectionLabel,
   lineConnectionStyle,
   lineConnectionType,
   placeConnectionLabel,
+  svgElement,
   svgMarkup,
   type Point,
   type SceneConcept,
@@ -205,5 +208,59 @@ describe('connection labels', () => {
     const names = ['c 1', 'c.1', 'c:1', 'c_1', 'c_20_1', 'c-1'].map(idSafe);
     expect(new Set(names).size).toBe(names.length);
     expect(names.every((name) => /^[A-Za-z0-9_-]+$/.test(name))).toBe(true);
+  });
+});
+
+describe('the IDs of the clip paths of labels', () => {
+  const concepts: ReadonlyMap<string, SceneConcept> = new Map([
+    ['a', { type: 'BusinessActor', name: 'A' }],
+    ['b', { type: 'BusinessRole', name: 'B' }],
+    ['assigned', { type: 'AssignmentRelationship', name: 'is assigned' }],
+  ]);
+  const scene = buildScene(
+    {
+      id: 'v',
+      children: [
+        {
+          eClass: 'DiagramModelArchimateObject',
+          id: 'a',
+          archimateElement: 'a',
+          bounds: at(0, 0, 120, 55),
+          sourceConnections: [
+            {
+              eClass: 'DiagramModelArchimateConnection',
+              id: 'c1',
+              source: 'a',
+              target: 'b',
+              archimateRelationship: 'assigned',
+            },
+          ],
+        },
+        {
+          eClass: 'DiagramModelArchimateObject',
+          id: 'b',
+          archimateElement: 'b',
+          bounds: at(300, 0, 120, 55),
+        },
+      ],
+    },
+    concepts,
+    APPROXIMATE_MEASURE,
+  );
+
+  it('start with the prefix of the drawing, so that two drawings of a scene in one document do not share them', () => {
+    const connection = scene.connections[0];
+    if (connection === undefined) {
+      throw new Error('No connection');
+    }
+    const own = svgMarkup(drawSceneConnection(connection, 'webarchi-d7-') ?? svgElement('g', {}));
+    expect(own).toContain('<clipPath id="webarchi-d7-label-c1">');
+    expect(own).toContain('clip-path="url(#webarchi-d7-label-c1)"');
+    // A whole scene passes its prefix on; an exported image keeps Archi's own name.
+    const outline = drawScene(scene, 'webarchi-outline-x-').map(svgMarkup).join('');
+    expect(outline).toContain('<clipPath id="webarchi-outline-x-label-c1">');
+    expect(drawScene(scene).map(svgMarkup).join('')).toContain(
+      `<clipPath id="${DEFAULT_ID_PREFIX}label-c1">`,
+    );
   });
 });

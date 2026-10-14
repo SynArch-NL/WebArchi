@@ -281,7 +281,14 @@ const sameSelection = (a: Selection, b: Selection) =>
   a.ids.every((id, i) => b.ids[i] === id);
 
 /** Draws `initial` in `host` and lets the user select, pan, zoom, drag, and draw relationships. */
+/** How many diagrams were mounted: each draws with SVG IDs of its own. */
+let mountedDiagrams = 0;
+
 export function mountDiagram(host: HTMLElement, initial: Scene, options: DiagramOptions): Diagram {
+  // The IDs of this diagram's clip paths, apart from those of any other drawing in the document,
+  // such as the outline of the same view (drawSceneConnection).
+  mountedDiagrams += 1;
+  const idPrefix = `webarchi-d${String(mountedDiagrams)}-`;
   const document = host.ownerDocument;
   const svg = document.createElementNS(SVG_NS, 'svg');
   svg.setAttribute('width', '100%');
@@ -375,7 +382,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   const updateConnections = keyedLayer<SceneConnection>(
     connectionLayer,
     (connection) => {
-      const drawing = drawSceneConnection(connection);
+      const drawing = drawSceneConnection(connection, idPrefix);
       if (drawing === undefined) {
         return undefined;
       }

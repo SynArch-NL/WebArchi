@@ -63,7 +63,20 @@ export function idSafe(id: string): string {
   );
 }
 
-export function drawSceneConnection(connection: SceneConnection): SvgElement | undefined {
+/** The prefix of the SVG IDs of a standalone drawing, such as an exported image. */
+export const DEFAULT_ID_PREFIX = 'webarchi-';
+
+/**
+ * The drawing of a connection with its label. A label cuts a hole in its line with a clip path,
+ * whose geometry is the route of the connection; its ID starts with `idPrefix`. Two drawings of a
+ * scene in one document (the view and its outline) need prefixes of their own, since an
+ * `url(#...)` reference resolves to the first element with the ID in the document: with one ID,
+ * a line drawn along a new route would be clipped by the clip path of an older one.
+ */
+export function drawSceneConnection(
+  connection: SceneConnection,
+  idPrefix: string = DEFAULT_ID_PREFIX,
+): SvgElement | undefined {
   if (connection.hidden || connection.points.length < 2) {
     return undefined;
   }
@@ -79,7 +92,7 @@ export function drawSceneConnection(connection: SceneConnection): SvgElement | u
       line,
     );
   }
-  const id = `webarchi-label-${idSafe(connection.id)}`;
+  const id = `${idPrefix}label-${idSafe(connection.id)}`;
   const xs = line.map((point) => point.x);
   const ys = line.map((point) => point.y);
   const left = Math.min(...xs, place.x) - 20;
@@ -108,8 +121,11 @@ export function drawSceneConnection(connection: SceneConnection): SvgElement | u
   ]);
 }
 
-/** The drawing of a whole scene: the objects in paint order, each at its bounds, then the connections. */
-export function drawScene(scene: Scene): SvgElement[] {
+/**
+ * The drawing of a whole scene: the objects in paint order, each at its bounds, then the
+ * connections; the IDs of its clip paths start with `idPrefix` (see `drawSceneConnection`).
+ */
+export function drawScene(scene: Scene, idPrefix: string = DEFAULT_ID_PREFIX): SvgElement[] {
   return [
     ...scene.objects.map((object) =>
       svgElement(
@@ -118,7 +134,7 @@ export function drawScene(scene: Scene): SvgElement[] {
         drawObject(object),
       ),
     ),
-    ...scene.connections.flatMap((connection) => drawSceneConnection(connection) ?? []),
+    ...scene.connections.flatMap((connection) => drawSceneConnection(connection, idPrefix) ?? []),
   ];
 }
 

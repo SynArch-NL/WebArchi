@@ -910,3 +910,61 @@ describe('direct editing and opening from the engine', () => {
     expect(edits).toHaveLength(1);
   });
 });
+
+describe('the SVG IDs of a diagram', () => {
+  it('draws the clip paths of labels with IDs of its own, apart from another drawing of the scene', () => {
+    const labelled = buildScene(
+      {
+        id: 'v',
+        children: [
+          element('a', 'a', at(0, 0, 120, 55), {
+            sourceConnections: [
+              {
+                eClass: 'DiagramModelArchimateConnection',
+                id: 'c1',
+                source: 'a',
+                target: 's',
+                archimateRelationship: 'named',
+              },
+            ],
+          }),
+          element('s', 's', at(300, 0, 120, 55)),
+        ],
+      },
+      new Map([
+        ['actor', { type: 'BusinessActor', name: 'Customer' }],
+        ['a', { type: 'BusinessActor', name: 'A' }],
+        ['s', { type: 'BusinessService', name: 'S' }],
+        ['named', { type: 'ServingRelationship', name: 'serves' }],
+      ]),
+      APPROXIMATE_MEASURE,
+    );
+    const hosts = [document.createElement('div'), document.createElement('div')];
+    const diagrams = hosts.map((host) => {
+      document.body.append(host);
+      return mountDiagram(host, labelled, { onChange: () => undefined });
+    });
+    try {
+      const ids = diagrams.map((diagram) =>
+        [...diagram.svg.querySelectorAll('clipPath')].map((clip) => clip.id),
+      );
+      expect(ids[0]).toHaveLength(1);
+      expect(ids[1]).toHaveLength(1);
+      expect(ids[0]?.[0]).not.toBe(ids[1]?.[0]);
+      // Every reference of a diagram resolves to its own clip path, whatever the document holds.
+      for (const diagram of diagrams) {
+        for (const user of diagram.svg.querySelectorAll('[clip-path]')) {
+          const id = /url\(#(.+)\)/.exec(user.getAttribute('clip-path') ?? '')?.[1] ?? '';
+          expect(diagram.svg.contains(document.getElementById(id))).toBe(true);
+        }
+      }
+    } finally {
+      for (const diagram of diagrams) {
+        diagram.destroy();
+      }
+      for (const host of hosts) {
+        host.remove();
+      }
+    }
+  });
+});

@@ -1683,3 +1683,37 @@ describe('the view after the Codex review', { timeout: 30_000 }, () => {
     expect(screen.queryByRole('button', { name: /^Undo Move/ })).toBeNull();
   });
 });
+
+describe('the clip paths of labels in the view and its outline', { timeout: 30_000 }, () => {
+  it('gives the view and the outline clip paths of their own, so that a line is clipped by its own route', async () => {
+    // The assignment Client - Insurant (1381) with a name, which gives its connection a label.
+    const content = fixtures.views[LAYERED];
+    if (content === undefined) {
+      throw new Error('No Layered View');
+    }
+    const named = {
+      ...content,
+      concepts: content.concepts.map((concept) =>
+        concept.id === '1381' ? { ...concept, name: 'is assigned', label: 'is assigned' } : concept,
+      ),
+    };
+    server.use(http.get(`*/api/models/:modelId/views/${LAYERED}`, () => HttpResponse.json(named)));
+    await openLayeredView();
+    const outline = await screen.findByRole('img', { name: 'Outline of the active view' });
+    const view = canvas();
+    await waitFor(() => {
+      expect(view?.querySelectorAll('clipPath').length).toBeGreaterThan(0);
+      expect(outline.querySelectorAll('clipPath').length).toBeGreaterThan(0);
+    });
+    const idsIn = (root: Element | null) =>
+      new Set([...(root?.querySelectorAll('clipPath') ?? [])].map((clip) => clip.id));
+    const inView = idsIn(view);
+    const inOutline = idsIn(outline);
+    expect([...inView].filter((id) => inOutline.has(id))).toEqual([]);
+    // Every line of the view refers to a clip path of the view itself.
+    for (const user of view?.querySelectorAll('[clip-path]') ?? []) {
+      const id = /url\(#(.+)\)/.exec(user.getAttribute('clip-path') ?? '')?.[1] ?? '';
+      expect(view?.contains(document.getElementById(id))).toBe(true);
+    }
+  });
+});

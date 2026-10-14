@@ -388,3 +388,37 @@ test('renames in place with F2 and on a new element from the palette, and opens 
   await expect(editor).toHaveCount(0);
   await expect(client).toBeVisible();
 });
+
+test('keeps every labelled line of a view clipped by its own route while a figure is dragged', async ({
+  page,
+}) => {
+  // The Business Function View has labelled connections, such as "money" from Financial Handling.
+  await treeRow(page, 'Business Function View', 3).dblclick();
+  const canvas = viewCanvas(page, '3722');
+  const financial = figure(page, '3722', 'Financial Handling');
+  await expect(financial).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Outline of the active view' })).toBeVisible();
+  /** The references of the view's lines whose clip path lies elsewhere in the page. */
+  const foreignClips = () =>
+    canvas.evaluate((svg) =>
+      [...svg.querySelectorAll('[clip-path]')]
+        .map((user) => /url\(#(.+)\)/.exec(user.getAttribute('clip-path') ?? '')?.[1] ?? '')
+        .filter((id) => !svg.contains(document.getElementById(id))),
+    );
+  expect(await canvas.locator('clipPath').count()).toBeGreaterThan(0);
+  expect(await foreignClips()).toEqual([]);
+  // Halfway through a drag the outline still shows the old routes; the view's lines keep theirs.
+  const box = await financial.boundingBox();
+  if (box === null) {
+    throw new Error('Financial Handling has no box');
+  }
+  const start = { x: box.x + 10, y: box.y + box.height / 2 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 120, start.y + 72, { steps: 6 });
+  expect(await foreignClips()).toEqual([]);
+  await page.mouse.up();
+  await expect(page.getByRole('button', { name: 'Undo Move/Resize' })).toBeVisible();
+  await page.getByRole('button', { name: 'Undo Move/Resize' }).click();
+  await expect(page.getByRole('button', { name: 'Redo Move/Resize' })).toBeVisible();
+});

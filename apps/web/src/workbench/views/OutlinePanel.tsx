@@ -6,7 +6,7 @@
 
 import { toModel } from '@webarchi/diagram';
 import { drawScene, sceneExtent, svgMarkup, type Point } from '@webarchi/notation';
-import { useMemo, useRef, useSyncExternalStore, type PointerEvent } from 'react';
+import { useId, useMemo, useRef, useSyncExternalStore, type PointerEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useWorkbench } from '../WorkbenchContext.tsx';
@@ -20,9 +20,12 @@ export function OutlinePanel() {
   useSyncExternalStore(diagrams.subscribe, diagrams.version);
   const active = diagrams.active();
   const scene = active?.scene();
+  // The thumbnail draws the same scene as the view, in the same document: its clip paths need IDs
+  // of their own, or the view's lines would be clipped by the thumbnail's older routes.
+  const idPrefix = `webarchi-outline-${useId().replace(/[^A-Za-z0-9-]/gu, '')}-`;
   const markup = useMemo(
-    () => (scene === undefined ? '' : drawScene(scene).map(svgMarkup).join('')),
-    [scene],
+    () => (scene === undefined ? '' : drawScene(scene, idPrefix).map(svgMarkup).join('')),
+    [scene, idPrefix],
   );
   const svg = useRef<SVGSVGElement>(null);
   const dragging = useRef(false);
