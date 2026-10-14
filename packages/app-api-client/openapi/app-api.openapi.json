@@ -1195,7 +1195,7 @@
                                 "type": "object"
                               },
                               {
-                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                 "properties": {
                                   "id": {
                                     "description": "An Archi ID, unique within its model.",
@@ -1207,7 +1207,8 @@
                                     "anyOf": [
                                       { "enum": ["folder"], "type": "string" },
                                       { "enum": ["concept"], "type": "string" },
-                                      { "enum": ["view"], "type": "string" }
+                                      { "enum": ["view"], "type": "string" },
+                                      { "enum": ["component"], "type": "string" }
                                     ]
                                   }
                                 },
@@ -1281,7 +1282,7 @@
                                 "type": "object"
                               },
                               {
-                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                 "properties": {
                                   "id": {
                                     "description": "An Archi ID, unique within its model.",
@@ -1293,7 +1294,8 @@
                                     "anyOf": [
                                       { "enum": ["folder"], "type": "string" },
                                       { "enum": ["concept"], "type": "string" },
-                                      { "enum": ["view"], "type": "string" }
+                                      { "enum": ["view"], "type": "string" },
+                                      { "enum": ["component"], "type": "string" }
                                     ]
                                   }
                                 },
@@ -1367,7 +1369,7 @@
                                 "type": "object"
                               },
                               {
-                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                 "properties": {
                                   "id": {
                                     "description": "An Archi ID, unique within its model.",
@@ -1379,7 +1381,8 @@
                                     "anyOf": [
                                       { "enum": ["folder"], "type": "string" },
                                       { "enum": ["concept"], "type": "string" },
-                                      { "enum": ["view"], "type": "string" }
+                                      { "enum": ["view"], "type": "string" },
+                                      { "enum": ["component"], "type": "string" }
                                     ]
                                   }
                                 },
@@ -1453,7 +1456,7 @@
                                 "type": "object"
                               },
                               {
-                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                 "properties": {
                                   "id": {
                                     "description": "An Archi ID, unique within its model.",
@@ -1465,7 +1468,8 @@
                                     "anyOf": [
                                       { "enum": ["folder"], "type": "string" },
                                       { "enum": ["concept"], "type": "string" },
-                                      { "enum": ["view"], "type": "string" }
+                                      { "enum": ["view"], "type": "string" },
+                                      { "enum": ["component"], "type": "string" }
                                     ]
                                   }
                                 },
@@ -1539,7 +1543,7 @@
                                 "type": "object"
                               },
                               {
-                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                 "properties": {
                                   "id": {
                                     "description": "An Archi ID, unique within its model.",
@@ -1551,7 +1555,8 @@
                                     "anyOf": [
                                       { "enum": ["folder"], "type": "string" },
                                       { "enum": ["concept"], "type": "string" },
-                                      { "enum": ["view"], "type": "string" }
+                                      { "enum": ["view"], "type": "string" },
+                                      { "enum": ["component"], "type": "string" }
                                     ]
                                   }
                                 },
@@ -1625,7 +1630,7 @@
                                 "type": "object"
                               },
                               {
-                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                 "properties": {
                                   "id": {
                                     "description": "An Archi ID, unique within its model.",
@@ -1637,7 +1642,8 @@
                                     "anyOf": [
                                       { "enum": ["folder"], "type": "string" },
                                       { "enum": ["concept"], "type": "string" },
-                                      { "enum": ["view"], "type": "string" }
+                                      { "enum": ["view"], "type": "string" },
+                                      { "enum": ["component"], "type": "string" }
                                     ]
                                   }
                                 },
@@ -1711,7 +1717,7 @@
                                 "type": "object"
                               },
                               {
-                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                 "properties": {
                                   "id": {
                                     "description": "An Archi ID, unique within its model.",
@@ -1723,7 +1729,8 @@
                                     "anyOf": [
                                       { "enum": ["folder"], "type": "string" },
                                       { "enum": ["concept"], "type": "string" },
-                                      { "enum": ["view"], "type": "string" }
+                                      { "enum": ["view"], "type": "string" },
+                                      { "enum": ["component"], "type": "string" }
                                     ]
                                   }
                                 },
@@ -2786,7 +2793,7 @@
                       {
                         "anyOf": [
                           {
-                            "description": "Renames a concept, a view, a user folder, or the model (Archi: RenameCommandHandler). The top-level folders keep their names.",
+                            "description": "Renames a concept, a view, a user folder, the model (Archi: RenameCommandHandler), or a diagram component with a name of its own: a group, a note, or a plain connection (Archi: PartDirectEditTitlePolicy). The top-level folders keep their names (400 FixedFolder). A component that shows a concept or a view takes its name from it (400 NotApplicable).",
                             "properties": {
                               "expected": {
                                 "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
@@ -2807,7 +2814,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "A folder, concept, or view, by its Archi ID.",
+                                    "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                     "properties": {
                                       "id": {
                                         "description": "An Archi ID, unique within its model.",
@@ -2819,7 +2826,8 @@
                                         "anyOf": [
                                           { "enum": ["folder"], "type": "string" },
                                           { "enum": ["concept"], "type": "string" },
-                                          { "enum": ["view"], "type": "string" }
+                                          { "enum": ["view"], "type": "string" },
+                                          { "enum": ["component"], "type": "string" }
                                         ]
                                       }
                                     },
@@ -2835,7 +2843,7 @@
                             "type": "object"
                           },
                           {
-                            "description": "Changes the documentation of a concept, a view, or a folder (Archi's Main tab: Change Documentation). The model has a purpose instead.",
+                            "description": "Changes the documentation of a concept, a view, a folder (Archi's Main tab: Change Documentation), or a diagram component that has documentation of its own: a group, an image, or a plain connection (400 NotApplicable for the others). The model has a purpose instead.",
                             "properties": {
                               "documentation": {
                                 "description": "The new documentation; empty removes it.",
@@ -2846,7 +2854,7 @@
                                 "type": "string"
                               },
                               "target": {
-                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                 "properties": {
                                   "id": {
                                     "description": "An Archi ID, unique within its model.",
@@ -2858,7 +2866,8 @@
                                     "anyOf": [
                                       { "enum": ["folder"], "type": "string" },
                                       { "enum": ["concept"], "type": "string" },
-                                      { "enum": ["view"], "type": "string" }
+                                      { "enum": ["view"], "type": "string" },
+                                      { "enum": ["component"], "type": "string" }
                                     ]
                                   }
                                 },
@@ -2868,6 +2877,43 @@
                               "type": { "enum": ["setDocumentation"], "type": "string" }
                             },
                             "required": ["type", "target", "documentation", "expected"],
+                            "type": "object"
+                          },
+                          {
+                            "description": "Changes the text of a note (Archi's Main tab of a note, and the direct edit of a note in a view: TextContent.content). Only a note has text (400 NotApplicable for the others).",
+                            "properties": {
+                              "content": {
+                                "description": "The new text; empty removes it. Line breaks are kept.",
+                                "type": "string"
+                              },
+                              "expected": {
+                                "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                "type": "string"
+                              },
+                              "target": {
+                                "description": "A folder, concept, view, or diagram component, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "anyOf": [
+                                      { "enum": ["folder"], "type": "string" },
+                                      { "enum": ["concept"], "type": "string" },
+                                      { "enum": ["view"], "type": "string" },
+                                      { "enum": ["component"], "type": "string" }
+                                    ]
+                                  }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              },
+                              "type": { "enum": ["setContent"], "type": "string" }
+                            },
+                            "required": ["type", "target", "content", "expected"],
                             "type": "object"
                           },
                           {
@@ -2887,7 +2933,7 @@
                             "type": "object"
                           },
                           {
-                            "description": "Deletes concepts, views, and user folders from the model, as Archi deletes from its model tree (DeleteCommandHandler): with everything a folder contains, every relationship attached to a deleted concept (also to a deleted relationship), every diagram component that shows a deleted concept in any view with what is nested in or attached to it, and every view reference to a deleted view. Top-level folders stay. A dry run reports the impact without deleting.",
+                            "description": "Deletes concepts, views, and user folders from the model, as Archi deletes from its model tree (DeleteCommandHandler): with everything a folder contains, every relationship attached to a deleted concept (also to a deleted relationship), every diagram component that shows a deleted concept in any view with what is nested in or attached to it, and every view reference to a deleted view. Top-level folders stay. A diagram component is deleted from its view only, as Archi's Delete from View does (DiagramCommandFactory): with the objects nested in it and the connections attached to it, and to those. Delete from View (keep children) is a compound of reparentComponents of the children and this delete. A dry run reports the impact without deleting.",
                             "properties": {
                               "targets": {
                                 "description": "The concepts, views, and user folders to delete, with their versions as read.",
@@ -2898,7 +2944,7 @@
                                       "type": "string"
                                     },
                                     "target": {
-                                      "description": "A folder, concept, or view, by its Archi ID.",
+                                      "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                       "properties": {
                                         "id": {
                                           "description": "An Archi ID, unique within its model.",
@@ -2910,7 +2956,8 @@
                                           "anyOf": [
                                             { "enum": ["folder"], "type": "string" },
                                             { "enum": ["concept"], "type": "string" },
-                                            { "enum": ["view"], "type": "string" }
+                                            { "enum": ["view"], "type": "string" },
+                                            { "enum": ["component"], "type": "string" }
                                           ]
                                         }
                                       },
@@ -2987,7 +3034,7 @@
                               "targets": {
                                 "description": "What the delete deleted on purpose: the inverse of the restore deletes it again.",
                                 "items": {
-                                  "description": "A folder, concept, or view, by its Archi ID.",
+                                  "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                   "properties": {
                                     "id": {
                                       "description": "An Archi ID, unique within its model.",
@@ -2999,7 +3046,8 @@
                                       "anyOf": [
                                         { "enum": ["folder"], "type": "string" },
                                         { "enum": ["concept"], "type": "string" },
-                                        { "enum": ["view"], "type": "string" }
+                                        { "enum": ["view"], "type": "string" },
+                                        { "enum": ["component"], "type": "string" }
                                       ]
                                     }
                                   },
@@ -3373,7 +3421,7 @@
                             "type": "object"
                           },
                           {
-                            "description": "Adds a property to a concept, folder, view, or the model, at an index or at the end (Archi: NewPropertyCommand of UserPropertiesSection).",
+                            "description": "Adds a property to a concept, folder, view, the model, or a diagram component with properties of its own (a group, a note, an image, or a plain connection; a component that shows a concept has the properties of the concept: 400 NotApplicable), at an index or at the end (Archi: NewPropertyCommand of UserPropertiesSection). The other property operations address the same objects.",
                             "properties": {
                               "expected": {
                                 "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
@@ -3399,7 +3447,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "A folder, concept, or view, by its Archi ID.",
+                                    "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                     "properties": {
                                       "id": {
                                         "description": "An Archi ID, unique within its model.",
@@ -3411,7 +3459,8 @@
                                         "anyOf": [
                                           { "enum": ["folder"], "type": "string" },
                                           { "enum": ["concept"], "type": "string" },
-                                          { "enum": ["view"], "type": "string" }
+                                          { "enum": ["view"], "type": "string" },
+                                          { "enum": ["component"], "type": "string" }
                                         ]
                                       }
                                     },
@@ -3454,7 +3503,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "A folder, concept, or view, by its Archi ID.",
+                                    "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                     "properties": {
                                       "id": {
                                         "description": "An Archi ID, unique within its model.",
@@ -3466,7 +3515,8 @@
                                         "anyOf": [
                                           { "enum": ["folder"], "type": "string" },
                                           { "enum": ["concept"], "type": "string" },
-                                          { "enum": ["view"], "type": "string" }
+                                          { "enum": ["view"], "type": "string" },
+                                          { "enum": ["component"], "type": "string" }
                                         ]
                                       }
                                     },
@@ -3505,7 +3555,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "A folder, concept, or view, by its Archi ID.",
+                                    "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                     "properties": {
                                       "id": {
                                         "description": "An Archi ID, unique within its model.",
@@ -3517,7 +3567,8 @@
                                         "anyOf": [
                                           { "enum": ["folder"], "type": "string" },
                                           { "enum": ["concept"], "type": "string" },
-                                          { "enum": ["view"], "type": "string" }
+                                          { "enum": ["view"], "type": "string" },
+                                          { "enum": ["component"], "type": "string" }
                                         ]
                                       }
                                     },
@@ -3555,7 +3606,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "A folder, concept, or view, by its Archi ID.",
+                                    "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                     "properties": {
                                       "id": {
                                         "description": "An Archi ID, unique within its model.",
@@ -3567,7 +3618,8 @@
                                         "anyOf": [
                                           { "enum": ["folder"], "type": "string" },
                                           { "enum": ["concept"], "type": "string" },
-                                          { "enum": ["view"], "type": "string" }
+                                          { "enum": ["view"], "type": "string" },
+                                          { "enum": ["component"], "type": "string" }
                                         ]
                                       }
                                     },
@@ -3605,7 +3657,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "A folder, concept, or view, by its Archi ID.",
+                                    "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                     "properties": {
                                       "id": {
                                         "description": "An Archi ID, unique within its model.",
@@ -3617,7 +3669,8 @@
                                         "anyOf": [
                                           { "enum": ["folder"], "type": "string" },
                                           { "enum": ["concept"], "type": "string" },
-                                          { "enum": ["view"], "type": "string" }
+                                          { "enum": ["view"], "type": "string" },
+                                          { "enum": ["component"], "type": "string" }
                                         ]
                                       }
                                     },
@@ -3661,7 +3714,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "A folder, concept, or view, by its Archi ID.",
+                                    "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                     "properties": {
                                       "id": {
                                         "description": "An Archi ID, unique within its model.",
@@ -3673,7 +3726,8 @@
                                         "anyOf": [
                                           { "enum": ["folder"], "type": "string" },
                                           { "enum": ["concept"], "type": "string" },
-                                          { "enum": ["view"], "type": "string" }
+                                          { "enum": ["view"], "type": "string" },
+                                          { "enum": ["component"], "type": "string" }
                                         ]
                                       }
                                     },
@@ -3689,7 +3743,7 @@
                             "type": "object"
                           },
                           {
-                            "description": "Moves concepts, views, and user folders to the end of a folder, in the order of the selection (Archi: MoveObjectCommand, MoveFolderCommand). The folder lies within the same top-level folder (400 WrongFolder), and is never a moved folder or below one (400 IntoOwnSubtree); top-level folders stay (400 FixedFolder). An object that is in the folder already stays where it is (TreeModelViewerDragDropHandler).",
+                            "description": "Moves concepts, views, and user folders to the end of a folder, in the order of the selection (Archi: MoveObjectCommand, MoveFolderCommand). The folder lies within the same top-level folder (400 WrongFolder), and is never a moved folder or below one (400 IntoOwnSubtree); top-level folders stay (400 FixedFolder). An object that is in the folder already stays where it is (TreeModelViewerDragDropHandler). A diagram component moves within its view by a view operation, not by this one (400 NotApplicable).",
                             "properties": {
                               "moves": {
                                 "description": "The objects to move, in the order of the selection.",
@@ -3711,7 +3765,7 @@
                                       "type": "integer"
                                     },
                                     "target": {
-                                      "description": "A folder, concept, or view, by its Archi ID.",
+                                      "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                       "properties": {
                                         "id": {
                                           "description": "An Archi ID, unique within its model.",
@@ -3723,7 +3777,8 @@
                                           "anyOf": [
                                             { "enum": ["folder"], "type": "string" },
                                             { "enum": ["concept"], "type": "string" },
-                                            { "enum": ["view"], "type": "string" }
+                                            { "enum": ["view"], "type": "string" },
+                                            { "enum": ["component"], "type": "string" }
                                           ]
                                         }
                                       },
@@ -3741,6 +3796,222 @@
                             },
                             "required": ["type", "moves"],
                             "type": "object"
+                          },
+                          {
+                            "description": "Adds diagram objects and connections to a view (Archi: AddDiagramObjectCommand, AddDiagramModelReferenceCommand, CreateDiagramObjectCommand, and the connections that ArchimateDNDEditPolicy adds): an object for an existing element, a group, a note, a view reference, or a connection for an existing relationship between two components of the same view, each in its container with its bounds. A new element with its object is a compound of createElement and addComponents (CreateDiagramArchimateObjectCommand). The IDs are the client’s (409 ObjectExists); a concept or view that is not in the model is 404 ObjectNotFound; a relationship whose ends are not the concepts of the connected components is 400 InvalidRelationship. The inverse deletes the components from the view.",
+                            "properties": {
+                              "components": {
+                                "description": "The components to add, each without children or connections of its own: a DiagramModelArchimateObject with its archimateElement, a DiagramModelGroup, a DiagramModelNote, a DiagramModelReference with its referencedModel, or a connection (DiagramModelArchimateConnection with its archimateRelationship, or DiagramModelConnection) with its source and target, whose container is its source.",
+                                "items": {
+                                  "properties": {
+                                    "container": {
+                                      "description": "The view, or the diagram object, that holds a diagram object. Notes, view references, images, and junctions hold nothing (400 WrongContainer).",
+                                      "properties": {
+                                        "id": {
+                                          "description": "An Archi ID, unique within its model.",
+                                          "maxLength": 200,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "anyOf": [
+                                            { "enum": ["view"], "type": "string" },
+                                            { "enum": ["component"], "type": "string" }
+                                          ]
+                                        }
+                                      },
+                                      "required": ["kind", "id"],
+                                      "type": "object"
+                                    },
+                                    "object": {
+                                      "additionalProperties": true,
+                                      "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                      "properties": { "eClass": { "type": "string" } },
+                                      "required": ["eClass"],
+                                      "type": "object"
+                                    },
+                                    "position": {
+                                      "description": "Its place among the children of the container, the z-order; at the end without it, or when another child has that place. A connection is placed among the connections of its source.",
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": ["container", "object"],
+                                  "type": "object"
+                                },
+                                "minItems": 1,
+                                "type": "array"
+                              },
+                              "targetPositions": {
+                                "additionalProperties": { "minimum": 0, "type": "integer" },
+                                "description": "The place of an added connection among the connections that end at its target, by Archi ID; at the end without it.",
+                                "type": "object"
+                              },
+                              "type": { "enum": ["addComponents"], "type": "string" }
+                            },
+                            "required": ["type", "components"],
+                            "type": "object"
+                          },
+                          {
+                            "description": "Moves or resizes diagram objects in one edit (Archi: SetConstraintObjectCommand, \"Move/Resize\"; also Default Size, the alignment actions, and Match Width, Height, and Size). Inside a diagram object, x and y stay at or above 0 (400 InvalidObject), as Archi refuses. The objects nested in a moved object keep their relative bounds. A connection has no bounds (400 NotApplicable). The inverse sets the bounds back.",
+                            "properties": {
+                              "changes": {
+                                "description": "The objects with their new bounds, in any order.",
+                                "items": {
+                                  "properties": {
+                                    "bounds": {
+                                      "description": "The bounds of a diagram object, relative to its container, as Archi stores them. A width or height of -1 is the default size of its figure; 0 is refused (400 InvalidObject).",
+                                      "properties": {
+                                        "height": { "minimum": -1, "type": "integer" },
+                                        "width": { "minimum": -1, "type": "integer" },
+                                        "x": { "type": "integer" },
+                                        "y": { "type": "integer" }
+                                      },
+                                      "required": ["x", "y", "width", "height"],
+                                      "type": "object"
+                                    },
+                                    "expected": {
+                                      "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                      "type": "string"
+                                    },
+                                    "target": {
+                                      "description": "A diagram object, by its Archi ID.",
+                                      "properties": {
+                                        "id": {
+                                          "description": "An Archi ID, unique within its model.",
+                                          "maxLength": 200,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": { "enum": ["component"], "type": "string" }
+                                      },
+                                      "required": ["kind", "id"],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": ["target", "expected", "bounds"],
+                                  "type": "object"
+                                },
+                                "minItems": 1,
+                                "type": "array"
+                              },
+                              "type": { "enum": ["setBounds"], "type": "string" }
+                            },
+                            "required": ["type", "changes"],
+                            "type": "object"
+                          },
+                          {
+                            "description": "Moves diagram objects into another container of the same view, the view itself or a diagram object that can hold them, with their bounds relative to it (Archi: the layout policy's AddObjectCommand on a drop into another object). Never into themselves or an object nested in them (400 IntoOwnSubtree), never into another view (400 WrongContainer). The connections of the moved objects stay. The inverse moves them back.",
+                            "properties": {
+                              "moves": {
+                                "description": "The objects to move, each with its new container and bounds.",
+                                "items": {
+                                  "properties": {
+                                    "bounds": {
+                                      "description": "The bounds of a diagram object, relative to its container, as Archi stores them. A width or height of -1 is the default size of its figure; 0 is refused (400 InvalidObject).",
+                                      "properties": {
+                                        "height": { "minimum": -1, "type": "integer" },
+                                        "width": { "minimum": -1, "type": "integer" },
+                                        "x": { "type": "integer" },
+                                        "y": { "type": "integer" }
+                                      },
+                                      "required": ["x", "y", "width", "height"],
+                                      "type": "object"
+                                    },
+                                    "container": {
+                                      "description": "The view, or the diagram object, that holds a diagram object. Notes, view references, images, and junctions hold nothing (400 WrongContainer).",
+                                      "properties": {
+                                        "id": {
+                                          "description": "An Archi ID, unique within its model.",
+                                          "maxLength": 200,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "anyOf": [
+                                            { "enum": ["view"], "type": "string" },
+                                            { "enum": ["component"], "type": "string" }
+                                          ]
+                                        }
+                                      },
+                                      "required": ["kind", "id"],
+                                      "type": "object"
+                                    },
+                                    "expected": {
+                                      "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                      "type": "string"
+                                    },
+                                    "position": {
+                                      "description": "Its place among the children of the new container, as the inverse gives it; at the end without it, or when another child has that place.",
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "target": {
+                                      "description": "A diagram object, by its Archi ID.",
+                                      "properties": {
+                                        "id": {
+                                          "description": "An Archi ID, unique within its model.",
+                                          "maxLength": 200,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": { "enum": ["component"], "type": "string" }
+                                      },
+                                      "required": ["kind", "id"],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": ["target", "expected", "container", "bounds"],
+                                  "type": "object"
+                                },
+                                "minItems": 1,
+                                "type": "array"
+                              },
+                              "type": { "enum": ["reparentComponents"], "type": "string" }
+                            },
+                            "required": ["type", "moves"],
+                            "type": "object"
+                          },
+                          {
+                            "description": "Changes the place of diagram objects among the children of their container, the z-order (Archi: ObjectPositionAction, Bring to Front, Bring Forward, Send to Back, Send Backward). The client gives the stored places as Archi's actions compute them from the list; two children of one container never share a place (400 InvalidIndex). The inverse sets the places back.",
+                            "properties": {
+                              "changes": {
+                                "items": {
+                                  "properties": {
+                                    "expected": {
+                                      "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                      "type": "string"
+                                    },
+                                    "position": {
+                                      "description": "Its new place among its siblings.",
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "target": {
+                                      "description": "A diagram object, by its Archi ID.",
+                                      "properties": {
+                                        "id": {
+                                          "description": "An Archi ID, unique within its model.",
+                                          "maxLength": 200,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": { "enum": ["component"], "type": "string" }
+                                      },
+                                      "required": ["kind", "id"],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": ["target", "expected", "position"],
+                                  "type": "object"
+                                },
+                                "minItems": 1,
+                                "type": "array"
+                              },
+                              "type": { "enum": ["reorderComponents"], "type": "string" }
+                            },
+                            "required": ["type", "changes"],
+                            "type": "object"
                           }
                         ],
                         "description": "One edit of a model."
@@ -3753,7 +4024,7 @@
                             "items": {
                               "anyOf": [
                                 {
-                                  "description": "Renames a concept, a view, a user folder, or the model (Archi: RenameCommandHandler). The top-level folders keep their names.",
+                                  "description": "Renames a concept, a view, a user folder, the model (Archi: RenameCommandHandler), or a diagram component with a name of its own: a group, a note, or a plain connection (Archi: PartDirectEditTitlePolicy). The top-level folders keep their names (400 FixedFolder). A component that shows a concept or a view takes its name from it (400 NotApplicable).",
                                   "properties": {
                                     "expected": {
                                       "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
@@ -3774,7 +4045,7 @@
                                           "type": "object"
                                         },
                                         {
-                                          "description": "A folder, concept, or view, by its Archi ID.",
+                                          "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                           "properties": {
                                             "id": {
                                               "description": "An Archi ID, unique within its model.",
@@ -3786,7 +4057,8 @@
                                               "anyOf": [
                                                 { "enum": ["folder"], "type": "string" },
                                                 { "enum": ["concept"], "type": "string" },
-                                                { "enum": ["view"], "type": "string" }
+                                                { "enum": ["view"], "type": "string" },
+                                                { "enum": ["component"], "type": "string" }
                                               ]
                                             }
                                           },
@@ -3802,7 +4074,7 @@
                                   "type": "object"
                                 },
                                 {
-                                  "description": "Changes the documentation of a concept, a view, or a folder (Archi's Main tab: Change Documentation). The model has a purpose instead.",
+                                  "description": "Changes the documentation of a concept, a view, a folder (Archi's Main tab: Change Documentation), or a diagram component that has documentation of its own: a group, an image, or a plain connection (400 NotApplicable for the others). The model has a purpose instead.",
                                   "properties": {
                                     "documentation": {
                                       "description": "The new documentation; empty removes it.",
@@ -3813,7 +4085,7 @@
                                       "type": "string"
                                     },
                                     "target": {
-                                      "description": "A folder, concept, or view, by its Archi ID.",
+                                      "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                       "properties": {
                                         "id": {
                                           "description": "An Archi ID, unique within its model.",
@@ -3825,7 +4097,8 @@
                                           "anyOf": [
                                             { "enum": ["folder"], "type": "string" },
                                             { "enum": ["concept"], "type": "string" },
-                                            { "enum": ["view"], "type": "string" }
+                                            { "enum": ["view"], "type": "string" },
+                                            { "enum": ["component"], "type": "string" }
                                           ]
                                         }
                                       },
@@ -3835,6 +4108,43 @@
                                     "type": { "enum": ["setDocumentation"], "type": "string" }
                                   },
                                   "required": ["type", "target", "documentation", "expected"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "Changes the text of a note (Archi's Main tab of a note, and the direct edit of a note in a view: TextContent.content). Only a note has text (400 NotApplicable for the others).",
+                                  "properties": {
+                                    "content": {
+                                      "description": "The new text; empty removes it. Line breaks are kept.",
+                                      "type": "string"
+                                    },
+                                    "expected": {
+                                      "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                      "type": "string"
+                                    },
+                                    "target": {
+                                      "description": "A folder, concept, view, or diagram component, by its Archi ID.",
+                                      "properties": {
+                                        "id": {
+                                          "description": "An Archi ID, unique within its model.",
+                                          "maxLength": 200,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "anyOf": [
+                                            { "enum": ["folder"], "type": "string" },
+                                            { "enum": ["concept"], "type": "string" },
+                                            { "enum": ["view"], "type": "string" },
+                                            { "enum": ["component"], "type": "string" }
+                                          ]
+                                        }
+                                      },
+                                      "required": ["kind", "id"],
+                                      "type": "object"
+                                    },
+                                    "type": { "enum": ["setContent"], "type": "string" }
+                                  },
+                                  "required": ["type", "target", "content", "expected"],
                                   "type": "object"
                                 },
                                 {
@@ -3854,7 +4164,7 @@
                                   "type": "object"
                                 },
                                 {
-                                  "description": "Deletes concepts, views, and user folders from the model, as Archi deletes from its model tree (DeleteCommandHandler): with everything a folder contains, every relationship attached to a deleted concept (also to a deleted relationship), every diagram component that shows a deleted concept in any view with what is nested in or attached to it, and every view reference to a deleted view. Top-level folders stay. A dry run reports the impact without deleting.",
+                                  "description": "Deletes concepts, views, and user folders from the model, as Archi deletes from its model tree (DeleteCommandHandler): with everything a folder contains, every relationship attached to a deleted concept (also to a deleted relationship), every diagram component that shows a deleted concept in any view with what is nested in or attached to it, and every view reference to a deleted view. Top-level folders stay. A diagram component is deleted from its view only, as Archi's Delete from View does (DiagramCommandFactory): with the objects nested in it and the connections attached to it, and to those. Delete from View (keep children) is a compound of reparentComponents of the children and this delete. A dry run reports the impact without deleting.",
                                   "properties": {
                                     "targets": {
                                       "description": "The concepts, views, and user folders to delete, with their versions as read.",
@@ -3865,7 +4175,7 @@
                                             "type": "string"
                                           },
                                           "target": {
-                                            "description": "A folder, concept, or view, by its Archi ID.",
+                                            "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                             "properties": {
                                               "id": {
                                                 "description": "An Archi ID, unique within its model.",
@@ -3877,7 +4187,8 @@
                                                 "anyOf": [
                                                   { "enum": ["folder"], "type": "string" },
                                                   { "enum": ["concept"], "type": "string" },
-                                                  { "enum": ["view"], "type": "string" }
+                                                  { "enum": ["view"], "type": "string" },
+                                                  { "enum": ["component"], "type": "string" }
                                                 ]
                                               }
                                             },
@@ -3954,7 +4265,7 @@
                                     "targets": {
                                       "description": "What the delete deleted on purpose: the inverse of the restore deletes it again.",
                                       "items": {
-                                        "description": "A folder, concept, or view, by its Archi ID.",
+                                        "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                         "properties": {
                                           "id": {
                                             "description": "An Archi ID, unique within its model.",
@@ -3966,7 +4277,8 @@
                                             "anyOf": [
                                               { "enum": ["folder"], "type": "string" },
                                               { "enum": ["concept"], "type": "string" },
-                                              { "enum": ["view"], "type": "string" }
+                                              { "enum": ["view"], "type": "string" },
+                                              { "enum": ["component"], "type": "string" }
                                             ]
                                           }
                                         },
@@ -4340,7 +4652,7 @@
                                   "type": "object"
                                 },
                                 {
-                                  "description": "Adds a property to a concept, folder, view, or the model, at an index or at the end (Archi: NewPropertyCommand of UserPropertiesSection).",
+                                  "description": "Adds a property to a concept, folder, view, the model, or a diagram component with properties of its own (a group, a note, an image, or a plain connection; a component that shows a concept has the properties of the concept: 400 NotApplicable), at an index or at the end (Archi: NewPropertyCommand of UserPropertiesSection). The other property operations address the same objects.",
                                   "properties": {
                                     "expected": {
                                       "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
@@ -4366,7 +4678,7 @@
                                           "type": "object"
                                         },
                                         {
-                                          "description": "A folder, concept, or view, by its Archi ID.",
+                                          "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                           "properties": {
                                             "id": {
                                               "description": "An Archi ID, unique within its model.",
@@ -4378,7 +4690,8 @@
                                               "anyOf": [
                                                 { "enum": ["folder"], "type": "string" },
                                                 { "enum": ["concept"], "type": "string" },
-                                                { "enum": ["view"], "type": "string" }
+                                                { "enum": ["view"], "type": "string" },
+                                                { "enum": ["component"], "type": "string" }
                                               ]
                                             }
                                           },
@@ -4421,7 +4734,7 @@
                                           "type": "object"
                                         },
                                         {
-                                          "description": "A folder, concept, or view, by its Archi ID.",
+                                          "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                           "properties": {
                                             "id": {
                                               "description": "An Archi ID, unique within its model.",
@@ -4433,7 +4746,8 @@
                                               "anyOf": [
                                                 { "enum": ["folder"], "type": "string" },
                                                 { "enum": ["concept"], "type": "string" },
-                                                { "enum": ["view"], "type": "string" }
+                                                { "enum": ["view"], "type": "string" },
+                                                { "enum": ["component"], "type": "string" }
                                               ]
                                             }
                                           },
@@ -4472,7 +4786,7 @@
                                           "type": "object"
                                         },
                                         {
-                                          "description": "A folder, concept, or view, by its Archi ID.",
+                                          "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                           "properties": {
                                             "id": {
                                               "description": "An Archi ID, unique within its model.",
@@ -4484,7 +4798,8 @@
                                               "anyOf": [
                                                 { "enum": ["folder"], "type": "string" },
                                                 { "enum": ["concept"], "type": "string" },
-                                                { "enum": ["view"], "type": "string" }
+                                                { "enum": ["view"], "type": "string" },
+                                                { "enum": ["component"], "type": "string" }
                                               ]
                                             }
                                           },
@@ -4522,7 +4837,7 @@
                                           "type": "object"
                                         },
                                         {
-                                          "description": "A folder, concept, or view, by its Archi ID.",
+                                          "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                           "properties": {
                                             "id": {
                                               "description": "An Archi ID, unique within its model.",
@@ -4534,7 +4849,8 @@
                                               "anyOf": [
                                                 { "enum": ["folder"], "type": "string" },
                                                 { "enum": ["concept"], "type": "string" },
-                                                { "enum": ["view"], "type": "string" }
+                                                { "enum": ["view"], "type": "string" },
+                                                { "enum": ["component"], "type": "string" }
                                               ]
                                             }
                                           },
@@ -4572,7 +4888,7 @@
                                           "type": "object"
                                         },
                                         {
-                                          "description": "A folder, concept, or view, by its Archi ID.",
+                                          "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                           "properties": {
                                             "id": {
                                               "description": "An Archi ID, unique within its model.",
@@ -4584,7 +4900,8 @@
                                               "anyOf": [
                                                 { "enum": ["folder"], "type": "string" },
                                                 { "enum": ["concept"], "type": "string" },
-                                                { "enum": ["view"], "type": "string" }
+                                                { "enum": ["view"], "type": "string" },
+                                                { "enum": ["component"], "type": "string" }
                                               ]
                                             }
                                           },
@@ -4628,7 +4945,7 @@
                                           "type": "object"
                                         },
                                         {
-                                          "description": "A folder, concept, or view, by its Archi ID.",
+                                          "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                           "properties": {
                                             "id": {
                                               "description": "An Archi ID, unique within its model.",
@@ -4640,7 +4957,8 @@
                                               "anyOf": [
                                                 { "enum": ["folder"], "type": "string" },
                                                 { "enum": ["concept"], "type": "string" },
-                                                { "enum": ["view"], "type": "string" }
+                                                { "enum": ["view"], "type": "string" },
+                                                { "enum": ["component"], "type": "string" }
                                               ]
                                             }
                                           },
@@ -4656,7 +4974,7 @@
                                   "type": "object"
                                 },
                                 {
-                                  "description": "Moves concepts, views, and user folders to the end of a folder, in the order of the selection (Archi: MoveObjectCommand, MoveFolderCommand). The folder lies within the same top-level folder (400 WrongFolder), and is never a moved folder or below one (400 IntoOwnSubtree); top-level folders stay (400 FixedFolder). An object that is in the folder already stays where it is (TreeModelViewerDragDropHandler).",
+                                  "description": "Moves concepts, views, and user folders to the end of a folder, in the order of the selection (Archi: MoveObjectCommand, MoveFolderCommand). The folder lies within the same top-level folder (400 WrongFolder), and is never a moved folder or below one (400 IntoOwnSubtree); top-level folders stay (400 FixedFolder). An object that is in the folder already stays where it is (TreeModelViewerDragDropHandler). A diagram component moves within its view by a view operation, not by this one (400 NotApplicable).",
                                   "properties": {
                                     "moves": {
                                       "description": "The objects to move, in the order of the selection.",
@@ -4678,7 +4996,7 @@
                                             "type": "integer"
                                           },
                                           "target": {
-                                            "description": "A folder, concept, or view, by its Archi ID.",
+                                            "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                             "properties": {
                                               "id": {
                                                 "description": "An Archi ID, unique within its model.",
@@ -4690,7 +5008,8 @@
                                                 "anyOf": [
                                                   { "enum": ["folder"], "type": "string" },
                                                   { "enum": ["concept"], "type": "string" },
-                                                  { "enum": ["view"], "type": "string" }
+                                                  { "enum": ["view"], "type": "string" },
+                                                  { "enum": ["component"], "type": "string" }
                                                 ]
                                               }
                                             },
@@ -4707,6 +5026,222 @@
                                     "type": { "enum": ["move"], "type": "string" }
                                   },
                                   "required": ["type", "moves"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "Adds diagram objects and connections to a view (Archi: AddDiagramObjectCommand, AddDiagramModelReferenceCommand, CreateDiagramObjectCommand, and the connections that ArchimateDNDEditPolicy adds): an object for an existing element, a group, a note, a view reference, or a connection for an existing relationship between two components of the same view, each in its container with its bounds. A new element with its object is a compound of createElement and addComponents (CreateDiagramArchimateObjectCommand). The IDs are the client’s (409 ObjectExists); a concept or view that is not in the model is 404 ObjectNotFound; a relationship whose ends are not the concepts of the connected components is 400 InvalidRelationship. The inverse deletes the components from the view.",
+                                  "properties": {
+                                    "components": {
+                                      "description": "The components to add, each without children or connections of its own: a DiagramModelArchimateObject with its archimateElement, a DiagramModelGroup, a DiagramModelNote, a DiagramModelReference with its referencedModel, or a connection (DiagramModelArchimateConnection with its archimateRelationship, or DiagramModelConnection) with its source and target, whose container is its source.",
+                                      "items": {
+                                        "properties": {
+                                          "container": {
+                                            "description": "The view, or the diagram object, that holds a diagram object. Notes, view references, images, and junctions hold nothing (400 WrongContainer).",
+                                            "properties": {
+                                              "id": {
+                                                "description": "An Archi ID, unique within its model.",
+                                                "maxLength": 200,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              },
+                                              "kind": {
+                                                "anyOf": [
+                                                  { "enum": ["view"], "type": "string" },
+                                                  { "enum": ["component"], "type": "string" }
+                                                ]
+                                              }
+                                            },
+                                            "required": ["kind", "id"],
+                                            "type": "object"
+                                          },
+                                          "object": {
+                                            "additionalProperties": true,
+                                            "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                            "properties": { "eClass": { "type": "string" } },
+                                            "required": ["eClass"],
+                                            "type": "object"
+                                          },
+                                          "position": {
+                                            "description": "Its place among the children of the container, the z-order; at the end without it, or when another child has that place. A connection is placed among the connections of its source.",
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          }
+                                        },
+                                        "required": ["container", "object"],
+                                        "type": "object"
+                                      },
+                                      "minItems": 1,
+                                      "type": "array"
+                                    },
+                                    "targetPositions": {
+                                      "additionalProperties": { "minimum": 0, "type": "integer" },
+                                      "description": "The place of an added connection among the connections that end at its target, by Archi ID; at the end without it.",
+                                      "type": "object"
+                                    },
+                                    "type": { "enum": ["addComponents"], "type": "string" }
+                                  },
+                                  "required": ["type", "components"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "Moves or resizes diagram objects in one edit (Archi: SetConstraintObjectCommand, \"Move/Resize\"; also Default Size, the alignment actions, and Match Width, Height, and Size). Inside a diagram object, x and y stay at or above 0 (400 InvalidObject), as Archi refuses. The objects nested in a moved object keep their relative bounds. A connection has no bounds (400 NotApplicable). The inverse sets the bounds back.",
+                                  "properties": {
+                                    "changes": {
+                                      "description": "The objects with their new bounds, in any order.",
+                                      "items": {
+                                        "properties": {
+                                          "bounds": {
+                                            "description": "The bounds of a diagram object, relative to its container, as Archi stores them. A width or height of -1 is the default size of its figure; 0 is refused (400 InvalidObject).",
+                                            "properties": {
+                                              "height": { "minimum": -1, "type": "integer" },
+                                              "width": { "minimum": -1, "type": "integer" },
+                                              "x": { "type": "integer" },
+                                              "y": { "type": "integer" }
+                                            },
+                                            "required": ["x", "y", "width", "height"],
+                                            "type": "object"
+                                          },
+                                          "expected": {
+                                            "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                            "type": "string"
+                                          },
+                                          "target": {
+                                            "description": "A diagram object, by its Archi ID.",
+                                            "properties": {
+                                              "id": {
+                                                "description": "An Archi ID, unique within its model.",
+                                                "maxLength": 200,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              },
+                                              "kind": { "enum": ["component"], "type": "string" }
+                                            },
+                                            "required": ["kind", "id"],
+                                            "type": "object"
+                                          }
+                                        },
+                                        "required": ["target", "expected", "bounds"],
+                                        "type": "object"
+                                      },
+                                      "minItems": 1,
+                                      "type": "array"
+                                    },
+                                    "type": { "enum": ["setBounds"], "type": "string" }
+                                  },
+                                  "required": ["type", "changes"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "Moves diagram objects into another container of the same view, the view itself or a diagram object that can hold them, with their bounds relative to it (Archi: the layout policy's AddObjectCommand on a drop into another object). Never into themselves or an object nested in them (400 IntoOwnSubtree), never into another view (400 WrongContainer). The connections of the moved objects stay. The inverse moves them back.",
+                                  "properties": {
+                                    "moves": {
+                                      "description": "The objects to move, each with its new container and bounds.",
+                                      "items": {
+                                        "properties": {
+                                          "bounds": {
+                                            "description": "The bounds of a diagram object, relative to its container, as Archi stores them. A width or height of -1 is the default size of its figure; 0 is refused (400 InvalidObject).",
+                                            "properties": {
+                                              "height": { "minimum": -1, "type": "integer" },
+                                              "width": { "minimum": -1, "type": "integer" },
+                                              "x": { "type": "integer" },
+                                              "y": { "type": "integer" }
+                                            },
+                                            "required": ["x", "y", "width", "height"],
+                                            "type": "object"
+                                          },
+                                          "container": {
+                                            "description": "The view, or the diagram object, that holds a diagram object. Notes, view references, images, and junctions hold nothing (400 WrongContainer).",
+                                            "properties": {
+                                              "id": {
+                                                "description": "An Archi ID, unique within its model.",
+                                                "maxLength": 200,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              },
+                                              "kind": {
+                                                "anyOf": [
+                                                  { "enum": ["view"], "type": "string" },
+                                                  { "enum": ["component"], "type": "string" }
+                                                ]
+                                              }
+                                            },
+                                            "required": ["kind", "id"],
+                                            "type": "object"
+                                          },
+                                          "expected": {
+                                            "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                            "type": "string"
+                                          },
+                                          "position": {
+                                            "description": "Its place among the children of the new container, as the inverse gives it; at the end without it, or when another child has that place.",
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          },
+                                          "target": {
+                                            "description": "A diagram object, by its Archi ID.",
+                                            "properties": {
+                                              "id": {
+                                                "description": "An Archi ID, unique within its model.",
+                                                "maxLength": 200,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              },
+                                              "kind": { "enum": ["component"], "type": "string" }
+                                            },
+                                            "required": ["kind", "id"],
+                                            "type": "object"
+                                          }
+                                        },
+                                        "required": ["target", "expected", "container", "bounds"],
+                                        "type": "object"
+                                      },
+                                      "minItems": 1,
+                                      "type": "array"
+                                    },
+                                    "type": { "enum": ["reparentComponents"], "type": "string" }
+                                  },
+                                  "required": ["type", "moves"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "Changes the place of diagram objects among the children of their container, the z-order (Archi: ObjectPositionAction, Bring to Front, Bring Forward, Send to Back, Send Backward). The client gives the stored places as Archi's actions compute them from the list; two children of one container never share a place (400 InvalidIndex). The inverse sets the places back.",
+                                  "properties": {
+                                    "changes": {
+                                      "items": {
+                                        "properties": {
+                                          "expected": {
+                                            "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                            "type": "string"
+                                          },
+                                          "position": {
+                                            "description": "Its new place among its siblings.",
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          },
+                                          "target": {
+                                            "description": "A diagram object, by its Archi ID.",
+                                            "properties": {
+                                              "id": {
+                                                "description": "An Archi ID, unique within its model.",
+                                                "maxLength": 200,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              },
+                                              "kind": { "enum": ["component"], "type": "string" }
+                                            },
+                                            "required": ["kind", "id"],
+                                            "type": "object"
+                                          }
+                                        },
+                                        "required": ["target", "expected", "position"],
+                                        "type": "object"
+                                      },
+                                      "minItems": 1,
+                                      "type": "array"
+                                    },
+                                    "type": { "enum": ["reorderComponents"], "type": "string" }
+                                  },
+                                  "required": ["type", "changes"],
                                   "type": "object"
                                 }
                               ],
@@ -4805,7 +5340,7 @@
                         {
                           "anyOf": [
                             {
-                              "description": "Renames a concept, a view, a user folder, or the model (Archi: RenameCommandHandler). The top-level folders keep their names.",
+                              "description": "Renames a concept, a view, a user folder, the model (Archi: RenameCommandHandler), or a diagram component with a name of its own: a group, a note, or a plain connection (Archi: PartDirectEditTitlePolicy). The top-level folders keep their names (400 FixedFolder). A component that shows a concept or a view takes its name from it (400 NotApplicable).",
                               "properties": {
                                 "expected": {
                                   "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
@@ -4826,7 +5361,7 @@
                                       "type": "object"
                                     },
                                     {
-                                      "description": "A folder, concept, or view, by its Archi ID.",
+                                      "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                       "properties": {
                                         "id": {
                                           "description": "An Archi ID, unique within its model.",
@@ -4838,7 +5373,8 @@
                                           "anyOf": [
                                             { "enum": ["folder"], "type": "string" },
                                             { "enum": ["concept"], "type": "string" },
-                                            { "enum": ["view"], "type": "string" }
+                                            { "enum": ["view"], "type": "string" },
+                                            { "enum": ["component"], "type": "string" }
                                           ]
                                         }
                                       },
@@ -4854,7 +5390,7 @@
                               "type": "object"
                             },
                             {
-                              "description": "Changes the documentation of a concept, a view, or a folder (Archi's Main tab: Change Documentation). The model has a purpose instead.",
+                              "description": "Changes the documentation of a concept, a view, a folder (Archi's Main tab: Change Documentation), or a diagram component that has documentation of its own: a group, an image, or a plain connection (400 NotApplicable for the others). The model has a purpose instead.",
                               "properties": {
                                 "documentation": {
                                   "description": "The new documentation; empty removes it.",
@@ -4865,7 +5401,7 @@
                                   "type": "string"
                                 },
                                 "target": {
-                                  "description": "A folder, concept, or view, by its Archi ID.",
+                                  "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                   "properties": {
                                     "id": {
                                       "description": "An Archi ID, unique within its model.",
@@ -4877,7 +5413,8 @@
                                       "anyOf": [
                                         { "enum": ["folder"], "type": "string" },
                                         { "enum": ["concept"], "type": "string" },
-                                        { "enum": ["view"], "type": "string" }
+                                        { "enum": ["view"], "type": "string" },
+                                        { "enum": ["component"], "type": "string" }
                                       ]
                                     }
                                   },
@@ -4887,6 +5424,43 @@
                                 "type": { "enum": ["setDocumentation"], "type": "string" }
                               },
                               "required": ["type", "target", "documentation", "expected"],
+                              "type": "object"
+                            },
+                            {
+                              "description": "Changes the text of a note (Archi's Main tab of a note, and the direct edit of a note in a view: TextContent.content). Only a note has text (400 NotApplicable for the others).",
+                              "properties": {
+                                "content": {
+                                  "description": "The new text; empty removes it. Line breaks are kept.",
+                                  "type": "string"
+                                },
+                                "expected": {
+                                  "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                  "type": "string"
+                                },
+                                "target": {
+                                  "description": "A folder, concept, view, or diagram component, by its Archi ID.",
+                                  "properties": {
+                                    "id": {
+                                      "description": "An Archi ID, unique within its model.",
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "anyOf": [
+                                        { "enum": ["folder"], "type": "string" },
+                                        { "enum": ["concept"], "type": "string" },
+                                        { "enum": ["view"], "type": "string" },
+                                        { "enum": ["component"], "type": "string" }
+                                      ]
+                                    }
+                                  },
+                                  "required": ["kind", "id"],
+                                  "type": "object"
+                                },
+                                "type": { "enum": ["setContent"], "type": "string" }
+                              },
+                              "required": ["type", "target", "content", "expected"],
                               "type": "object"
                             },
                             {
@@ -4906,7 +5480,7 @@
                               "type": "object"
                             },
                             {
-                              "description": "Deletes concepts, views, and user folders from the model, as Archi deletes from its model tree (DeleteCommandHandler): with everything a folder contains, every relationship attached to a deleted concept (also to a deleted relationship), every diagram component that shows a deleted concept in any view with what is nested in or attached to it, and every view reference to a deleted view. Top-level folders stay. A dry run reports the impact without deleting.",
+                              "description": "Deletes concepts, views, and user folders from the model, as Archi deletes from its model tree (DeleteCommandHandler): with everything a folder contains, every relationship attached to a deleted concept (also to a deleted relationship), every diagram component that shows a deleted concept in any view with what is nested in or attached to it, and every view reference to a deleted view. Top-level folders stay. A diagram component is deleted from its view only, as Archi's Delete from View does (DiagramCommandFactory): with the objects nested in it and the connections attached to it, and to those. Delete from View (keep children) is a compound of reparentComponents of the children and this delete. A dry run reports the impact without deleting.",
                               "properties": {
                                 "targets": {
                                   "description": "The concepts, views, and user folders to delete, with their versions as read.",
@@ -4917,7 +5491,7 @@
                                         "type": "string"
                                       },
                                       "target": {
-                                        "description": "A folder, concept, or view, by its Archi ID.",
+                                        "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                         "properties": {
                                           "id": {
                                             "description": "An Archi ID, unique within its model.",
@@ -4929,7 +5503,8 @@
                                             "anyOf": [
                                               { "enum": ["folder"], "type": "string" },
                                               { "enum": ["concept"], "type": "string" },
-                                              { "enum": ["view"], "type": "string" }
+                                              { "enum": ["view"], "type": "string" },
+                                              { "enum": ["component"], "type": "string" }
                                             ]
                                           }
                                         },
@@ -5006,7 +5581,7 @@
                                 "targets": {
                                   "description": "What the delete deleted on purpose: the inverse of the restore deletes it again.",
                                   "items": {
-                                    "description": "A folder, concept, or view, by its Archi ID.",
+                                    "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                     "properties": {
                                       "id": {
                                         "description": "An Archi ID, unique within its model.",
@@ -5018,7 +5593,8 @@
                                         "anyOf": [
                                           { "enum": ["folder"], "type": "string" },
                                           { "enum": ["concept"], "type": "string" },
-                                          { "enum": ["view"], "type": "string" }
+                                          { "enum": ["view"], "type": "string" },
+                                          { "enum": ["component"], "type": "string" }
                                         ]
                                       }
                                     },
@@ -5392,7 +5968,7 @@
                               "type": "object"
                             },
                             {
-                              "description": "Adds a property to a concept, folder, view, or the model, at an index or at the end (Archi: NewPropertyCommand of UserPropertiesSection).",
+                              "description": "Adds a property to a concept, folder, view, the model, or a diagram component with properties of its own (a group, a note, an image, or a plain connection; a component that shows a concept has the properties of the concept: 400 NotApplicable), at an index or at the end (Archi: NewPropertyCommand of UserPropertiesSection). The other property operations address the same objects.",
                               "properties": {
                                 "expected": {
                                   "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
@@ -5418,7 +5994,7 @@
                                       "type": "object"
                                     },
                                     {
-                                      "description": "A folder, concept, or view, by its Archi ID.",
+                                      "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                       "properties": {
                                         "id": {
                                           "description": "An Archi ID, unique within its model.",
@@ -5430,7 +6006,8 @@
                                           "anyOf": [
                                             { "enum": ["folder"], "type": "string" },
                                             { "enum": ["concept"], "type": "string" },
-                                            { "enum": ["view"], "type": "string" }
+                                            { "enum": ["view"], "type": "string" },
+                                            { "enum": ["component"], "type": "string" }
                                           ]
                                         }
                                       },
@@ -5473,7 +6050,7 @@
                                       "type": "object"
                                     },
                                     {
-                                      "description": "A folder, concept, or view, by its Archi ID.",
+                                      "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                       "properties": {
                                         "id": {
                                           "description": "An Archi ID, unique within its model.",
@@ -5485,7 +6062,8 @@
                                           "anyOf": [
                                             { "enum": ["folder"], "type": "string" },
                                             { "enum": ["concept"], "type": "string" },
-                                            { "enum": ["view"], "type": "string" }
+                                            { "enum": ["view"], "type": "string" },
+                                            { "enum": ["component"], "type": "string" }
                                           ]
                                         }
                                       },
@@ -5524,7 +6102,7 @@
                                       "type": "object"
                                     },
                                     {
-                                      "description": "A folder, concept, or view, by its Archi ID.",
+                                      "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                       "properties": {
                                         "id": {
                                           "description": "An Archi ID, unique within its model.",
@@ -5536,7 +6114,8 @@
                                           "anyOf": [
                                             { "enum": ["folder"], "type": "string" },
                                             { "enum": ["concept"], "type": "string" },
-                                            { "enum": ["view"], "type": "string" }
+                                            { "enum": ["view"], "type": "string" },
+                                            { "enum": ["component"], "type": "string" }
                                           ]
                                         }
                                       },
@@ -5574,7 +6153,7 @@
                                       "type": "object"
                                     },
                                     {
-                                      "description": "A folder, concept, or view, by its Archi ID.",
+                                      "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                       "properties": {
                                         "id": {
                                           "description": "An Archi ID, unique within its model.",
@@ -5586,7 +6165,8 @@
                                           "anyOf": [
                                             { "enum": ["folder"], "type": "string" },
                                             { "enum": ["concept"], "type": "string" },
-                                            { "enum": ["view"], "type": "string" }
+                                            { "enum": ["view"], "type": "string" },
+                                            { "enum": ["component"], "type": "string" }
                                           ]
                                         }
                                       },
@@ -5624,7 +6204,7 @@
                                       "type": "object"
                                     },
                                     {
-                                      "description": "A folder, concept, or view, by its Archi ID.",
+                                      "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                       "properties": {
                                         "id": {
                                           "description": "An Archi ID, unique within its model.",
@@ -5636,7 +6216,8 @@
                                           "anyOf": [
                                             { "enum": ["folder"], "type": "string" },
                                             { "enum": ["concept"], "type": "string" },
-                                            { "enum": ["view"], "type": "string" }
+                                            { "enum": ["view"], "type": "string" },
+                                            { "enum": ["component"], "type": "string" }
                                           ]
                                         }
                                       },
@@ -5680,7 +6261,7 @@
                                       "type": "object"
                                     },
                                     {
-                                      "description": "A folder, concept, or view, by its Archi ID.",
+                                      "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                       "properties": {
                                         "id": {
                                           "description": "An Archi ID, unique within its model.",
@@ -5692,7 +6273,8 @@
                                           "anyOf": [
                                             { "enum": ["folder"], "type": "string" },
                                             { "enum": ["concept"], "type": "string" },
-                                            { "enum": ["view"], "type": "string" }
+                                            { "enum": ["view"], "type": "string" },
+                                            { "enum": ["component"], "type": "string" }
                                           ]
                                         }
                                       },
@@ -5708,7 +6290,7 @@
                               "type": "object"
                             },
                             {
-                              "description": "Moves concepts, views, and user folders to the end of a folder, in the order of the selection (Archi: MoveObjectCommand, MoveFolderCommand). The folder lies within the same top-level folder (400 WrongFolder), and is never a moved folder or below one (400 IntoOwnSubtree); top-level folders stay (400 FixedFolder). An object that is in the folder already stays where it is (TreeModelViewerDragDropHandler).",
+                              "description": "Moves concepts, views, and user folders to the end of a folder, in the order of the selection (Archi: MoveObjectCommand, MoveFolderCommand). The folder lies within the same top-level folder (400 WrongFolder), and is never a moved folder or below one (400 IntoOwnSubtree); top-level folders stay (400 FixedFolder). An object that is in the folder already stays where it is (TreeModelViewerDragDropHandler). A diagram component moves within its view by a view operation, not by this one (400 NotApplicable).",
                               "properties": {
                                 "moves": {
                                   "description": "The objects to move, in the order of the selection.",
@@ -5730,7 +6312,7 @@
                                         "type": "integer"
                                       },
                                       "target": {
-                                        "description": "A folder, concept, or view, by its Archi ID.",
+                                        "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                         "properties": {
                                           "id": {
                                             "description": "An Archi ID, unique within its model.",
@@ -5742,7 +6324,8 @@
                                             "anyOf": [
                                               { "enum": ["folder"], "type": "string" },
                                               { "enum": ["concept"], "type": "string" },
-                                              { "enum": ["view"], "type": "string" }
+                                              { "enum": ["view"], "type": "string" },
+                                              { "enum": ["component"], "type": "string" }
                                             ]
                                           }
                                         },
@@ -5760,6 +6343,222 @@
                               },
                               "required": ["type", "moves"],
                               "type": "object"
+                            },
+                            {
+                              "description": "Adds diagram objects and connections to a view (Archi: AddDiagramObjectCommand, AddDiagramModelReferenceCommand, CreateDiagramObjectCommand, and the connections that ArchimateDNDEditPolicy adds): an object for an existing element, a group, a note, a view reference, or a connection for an existing relationship between two components of the same view, each in its container with its bounds. A new element with its object is a compound of createElement and addComponents (CreateDiagramArchimateObjectCommand). The IDs are the client’s (409 ObjectExists); a concept or view that is not in the model is 404 ObjectNotFound; a relationship whose ends are not the concepts of the connected components is 400 InvalidRelationship. The inverse deletes the components from the view.",
+                              "properties": {
+                                "components": {
+                                  "description": "The components to add, each without children or connections of its own: a DiagramModelArchimateObject with its archimateElement, a DiagramModelGroup, a DiagramModelNote, a DiagramModelReference with its referencedModel, or a connection (DiagramModelArchimateConnection with its archimateRelationship, or DiagramModelConnection) with its source and target, whose container is its source.",
+                                  "items": {
+                                    "properties": {
+                                      "container": {
+                                        "description": "The view, or the diagram object, that holds a diagram object. Notes, view references, images, and junctions hold nothing (400 WrongContainer).",
+                                        "properties": {
+                                          "id": {
+                                            "description": "An Archi ID, unique within its model.",
+                                            "maxLength": 200,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          },
+                                          "kind": {
+                                            "anyOf": [
+                                              { "enum": ["view"], "type": "string" },
+                                              { "enum": ["component"], "type": "string" }
+                                            ]
+                                          }
+                                        },
+                                        "required": ["kind", "id"],
+                                        "type": "object"
+                                      },
+                                      "object": {
+                                        "additionalProperties": true,
+                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                        "properties": { "eClass": { "type": "string" } },
+                                        "required": ["eClass"],
+                                        "type": "object"
+                                      },
+                                      "position": {
+                                        "description": "Its place among the children of the container, the z-order; at the end without it, or when another child has that place. A connection is placed among the connections of its source.",
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      }
+                                    },
+                                    "required": ["container", "object"],
+                                    "type": "object"
+                                  },
+                                  "minItems": 1,
+                                  "type": "array"
+                                },
+                                "targetPositions": {
+                                  "additionalProperties": { "minimum": 0, "type": "integer" },
+                                  "description": "The place of an added connection among the connections that end at its target, by Archi ID; at the end without it.",
+                                  "type": "object"
+                                },
+                                "type": { "enum": ["addComponents"], "type": "string" }
+                              },
+                              "required": ["type", "components"],
+                              "type": "object"
+                            },
+                            {
+                              "description": "Moves or resizes diagram objects in one edit (Archi: SetConstraintObjectCommand, \"Move/Resize\"; also Default Size, the alignment actions, and Match Width, Height, and Size). Inside a diagram object, x and y stay at or above 0 (400 InvalidObject), as Archi refuses. The objects nested in a moved object keep their relative bounds. A connection has no bounds (400 NotApplicable). The inverse sets the bounds back.",
+                              "properties": {
+                                "changes": {
+                                  "description": "The objects with their new bounds, in any order.",
+                                  "items": {
+                                    "properties": {
+                                      "bounds": {
+                                        "description": "The bounds of a diagram object, relative to its container, as Archi stores them. A width or height of -1 is the default size of its figure; 0 is refused (400 InvalidObject).",
+                                        "properties": {
+                                          "height": { "minimum": -1, "type": "integer" },
+                                          "width": { "minimum": -1, "type": "integer" },
+                                          "x": { "type": "integer" },
+                                          "y": { "type": "integer" }
+                                        },
+                                        "required": ["x", "y", "width", "height"],
+                                        "type": "object"
+                                      },
+                                      "expected": {
+                                        "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                        "type": "string"
+                                      },
+                                      "target": {
+                                        "description": "A diagram object, by its Archi ID.",
+                                        "properties": {
+                                          "id": {
+                                            "description": "An Archi ID, unique within its model.",
+                                            "maxLength": 200,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          },
+                                          "kind": { "enum": ["component"], "type": "string" }
+                                        },
+                                        "required": ["kind", "id"],
+                                        "type": "object"
+                                      }
+                                    },
+                                    "required": ["target", "expected", "bounds"],
+                                    "type": "object"
+                                  },
+                                  "minItems": 1,
+                                  "type": "array"
+                                },
+                                "type": { "enum": ["setBounds"], "type": "string" }
+                              },
+                              "required": ["type", "changes"],
+                              "type": "object"
+                            },
+                            {
+                              "description": "Moves diagram objects into another container of the same view, the view itself or a diagram object that can hold them, with their bounds relative to it (Archi: the layout policy's AddObjectCommand on a drop into another object). Never into themselves or an object nested in them (400 IntoOwnSubtree), never into another view (400 WrongContainer). The connections of the moved objects stay. The inverse moves them back.",
+                              "properties": {
+                                "moves": {
+                                  "description": "The objects to move, each with its new container and bounds.",
+                                  "items": {
+                                    "properties": {
+                                      "bounds": {
+                                        "description": "The bounds of a diagram object, relative to its container, as Archi stores them. A width or height of -1 is the default size of its figure; 0 is refused (400 InvalidObject).",
+                                        "properties": {
+                                          "height": { "minimum": -1, "type": "integer" },
+                                          "width": { "minimum": -1, "type": "integer" },
+                                          "x": { "type": "integer" },
+                                          "y": { "type": "integer" }
+                                        },
+                                        "required": ["x", "y", "width", "height"],
+                                        "type": "object"
+                                      },
+                                      "container": {
+                                        "description": "The view, or the diagram object, that holds a diagram object. Notes, view references, images, and junctions hold nothing (400 WrongContainer).",
+                                        "properties": {
+                                          "id": {
+                                            "description": "An Archi ID, unique within its model.",
+                                            "maxLength": 200,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          },
+                                          "kind": {
+                                            "anyOf": [
+                                              { "enum": ["view"], "type": "string" },
+                                              { "enum": ["component"], "type": "string" }
+                                            ]
+                                          }
+                                        },
+                                        "required": ["kind", "id"],
+                                        "type": "object"
+                                      },
+                                      "expected": {
+                                        "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                        "type": "string"
+                                      },
+                                      "position": {
+                                        "description": "Its place among the children of the new container, as the inverse gives it; at the end without it, or when another child has that place.",
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "target": {
+                                        "description": "A diagram object, by its Archi ID.",
+                                        "properties": {
+                                          "id": {
+                                            "description": "An Archi ID, unique within its model.",
+                                            "maxLength": 200,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          },
+                                          "kind": { "enum": ["component"], "type": "string" }
+                                        },
+                                        "required": ["kind", "id"],
+                                        "type": "object"
+                                      }
+                                    },
+                                    "required": ["target", "expected", "container", "bounds"],
+                                    "type": "object"
+                                  },
+                                  "minItems": 1,
+                                  "type": "array"
+                                },
+                                "type": { "enum": ["reparentComponents"], "type": "string" }
+                              },
+                              "required": ["type", "moves"],
+                              "type": "object"
+                            },
+                            {
+                              "description": "Changes the place of diagram objects among the children of their container, the z-order (Archi: ObjectPositionAction, Bring to Front, Bring Forward, Send to Back, Send Backward). The client gives the stored places as Archi's actions compute them from the list; two children of one container never share a place (400 InvalidIndex). The inverse sets the places back.",
+                              "properties": {
+                                "changes": {
+                                  "items": {
+                                    "properties": {
+                                      "expected": {
+                                        "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                        "type": "string"
+                                      },
+                                      "position": {
+                                        "description": "Its new place among its siblings.",
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "target": {
+                                        "description": "A diagram object, by its Archi ID.",
+                                        "properties": {
+                                          "id": {
+                                            "description": "An Archi ID, unique within its model.",
+                                            "maxLength": 200,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          },
+                                          "kind": { "enum": ["component"], "type": "string" }
+                                        },
+                                        "required": ["kind", "id"],
+                                        "type": "object"
+                                      }
+                                    },
+                                    "required": ["target", "expected", "position"],
+                                    "type": "object"
+                                  },
+                                  "minItems": 1,
+                                  "type": "array"
+                                },
+                                "type": { "enum": ["reorderComponents"], "type": "string" }
+                              },
+                              "required": ["type", "changes"],
+                              "type": "object"
                             }
                           ],
                           "description": "One edit of a model."
@@ -5772,7 +6571,7 @@
                               "items": {
                                 "anyOf": [
                                   {
-                                    "description": "Renames a concept, a view, a user folder, or the model (Archi: RenameCommandHandler). The top-level folders keep their names.",
+                                    "description": "Renames a concept, a view, a user folder, the model (Archi: RenameCommandHandler), or a diagram component with a name of its own: a group, a note, or a plain connection (Archi: PartDirectEditTitlePolicy). The top-level folders keep their names (400 FixedFolder). A component that shows a concept or a view takes its name from it (400 NotApplicable).",
                                     "properties": {
                                       "expected": {
                                         "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
@@ -5793,7 +6592,7 @@
                                             "type": "object"
                                           },
                                           {
-                                            "description": "A folder, concept, or view, by its Archi ID.",
+                                            "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                             "properties": {
                                               "id": {
                                                 "description": "An Archi ID, unique within its model.",
@@ -5805,7 +6604,8 @@
                                                 "anyOf": [
                                                   { "enum": ["folder"], "type": "string" },
                                                   { "enum": ["concept"], "type": "string" },
-                                                  { "enum": ["view"], "type": "string" }
+                                                  { "enum": ["view"], "type": "string" },
+                                                  { "enum": ["component"], "type": "string" }
                                                 ]
                                               }
                                             },
@@ -5821,7 +6621,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Changes the documentation of a concept, a view, or a folder (Archi's Main tab: Change Documentation). The model has a purpose instead.",
+                                    "description": "Changes the documentation of a concept, a view, a folder (Archi's Main tab: Change Documentation), or a diagram component that has documentation of its own: a group, an image, or a plain connection (400 NotApplicable for the others). The model has a purpose instead.",
                                     "properties": {
                                       "documentation": {
                                         "description": "The new documentation; empty removes it.",
@@ -5832,7 +6632,7 @@
                                         "type": "string"
                                       },
                                       "target": {
-                                        "description": "A folder, concept, or view, by its Archi ID.",
+                                        "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                         "properties": {
                                           "id": {
                                             "description": "An Archi ID, unique within its model.",
@@ -5844,7 +6644,8 @@
                                             "anyOf": [
                                               { "enum": ["folder"], "type": "string" },
                                               { "enum": ["concept"], "type": "string" },
-                                              { "enum": ["view"], "type": "string" }
+                                              { "enum": ["view"], "type": "string" },
+                                              { "enum": ["component"], "type": "string" }
                                             ]
                                           }
                                         },
@@ -5854,6 +6655,43 @@
                                       "type": { "enum": ["setDocumentation"], "type": "string" }
                                     },
                                     "required": ["type", "target", "documentation", "expected"],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "description": "Changes the text of a note (Archi's Main tab of a note, and the direct edit of a note in a view: TextContent.content). Only a note has text (400 NotApplicable for the others).",
+                                    "properties": {
+                                      "content": {
+                                        "description": "The new text; empty removes it. Line breaks are kept.",
+                                        "type": "string"
+                                      },
+                                      "expected": {
+                                        "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                        "type": "string"
+                                      },
+                                      "target": {
+                                        "description": "A folder, concept, view, or diagram component, by its Archi ID.",
+                                        "properties": {
+                                          "id": {
+                                            "description": "An Archi ID, unique within its model.",
+                                            "maxLength": 200,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          },
+                                          "kind": {
+                                            "anyOf": [
+                                              { "enum": ["folder"], "type": "string" },
+                                              { "enum": ["concept"], "type": "string" },
+                                              { "enum": ["view"], "type": "string" },
+                                              { "enum": ["component"], "type": "string" }
+                                            ]
+                                          }
+                                        },
+                                        "required": ["kind", "id"],
+                                        "type": "object"
+                                      },
+                                      "type": { "enum": ["setContent"], "type": "string" }
+                                    },
+                                    "required": ["type", "target", "content", "expected"],
                                     "type": "object"
                                   },
                                   {
@@ -5873,7 +6711,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Deletes concepts, views, and user folders from the model, as Archi deletes from its model tree (DeleteCommandHandler): with everything a folder contains, every relationship attached to a deleted concept (also to a deleted relationship), every diagram component that shows a deleted concept in any view with what is nested in or attached to it, and every view reference to a deleted view. Top-level folders stay. A dry run reports the impact without deleting.",
+                                    "description": "Deletes concepts, views, and user folders from the model, as Archi deletes from its model tree (DeleteCommandHandler): with everything a folder contains, every relationship attached to a deleted concept (also to a deleted relationship), every diagram component that shows a deleted concept in any view with what is nested in or attached to it, and every view reference to a deleted view. Top-level folders stay. A diagram component is deleted from its view only, as Archi's Delete from View does (DiagramCommandFactory): with the objects nested in it and the connections attached to it, and to those. Delete from View (keep children) is a compound of reparentComponents of the children and this delete. A dry run reports the impact without deleting.",
                                     "properties": {
                                       "targets": {
                                         "description": "The concepts, views, and user folders to delete, with their versions as read.",
@@ -5884,7 +6722,7 @@
                                               "type": "string"
                                             },
                                             "target": {
-                                              "description": "A folder, concept, or view, by its Archi ID.",
+                                              "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                               "properties": {
                                                 "id": {
                                                   "description": "An Archi ID, unique within its model.",
@@ -5896,7 +6734,8 @@
                                                   "anyOf": [
                                                     { "enum": ["folder"], "type": "string" },
                                                     { "enum": ["concept"], "type": "string" },
-                                                    { "enum": ["view"], "type": "string" }
+                                                    { "enum": ["view"], "type": "string" },
+                                                    { "enum": ["component"], "type": "string" }
                                                   ]
                                                 }
                                               },
@@ -5973,7 +6812,7 @@
                                       "targets": {
                                         "description": "What the delete deleted on purpose: the inverse of the restore deletes it again.",
                                         "items": {
-                                          "description": "A folder, concept, or view, by its Archi ID.",
+                                          "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                           "properties": {
                                             "id": {
                                               "description": "An Archi ID, unique within its model.",
@@ -5985,7 +6824,8 @@
                                               "anyOf": [
                                                 { "enum": ["folder"], "type": "string" },
                                                 { "enum": ["concept"], "type": "string" },
-                                                { "enum": ["view"], "type": "string" }
+                                                { "enum": ["view"], "type": "string" },
+                                                { "enum": ["component"], "type": "string" }
                                               ]
                                             }
                                           },
@@ -6359,7 +7199,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Adds a property to a concept, folder, view, or the model, at an index or at the end (Archi: NewPropertyCommand of UserPropertiesSection).",
+                                    "description": "Adds a property to a concept, folder, view, the model, or a diagram component with properties of its own (a group, a note, an image, or a plain connection; a component that shows a concept has the properties of the concept: 400 NotApplicable), at an index or at the end (Archi: NewPropertyCommand of UserPropertiesSection). The other property operations address the same objects.",
                                     "properties": {
                                       "expected": {
                                         "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
@@ -6385,7 +7225,7 @@
                                             "type": "object"
                                           },
                                           {
-                                            "description": "A folder, concept, or view, by its Archi ID.",
+                                            "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                             "properties": {
                                               "id": {
                                                 "description": "An Archi ID, unique within its model.",
@@ -6397,7 +7237,8 @@
                                                 "anyOf": [
                                                   { "enum": ["folder"], "type": "string" },
                                                   { "enum": ["concept"], "type": "string" },
-                                                  { "enum": ["view"], "type": "string" }
+                                                  { "enum": ["view"], "type": "string" },
+                                                  { "enum": ["component"], "type": "string" }
                                                 ]
                                               }
                                             },
@@ -6440,7 +7281,7 @@
                                             "type": "object"
                                           },
                                           {
-                                            "description": "A folder, concept, or view, by its Archi ID.",
+                                            "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                             "properties": {
                                               "id": {
                                                 "description": "An Archi ID, unique within its model.",
@@ -6452,7 +7293,8 @@
                                                 "anyOf": [
                                                   { "enum": ["folder"], "type": "string" },
                                                   { "enum": ["concept"], "type": "string" },
-                                                  { "enum": ["view"], "type": "string" }
+                                                  { "enum": ["view"], "type": "string" },
+                                                  { "enum": ["component"], "type": "string" }
                                                 ]
                                               }
                                             },
@@ -6491,7 +7333,7 @@
                                             "type": "object"
                                           },
                                           {
-                                            "description": "A folder, concept, or view, by its Archi ID.",
+                                            "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                             "properties": {
                                               "id": {
                                                 "description": "An Archi ID, unique within its model.",
@@ -6503,7 +7345,8 @@
                                                 "anyOf": [
                                                   { "enum": ["folder"], "type": "string" },
                                                   { "enum": ["concept"], "type": "string" },
-                                                  { "enum": ["view"], "type": "string" }
+                                                  { "enum": ["view"], "type": "string" },
+                                                  { "enum": ["component"], "type": "string" }
                                                 ]
                                               }
                                             },
@@ -6541,7 +7384,7 @@
                                             "type": "object"
                                           },
                                           {
-                                            "description": "A folder, concept, or view, by its Archi ID.",
+                                            "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                             "properties": {
                                               "id": {
                                                 "description": "An Archi ID, unique within its model.",
@@ -6553,7 +7396,8 @@
                                                 "anyOf": [
                                                   { "enum": ["folder"], "type": "string" },
                                                   { "enum": ["concept"], "type": "string" },
-                                                  { "enum": ["view"], "type": "string" }
+                                                  { "enum": ["view"], "type": "string" },
+                                                  { "enum": ["component"], "type": "string" }
                                                 ]
                                               }
                                             },
@@ -6591,7 +7435,7 @@
                                             "type": "object"
                                           },
                                           {
-                                            "description": "A folder, concept, or view, by its Archi ID.",
+                                            "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                             "properties": {
                                               "id": {
                                                 "description": "An Archi ID, unique within its model.",
@@ -6603,7 +7447,8 @@
                                                 "anyOf": [
                                                   { "enum": ["folder"], "type": "string" },
                                                   { "enum": ["concept"], "type": "string" },
-                                                  { "enum": ["view"], "type": "string" }
+                                                  { "enum": ["view"], "type": "string" },
+                                                  { "enum": ["component"], "type": "string" }
                                                 ]
                                               }
                                             },
@@ -6647,7 +7492,7 @@
                                             "type": "object"
                                           },
                                           {
-                                            "description": "A folder, concept, or view, by its Archi ID.",
+                                            "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                             "properties": {
                                               "id": {
                                                 "description": "An Archi ID, unique within its model.",
@@ -6659,7 +7504,8 @@
                                                 "anyOf": [
                                                   { "enum": ["folder"], "type": "string" },
                                                   { "enum": ["concept"], "type": "string" },
-                                                  { "enum": ["view"], "type": "string" }
+                                                  { "enum": ["view"], "type": "string" },
+                                                  { "enum": ["component"], "type": "string" }
                                                 ]
                                               }
                                             },
@@ -6675,7 +7521,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Moves concepts, views, and user folders to the end of a folder, in the order of the selection (Archi: MoveObjectCommand, MoveFolderCommand). The folder lies within the same top-level folder (400 WrongFolder), and is never a moved folder or below one (400 IntoOwnSubtree); top-level folders stay (400 FixedFolder). An object that is in the folder already stays where it is (TreeModelViewerDragDropHandler).",
+                                    "description": "Moves concepts, views, and user folders to the end of a folder, in the order of the selection (Archi: MoveObjectCommand, MoveFolderCommand). The folder lies within the same top-level folder (400 WrongFolder), and is never a moved folder or below one (400 IntoOwnSubtree); top-level folders stay (400 FixedFolder). An object that is in the folder already stays where it is (TreeModelViewerDragDropHandler). A diagram component moves within its view by a view operation, not by this one (400 NotApplicable).",
                                     "properties": {
                                       "moves": {
                                         "description": "The objects to move, in the order of the selection.",
@@ -6697,7 +7543,7 @@
                                               "type": "integer"
                                             },
                                             "target": {
-                                              "description": "A folder, concept, or view, by its Archi ID.",
+                                              "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                               "properties": {
                                                 "id": {
                                                   "description": "An Archi ID, unique within its model.",
@@ -6709,7 +7555,8 @@
                                                   "anyOf": [
                                                     { "enum": ["folder"], "type": "string" },
                                                     { "enum": ["concept"], "type": "string" },
-                                                    { "enum": ["view"], "type": "string" }
+                                                    { "enum": ["view"], "type": "string" },
+                                                    { "enum": ["component"], "type": "string" }
                                                   ]
                                                 }
                                               },
@@ -6726,6 +7573,222 @@
                                       "type": { "enum": ["move"], "type": "string" }
                                     },
                                     "required": ["type", "moves"],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "description": "Adds diagram objects and connections to a view (Archi: AddDiagramObjectCommand, AddDiagramModelReferenceCommand, CreateDiagramObjectCommand, and the connections that ArchimateDNDEditPolicy adds): an object for an existing element, a group, a note, a view reference, or a connection for an existing relationship between two components of the same view, each in its container with its bounds. A new element with its object is a compound of createElement and addComponents (CreateDiagramArchimateObjectCommand). The IDs are the client’s (409 ObjectExists); a concept or view that is not in the model is 404 ObjectNotFound; a relationship whose ends are not the concepts of the connected components is 400 InvalidRelationship. The inverse deletes the components from the view.",
+                                    "properties": {
+                                      "components": {
+                                        "description": "The components to add, each without children or connections of its own: a DiagramModelArchimateObject with its archimateElement, a DiagramModelGroup, a DiagramModelNote, a DiagramModelReference with its referencedModel, or a connection (DiagramModelArchimateConnection with its archimateRelationship, or DiagramModelConnection) with its source and target, whose container is its source.",
+                                        "items": {
+                                          "properties": {
+                                            "container": {
+                                              "description": "The view, or the diagram object, that holds a diagram object. Notes, view references, images, and junctions hold nothing (400 WrongContainer).",
+                                              "properties": {
+                                                "id": {
+                                                  "description": "An Archi ID, unique within its model.",
+                                                  "maxLength": 200,
+                                                  "minLength": 1,
+                                                  "type": "string"
+                                                },
+                                                "kind": {
+                                                  "anyOf": [
+                                                    { "enum": ["view"], "type": "string" },
+                                                    { "enum": ["component"], "type": "string" }
+                                                  ]
+                                                }
+                                              },
+                                              "required": ["kind", "id"],
+                                              "type": "object"
+                                            },
+                                            "object": {
+                                              "additionalProperties": true,
+                                              "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                              "properties": { "eClass": { "type": "string" } },
+                                              "required": ["eClass"],
+                                              "type": "object"
+                                            },
+                                            "position": {
+                                              "description": "Its place among the children of the container, the z-order; at the end without it, or when another child has that place. A connection is placed among the connections of its source.",
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            }
+                                          },
+                                          "required": ["container", "object"],
+                                          "type": "object"
+                                        },
+                                        "minItems": 1,
+                                        "type": "array"
+                                      },
+                                      "targetPositions": {
+                                        "additionalProperties": { "minimum": 0, "type": "integer" },
+                                        "description": "The place of an added connection among the connections that end at its target, by Archi ID; at the end without it.",
+                                        "type": "object"
+                                      },
+                                      "type": { "enum": ["addComponents"], "type": "string" }
+                                    },
+                                    "required": ["type", "components"],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "description": "Moves or resizes diagram objects in one edit (Archi: SetConstraintObjectCommand, \"Move/Resize\"; also Default Size, the alignment actions, and Match Width, Height, and Size). Inside a diagram object, x and y stay at or above 0 (400 InvalidObject), as Archi refuses. The objects nested in a moved object keep their relative bounds. A connection has no bounds (400 NotApplicable). The inverse sets the bounds back.",
+                                    "properties": {
+                                      "changes": {
+                                        "description": "The objects with their new bounds, in any order.",
+                                        "items": {
+                                          "properties": {
+                                            "bounds": {
+                                              "description": "The bounds of a diagram object, relative to its container, as Archi stores them. A width or height of -1 is the default size of its figure; 0 is refused (400 InvalidObject).",
+                                              "properties": {
+                                                "height": { "minimum": -1, "type": "integer" },
+                                                "width": { "minimum": -1, "type": "integer" },
+                                                "x": { "type": "integer" },
+                                                "y": { "type": "integer" }
+                                              },
+                                              "required": ["x", "y", "width", "height"],
+                                              "type": "object"
+                                            },
+                                            "expected": {
+                                              "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                              "type": "string"
+                                            },
+                                            "target": {
+                                              "description": "A diagram object, by its Archi ID.",
+                                              "properties": {
+                                                "id": {
+                                                  "description": "An Archi ID, unique within its model.",
+                                                  "maxLength": 200,
+                                                  "minLength": 1,
+                                                  "type": "string"
+                                                },
+                                                "kind": { "enum": ["component"], "type": "string" }
+                                              },
+                                              "required": ["kind", "id"],
+                                              "type": "object"
+                                            }
+                                          },
+                                          "required": ["target", "expected", "bounds"],
+                                          "type": "object"
+                                        },
+                                        "minItems": 1,
+                                        "type": "array"
+                                      },
+                                      "type": { "enum": ["setBounds"], "type": "string" }
+                                    },
+                                    "required": ["type", "changes"],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "description": "Moves diagram objects into another container of the same view, the view itself or a diagram object that can hold them, with their bounds relative to it (Archi: the layout policy's AddObjectCommand on a drop into another object). Never into themselves or an object nested in them (400 IntoOwnSubtree), never into another view (400 WrongContainer). The connections of the moved objects stay. The inverse moves them back.",
+                                    "properties": {
+                                      "moves": {
+                                        "description": "The objects to move, each with its new container and bounds.",
+                                        "items": {
+                                          "properties": {
+                                            "bounds": {
+                                              "description": "The bounds of a diagram object, relative to its container, as Archi stores them. A width or height of -1 is the default size of its figure; 0 is refused (400 InvalidObject).",
+                                              "properties": {
+                                                "height": { "minimum": -1, "type": "integer" },
+                                                "width": { "minimum": -1, "type": "integer" },
+                                                "x": { "type": "integer" },
+                                                "y": { "type": "integer" }
+                                              },
+                                              "required": ["x", "y", "width", "height"],
+                                              "type": "object"
+                                            },
+                                            "container": {
+                                              "description": "The view, or the diagram object, that holds a diagram object. Notes, view references, images, and junctions hold nothing (400 WrongContainer).",
+                                              "properties": {
+                                                "id": {
+                                                  "description": "An Archi ID, unique within its model.",
+                                                  "maxLength": 200,
+                                                  "minLength": 1,
+                                                  "type": "string"
+                                                },
+                                                "kind": {
+                                                  "anyOf": [
+                                                    { "enum": ["view"], "type": "string" },
+                                                    { "enum": ["component"], "type": "string" }
+                                                  ]
+                                                }
+                                              },
+                                              "required": ["kind", "id"],
+                                              "type": "object"
+                                            },
+                                            "expected": {
+                                              "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                              "type": "string"
+                                            },
+                                            "position": {
+                                              "description": "Its place among the children of the new container, as the inverse gives it; at the end without it, or when another child has that place.",
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            },
+                                            "target": {
+                                              "description": "A diagram object, by its Archi ID.",
+                                              "properties": {
+                                                "id": {
+                                                  "description": "An Archi ID, unique within its model.",
+                                                  "maxLength": 200,
+                                                  "minLength": 1,
+                                                  "type": "string"
+                                                },
+                                                "kind": { "enum": ["component"], "type": "string" }
+                                              },
+                                              "required": ["kind", "id"],
+                                              "type": "object"
+                                            }
+                                          },
+                                          "required": ["target", "expected", "container", "bounds"],
+                                          "type": "object"
+                                        },
+                                        "minItems": 1,
+                                        "type": "array"
+                                      },
+                                      "type": { "enum": ["reparentComponents"], "type": "string" }
+                                    },
+                                    "required": ["type", "moves"],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "description": "Changes the place of diagram objects among the children of their container, the z-order (Archi: ObjectPositionAction, Bring to Front, Bring Forward, Send to Back, Send Backward). The client gives the stored places as Archi's actions compute them from the list; two children of one container never share a place (400 InvalidIndex). The inverse sets the places back.",
+                                    "properties": {
+                                      "changes": {
+                                        "items": {
+                                          "properties": {
+                                            "expected": {
+                                              "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                              "type": "string"
+                                            },
+                                            "position": {
+                                              "description": "Its new place among its siblings.",
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            },
+                                            "target": {
+                                              "description": "A diagram object, by its Archi ID.",
+                                              "properties": {
+                                                "id": {
+                                                  "description": "An Archi ID, unique within its model.",
+                                                  "maxLength": 200,
+                                                  "minLength": 1,
+                                                  "type": "string"
+                                                },
+                                                "kind": { "enum": ["component"], "type": "string" }
+                                              },
+                                              "required": ["kind", "id"],
+                                              "type": "object"
+                                            }
+                                          },
+                                          "required": ["target", "expected", "position"],
+                                          "type": "object"
+                                        },
+                                        "minItems": 1,
+                                        "type": "array"
+                                      },
+                                      "type": { "enum": ["reorderComponents"], "type": "string" }
+                                    },
+                                    "required": ["type", "changes"],
                                     "type": "object"
                                   }
                                 ],
@@ -6773,7 +7836,7 @@
                                 "type": "object"
                               },
                               {
-                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                 "properties": {
                                   "id": {
                                     "description": "An Archi ID, unique within its model.",
@@ -6785,7 +7848,8 @@
                                     "anyOf": [
                                       { "enum": ["folder"], "type": "string" },
                                       { "enum": ["concept"], "type": "string" },
-                                      { "enum": ["view"], "type": "string" }
+                                      { "enum": ["view"], "type": "string" },
+                                      { "enum": ["component"], "type": "string" }
                                     ]
                                   }
                                 },
@@ -6854,7 +7918,7 @@
                                 "type": "object"
                               },
                               {
-                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                 "properties": {
                                   "id": {
                                     "description": "An Archi ID, unique within its model.",
@@ -6866,7 +7930,8 @@
                                     "anyOf": [
                                       { "enum": ["folder"], "type": "string" },
                                       { "enum": ["concept"], "type": "string" },
-                                      { "enum": ["view"], "type": "string" }
+                                      { "enum": ["view"], "type": "string" },
+                                      { "enum": ["component"], "type": "string" }
                                     ]
                                   }
                                 },
@@ -6940,7 +8005,7 @@
                                 "type": "object"
                               },
                               {
-                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                 "properties": {
                                   "id": {
                                     "description": "An Archi ID, unique within its model.",
@@ -6952,7 +8017,8 @@
                                     "anyOf": [
                                       { "enum": ["folder"], "type": "string" },
                                       { "enum": ["concept"], "type": "string" },
-                                      { "enum": ["view"], "type": "string" }
+                                      { "enum": ["view"], "type": "string" },
+                                      { "enum": ["component"], "type": "string" }
                                     ]
                                   }
                                 },
@@ -7026,7 +8092,7 @@
                                 "type": "object"
                               },
                               {
-                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                 "properties": {
                                   "id": {
                                     "description": "An Archi ID, unique within its model.",
@@ -7038,7 +8104,8 @@
                                     "anyOf": [
                                       { "enum": ["folder"], "type": "string" },
                                       { "enum": ["concept"], "type": "string" },
-                                      { "enum": ["view"], "type": "string" }
+                                      { "enum": ["view"], "type": "string" },
+                                      { "enum": ["component"], "type": "string" }
                                     ]
                                   }
                                 },
@@ -7112,7 +8179,7 @@
                                 "type": "object"
                               },
                               {
-                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                 "properties": {
                                   "id": {
                                     "description": "An Archi ID, unique within its model.",
@@ -7124,7 +8191,8 @@
                                     "anyOf": [
                                       { "enum": ["folder"], "type": "string" },
                                       { "enum": ["concept"], "type": "string" },
-                                      { "enum": ["view"], "type": "string" }
+                                      { "enum": ["view"], "type": "string" },
+                                      { "enum": ["component"], "type": "string" }
                                     ]
                                   }
                                 },
@@ -7198,7 +8266,7 @@
                                 "type": "object"
                               },
                               {
-                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                 "properties": {
                                   "id": {
                                     "description": "An Archi ID, unique within its model.",
@@ -7210,7 +8278,8 @@
                                     "anyOf": [
                                       { "enum": ["folder"], "type": "string" },
                                       { "enum": ["concept"], "type": "string" },
-                                      { "enum": ["view"], "type": "string" }
+                                      { "enum": ["view"], "type": "string" },
+                                      { "enum": ["component"], "type": "string" }
                                     ]
                                   }
                                 },
@@ -7284,7 +8353,7 @@
                                 "type": "object"
                               },
                               {
-                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                 "properties": {
                                   "id": {
                                     "description": "An Archi ID, unique within its model.",
@@ -7296,7 +8365,8 @@
                                     "anyOf": [
                                       { "enum": ["folder"], "type": "string" },
                                       { "enum": ["concept"], "type": "string" },
-                                      { "enum": ["view"], "type": "string" }
+                                      { "enum": ["view"], "type": "string" },
+                                      { "enum": ["component"], "type": "string" }
                                     ]
                                   }
                                 },
@@ -7370,7 +8440,7 @@
                                 "type": "object"
                               },
                               {
-                                "description": "A folder, concept, or view, by its Archi ID.",
+                                "description": "A folder, concept, view, or diagram component, by its Archi ID.",
                                 "properties": {
                                   "id": {
                                     "description": "An Archi ID, unique within its model.",
@@ -7382,7 +8452,8 @@
                                     "anyOf": [
                                       { "enum": ["folder"], "type": "string" },
                                       { "enum": ["concept"], "type": "string" },
-                                      { "enum": ["view"], "type": "string" }
+                                      { "enum": ["view"], "type": "string" },
+                                      { "enum": ["component"], "type": "string" }
                                     ]
                                   }
                                 },
@@ -8554,10 +9625,10 @@
     },
     "/api/models/{modelId}/versions": {
       "get": {
-        "description": "The versions of folders, concepts, and views by their Archi IDs, for an edit of a selection that names them as expected (ADR-0014), such as a move or a delete from the model tree, whose nodes carry no version. IDs that name no such object are missing.",
+        "description": "The versions of folders, concepts, views, and diagram components by their Archi IDs, for an edit of a selection that names them as expected (ADR-0014), such as a move or a delete from the model tree, whose nodes carry no version. IDs that name no such object are missing.",
         "parameters": [
           {
-            "description": "The Archi IDs of folders, concepts, and views, as a repeated parameter (ids=a&ids=b). A client keeps the query short, as proxies limit the length of a URL.",
+            "description": "The Archi IDs of folders, concepts, views, and diagram components, as a repeated parameter (ids=a&ids=b). A client keeps the query short, as proxies limit the length of a URL.",
             "in": "query",
             "name": "ids",
             "required": true,
@@ -8590,7 +9661,7 @@
                     "items": {
                       "description": "The versions of the objects that the model has, in the order of the request.",
                       "items": {
-                        "description": "The version of a folder, concept, or view.",
+                        "description": "The version of a folder, concept, view, or diagram component.",
                         "properties": {
                           "target": {
                             "description": "The object, as an operation names it.",
@@ -8600,7 +9671,8 @@
                                 "anyOf": [
                                   { "enum": ["folder"], "type": "string" },
                                   { "enum": ["concept"], "type": "string" },
-                                  { "enum": ["view"], "type": "string" }
+                                  { "enum": ["view"], "type": "string" },
+                                  { "enum": ["component"], "type": "string" }
                                 ]
                               }
                             },
@@ -8618,7 +9690,7 @@
                       "type": "array"
                     },
                     "missing": {
-                      "description": "The IDs of the request that name no folder, concept, or view of the model, such as an object deleted since it was read.",
+                      "description": "The IDs of the request that name no folder, concept, view, or component of the model, such as an object deleted since it was read.",
                       "items": { "type": "string" },
                       "type": "array"
                     }
@@ -8703,7 +9775,7 @@
     },
     "/api/models/{modelId}/views/{viewId}": {
       "get": {
-        "description": "The view with its diagram components in one response, ready to render, with the concepts and views it refers to.",
+        "description": "The view with its diagram components in one response, ready to render, with the concepts and views it refers to, and the version of every component for the view operations (ADR-0014).",
         "parameters": [
           {
             "description": "The ID of a stored model, as the import answered it.",
@@ -8782,6 +9854,14 @@
                       "description": "The object's version (ADR-0014): an operation that changes the object sends it back as expected, and gets 409 ConflictingChange when the object has changed since.",
                       "type": "string"
                     },
+                    "versions": {
+                      "additionalProperties": {
+                        "description": "The object's version (ADR-0014): an operation that changes the object sends it back as expected, and gets 409 ConflictingChange when the object has changed since.",
+                        "type": "string"
+                      },
+                      "description": "The version of every diagram component of the view, by its ID (ADR-0014): what a view operation expects of the component it changes. A component has a version of its own, which its bendpoints, features, and properties count towards; the view's version does not change with it.",
+                      "type": "object"
+                    },
                     "view": {
                       "additionalProperties": true,
                       "description": "The view with its diagram components, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, children, sourceConnections, bounds, and bendpoints. References are Archi IDs.",
@@ -8809,7 +9889,7 @@
                       "type": "array"
                     }
                   },
-                  "required": ["view", "concepts", "views", "labels", "version"],
+                  "required": ["view", "concepts", "views", "labels", "version", "versions"],
                   "type": "object"
                 }
               }

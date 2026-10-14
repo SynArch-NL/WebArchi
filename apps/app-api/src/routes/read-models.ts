@@ -224,7 +224,8 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
         summary: 'The whole content of a view',
         description:
           'The view with its diagram components in one response, ready to render, with the ' +
-          'concepts and views it refers to.',
+          'concepts and views it refers to, and the version of every component for the view ' +
+          'operations (ADR-0014).',
         tags: ['views'],
         params: ViewParams,
         response: { 200: ViewContent, ...ERRORS },
@@ -357,9 +358,10 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
       schema: {
         summary: 'The versions of a selection of objects',
         description:
-          'The versions of folders, concepts, and views by their Archi IDs, for an edit of a ' +
-          'selection that names them as expected (ADR-0014), such as a move or a delete from the ' +
-          'model tree, whose nodes carry no version. IDs that name no such object are missing.',
+          'The versions of folders, concepts, views, and diagram components by their Archi IDs, ' +
+          'for an edit of a selection that names them as expected (ADR-0014), such as a move or ' +
+          'a delete from the model tree, whose nodes carry no version. IDs that name no such ' +
+          'object are missing.',
         tags: ['operations'],
         params: ModelParams,
         querystring: VersionsQuery,

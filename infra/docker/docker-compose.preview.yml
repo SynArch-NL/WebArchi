@@ -32,9 +32,10 @@ services:
 
   # Applies the idempotent OneDB schema of HealthyData main on every start,
   # so schema changes arrive without resetting the preview data, and then refreshes the planner
-  # statistics: the schema's ALTER COLUMN ... TYPE rewrites the value tables and clears their
-  # statistics, after which every lookup of a stored value scanned all values until the next
-  # autoanalyze (reads of seconds, and 503 answers, on a stack with many values; iteration 10).
+  # statistics. Until HealthyData#30 the schema's ALTER COLUMN ... TYPE cleared those of the value
+  # columns on every run, after which every lookup of a stored value scanned all values until the
+  # next autoanalyze (reads of seconds, and 503 answers, on a stack with many values; iteration 10).
+  # The ANALYZE stays as a cheap guard.
   healthydata-schema:
     image: postgres:16-alpine
     depends_on:

@@ -1,0 +1,242 @@
+// The context menu of a view for its selection, in the order and with the groups of Archi's
+// diagram editor (archi-master/com.archimatetool.editor/src/com/archimatetool/editor/diagram/
+// AbstractDiagramEditorContextMenuProvider and ArchimateDiagramEditorContextMenuProvider):
+// Undo and Redo; Cut, Copy, Paste, Delete (from the view), Delete from View (keep children), and
+// Delete from Model; Rename, Select in Model Tree, and Select Objects of Same Type; Order ▸;
+// Position ▸; Properties. Every item is present with its key; the ones whose edit a later workset
+// of iteration 11 brings, or a later iteration (Cut, Copy, Paste, Select Objects of Same Type), are
+// disabled until then.
+
+import type { GridSettings } from '@webarchi/diagram';
+import type { TFunction } from 'i18next';
+
+import type { MenuEntry } from '../../menu/ContextMenu.tsx';
+
+/** What the menu can do; the view carries it out. */
+export type ViewActionId =
+  | 'undo'
+  | 'redo'
+  | 'cut'
+  | 'copy'
+  | 'paste'
+  | 'delete'
+  | 'deleteKeepChildren'
+  | 'deleteFromModel'
+  | 'rename'
+  | 'selectInTree'
+  | 'selectSameType'
+  | 'bringToFront'
+  | 'bringForward'
+  | 'sendToBack'
+  | 'sendBackward'
+  | 'alignLeft'
+  | 'alignCenter'
+  | 'alignRight'
+  | 'alignTop'
+  | 'alignMiddle'
+  | 'alignBottom'
+  | 'matchWidth'
+  | 'matchHeight'
+  | 'matchSize'
+  | 'defaultSize'
+  | 'snapToGrid'
+  | 'gridVisible'
+  | 'snapToGuides'
+  | 'properties';
+
+/** The selection of the view, as far as the menu's enablement needs it. */
+export interface ViewMenuState {
+  /** The selected objects and connections; nothing for the view itself. */
+  readonly selected: readonly {
+    readonly id: string;
+    readonly kind: 'object' | 'connection';
+    /** Whether it shows a concept (an element or a relationship). */
+    readonly concept: boolean;
+    /** Whether it is an object with objects nested in it. */
+    readonly container: boolean;
+    /** Whether it is the first or the last among the children of its container (an object). */
+    readonly first?: boolean;
+    readonly last?: boolean;
+  }[];
+  /** The labels of the commands that Undo and Redo apply to, if any. */
+  readonly undo: string | undefined;
+  readonly redo: string | undefined;
+  /** The grid and snapping, for the toggles of Position ▸ (Archi's ToggleGrid* actions). */
+  readonly grid: GridSettings;
+}
+
+/**
+ * The actions that the view carries out so far; the others are shown disabled until their
+ * iteration brings them (Cut, Copy, Paste, and Select Objects of Same Type in iteration 14).
+ */
+const AVAILABLE: ReadonlySet<ViewActionId> = new Set<ViewActionId>([
+  'undo',
+  'redo',
+  'delete',
+  'deleteKeepChildren',
+  'deleteFromModel',
+  'rename',
+  'selectInTree',
+  'bringToFront',
+  'bringForward',
+  'sendToBack',
+  'sendBackward',
+  'alignLeft',
+  'alignCenter',
+  'alignRight',
+  'alignTop',
+  'alignMiddle',
+  'alignBottom',
+  'matchWidth',
+  'matchHeight',
+  'matchSize',
+  'defaultSize',
+  'snapToGrid',
+  'gridVisible',
+  'snapToGuides',
+  'properties',
+]);
+
+/** The entries of the menu, without separators at the ends or next to each other. */
+export function viewMenu(state: ViewMenuState, t: TFunction): MenuEntry[] {
+  const { selected } = state;
+  const any = selected.length > 0;
+  const concepts = selected.some((item) => item.concept);
+  const objects = selected.filter((item) => item.kind === 'object');
+  // ObjectPositionAction: something to move forward, or backward; GEF's AlignmentAction and
+  // MatchSizeAction: two or more objects, one of them the primary selection.
+  const forward = objects.some((item) => item.last !== true);
+  const backward = objects.some((item) => item.first !== true);
+  const several = objects.length >= 2;
+  const some = objects.length >= 1;
+  const action = (
+    id: ViewActionId,
+    label: string,
+    options: { readonly keys?: string; readonly enabled?: boolean } = {},
+  ): MenuEntry => ({
+    kind: 'action',
+    id,
+    label,
+    ...(options.keys === undefined ? {} : { keys: options.keys }),
+    disabled: !AVAILABLE.has(id) || options.enabled === false,
+  });
+  const groups: MenuEntry[][] = [
+    [
+      action(
+        'undo',
+        state.undo === undefined
+          ? t('editing.undo')
+          : t('editing.undoLabel', { label: state.undo }),
+        {
+          keys: 'Ctrl+Z',
+          enabled: state.undo !== undefined,
+        },
+      ),
+      action(
+        'redo',
+        state.redo === undefined
+          ? t('editing.redo')
+          : t('editing.redoLabel', { label: state.redo }),
+        {
+          keys: 'Ctrl+Y',
+          enabled: state.redo !== undefined,
+        },
+      ),
+    ],
+    [
+      action('cut', t('views.menu.cut'), { keys: 'Ctrl+X', enabled: any }),
+      action('copy', t('views.menu.copy'), { keys: 'Ctrl+C', enabled: any }),
+      action('paste', t('views.menu.paste'), { keys: 'Ctrl+V', enabled: false }),
+    ],
+    [
+      action('delete', t('views.menu.delete'), { keys: 'Delete', enabled: any }),
+      // DeleteContainerAction applies to a selected container with children.
+      ...(objects.some((item) => item.container)
+        ? [action('deleteKeepChildren', t('views.menu.deleteKeepChildren'))]
+        : []),
+      // DeleteFromModelAction applies when a selected component shows a concept.
+      ...(concepts
+        ? [action('deleteFromModel', t('views.menu.deleteFromModel'), { keys: 'Shift+Delete' })]
+        : []),
+    ],
+    [
+      action('rename', t('views.menu.rename'), { keys: 'F2', enabled: selected.length === 1 }),
+      ...(concepts
+        ? [
+            action('selectInTree', t('views.menu.selectInTree')),
+            action('selectSameType', t('views.menu.selectSameType')),
+          ]
+        : []),
+    ],
+    [
+      ...(any
+        ? [
+            {
+              kind: 'submenu' as const,
+              id: 'order',
+              label: t('views.menu.order'),
+              entries: [
+                action('bringToFront', t('views.menu.bringToFront'), { enabled: forward }),
+                action('bringForward', t('views.menu.bringForward'), { enabled: forward }),
+                action('sendToBack', t('views.menu.sendToBack'), { enabled: backward }),
+                action('sendBackward', t('views.menu.sendBackward'), { enabled: backward }),
+              ],
+            },
+          ]
+        : []),
+      // Position ▸ holds the grid and snapping of the view too (Archi's View ▸ Position menu),
+      // so it is there also without a selection.
+      {
+        kind: 'submenu',
+        id: 'position',
+        label: t('views.menu.position'),
+        entries: [
+          {
+            kind: 'action',
+            id: 'snapToGrid',
+            label: t('views.menu.snapToGrid'),
+            checked: state.grid.snap,
+          },
+          {
+            kind: 'action',
+            id: 'gridVisible',
+            label: t('views.menu.gridVisible'),
+            checked: state.grid.visible,
+          },
+          {
+            kind: 'action',
+            id: 'snapToGuides',
+            label: t('views.menu.snapToGuides'),
+            checked: state.grid.guides,
+          },
+          { kind: 'separator' },
+          action('alignLeft', t('views.menu.alignLeft'), { enabled: several }),
+          action('alignCenter', t('views.menu.alignCenter'), { enabled: several }),
+          action('alignRight', t('views.menu.alignRight'), { enabled: several }),
+          { kind: 'separator' },
+          action('alignTop', t('views.menu.alignTop'), { enabled: several }),
+          action('alignMiddle', t('views.menu.alignMiddle'), { enabled: several }),
+          action('alignBottom', t('views.menu.alignBottom'), { enabled: several }),
+          { kind: 'separator' },
+          action('matchWidth', t('views.menu.matchWidth'), { enabled: several }),
+          action('matchHeight', t('views.menu.matchHeight'), { enabled: several }),
+          action('matchSize', t('views.menu.matchSize'), { enabled: several }),
+          { kind: 'separator' },
+          action('defaultSize', t('views.menu.defaultSize'), { keys: 'Ctrl+/', enabled: some }),
+        ],
+      },
+    ],
+    [action('properties', t('views.menu.properties'), { keys: 'Alt+Enter' })],
+  ];
+  const entries: MenuEntry[] = [];
+  for (const group of groups) {
+    if (group.length === 0) {
+      continue;
+    }
+    if (entries.length > 0) {
+      entries.push({ kind: 'separator' });
+    }
+    entries.push(...group);
+  }
+  return entries;
+}

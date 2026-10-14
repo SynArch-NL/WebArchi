@@ -1630,6 +1630,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             views,
             labels,
             version: storedVersion(view, [...own, ...triplesOf(first)]),
+            versions: componentVersions(model, graphs),
           };
         }),
       ),
@@ -2027,17 +2028,57 @@ const MAX_SUGGESTIONS = 20_000;
 
 type VersionKind = VersionsResponse['items'][number]['target']['kind'];
 
-/** Whether a resource is a folder, concept, or view, the objects that an operation versions. */
+/**
+ * Whether a resource is a folder, concept, view, or diagram component, the objects that an
+ * operation versions.
+ */
 function versionKindOf(graph: SubjectGraph): VersionKind | undefined {
   for (const triple of graph.triples) {
     if (triple.predicate === RDF_TERMS.type) {
       const kind = CLASS_BY_IRI.get(triple.object)?.[1].iriKind;
-      if (kind === 'folder' || kind === 'concept' || kind === 'view') {
+      if (kind === 'folder' || kind === 'concept' || kind === 'view' || kind === 'component') {
         return kind;
       }
     }
   }
   return undefined;
+}
+
+/**
+ * The version of every diagram component among the graphs of a view (ADR-0014): a component's own
+ * triples with those of what it owns without an Archi ID (its bendpoints, features, and
+ * properties), as `GET .../versions` answers them. The owner of an owned resource is the nearest
+ * IRI above it with an Archi ID.
+ */
+function componentVersions(model: string, graphs: readonly SubjectGraph[]): Record<string, string> {
+  const owned = new Map<string, StoredTriple[]>();
+  const components: SubjectGraph[] = [];
+  for (const graph of graphs) {
+    if (archiIdOf(model, graph.subject) !== undefined) {
+      if (versionKindOf(graph) === 'component') {
+        components.push(graph);
+      }
+      continue;
+    }
+    let owner = graph.subject;
+    while (owner.includes('/') && archiIdOf(model, owner) === undefined) {
+      owner = owner.slice(0, owner.lastIndexOf('/'));
+    }
+    const triples = owned.get(owner) ?? [];
+    triples.push(...graph.triples);
+    owned.set(owner, triples);
+  }
+  const versions: Record<string, string> = {};
+  for (const graph of components) {
+    const id = archiIdOf(model, graph.subject);
+    if (id !== undefined) {
+      versions[id] = storedVersion(graph.subject, [
+        ...graph.triples,
+        ...(owned.get(graph.subject) ?? []),
+      ]);
+    }
+  }
+  return versions;
 }
 
 const CONCEPT_TYPES: ReadonlySet<string> = new Set([...ELEMENT_TYPES, ...RELATIONSHIP_TYPES]);

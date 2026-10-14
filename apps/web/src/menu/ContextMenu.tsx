@@ -25,6 +25,8 @@ export interface MenuAction {
   readonly disabled?: boolean;
   /** An icon class of the app's icons, such as BusinessActor. */
   readonly icon?: string;
+  /** A setting that is on or off, shown with a check mark, as Archi's Snap to Grid. */
+  readonly checked?: boolean;
 }
 
 export interface MenuSubmenu {
@@ -252,8 +254,15 @@ function MenuList({
               ref={(element) => {
                 items.current[index] = element;
               }}
-              role="menuitem"
+              role={
+                entry.kind === 'action' && entry.checked !== undefined
+                  ? 'menuitemcheckbox'
+                  : 'menuitem'
+              }
               tabIndex={index === active ? 0 : -1}
+              aria-checked={
+                entry.kind === 'action' && entry.checked !== undefined ? entry.checked : undefined
+              }
               aria-disabled={entry.kind === 'action' && entry.disabled === true ? true : undefined}
               aria-haspopup={entry.kind === 'submenu' ? 'menu' : undefined}
               aria-expanded={entry.kind === 'submenu' ? open?.index === index : undefined}
@@ -274,7 +283,11 @@ function MenuList({
               }}
             >
               <span className={styles.icon} aria-hidden="true">
-                {entry.kind === 'action' && entry.icon !== undefined ? icon?.(entry.icon) : null}
+                {entry.kind === 'action' && entry.checked === true
+                  ? '✓'
+                  : entry.kind === 'action' && entry.icon !== undefined
+                    ? icon?.(entry.icon)
+                    : null}
               </span>
               <span className={styles.label}>{entry.label}</span>
               <span className={styles.keys}>

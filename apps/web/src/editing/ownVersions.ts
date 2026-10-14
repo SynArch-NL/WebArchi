@@ -47,6 +47,7 @@ function changeOf(type: Single['type']): Change {
       return 'propertyList';
     case 'rename':
     case 'setDocumentation':
+    case 'setContent':
     case 'setPurpose':
     case 'setViewpoint':
     case 'setAccessType':
@@ -54,6 +55,9 @@ function changeOf(type: Single['type']): Change {
     case 'setStrength':
     case 'setJunctionType':
     case 'setSpecialization':
+    case 'setBounds':
+    case 'reparentComponents':
+    case 'reorderComponents':
       return 'fields';
     default:
       return 'other';
@@ -98,6 +102,19 @@ export function expectations(operation: Operation): Expectation[] {
         expected,
         type: operation.type,
       }));
+    case 'setBounds':
+    case 'reorderComponents':
+      return operation.changes.map(({ target, expected }) => ({
+        target,
+        expected,
+        type: operation.type,
+      }));
+    case 'reparentComponents':
+      return operation.moves.map(({ target, expected }) => ({
+        target,
+        expected,
+        type: operation.type,
+      }));
     case 'setPurpose':
       return [{ target: { kind: 'model' }, expected: operation.expected, type: operation.type }];
     default:
@@ -131,6 +148,20 @@ function replaced(
           ...each,
           expected: replace(each, operation),
         })),
+      };
+    case 'setBounds':
+    case 'reorderComponents':
+      return {
+        ...operation,
+        changes: operation.changes.map((each) => ({
+          ...each,
+          expected: replace(each, operation),
+        })),
+      } as Operation;
+    case 'reparentComponents':
+      return {
+        ...operation,
+        moves: operation.moves.map((each) => ({ ...each, expected: replace(each, operation) })),
       };
     case 'setPurpose':
       return {

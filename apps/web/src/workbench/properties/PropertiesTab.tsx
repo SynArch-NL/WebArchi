@@ -39,6 +39,7 @@ import { useEditing } from '../../editing/EditingContext.tsx';
 import { targetOf } from '../../editing/targets.ts';
 import { nameText } from '../../editing/text.ts';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
+import { componentIn } from '../componentIn.ts';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import styles from './PropertiesPanel.module.css';
 import {
@@ -90,6 +91,28 @@ function ownerQuery(modelId: string, selected: Selected): OwnerQuery {
           ).map((property) => ({ key: textOf(property, 'key'), value: textOf(property, 'value') })),
         }),
       }) as unknown as OwnerQuery;
+    case 'component': {
+      // A diagram component without a concept (a group, a note): its properties come with its
+      // view, and its version with the view's versions (iteration 11).
+      const viewId = selected.component?.viewId ?? '';
+      return queryOptions({
+        ...viewQuery(modelId, viewId),
+        select: (data): Owner => {
+          const found = componentIn(data.view, target.id);
+          return {
+            target,
+            version: data.versions[target.id] ?? '',
+            properties: (Array.isArray(found?.properties)
+              ? (found.properties as Record<string, unknown>[])
+              : []
+            ).map((property) => ({
+              key: textOf(property, 'key'),
+              value: textOf(property, 'value'),
+            })),
+          };
+        },
+      }) as unknown as OwnerQuery;
+    }
     default:
       throw new Error(`No properties for ${selected.kind} ${selected.id}`);
   }

@@ -8,17 +8,22 @@ import { ErrorResponse } from '../errors.ts';
 import { Violation } from './contract.ts';
 import { ArchiId, KeyValue, LastChange, Version } from './read-contract.ts';
 
-/** The kinds of object that an operation addresses by their Archi ID. */
+/**
+ * The kinds of object that an operation addresses by their Archi ID: a folder, a concept, a view,
+ * or a diagram component (an object or a connection of a view). A component has a version of its
+ * own (ADR-0014), which the view read model answers with the view.
+ */
 export const ObjectKind = Type.Union([
   Type.Literal('folder'),
   Type.Literal('concept'),
   Type.Literal('view'),
+  Type.Literal('component'),
 ]);
 export type ObjectKind = Static<typeof ObjectKind>;
 
 export const ObjectTarget = Type.Object(
   { kind: ObjectKind, id: ArchiId },
-  { description: 'A folder, concept, or view, by its Archi ID.' },
+  { description: 'A folder, concept, view, or diagram component, by its Archi ID.' },
 );
 export type ObjectTarget = Static<typeof ObjectTarget>;
 
@@ -56,8 +61,10 @@ export const RenameOperation = Type.Object(
   },
   {
     description:
-      'Renames a concept, a view, a user folder, or the model (Archi: RenameCommandHandler). The ' +
-      'top-level folders keep their names.',
+      'Renames a concept, a view, a user folder, the model (Archi: RenameCommandHandler), or a ' +
+      'diagram component with a name of its own: a group, a note, or a plain connection (Archi: ' +
+      'PartDirectEditTitlePolicy). The top-level folders keep their names (400 FixedFolder). A ' +
+      'component that shows a concept or a view takes its name from it (400 NotApplicable).',
   },
 );
 
@@ -70,8 +77,24 @@ export const SetDocumentationOperation = Type.Object(
   },
   {
     description:
-      "Changes the documentation of a concept, a view, or a folder (Archi's Main tab: " +
-      'Change Documentation). The model has a purpose instead.',
+      "Changes the documentation of a concept, a view, a folder (Archi's Main tab: Change " +
+      'Documentation), or a diagram component that has documentation of its own: a group, an ' +
+      'image, or a plain connection (400 NotApplicable for the others). The model has a purpose ' +
+      'instead.',
+  },
+);
+
+export const SetContentOperation = Type.Object(
+  {
+    type: Type.Literal('setContent'),
+    target: ObjectTarget,
+    content: Type.String({ description: 'The new text; empty removes it. Line breaks are kept.' }),
+    expected: Expected,
+  },
+  {
+    description:
+      "Changes the text of a note (Archi's Main tab of a note, and the direct edit of a note in a " +
+      'view: TextContent.content). Only a note has text (400 NotApplicable for the others).',
   },
 );
 
@@ -107,8 +130,11 @@ export const AddPropertyOperation = Type.Object(
   },
   {
     description:
-      'Adds a property to a concept, folder, view, or the model, at an index or at the end ' +
-      '(Archi: NewPropertyCommand of UserPropertiesSection).',
+      'Adds a property to a concept, folder, view, the model, or a diagram component with ' +
+      'properties of its own (a group, a note, an image, or a plain connection; a component that ' +
+      'shows a concept has the properties of the concept: 400 NotApplicable), at an index or at ' +
+      'the end (Archi: NewPropertyCommand of UserPropertiesSection). The other property ' +
+      'operations address the same objects.',
   },
 );
 
@@ -193,7 +219,8 @@ export const MoveOperation = Type.Object(
       'selection (Archi: MoveObjectCommand, MoveFolderCommand). The folder lies within the same ' +
       'top-level folder (400 WrongFolder), and is never a moved folder or below one (400 ' +
       'IntoOwnSubtree); top-level folders stay (400 FixedFolder). An object that is in the folder ' +
-      'already stays where it is (TreeModelViewerDragDropHandler).',
+      'already stays where it is (TreeModelViewerDragDropHandler). A diagram component moves ' +
+      'within its view by a view operation, not by this one (400 NotApplicable).',
   },
 );
 
@@ -211,8 +238,11 @@ export const DeleteOperation = Type.Object(
       'tree (DeleteCommandHandler): with everything a folder contains, every relationship ' +
       'attached to a deleted concept (also to a deleted relationship), every diagram component ' +
       'that shows a deleted concept in any view with what is nested in or attached to it, and ' +
-      'every view reference to a deleted view. Top-level folders stay. A dry run reports the ' +
-      'impact without deleting.',
+      'every view reference to a deleted view. Top-level folders stay. A diagram component is ' +
+      "deleted from its view only, as Archi's Delete from View does (DiagramCommandFactory): with " +
+      'the objects nested in it and the connections attached to it, and to those. Delete from ' +
+      'View (keep children) is a compound of reparentComponents of the children and this ' +
+      'delete. A dry run reports the impact without deleting.',
   },
 );
 
@@ -522,10 +552,167 @@ export const SetViewpointOperation = Type.Object(
   },
 );
 
+// The view operations (iteration 11): what Archi's diagram commands do to the objects of a view,
+// at the granularity of ADR-0008 (a gesture is one operation when it ends).
+
+export const ComponentContainer = Type.Object(
+  {
+    kind: Type.Union([Type.Literal('view'), Type.Literal('component')]),
+    id: ArchiId,
+  },
+  {
+    description:
+      'The view, or the diagram object, that holds a diagram object. Notes, view references, ' +
+      'images, and junctions hold nothing (400 WrongContainer).',
+  },
+);
+export type ComponentContainer = Static<typeof ComponentContainer>;
+
+export const Bounds = Type.Object(
+  {
+    x: Type.Integer(),
+    y: Type.Integer(),
+    width: Type.Integer({ minimum: -1 }),
+    height: Type.Integer({ minimum: -1 }),
+  },
+  {
+    description:
+      'The bounds of a diagram object, relative to its container, as Archi stores them. A width ' +
+      'or height of -1 is the default size of its figure; 0 is refused (400 InvalidObject).',
+  },
+);
+export type Bounds = Static<typeof Bounds>;
+
+const ComponentTarget = Type.Object(
+  { kind: Type.Literal('component'), id: ArchiId },
+  { description: 'A diagram object, by its Archi ID.' },
+);
+
+export const AddComponentsOperation = Type.Object(
+  {
+    type: Type.Literal('addComponents'),
+    components: Type.Array(
+      Type.Object({
+        container: ComponentContainer,
+        position: Type.Optional(
+          Type.Integer({
+            minimum: 0,
+            description:
+              'Its place among the children of the container, the z-order; at the end without ' +
+              'it, or when another child has that place. A connection is placed among the ' +
+              'connections of its source.',
+          }),
+        ),
+        object: ModelObjectJson,
+      }),
+      {
+        minItems: 1,
+        description:
+          'The components to add, each without children or connections of its own: a ' +
+          'DiagramModelArchimateObject with its archimateElement, a DiagramModelGroup, a ' +
+          'DiagramModelNote, a DiagramModelReference with its referencedModel, or a connection ' +
+          '(DiagramModelArchimateConnection with its archimateRelationship, or ' +
+          'DiagramModelConnection) with its source and target, whose container is its source.',
+      },
+    ),
+    targetPositions: Type.Optional(
+      Type.Record(ArchiId, Type.Integer({ minimum: 0 }), {
+        description:
+          'The place of an added connection among the connections that end at its target, by ' +
+          'Archi ID; at the end without it.',
+      }),
+    ),
+  },
+  {
+    description:
+      'Adds diagram objects and connections to a view (Archi: AddDiagramObjectCommand, ' +
+      'AddDiagramModelReferenceCommand, CreateDiagramObjectCommand, and the connections that ' +
+      'ArchimateDNDEditPolicy adds): an object for an existing element, a group, a note, a view ' +
+      'reference, or a connection for an existing relationship between two components of the ' +
+      'same view, each in its container with its bounds. A new element with its object is a ' +
+      'compound of createElement and addComponents (CreateDiagramArchimateObjectCommand). The ' +
+      'IDs are the client’s (409 ObjectExists); a concept or view that is not in the model is ' +
+      '404 ObjectNotFound; a relationship whose ends are not the concepts of the connected ' +
+      'components is 400 InvalidRelationship. The inverse deletes the components from the view.',
+  },
+);
+
+export const SetBoundsOperation = Type.Object(
+  {
+    type: Type.Literal('setBounds'),
+    changes: Type.Array(
+      Type.Object({ target: ComponentTarget, expected: Expected, bounds: Bounds }),
+      { minItems: 1, description: 'The objects with their new bounds, in any order.' },
+    ),
+  },
+  {
+    description:
+      'Moves or resizes diagram objects in one edit (Archi: SetConstraintObjectCommand, ' +
+      '"Move/Resize"; also Default Size, the alignment actions, and Match Width, Height, and ' +
+      'Size). Inside a diagram object, x and y stay at or above 0 (400 InvalidObject), as Archi ' +
+      'refuses. The objects nested in a moved object keep their relative bounds. A connection ' +
+      'has no bounds (400 NotApplicable). The inverse sets the bounds back.',
+  },
+);
+
+export const ReparentComponentsOperation = Type.Object(
+  {
+    type: Type.Literal('reparentComponents'),
+    moves: Type.Array(
+      Type.Object({
+        target: ComponentTarget,
+        expected: Expected,
+        container: ComponentContainer,
+        bounds: Bounds,
+        position: Type.Optional(
+          Type.Integer({
+            minimum: 0,
+            description:
+              'Its place among the children of the new container, as the inverse gives it; at ' +
+              'the end without it, or when another child has that place.',
+          }),
+        ),
+      }),
+      { minItems: 1, description: 'The objects to move, each with its new container and bounds.' },
+    ),
+  },
+  {
+    description:
+      'Moves diagram objects into another container of the same view, the view itself or a ' +
+      'diagram object that can hold them, with their bounds relative to it (Archi: the layout ' +
+      "policy's AddObjectCommand on a drop into another object). Never into themselves or an " +
+      'object nested in them (400 IntoOwnSubtree), never into another view (400 WrongContainer). ' +
+      'The connections of the moved objects stay. The inverse moves them back.',
+  },
+);
+
+export const ReorderComponentsOperation = Type.Object(
+  {
+    type: Type.Literal('reorderComponents'),
+    changes: Type.Array(
+      Type.Object({
+        target: ComponentTarget,
+        expected: Expected,
+        position: Type.Integer({ minimum: 0, description: 'Its new place among its siblings.' }),
+      }),
+      { minItems: 1 },
+    ),
+  },
+  {
+    description:
+      'Changes the place of diagram objects among the children of their container, the z-order ' +
+      '(Archi: ObjectPositionAction, Bring to Front, Bring Forward, Send to Back, Send Backward). ' +
+      "The client gives the stored places as Archi's actions compute them from the list; two " +
+      'children of one container never share a place (400 InvalidIndex). The inverse sets the ' +
+      'places back.',
+  },
+);
+
 export const SingleOperation = Type.Union(
   [
     RenameOperation,
     SetDocumentationOperation,
+    SetContentOperation,
     SetPurposeOperation,
     DeleteOperation,
     RestoreOperation,
@@ -547,6 +734,10 @@ export const SingleOperation = Type.Union(
     SortPropertiesOperation,
     SetPropertiesOperation,
     MoveOperation,
+    AddComponentsOperation,
+    SetBoundsOperation,
+    ReparentComponentsOperation,
+    ReorderComponentsOperation,
   ],
   { description: 'One edit of a model.' },
 );
@@ -648,6 +839,10 @@ export type CreateViewOperation = Static<typeof CreateViewOperation>;
 export type CreateRelationshipOperation = Static<typeof CreateRelationshipOperation>;
 export type DuplicateOperation = Static<typeof DuplicateOperation>;
 export type MoveOperation = Static<typeof MoveOperation>;
+export type AddComponentsOperation = Static<typeof AddComponentsOperation>;
+export type SetBoundsOperation = Static<typeof SetBoundsOperation>;
+export type ReparentComponentsOperation = Static<typeof ReparentComponentsOperation>;
+export type ReorderComponentsOperation = Static<typeof ReorderComponentsOperation>;
 
 export const Conflict = Type.Object({
   target: Target,

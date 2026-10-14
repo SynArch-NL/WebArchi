@@ -1,13 +1,17 @@
 // @vitest-environment happy-dom
 
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type { OperationRequest, OperationResult } from '@webarchi/app-api-client';
+import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { IMAGE_LOAD_LIMIT_MS, imageUrl, viewImagesQuery } from '../src/api/queries.ts';
 import { imageFileName } from '../src/workbench/views/exportView.ts';
+import { TREE_DRAG_FORMAT } from '../src/workbench/views/treeDrop.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
-import { renderWithProviders, useFixtureServer } from './render.tsx';
+import * as recorded from './fixtures/operations.ts';
+import { renderWithProviders, server, useFixtureServer } from './render.tsx';
 
 const LAYOUT_KEY = 'webarchi.workbench.layout.v1';
 const LAYERED = '4056';
@@ -67,7 +71,7 @@ function openPropertyTab(tab: string) {
 }
 
 async function openLayeredView() {
-  renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />);
+  const { client } = renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />);
   // The first render loads the workbench and its tree, slower under the load of the full check.
   await waitFor(
     () => {
@@ -81,6 +85,7 @@ async function openLayeredView() {
   await waitFor(() => {
     expect(layer(0).length).toBeGreaterThan(0);
   });
+  return client;
 }
 
 /** Presses on the figure with this text; in happy-dom the view is at (0, 0) and not zoomed. */
@@ -102,7 +107,8 @@ function pressOn(text: string) {
   );
 }
 
-describe('views in the editor area', () => {
+// The full check loads the machine; opening the workbench with a view can take seconds then.
+describe('views in the editor area', { timeout: 30_000 }, () => {
   it('opens a view from the tree in a tab, drawn by the own engine', async () => {
     await openLayeredView();
     expect(tabTitles()).toContain('Layered View');
@@ -441,5 +447,1404 @@ describe('views in the editor area', () => {
       expect(row('Layered View')).toBeTruthy();
     });
     expect(tabTitles()).not.toContain('Layered View');
+  });
+});
+
+/** A click on the figure with this text, with the keys held. */
+function clickOn(text: string, init: { ctrlKey?: boolean; shiftKey?: boolean } = {}) {
+  const figure = layer(0).find((node) => node.textContent === text);
+  const match = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(figure?.getAttribute('transform') ?? '');
+  if (match === null) {
+    throw new Error(`No figure ${text}`);
+  }
+  // Well inside the figure: a press at its corner would take its resize handle once selected.
+  const at = { clientX: Number(match[1]) + 20, clientY: Number(match[2]) + 20 };
+  for (const type of ['pointerdown', 'pointerup']) {
+    canvas()?.dispatchEvent(
+      new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, ...at, ...init }),
+    );
+  }
+  return at;
+}
+
+describe('the selection and the menu of a view', { timeout: 30_000 }, () => {
+  it('selects several objects with Ctrl, every object with Ctrl+A, and shows them as a multiple selection', async () => {
+    await openLayeredView();
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    clickOn('External Business Services', { ctrlKey: true });
+    await waitFor(() => {
+      expect(heading()).toBe('(Multiple Selection)');
+    });
+    expect(layer(3)).toHaveLength(18);
+    // The last selected is the primary selection, with dark handles.
+    expect(layer(3).filter((node) => node.getAttribute('data-handle') === 'primary')).toHaveLength(
+      8,
+    );
+    const canvasHost = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (canvasHost === null) {
+      throw new Error('No view');
+    }
+    fireEvent.keyDown(canvasHost, { key: 'a', ctrlKey: true });
+    await waitFor(() => {
+      expect(layer(3).length).toBeGreaterThan(18);
+    });
+    expect(heading()).toBe('(Multiple Selection)');
+    // A plain click selects one again.
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    expect(layer(3)).toHaveLength(9);
+  });
+
+  it("opens the menu of the selection with Archi's items, and Select in Model Tree shows the concept", async () => {
+    await openLayeredView();
+    const at = clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    const svg = canvas();
+    if (svg === null) {
+      throw new Error('No canvas');
+    }
+    fireEvent.contextMenu(svg, at);
+    const menu = await screen.findByRole('menu', { name: 'View menu' });
+    const labels = within(menu)
+      .getAllByRole('menuitem')
+      .map((item) => item.textContent);
+    expect(labels).toEqual([
+      'UndoCtrl+Z',
+      'RedoCtrl+Y',
+      'CutCtrl+X',
+      'CopyCtrl+C',
+      'PasteCtrl+V',
+      'Delete from ViewDelete',
+      'Delete from ModelShift+Delete',
+      'RenameF2',
+      'Select in Model Tree',
+      'Select Objects of Same Type',
+      'Order▸',
+      'Position▸',
+      'PropertiesAlt+Enter',
+    ]);
+    const item = (name: RegExp) => within(menu).getByRole('menuitem', { name });
+    expect(item(/^Undo/).getAttribute('aria-disabled')).toBe('true');
+    expect(item(/^Delete from View/).getAttribute('aria-disabled')).not.toBe('true');
+    expect(item(/^Select in Model Tree/).getAttribute('aria-disabled')).not.toBe('true');
+    fireEvent.click(item(/^Select in Model Tree/));
+    await waitFor(() => {
+      expect(row('Client').getAttribute('aria-selected')).toBe('true');
+    });
+    expect(screen.queryByRole('menu', { name: 'View menu' })).toBeNull();
+
+    // A right click on the background selects the view and offers its menu.
+    fireEvent.contextMenu(svg, { clientX: -50, clientY: -50 });
+    const background = await screen.findByRole('menu', { name: 'View menu' });
+    expect(
+      within(background)
+        .getAllByRole('menuitem')
+        .map((each) => each.textContent),
+    ).toEqual([
+      'UndoCtrl+Z',
+      'RedoCtrl+Y',
+      'CutCtrl+X',
+      'CopyCtrl+C',
+      'PasteCtrl+V',
+      'Delete from ViewDelete',
+      'RenameF2',
+      'Position▸',
+      'PropertiesAlt+Enter',
+    ]);
+    await waitFor(() => {
+      expect(heading()).toBe('Layered View');
+    });
+  });
+
+  it('keeps the engine with its viewport and selection when the view is read again after an edit', async () => {
+    const client = await openLayeredView();
+    const svg = canvas();
+    // The figures are pressed at 100%; the zoom comes after the selection.
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    expect(layer(3)).toHaveLength(9);
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom In' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Normal (100%)' }).textContent).toBe('150%');
+    });
+    // An edit marks every read of the model stale (invalidateModel): the view is read again, and
+    // the same engine shows it.
+    await client.invalidateQueries({ queryKey: ['models', fixtures.MODEL_ID] });
+    await waitFor(() => {
+      expect(client.isFetching()).toBe(0);
+    });
+    expect(canvas()).toBe(svg);
+    expect(screen.getByRole('button', { name: 'Normal (100%)' }).textContent).toBe('150%');
+    expect(layer(3)).toHaveLength(9);
+  });
+});
+
+interface StoredBounds {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** The component of the Layered View that shows the concept, with its stored bounds and parent. */
+function componentShowing(conceptId: string) {
+  const view = fixtures.views[LAYERED]?.view as Record<string, unknown> | undefined;
+  let found:
+    { id: string; bounds: StoredBounds; parentBounds: { x: number; y: number } } | undefined;
+  const boundsOf = (child: Record<string, unknown>): StoredBounds => {
+    const stored = (child.bounds ?? {}) as Partial<StoredBounds>;
+    return {
+      x: stored.x ?? 0,
+      y: stored.y ?? 0,
+      width: stored.width ?? -1,
+      height: stored.height ?? -1,
+    };
+  };
+  const visit = (object: Record<string, unknown>, parentBounds: { x: number; y: number }) => {
+    for (const child of (object.children as Record<string, unknown>[] | undefined) ?? []) {
+      const bounds = boundsOf(child);
+      if (child.archimateElement === conceptId) {
+        found = { id: child.id as string, bounds, parentBounds };
+      }
+      visit(child, { x: parentBounds.x + bounds.x, y: parentBounds.y + bounds.y });
+    }
+  };
+  if (view !== undefined) {
+    visit(view, { x: 0, y: 0 });
+  }
+  if (found === undefined) {
+    throw new Error(`No component shows ${conceptId}`);
+  }
+  return found;
+}
+
+/** Drags the figure with this text by (dx, dy), from well inside it. */
+function dragFigure(text: string, dx: number, dy: number) {
+  const figure = layer(0).find((node) => node.textContent === text);
+  const match = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(figure?.getAttribute('transform') ?? '');
+  if (match === null) {
+    throw new Error(`No figure ${text}`);
+  }
+  const from = { clientX: Number(match[1]) + 20, clientY: Number(match[2]) + 20 };
+  const to = { clientX: from.clientX + dx, clientY: from.clientY + dy };
+  const svg = canvas();
+  svg?.dispatchEvent(
+    new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 1, ...from }),
+  );
+  svg?.dispatchEvent(
+    new PointerEvent('pointermove', { bubbles: true, button: 0, pointerId: 1, ...to }),
+  );
+  svg?.dispatchEvent(
+    new PointerEvent('pointerup', { bubbles: true, button: 0, pointerId: 1, ...to }),
+  );
+}
+
+/** Answers the operations route and keeps what it was sent. */
+function operationsRoute(answer: (request: OperationRequest) => OperationResult) {
+  const sent: OperationRequest[] = [];
+  server.use(
+    http.post('*/api/models/:modelId/operations', async ({ request }) => {
+      const body = (await request.json()) as OperationRequest;
+      sent.push(body);
+      return HttpResponse.json(answer(body));
+    }),
+  );
+  return sent;
+}
+
+const GRID_KEY = 'webarchi.diagram.grid.v1';
+
+describe('moving and resizing in a view', { timeout: 30_000 }, () => {
+  it('sends a drag as one Move/Resize with the relative bounds and the versions of the view', async () => {
+    // Without snapping, so that the drag lands where the pointer went.
+    window.localStorage.setItem(
+      GRID_KEY,
+      JSON.stringify({ size: 12, snap: false, visible: false, guides: false }),
+    );
+    await openLayeredView();
+    const client = componentShowing('1337');
+    const sent = operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [{ target: { kind: 'component', id: client.id }, version: 'moved' }],
+      inverse: body.operation,
+      lastChange: { by: 'test', at: '2026-10-14T00:00:00.000Z', operation: 'setBounds' },
+    }));
+    dragFigure('Client', 30, 10);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toEqual({
+      type: 'setBounds',
+      changes: [
+        {
+          target: { kind: 'component', id: client.id },
+          expected: fixtures.views[LAYERED]?.versions[client.id],
+          bounds: {
+            x: client.bounds.x + 30,
+            y: client.bounds.y + 10,
+            width: client.bounds.width,
+            height: client.bounds.height,
+          },
+        },
+      ],
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Undo Move/Resize' })).toBeTruthy();
+    });
+    // The figure stays where the drag left it until the view is read again.
+    expect(heading()).toBe('Client (Business Actor)');
+  });
+
+  it('moves the selection with the arrow keys as one change once they rest', async () => {
+    window.localStorage.setItem(
+      GRID_KEY,
+      JSON.stringify({ size: 12, snap: false, visible: false, guides: false }),
+    );
+    await openLayeredView();
+    const client = componentShowing('1337');
+    const sent = operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [{ target: { kind: 'component', id: client.id }, version: 'moved' }],
+      inverse: body.operation,
+    }));
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    const canvasHost = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (canvasHost === null) {
+      throw new Error('No view');
+    }
+    fireEvent.keyDown(canvasHost, { key: 'ArrowRight' });
+    fireEvent.keyDown(canvasHost, { key: 'ArrowRight' });
+    fireEvent.keyDown(canvasHost, { key: 'ArrowDown', shiftKey: true });
+    await waitFor(
+      () => {
+        expect(sent).toHaveLength(1);
+      },
+      { timeout: 3000 },
+    );
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'setBounds',
+      changes: [
+        {
+          target: { kind: 'component', id: client.id },
+          bounds: { x: client.bounds.x + 2, y: client.bounds.y + 12 },
+        },
+      ],
+    });
+  });
+
+  it('toggles the grid and snapping from Position ▸, and keeps them for the browser', async () => {
+    await openLayeredView();
+    const svg = canvas();
+    if (svg === null) {
+      throw new Error('No canvas');
+    }
+    expect(svg.getAttribute('data-grid')).toBeNull();
+    fireEvent.contextMenu(svg, { clientX: -50, clientY: -50 });
+    const menu = await screen.findByRole('menu', { name: 'View menu' });
+    fireEvent.click(within(menu).getByRole('menuitem', { name: /^Position/ }));
+    const position = await screen.findByRole('menu', { name: 'Position' });
+    const gridVisible = within(position).getByRole('menuitemcheckbox', { name: 'Grid Visible' });
+    expect(gridVisible.getAttribute('aria-checked')).toBe('false');
+    expect(
+      within(position)
+        .getByRole('menuitemcheckbox', { name: 'Snap to Grid' })
+        .getAttribute('aria-checked'),
+    ).toBe('true');
+    fireEvent.click(gridVisible);
+    await waitFor(() => {
+      expect(svg.getAttribute('data-grid')).toBe('12');
+    });
+    expect(JSON.parse(window.localStorage.getItem(GRID_KEY) ?? '{}')).toMatchObject({
+      visible: true,
+      snap: true,
+    });
+    fireEvent.contextMenu(svg, { clientX: -50, clientY: -50 });
+    fireEvent.click(
+      within(await screen.findByRole('menu', { name: 'View menu' })).getByRole('menuitem', {
+        name: /^Position/,
+      }),
+    );
+    expect(
+      within(await screen.findByRole('menu', { name: 'Position' }))
+        .getByRole('menuitemcheckbox', { name: 'Grid Visible' })
+        .getAttribute('aria-checked'),
+    ).toBe('true');
+  });
+});
+
+describe('nesting in a view', { timeout: 30_000 }, () => {
+  it('sends a drag out of a group onto the background as a reparent to the view', async () => {
+    window.localStorage.setItem(
+      GRID_KEY,
+      JSON.stringify({ size: 12, snap: false, visible: false, guides: false }),
+    );
+    await openLayeredView();
+    const client = componentShowing('1337');
+    const sent = operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [{ target: { kind: 'component', id: client.id }, version: 'moved' }],
+      inverse: body.operation,
+    }));
+    // Far below everything of the view: the background.
+    dragFigure('Client', 0, 2000);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toEqual({
+      type: 'reparentComponents',
+      moves: [
+        {
+          target: { kind: 'component', id: client.id },
+          expected: fixtures.views[LAYERED]?.versions[client.id],
+          container: { kind: 'view', id: LAYERED },
+          bounds: {
+            x: client.parentBounds.x + client.bounds.x,
+            y: client.parentBounds.y + client.bounds.y + 2000,
+            width: client.bounds.width,
+            height: client.bounds.height,
+          },
+        },
+      ],
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Undo Move/Resize' })).toBeTruthy();
+    });
+  });
+});
+
+describe('the palette of a view', { timeout: 30_000 }, () => {
+  const palette = () => screen.getByRole('complementary', { name: 'Palette' });
+  const groupNames = () =>
+    within(palette())
+      .getAllByRole('group')
+      .map((group) => group.getAttribute('aria-label'));
+  /** A click on the background of the view, far from every figure, in the create mode. */
+  function clickBackground(x: number, y: number, dx = 0, dy = 0) {
+    const svg = canvas();
+    svg?.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        bubbles: true,
+        button: 0,
+        pointerId: 1,
+        clientX: x,
+        clientY: y,
+      }),
+    );
+    if (dx !== 0 || dy !== 0) {
+      svg?.dispatchEvent(
+        new PointerEvent('pointermove', {
+          bubbles: true,
+          button: 0,
+          pointerId: 1,
+          clientX: x + dx,
+          clientY: y + dy,
+        }),
+      );
+    }
+    svg?.dispatchEvent(
+      new PointerEvent('pointerup', {
+        bubbles: true,
+        button: 0,
+        pointerId: 1,
+        clientX: x + dx,
+        clientY: y + dy,
+      }),
+    );
+  }
+  const businessFolder = fixtures.tree.items.find(
+    (item) => item.kind === 'folder' && item.folderType === 'business',
+  )?.id;
+
+  it("has Archi's groups in Archi's order, and the tools move there from the toolbar", async () => {
+    await openLayeredView();
+    expect(groupNames()).toEqual([
+      'Tools',
+      'Relations',
+      'View',
+      'Other',
+      'Strategy',
+      'Business',
+      'Application',
+      'Technology',
+      'Physical',
+      'Motivation',
+      'Implementation and Migration',
+    ]);
+    const relations = within(palette()).getByRole('group', { name: 'Relations' });
+    expect(
+      within(relations)
+        .getAllByRole('button')
+        .map((b) => b.getAttribute('aria-label')),
+    ).toEqual(['Junction']);
+    const view = within(palette()).getByRole('group', { name: 'View' });
+    expect(
+      within(view)
+        .getAllByRole('button')
+        .map((b) => b.getAttribute('aria-label')),
+    ).toEqual(['Note', 'Group']);
+    const business = within(palette()).getByRole('group', { name: 'Business' });
+    expect(within(business).getAllByRole('button')[0]?.getAttribute('aria-label')).toBe(
+      'Business Actor',
+    );
+    expect(
+      within(palette()).getByRole('button', { name: 'Select' }).getAttribute('aria-pressed'),
+    ).toBe('true');
+    expect(screen.queryByRole('toolbar', { name: 'View' })?.textContent).not.toContain('Marquee');
+  });
+
+  it('creates a note at a click with its default size, and returns to the selection tool', async () => {
+    window.localStorage.setItem(
+      GRID_KEY,
+      JSON.stringify({ size: 12, snap: false, visible: false, guides: false }),
+    );
+    await openLayeredView();
+    const sent = operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [],
+      inverse: body.operation,
+    }));
+    const note = within(palette()).getByRole('button', { name: 'Note' });
+    fireEvent.click(note);
+    expect(note.getAttribute('aria-pressed')).toBe('true');
+    clickBackground(1500, 1500);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'addComponents',
+      components: [
+        {
+          container: { kind: 'view', id: LAYERED },
+          object: {
+            eClass: 'DiagramModelNote',
+            bounds: { x: 1500, y: 1500, width: 185, height: 80 },
+          },
+        },
+      ],
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Undo Create Element' })).toBeTruthy();
+    });
+    expect(note.getAttribute('aria-pressed')).toBe('false');
+    expect(
+      within(palette()).getByRole('button', { name: 'Select' }).getAttribute('aria-pressed'),
+    ).toBe('true');
+  });
+
+  it('creates an element as a compound of createElement in the folder of its class and addComponents, drawn to size, with the tool kept by Shift', async () => {
+    window.localStorage.setItem(
+      GRID_KEY,
+      JSON.stringify({ size: 12, snap: false, visible: false, guides: false }),
+    );
+    await openLayeredView();
+    const sent = operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [],
+      inverse: body.operation,
+    }));
+    const actor = within(palette()).getByRole('button', { name: 'Business Actor' });
+    fireEvent.click(actor, { shiftKey: true });
+    clickBackground(1500, 1500, 200, 100);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    const operation = sent[0]?.operation;
+    expect(operation?.type).toBe('compound');
+    if (operation?.type !== 'compound') {
+      throw new Error('No compound');
+    }
+    const [created, added] = operation.operations;
+    expect(created).toMatchObject({
+      type: 'createElement',
+      folder: businessFolder,
+      elementType: 'BusinessActor',
+    });
+    expect(added).toMatchObject({
+      type: 'addComponents',
+      components: [
+        {
+          container: { kind: 'view', id: LAYERED },
+          object: {
+            eClass: 'DiagramModelArchimateObject',
+            archimateElement: created?.type === 'createElement' ? created.id : '',
+            bounds: { x: 1500, y: 1500, width: 200, height: 100 },
+          },
+        },
+      ],
+    });
+    // Kept on with Shift: the tool stays until Escape.
+    expect(actor.getAttribute('aria-pressed')).toBe('true');
+    const canvasHost = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (canvasHost === null) {
+      throw new Error('No view');
+    }
+    fireEvent.keyDown(canvasHost, { key: 'Escape' });
+    expect(actor.getAttribute('aria-pressed')).toBe('false');
+  });
+});
+
+describe('dropping objects of the tree on a view', { timeout: 30_000 }, () => {
+  const dragData = (items: { id: string; kind: string; type?: string }[]) => ({
+    types: [TREE_DRAG_FORMAT],
+    dropEffect: 'move',
+    getData: () => JSON.stringify({ modelId: fixtures.MODEL_ID, items }),
+  });
+  const dropped = (body: OperationRequest | undefined) =>
+    (body?.operation as { components: unknown[] } | undefined)?.components ?? [];
+  const added = (body: OperationRequest): OperationResult => ({
+    dryRun: false,
+    changed: true,
+    valid: true,
+    violations: [],
+    versions: [],
+    inverse: body.operation,
+    lastChange: { by: 'test', at: '2026-10-14T00:00:00.000Z', operation: 'addComponents' },
+  });
+  /**
+   * A drag event with the drag data as given, dispatched as the browser does; testing-library
+   * would copy the data into a DataTransfer of its own, read-only.
+   */
+  const dispatchDrag = (
+    target: Element,
+    type: string,
+    dataTransfer: object,
+    init: MouseEventInit = {},
+  ) => {
+    const event = new MouseEvent(type, { bubbles: true, cancelable: true, ...init });
+    Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
+    target.dispatchEvent(event);
+  };
+  const viewHost = () => {
+    const host = document.querySelector(`[data-view="${LAYERED}"]`);
+    if (host === null) {
+      throw new Error('No view');
+    }
+    return host;
+  };
+  // Above and left of the view's origin: no object there, so the drop lands in the view itself.
+  const OUTSIDE = { clientX: -50, clientY: -50 };
+
+  it('adds a dropped element with its connections as one Add Elements', async () => {
+    await openLayeredView();
+    const sent = operationsRoute(added);
+    // Customer (521) is not in the view; five shown services serve it.
+    const dataTransfer = dragData([{ id: '521', kind: 'element', type: 'BusinessRole' }]);
+    dispatchDrag(viewHost(), 'dragover', dataTransfer, OUTSIDE);
+    dispatchDrag(viewHost(), 'drop', dataTransfer, OUTSIDE);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    const components = dropped(sent[0]);
+    expect(components).toHaveLength(6);
+    expect(components[0]).toMatchObject({
+      container: { kind: 'view', id: LAYERED },
+      object: { eClass: 'DiagramModelArchimateObject', archimateElement: '521' },
+    });
+    expect(
+      components
+        .slice(1)
+        .map((each) => (each as { object: { archimateRelationship: string } }).object),
+    ).toMatchObject(
+      ['1293', '1295', '1297', '1282', '1299'].map((archimateRelationship) => ({
+        eClass: 'DiagramModelArchimateConnection',
+        archimateRelationship,
+      })),
+    );
+    expect(await screen.findByRole('button', { name: 'Undo Add Elements' })).toBeTruthy();
+  });
+
+  it('adds the element alone when the drop is a copy, and ignores a drag of another model', async () => {
+    await openLayeredView();
+    const sent = operationsRoute(added);
+    const other = {
+      ...dragData([]),
+      getData: () =>
+        JSON.stringify({ modelId: 'another-model', items: [{ id: '521', kind: 'element' }] }),
+    };
+    dispatchDrag(viewHost(), 'drop', other, OUTSIDE);
+    const dataTransfer = dragData([{ id: '521', kind: 'element', type: 'BusinessRole' }]);
+    dispatchDrag(viewHost(), 'drop', dataTransfer, { ...OUTSIDE, ctrlKey: true });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(dropped(sent[0])).toHaveLength(1);
+  });
+
+  it('starts a drag of the tree with the objects of the model in its data', async () => {
+    await openLayeredView();
+    const twisty = row('Business').firstElementChild;
+    if (twisty === null) {
+      throw new Error('The folder has no twisty');
+    }
+    fireEvent.click(twisty);
+    fireEvent.doubleClick(await screen.findByRole('treeitem', { name: 'Actors' }));
+    const client = await screen.findByRole('treeitem', { name: 'Client' });
+    const data = new Map<string, string>();
+    const dataTransfer = {
+      types: [] as string[],
+      effectAllowed: 'uninitialized',
+      setData: (format: string, value: string) => data.set(format, value),
+      getData: (format: string) => data.get(format) ?? '',
+      setDragImage: () => undefined,
+    };
+    dispatchDrag(client, 'dragstart', dataTransfer);
+    expect(JSON.parse(data.get(TREE_DRAG_FORMAT) ?? '{}')).toEqual({
+      modelId: fixtures.MODEL_ID,
+      items: [{ id: '1337', kind: 'element', type: 'BusinessActor' }],
+    });
+    expect(dataTransfer.effectAllowed).toBe('copyMove');
+  });
+});
+
+describe('deleting in a view', { timeout: 30_000 }, () => {
+  const canvasHost = () => {
+    const host = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (host === null) {
+      throw new Error('No view');
+    }
+    return host;
+  };
+  const done = (body: OperationRequest): OperationResult => ({
+    dryRun: false,
+    changed: true,
+    valid: true,
+    violations: [],
+    versions: [],
+    inverse: body.operation,
+    lastChange: { by: 'test', at: '2026-10-14T00:00:00.000Z', operation: body.operation.type },
+  });
+
+  it('deletes the selection from the view with the Delete key, as one delete with the versions of the view', async () => {
+    await openLayeredView();
+    const client = componentShowing('1337');
+    const sent = operationsRoute(done);
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    fireEvent.keyDown(canvasHost(), { key: 'Delete' });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]).toEqual({
+      operation: {
+        type: 'delete',
+        targets: [
+          {
+            target: { kind: 'component', id: client.id },
+            expected: fixtures.views[LAYERED]?.versions[client.id],
+          },
+        ],
+      },
+    });
+    expect(await screen.findByRole('button', { name: 'Undo Delete from View' })).toBeTruthy();
+  });
+
+  it('moves the children to the container above before Delete from View (keep children)', async () => {
+    await openLayeredView();
+    // Customer Information Service (1226) is nested in the group External Business Services.
+    const child = componentShowing('1226');
+    const group = '4073';
+    const sent = operationsRoute(done);
+    const at = clickOn('External Business Services');
+    await waitFor(() => {
+      expect(heading()).toBe('External Business Services');
+    });
+    fireEvent.contextMenu(canvas() ?? canvasHost(), at);
+    const menu = await screen.findByRole('menu', { name: 'View menu' });
+    fireEvent.click(within(menu).getByRole('menuitem', { name: /^Delete from View \(keep/ }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    const operation = sent[0]?.operation as { type: string; operations: unknown[] };
+    expect(operation.type).toBe('compound');
+    expect(operation.operations).toHaveLength(2);
+    expect(operation.operations[0]).toMatchObject({
+      type: 'reparentComponents',
+      moves: expect.arrayContaining([
+        {
+          target: { kind: 'component', id: child.id },
+          expected: fixtures.views[LAYERED]?.versions[child.id],
+          container: { kind: 'view', id: LAYERED },
+          bounds: {
+            x: child.bounds.x + child.parentBounds.x,
+            y: child.bounds.y + child.parentBounds.y,
+            width: child.bounds.width,
+            height: child.bounds.height,
+          },
+        },
+      ]) as unknown,
+    });
+    expect(operation.operations[1]).toEqual({
+      type: 'delete',
+      targets: [
+        {
+          target: { kind: 'component', id: group },
+          expected: fixtures.views[LAYERED]?.versions[group],
+        },
+      ],
+    });
+    expect(
+      await screen.findByRole('button', { name: 'Undo Delete from View (keep children)' }),
+    ).toBeTruthy();
+  });
+
+  it('asks with the impact of the dry run before Delete from Model, and deletes the concept', async () => {
+    await openLayeredView();
+    const sent = operationsRoute((body) =>
+      body.dryRun === true ? recorded.deleteDryRun : { ...recorded.deleteDryRun, dryRun: false },
+    );
+    server.use(
+      http.get('*/api/models/:modelId/versions', ({ request }) => {
+        const ids = new URL(request.url).searchParams.getAll('ids');
+        return HttpResponse.json({
+          items: ids.map((id) => ({ target: { kind: 'concept', id }, version: `v-${id}` })),
+          missing: [],
+        });
+      }),
+    );
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    fireEvent.keyDown(canvasHost(), { key: 'Delete', shiftKey: true });
+    const dialog = await screen.findByRole('dialog', { name: 'Delete' });
+    expect(dialog.textContent).toContain(
+      'Are you sure you want to delete the selected element(s)?',
+    );
+    expect(dialog.textContent).toContain('Elements and relationships (2)');
+    expect(sent).toEqual([
+      {
+        operation: {
+          type: 'delete',
+          targets: [{ target: { kind: 'concept', id: '1337' }, expected: 'v-1337' }],
+        },
+        dryRun: true,
+      },
+    ]);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Yes' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    expect(sent[1]).toEqual({ operation: sent[0]?.operation });
+    expect(await screen.findByRole('button', { name: 'Undo Delete from Model' })).toBeTruthy();
+  });
+});
+
+describe('order and position in a view', { timeout: 30_000 }, () => {
+  const canvasHost = () => {
+    const host = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (host === null) {
+      throw new Error('No view');
+    }
+    return host;
+  };
+  const done = (body: OperationRequest): OperationResult => ({
+    dryRun: false,
+    changed: true,
+    valid: true,
+    violations: [],
+    versions: [],
+    inverse: body.operation,
+    lastChange: { by: 'test', at: '2026-10-14T00:00:00.000Z', operation: body.operation.type },
+  });
+  /** The children of the group External Roles and Actors (4065), in the stored order. */
+  const siblingsOfClient = () => {
+    const view = fixtures.views[LAYERED]?.view as { children?: Record<string, unknown>[] };
+    const group = view.children?.find((child) => child.id === '4065') as
+      { children: { id: string }[] } | undefined;
+    if (group === undefined) {
+      throw new Error('No group 4065');
+    }
+    return group.children.map((child) => child.id);
+  };
+  /** Opens a submenu of the view's menu for the selection at a point. */
+  const openSubmenu = async (at: { clientX: number; clientY: number }, name: RegExp) => {
+    fireEvent.contextMenu(canvas() ?? canvasHost(), at);
+    const menu = await screen.findByRole('menu', { name: 'View menu' });
+    fireEvent.click(within(menu).getByRole('menuitem', { name }));
+    return screen.findByRole('menu', { name: name.source.replace(/\W/g, '') });
+  };
+
+  it('sends an object to the back from Order ▸, as the places of every child of its container', async () => {
+    await openLayeredView();
+    const client = componentShowing('1337');
+    const siblings = siblingsOfClient();
+    expect(siblings.at(-1)).toBe(client.id);
+    const sent = operationsRoute(done);
+    const at = clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    const order = await openSubmenu(at, /^Order/);
+    // Client is the last child: nothing to bring forward.
+    expect(
+      within(order).getByRole('menuitem', { name: 'Bring to Front' }).getAttribute('aria-disabled'),
+    ).toBe('true');
+    fireEvent.click(within(order).getByRole('menuitem', { name: 'Send to Back' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toEqual({
+      type: 'reorderComponents',
+      changes: [client.id, ...siblings.slice(0, -1)].map((id, position) => ({
+        target: { kind: 'component', id },
+        expected: fixtures.views[LAYERED]?.versions[id],
+        position,
+      })),
+    });
+    expect(await screen.findByRole('button', { name: 'Undo Send to Back' })).toBeTruthy();
+  });
+
+  it('aligns the selection with the primary selection from Position ▸, as one Move/Resize of the others', async () => {
+    await openLayeredView();
+    // Handle Claim (556) lies in another group than Client: the new x is relative to its own.
+    const handleClaim = componentShowing('556');
+    const client = componentShowing('1337');
+    const sent = operationsRoute(done);
+    clickOn('Handle Claim');
+    await waitFor(() => {
+      expect(heading()).toBe('Handle Claim (Business Process)');
+    });
+    const at = clickOn('Client', { ctrlKey: true });
+    await waitFor(() => {
+      expect(heading()).toBe('(Multiple Selection)');
+    });
+    const position = await openSubmenu(at, /^Position/);
+    fireEvent.click(within(position).getByRole('menuitem', { name: 'Align Left' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toEqual({
+      type: 'setBounds',
+      changes: [
+        {
+          target: { kind: 'component', id: handleClaim.id },
+          expected: fixtures.views[LAYERED]?.versions[handleClaim.id],
+          bounds: {
+            x: client.bounds.x + client.parentBounds.x - handleClaim.parentBounds.x,
+            y: handleClaim.bounds.y,
+            width: handleClaim.bounds.width,
+            height: handleClaim.bounds.height,
+          },
+        },
+      ],
+    });
+    expect(await screen.findByRole('button', { name: 'Undo Align Left' })).toBeTruthy();
+  });
+
+  it('sets the default size of the figure with Ctrl+/', async () => {
+    await openLayeredView();
+    const client = componentShowing('1337');
+    expect([client.bounds.width, client.bounds.height]).toEqual([90, 40]);
+    const sent = operationsRoute(done);
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    fireEvent.keyDown(canvasHost(), { key: '/', ctrlKey: true });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toEqual({
+      type: 'setBounds',
+      changes: [
+        {
+          target: { kind: 'component', id: client.id },
+          expected: fixtures.views[LAYERED]?.versions[client.id],
+          bounds: { x: client.bounds.x, y: client.bounds.y, width: 120, height: 55 },
+        },
+      ],
+    });
+    expect(await screen.findByRole('button', { name: 'Undo Default Size' })).toBeTruthy();
+  });
+});
+
+describe('direct editing in a view', { timeout: 30_000 }, () => {
+  const canvasHost = () => {
+    const host = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (host === null) {
+      throw new Error('No view');
+    }
+    return host;
+  };
+  const done = (body: OperationRequest): OperationResult => ({
+    dryRun: false,
+    changed: true,
+    valid: true,
+    violations: [],
+    versions: [],
+    inverse: body.operation,
+    lastChange: { by: 'test', at: '2026-10-14T00:00:00.000Z', operation: body.operation.type },
+  });
+  const versionsRoute = () => {
+    server.use(
+      http.get('*/api/models/:modelId/versions', ({ request }) => {
+        const ids = new URL(request.url).searchParams.getAll('ids');
+        return HttpResponse.json({
+          items: ids.map((id) => ({ target: { kind: 'concept', id }, version: `v-${id}` })),
+          missing: [],
+        });
+      }),
+    );
+  };
+  /** Clicks on the label of a figure: its first text node, drawn at the figure's place. */
+  const clickLabel = (text: string) => {
+    const figure = layer(0).find((node) => node.textContent === text);
+    const match = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(figure?.getAttribute('transform') ?? '');
+    const label = figure?.querySelector('text');
+    if (match === null || label === null || label === undefined) {
+      throw new Error(`No label of ${text}`);
+    }
+    const at = {
+      clientX: Number(match[1]) + Number(label.getAttribute('x') ?? 0),
+      clientY: Number(match[2]) + Number(label.getAttribute('y') ?? 0) - 3,
+    };
+    for (const type of ['pointerdown', 'pointerup']) {
+      canvas()?.dispatchEvent(
+        new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, ...at }),
+      );
+    }
+    return at;
+  };
+  // The editor sits beside the canvas, outside the parts of the page that the queries reach.
+  const noEditor = () =>
+    document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Label"]');
+  const editor = () => {
+    const found = noEditor();
+    if (found === null) {
+      throw new Error('No label editor');
+    }
+    return found;
+  };
+
+  it("edits the name of an element's concept with a click on the label of the selected object, as a rename", async () => {
+    await openLayeredView();
+    versionsRoute();
+    const sent = operationsRoute(done);
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    expect(noEditor()).toBeNull();
+    clickLabel('Client');
+    // The engine's events are not React's: the editor appears with the next render.
+    await waitFor(() => {
+      expect(noEditor()).not.toBeNull();
+    });
+    expect(editor()).toHaveProperty('value', 'Client');
+    fireEvent.change(editor(), { target: { value: 'Client Desk' } });
+    fireEvent.keyDown(editor(), { key: 'Enter' });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toEqual({
+      type: 'rename',
+      target: { kind: 'concept', id: '1337' },
+      name: 'Client Desk',
+      expected: 'v-1337',
+    });
+    expect(noEditor()).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Undo Rename' })).toBeTruthy();
+  });
+
+  it("edits a group's own name with F2, cancels with Escape, and commits with the version of the view", async () => {
+    await openLayeredView();
+    const sent = operationsRoute(done);
+    clickOn('External Business Services');
+    await waitFor(() => {
+      expect(heading()).toBe('External Business Services');
+    });
+    fireEvent.keyDown(canvasHost(), { key: 'F2' });
+    expect(editor()).toHaveProperty('value', 'External Business Services');
+    fireEvent.change(editor(), { target: { value: 'Services' } });
+    fireEvent.keyDown(editor(), { key: 'Escape' });
+    expect(noEditor()).toBeNull();
+    expect(sent).toHaveLength(0);
+    // Again, through the menu's Rename, committed when the editor loses the focus.
+    fireEvent.contextMenu(canvas() ?? canvasHost(), clickOn('External Business Services'));
+    const menu = await screen.findByRole('menu', { name: 'View menu' });
+    fireEvent.click(within(menu).getByRole('menuitem', { name: /^Rename/ }));
+    // The editor opens once the menu has closed and given the focus back.
+    await waitFor(() => {
+      expect(noEditor()).not.toBeNull();
+    });
+    fireEvent.change(editor(), { target: { value: 'Services' } });
+    fireEvent.blur(editor());
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toEqual({
+      type: 'rename',
+      target: { kind: 'component', id: '4073' },
+      name: 'Services',
+      expected: fixtures.views[LAYERED]?.versions['4073'],
+    });
+  });
+
+  it('renames a group from the Name field of its Main tab, with the version of the view', async () => {
+    await openLayeredView();
+    const sent = operationsRoute(done);
+    clickOn('External Business Services');
+    await waitFor(() => {
+      expect(heading()).toBe('External Business Services');
+    });
+    openPropertyTab('main');
+    const field = await screen.findByRole('textbox', { name: 'Name:' });
+    expect(field).toHaveProperty('value', 'External Business Services');
+    fireEvent.change(field, { target: { value: 'Outside Services' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toEqual({
+      type: 'rename',
+      target: { kind: 'component', id: '4073' },
+      name: 'Outside Services',
+      expected: fixtures.views[LAYERED]?.versions['4073'],
+    });
+  });
+});
+
+describe('deleting nested containers from a view', { timeout: 30_000 }, () => {
+  it('keeps the children of a container inside a deleted container on the view (review fix)', async () => {
+    await openLayeredView();
+    // The group "Business processes and internal actors / roles" (4082) holds Handle Claim (556),
+    // which holds Register (564) and the other steps; both containers selected, keep children.
+    const group = '4082';
+    const handleClaim = componentShowing('556');
+    const register = componentShowing('564');
+    const sent = operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [],
+      inverse: body.operation,
+      lastChange: { by: 'test', at: '2026-10-14T00:00:00.000Z', operation: body.operation.type },
+    }));
+    clickOn('Business processes and internal actors / roles');
+    const at = clickOn('Handle Claim', { ctrlKey: true });
+    await waitFor(() => {
+      expect(heading()).toBe('(Multiple Selection)');
+    });
+    fireEvent.contextMenu(canvas() ?? document.body, at);
+    const menu = await screen.findByRole('menu', { name: 'View menu' });
+    fireEvent.click(within(menu).getByRole('menuitem', { name: /^Delete from View \(keep/ }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    const operation = sent[0]?.operation as unknown as {
+      operations: [
+        {
+          moves: {
+            target: { id: string };
+            container: { kind: string };
+            bounds: { x: number; y: number };
+          }[];
+        },
+        { targets: { target: { id: string } }[] },
+      ];
+    };
+    const [reparent, remove] = operation.operations;
+    // Every child of both containers goes to the view, Register at its place on the canvas.
+    expect(reparent.moves.every((move) => move.container.kind === 'view')).toBe(true);
+    expect(reparent.moves.map((move) => move.target.id)).toContain(register.id);
+    // Handle Claim is deleted itself: it is not moved first (that would change the version its
+    // delete expects, Codex review).
+    expect(reparent.moves.map((move) => move.target.id)).not.toContain(handleClaim.id);
+    const registerMove = reparent.moves.find((move) => move.target.id === register.id);
+    expect(registerMove?.bounds).toMatchObject({
+      x: register.bounds.x + register.parentBounds.x,
+      y: register.bounds.y + register.parentBounds.y,
+    });
+    expect(remove.targets.map((each) => each.target.id)).toEqual([group, handleClaim.id]);
+  });
+});
+
+describe('the view after the Codex review', { timeout: 30_000 }, () => {
+  const canvasHost = () => {
+    const host = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (host === null) {
+      throw new Error('No view');
+    }
+    return host;
+  };
+  const editor = () => {
+    const found = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Label"]');
+    if (found === null) {
+      throw new Error('No label editor');
+    }
+    return found;
+  };
+
+  it('commits an inline rename at the version read when the editor opened, not at a later one', async () => {
+    await openLayeredView();
+    let reads = 0;
+    server.use(
+      http.get('*/api/models/:modelId/versions', ({ request }) => {
+        reads += 1;
+        const ids = new URL(request.url).searchParams.getAll('ids');
+        return HttpResponse.json({
+          items: ids.map((id) => ({
+            target: { kind: 'concept', id },
+            version: `v-${id}-${String(reads)}`,
+          })),
+          missing: [],
+        });
+      }),
+    );
+    const sent = operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [],
+      inverse: body.operation,
+      lastChange: { by: 'test', at: '2026-10-14T00:00:00.000Z', operation: body.operation.type },
+    }));
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    fireEvent.keyDown(canvasHost(), { key: 'F2' });
+    await waitFor(() => {
+      expect(reads).toBe(1);
+    });
+    // Someone else's change in between would give a later version; the edit expects the first.
+    fireEvent.change(editor(), { target: { value: 'Buyer' } });
+    fireEvent.keyDown(editor(), { key: 'Enter' });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toMatchObject({ type: 'rename', expected: 'v-1337-1' });
+    expect(reads).toBe(1);
+  });
+
+  it('shows the scene as last read again when a move cannot be saved', async () => {
+    window.localStorage.setItem(
+      GRID_KEY,
+      JSON.stringify({ size: 12, snap: false, visible: false, guides: false }),
+    );
+    await openLayeredView();
+    const before = layer(0)
+      .find((node) => node.textContent === 'Client')
+      ?.getAttribute('transform');
+    const sent: OperationRequest[] = [];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        sent.push((await request.json()) as OperationRequest);
+        return HttpResponse.json(
+          { code: 'StorageUnavailable', message: 'HealthyData is not available' },
+          { status: 503 },
+        );
+      }),
+    );
+    dragFigure('Client', 30, 10);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect((await screen.findAllByRole('alert')).length).toBeGreaterThan(0);
+    // The figure goes back to where the view was read, and nothing is left to undo.
+    await waitFor(() => {
+      expect(
+        layer(0)
+          .find((node) => node.textContent === 'Client')
+          ?.getAttribute('transform'),
+      ).toBe(before);
+    });
+    expect(screen.queryByRole('button', { name: /^Undo Move/ })).toBeNull();
+  });
+});
+
+describe('the clip paths of labels in the view and its outline', { timeout: 30_000 }, () => {
+  it('gives the view and the outline clip paths of their own, so that a line is clipped by its own route', async () => {
+    // The assignment Client - Insurant (1381) with a name, which gives its connection a label.
+    const content = fixtures.views[LAYERED];
+    if (content === undefined) {
+      throw new Error('No Layered View');
+    }
+    const named = {
+      ...content,
+      concepts: content.concepts.map((concept) =>
+        concept.id === '1381' ? { ...concept, name: 'is assigned', label: 'is assigned' } : concept,
+      ),
+    };
+    server.use(http.get(`*/api/models/:modelId/views/${LAYERED}`, () => HttpResponse.json(named)));
+    await openLayeredView();
+    const outline = await screen.findByRole('img', { name: 'Outline of the active view' });
+    const view = canvas();
+    await waitFor(() => {
+      expect(view?.querySelectorAll('clipPath').length).toBeGreaterThan(0);
+      expect(outline.querySelectorAll('clipPath').length).toBeGreaterThan(0);
+    });
+    const idsIn = (root: Element | null) =>
+      new Set([...(root?.querySelectorAll('clipPath') ?? [])].map((clip) => clip.id));
+    const inView = idsIn(view);
+    const inOutline = idsIn(outline);
+    expect([...inView].filter((id) => inOutline.has(id))).toEqual([]);
+    // Every line of the view refers to a clip path of the view itself.
+    for (const user of view?.querySelectorAll('[clip-path]') ?? []) {
+      const id = /url\(#(.+)\)/.exec(user.getAttribute('clip-path') ?? '')?.[1] ?? '';
+      expect(view?.contains(document.getElementById(id))).toBe(true);
+    }
+  });
+});
+
+describe('dropping objects of the tree on a zoomed view', { timeout: 30_000 }, () => {
+  it('sends whole bounds for a drop on a view that is zoomed in', async () => {
+    await openLayeredView();
+    const sent = operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [],
+      inverse: body.operation,
+      lastChange: { by: 'test', at: '2026-10-14T00:00:00.000Z', operation: 'addComponents' },
+    }));
+    // At 150% a pixel of the window is two thirds of a unit of the model.
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom In' }));
+    const host = document.querySelector(`[data-view="${LAYERED}"]`);
+    if (host === null) {
+      throw new Error('No view');
+    }
+    const event = new MouseEvent('drop', {
+      bubbles: true,
+      cancelable: true,
+      clientX: -50,
+      clientY: -50,
+    });
+    Object.defineProperty(event, 'dataTransfer', {
+      value: {
+        types: [TREE_DRAG_FORMAT],
+        dropEffect: 'move',
+        getData: () =>
+          JSON.stringify({
+            modelId: fixtures.MODEL_ID,
+            items: [{ id: '521', kind: 'element', type: 'BusinessRole' }],
+          }),
+      },
+    });
+    host.dispatchEvent(event);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    const object = (
+      sent[0]?.operation as unknown as {
+        components: { object: { bounds: { x: number; y: number } } }[];
+      }
+    ).components[0]?.object;
+    expect(Number.isInteger(object?.bounds.x)).toBe(true);
+    expect(Number.isInteger(object?.bounds.y)).toBe(true);
+    expect(object?.bounds).toMatchObject({ x: -33, y: -33 });
+  });
+});
+
+describe('a read of the view during a gesture', { timeout: 30_000 }, () => {
+  it('keeps a drag going when the view is read again, and the move expects the version it started from', async () => {
+    window.localStorage.setItem(
+      GRID_KEY,
+      JSON.stringify({ size: 12, snap: false, visible: false, guides: false }),
+    );
+    const client = await openLayeredView();
+    const component = componentShowing('1337');
+    const startVersion = fixtures.views[LAYERED]?.versions[component.id];
+    // The next read answers another version of Client, as after someone else's edit.
+    const content = fixtures.views[LAYERED];
+    if (content === undefined) {
+      throw new Error('No Layered View');
+    }
+    let reads = 0;
+    server.use(
+      http.get(`*/api/models/:modelId/views/${LAYERED}`, () => {
+        reads += 1;
+        return HttpResponse.json({
+          ...content,
+          versions: { ...content.versions, [component.id]: 'changed-by-someone-else' },
+        });
+      }),
+    );
+    const sent = operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [],
+      inverse: body.operation,
+      lastChange: { by: 'test', at: '2026-10-14T00:00:00.000Z', operation: 'setBounds' },
+    }));
+    const figure = layer(0).find((node) => node.textContent === 'Client');
+    const match = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(figure?.getAttribute('transform') ?? '');
+    if (match === null) {
+      throw new Error('No figure Client');
+    }
+    const from = { clientX: Number(match[1]) + 20, clientY: Number(match[2]) + 20 };
+    const pointer = (type: string, dx: number, dy: number) =>
+      canvas()?.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          button: 0,
+          pointerId: 1,
+          clientX: from.clientX + dx,
+          clientY: from.clientY + dy,
+        }),
+      );
+    pointer('pointerdown', 0, 0);
+    pointer('pointermove', 10, 5);
+    // The view is read again while the pointer is still down.
+    await client.invalidateQueries({ queryKey: ['models', fixtures.MODEL_ID, 'views', LAYERED] });
+    await waitFor(() => {
+      expect(reads).toBeGreaterThan(0);
+    });
+    pointer('pointermove', 30, 10);
+    pointer('pointerup', 30, 10);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    // The drag was not broken off, and it expects the version of the read it started from, so that
+    // the other change meets a conflict instead of being overwritten.
+    expect(sent[0]?.operation).toEqual({
+      type: 'setBounds',
+      changes: [
+        {
+          target: { kind: 'component', id: component.id },
+          expected: startVersion,
+          bounds: {
+            x: component.bounds.x + 30,
+            y: component.bounds.y + 10,
+            width: component.bounds.width,
+            height: component.bounds.height,
+          },
+        },
+      ],
+    });
   });
 });

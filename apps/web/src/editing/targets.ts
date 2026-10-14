@@ -1,5 +1,6 @@
-// What an operation names (ADR-0014): the model, or a folder, concept, or view by its Archi ID,
-// with the version that the edit expects. A selected element or relationship is a concept.
+// What an operation names (ADR-0014): the model, or a folder, concept, view, or diagram component
+// by its Archi ID, with the version that the edit expects. A selected element or relationship is a
+// concept; a selected object or connection of a view without a concept is a component.
 
 import type { Operation } from '@webarchi/app-api-client';
 
@@ -24,6 +25,8 @@ export function targetOf(object: Addressable): Target | undefined {
       return { kind: 'concept', id: object.id };
     case 'view':
       return { kind: 'view', id: object.id };
+    case 'component':
+      return { kind: 'component', id: object.id };
     default:
       return undefined;
   }

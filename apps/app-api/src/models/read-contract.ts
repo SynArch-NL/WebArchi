@@ -298,6 +298,13 @@ export const ViewContent = Type.Object(
         'render it, by component ID. A component without one shows its name or content.',
     }),
     version: Version,
+    versions: Type.Record(Type.String(), Version, {
+      description:
+        'The version of every diagram component of the view, by its ID (ADR-0014): what a view ' +
+        'operation expects of the component it changes. A component has a version of its own, ' +
+        "which its bendpoints, features, and properties count towards; the view's version does " +
+        'not change with it.',
+    }),
   },
   { description: 'The whole content of a view, ready to render.' },
 );
@@ -404,8 +411,9 @@ export const VersionsQuery = Type.Object({
     minItems: 1,
     maxItems: MAX_VERSION_IDS,
     description:
-      'The Archi IDs of folders, concepts, and views, as a repeated parameter ' +
-      '(ids=a&ids=b). A client keeps the query short, as proxies limit the length of a URL.',
+      'The Archi IDs of folders, concepts, views, and diagram components, as a repeated ' +
+      'parameter (ids=a&ids=b). A client keeps the query short, as proxies limit the length of ' +
+      'a URL.',
   }),
 });
 export type VersionsQuery = Static<typeof VersionsQuery>;
@@ -414,14 +422,19 @@ export const ObjectVersion = Type.Object(
   {
     target: Type.Object(
       {
-        kind: Type.Union([Type.Literal('folder'), Type.Literal('concept'), Type.Literal('view')]),
+        kind: Type.Union([
+          Type.Literal('folder'),
+          Type.Literal('concept'),
+          Type.Literal('view'),
+          Type.Literal('component'),
+        ]),
         id: Type.String(),
       },
       { description: 'The object, as an operation names it.' },
     ),
     version: Version,
   },
-  { description: 'The version of a folder, concept, or view.' },
+  { description: 'The version of a folder, concept, view, or diagram component.' },
 );
 export type ObjectVersion = Static<typeof ObjectVersion>;
 
@@ -431,7 +444,7 @@ export const VersionsResponse = Type.Object({
   }),
   missing: Type.Array(Type.String(), {
     description:
-      'The IDs of the request that name no folder, concept, or view of the model, such as an ' +
+      'The IDs of the request that name no folder, concept, view, or component of the model, such as an ' +
       'object deleted since it was read.',
   }),
 });

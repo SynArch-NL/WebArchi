@@ -8,6 +8,7 @@ import { loadArchimateFile } from '@webarchi/archimate-io';
 import {
   ARCHI_MODEL_VERSION,
   compareModels,
+  createObject,
   visitModel,
   type ArchimateModel,
   type ModelObject,
@@ -22,19 +23,31 @@ import {
   type Operation,
   type OperationResult,
 } from '../src/models/operations-contract.ts';
-import { BASE_IRI, operate, operationsApp, versionOf } from './operations-app.ts';
+import { BASE_IRI, operate, operationsApp, versionOf, withChildOfView } from './operations-app.ts';
 
 const ARCHISURANCE = new URL(
   '../../../archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
   import.meta.url,
 );
 const archisurance = loadArchimateFile(new Uint8Array(readFileSync(ARCHISURANCE))).model;
-const model = {
-  ...archisurance,
-  profiles: [
-    { eClass: 'Profile', id: 'p-customer', name: 'Customer', conceptType: 'BusinessActor' },
-  ],
-} as unknown as ArchimateModel;
+// The "Goal and Principle View" with its group "Products & Services Goals", and a note in it.
+const GOAL_VIEW = '16fe3cf9';
+const GROUP = 'ecc8b6ec';
+const NOTE = 'id-note';
+const model = withChildOfView(
+  {
+    ...archisurance,
+    profiles: [
+      { eClass: 'Profile', id: 'p-customer', name: 'Customer', conceptType: 'BusinessActor' },
+    ],
+  } as unknown as ArchimateModel,
+  GOAL_VIEW,
+  createObject('DiagramModelNote', {
+    id: NOTE,
+    content: 'A note',
+    bounds: createObject('Bounds', { x: 600, y: 12, width: 185, height: 80 }),
+  }),
+);
 
 function firstOf(className: string): string {
   let found = '';
@@ -79,6 +92,75 @@ const steps: ((app: AppInstance) => Promise<Operation>)[] = [
     type: 'setPurpose',
     purpose: 'A purpose',
     expected: await versionOf(app, { kind: 'model' }),
+  }),
+  // The diagram components with attributes of their own: a group's name and properties, and a
+  // note's text.
+  async (app) => ({
+    type: 'rename',
+    target: { kind: 'component', id: GROUP },
+    name: 'Goals',
+    expected: await versionOf(app, { kind: 'component', id: GROUP }),
+  }),
+  async (app) => ({
+    type: 'addProperty',
+    target: { kind: 'component', id: GROUP },
+    key: 'owner',
+    value: 'Sales',
+    expected: await versionOf(app, { kind: 'component', id: GROUP }),
+  }),
+  async (app) => ({
+    type: 'setContent',
+    target: { kind: 'component', id: NOTE },
+    content: 'Round trip',
+    expected: await versionOf(app, { kind: 'component', id: NOTE }),
+  }),
+  // The view operations: an object for the actor in the view, moved and resized, moved into the
+  // group, and brought to the front of the group.
+  () =>
+    Promise.resolve({
+      type: 'addComponents',
+      components: [
+        {
+          container: { kind: 'view', id: GOAL_VIEW },
+          object: {
+            eClass: 'DiagramModelArchimateObject',
+            id: 'id-object',
+            archimateElement: actor.id,
+            bounds: { x: 500, y: 500, width: 120, height: 55 },
+          },
+        },
+      ],
+    }),
+  async (app) => ({
+    type: 'setBounds',
+    changes: [
+      {
+        target: { kind: 'component', id: 'id-object' },
+        expected: await versionOf(app, { kind: 'component', id: 'id-object' }),
+        bounds: { x: 520, y: 510, width: 160, height: 60 },
+      },
+    ],
+  }),
+  async (app) => ({
+    type: 'reparentComponents',
+    moves: [
+      {
+        target: { kind: 'component', id: 'id-object' },
+        expected: await versionOf(app, { kind: 'component', id: 'id-object' }),
+        container: { kind: 'component', id: GROUP },
+        bounds: { x: 20, y: 130, width: 160, height: 60 },
+      },
+    ],
+  }),
+  async (app) => ({
+    type: 'reorderComponents',
+    changes: [
+      {
+        target: { kind: 'component', id: 'id-object' },
+        expected: await versionOf(app, { kind: 'component', id: 'id-object' }),
+        position: 4,
+      },
+    ],
   }),
   async (app) => ({
     type: 'addProperty',

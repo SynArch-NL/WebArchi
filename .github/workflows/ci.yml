@@ -1,9 +1,11 @@
 name: CI
 
+# Runs on pull requests, daily against the latest HealthyData main, and by hand; not on pushes,
+# since every push of a pull request branch ran twice (docs/testing.md, "CI"). The checks job is
+# left out of the daily run: its code ran at the last pull request, only HealthyData is new then.
 on:
   pull_request:
-  push:
-    branches: [main, 'iteration*']
+    types: [opened, synchronize, reopened, ready_for_review]
   schedule:
     # Daily against the latest HealthyData main (docs/development-agreements.md §10).
     - cron: '0 5 * * *'
@@ -19,6 +21,7 @@ concurrency:
 jobs:
   checks:
     name: Typecheck, lint, format, architecture, unit tests and build
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       # The Archi reference source: unit tests and the generator check read it.
@@ -45,8 +48,14 @@ jobs:
 
   integration-smoke:
     name: Docker smoke suite against HealthyData main
-    runs-on: ubuntu-latest
     needs: checks
+    # After green checks on a pull request that is ready for review, and daily without them; a
+    # draft pull request gets the checks only.
+    if: >-
+      always() &&
+      (github.event_name == 'schedule' || needs.checks.result == 'success') &&
+      github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
     env:
       HEALTHYDATA_REPO_TOKEN: ${{ secrets.HEALTHYDATA_REPO_TOKEN }}
     steps:

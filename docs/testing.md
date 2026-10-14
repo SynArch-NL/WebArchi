@@ -103,7 +103,7 @@ All ports listen on `127.0.0.1` only.
 Each stack consists of six services:
 
 - `healthydata-postgres`: PostgreSQL 16;
-- `healthydata-schema`: applies the OneDB schema of HealthyData `main` on every start, and then `ANALYZE`, because the schema clears the statistics of the value tables;
+- `healthydata-schema`: applies the OneDB schema of HealthyData `main` on every start, and then `ANALYZE`, so that the planner statistics are current (until HealthyData#30 the schema cleared those of the value columns);
 - `healthydata-api`;
 - `semantic-install`: installs the install variant of the stack on every start, before the app-api starts (see below): the profile `empty` (the semantic assets of `packages/semantic-install`) or `demo` (also the demo model Archisurance);
 - `app-api`: healthy as soon as it runs; it then loads the installed metamodel in the background (see "Readiness" below);
@@ -361,10 +361,10 @@ It runs in a real browser on the development machine, not in CI. Keep the result
 
 ## CI
 
-`.github/workflows/ci.yml` runs on pull requests, on pushes to `main` and `iteration*`, daily at 05:00 UTC, and manually:
+`.github/workflows/ci.yml` runs on pull requests (opened, pushed to, reopened, or marked ready for review), daily at 05:00 UTC, and manually; not on pushes (since iteration 11, see the assessment below):
 
-- **`checks`:** install, typecheck, lint, formatting, architecture rules, unit tests, and build.
-- **`integration-smoke`:**
+- **`checks`:** install, typecheck, lint, formatting, architecture rules, unit tests, and build. Not in the daily run: its code ran at the last pull request, and only HealthyData is new then.
+- **`integration-smoke`,** after green checks on a pull request that is ready for review (a draft pull request gets the checks only), and daily on its own:
   1. checks WebArchi out with the Archi submodule (the suite imports Archisurance from it), installs the dependencies (the suite compares models with `archimate-io` and `core`), and checks HealthyData `main` out into `.cache/healthydata`;
   2. starts the smoke stack and runs the smoke suite;
   3. installs Playwright's Chromium and runs the GUI tests against the same stack, without retries;
@@ -373,6 +373,24 @@ It runs in a real browser on the development machine, not in CI. Keep the result
 This job requires the repository secret `HEALTHYDATA_REPO_TOKEN` with read access to `SynArch-NL/HealthyData`. Without that secret, the job fails with a clear message.
 
 Thanks to the daily run, a breaking HealthyData change is noticed even without a WebArchi commit.
+
+### What GitHub still runs when the smoke tests ran locally
+
+Assessed in iteration 11 (2026-10-13), when the runs used up the minutes of the plan too fast. A run took about 13 billable minutes: `checks` 5.7 minutes (the unit tests 3.2 of them), and `integration-smoke` 7 minutes (starting the stack 2, the smoke suite 1, installing Chromium 0.7, the GUI tests 2.5). Every push to an iteration branch with an open pull request ran twice, as a push and as a pull request update: 26 minutes per push, and 180 minutes on the busiest day of iteration 10, plus 13 minutes for the daily run.
+
+What the local runs cover: before a merge, the agent runs `pnpm check`, the smoke suite, and the GUI tests on a clean smoke stack with HealthyData at the current `main`, and the commit summary names the HealthyData commit (`AGENTS.md`). What a run on GitHub adds to that:
+
+| Step | Runs on GitHub | Why, or why not |
+| --- | --- | --- |
+| `checks` on a pull request | yes | the merge gate of the branch protection (backlog), and the only run of the unit tests on Linux; about 6 minutes once per push |
+| `checks` on a push without a pull request | no longer | the same commit ran again as the pull request update; the work before the pull request is covered by `pnpm check` locally |
+| `checks` in the daily run | no longer | the code is the code of the last pull request; only HealthyData is new |
+| the smoke suite on a pull request | yes | a build of the stack from scratch on Linux, HealthyData `main` at the moment of the merge rather than of the local run, and the evidence attached to the pull request for the review; 3 minutes |
+| the GUI tests on a pull request | yes | the same flows on Linux with Playwright's Chromium, which a local run on Windows does not give; 3 minutes. On a draft pull request they wait until it is ready for review |
+| the smoke suite and GUI tests daily | yes | the only run that notices a breaking HealthyData `main` without a WebArchi commit (§10 of the agreements) |
+| the pixel comparison with Archi, the measurements | no | manual, as before: they need a stack with time to spare and a reviewer of their figures |
+
+The saving is about half the minutes of an iteration day: one run per push of a pull request branch instead of two, and 6 minutes less per day. A further saving would be the GUI tests only on `ready_for_review` and the daily run weekly; both weaken what the run adds, and are not taken.
 
 ## Minimum checks per change
 

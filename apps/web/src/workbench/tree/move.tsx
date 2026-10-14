@@ -8,6 +8,9 @@
 // - an object that is in the folder already stays where it is;
 // - "Move Element", "Move Folder", or for several "Move Elements".
 // These rules give the feedback of the drag; the app-api checks them again for the move.
+// The same drag carries the objects to an open view as well (ArchimateDiagramTransferDropTargetListener):
+// the browser's drag data holds them under the app's own type, and the view editor adds them
+// (`treeDrop.ts`).
 
 import type { DragTarget, ItemInstance } from '@headless-tree/core';
 import { useQueryClient } from '@tanstack/react-query';
@@ -17,6 +20,7 @@ import { useTranslation } from 'react-i18next';
 import { useEditing } from '../../editing/EditingContext.tsx';
 import { readExpected } from '../../editing/operations.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
+import { TREE_DRAG_FORMAT, type DraggedObjects } from '../views/treeDrop.ts';
 import { MODEL_ITEM, ROOT_ITEM, type TreeItem } from './items.ts';
 
 /** An item of the tree where it is: its data, and the folders above it, top-level first. */
@@ -136,15 +140,42 @@ export function useMove() {
   );
 }
 
+/** What a drag of these items carries to a view: the concepts and views of the model. */
+export function draggedData(modelId: string, items: readonly TreeItem[]): DraggedObjects {
+  return {
+    modelId,
+    items: items.flatMap((item) =>
+      item.kind === 'element' ||
+      item.kind === 'relationship' ||
+      item.kind === 'view' ||
+      item.kind === 'folder'
+        ? [{ id: item.id, kind: item.kind, type: item.type }]
+        : [],
+    ),
+  };
+}
+
 /**
  * Archi's drag in the tree (TreeModelViewerDragDropHandler), for headless-tree's drag and drop:
  * no reordering, a drop on a folder only, and the move of the dragged objects, after which the
- * folder is open so that they stay in sight and selected.
+ * folder is open so that they stay in sight and selected. The drag also carries the objects to a
+ * view, as a move or, with Ctrl, a copy (which adds no connections there).
  */
 export function useTreeDrag(move: ReturnType<typeof useMove>) {
+  const { modelId } = useWorkbench();
   return useMemo(
     () => ({
       canReorder: false,
+      createForeignDragObject: (items: ItemInstance<TreeItem>[]) => ({
+        format: TREE_DRAG_FORMAT,
+        data: JSON.stringify(
+          draggedData(
+            modelId,
+            items.map((item) => item.getItemData()),
+          ),
+        ),
+        effectAllowed: 'copyMove' as const,
+      }),
       canDrag: (items: ItemInstance<TreeItem>[]) => canDrag(items.map(placedOf)),
       canDrop: (items: ItemInstance<TreeItem>[], target: DragTarget<TreeItem>) =>
         canDropOn(items.map(placedOf), placedOf(target.item)),
@@ -153,7 +184,7 @@ export function useTreeDrag(move: ReturnType<typeof useMove>) {
         move(items.map(placedOf), placedOf(target.item));
       },
     }),
-    [move],
+    [move, modelId],
   );
 }
 

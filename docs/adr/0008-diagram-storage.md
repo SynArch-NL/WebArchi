@@ -47,5 +47,6 @@ Option 1: diagrams stay triples, as ADR-0007 maps them.
 ## Consequences
 
 - A diagram edit is a process action that changes the triples of the touched resources in one `POST /triples/transaction`. An editor sends a drag or resize as one operation when it ends, not per mouse move.
+- A read of the view that arrives during a drag, a resize, or moves by the arrow keys does not break the gesture off (decided by the user on 2026-10-14): the engine holds the read until the gesture ends, shows it then if the gesture changed nothing, and drops it if the gesture made an edit, since the read after that edit follows. The gesture's operation expects the versions of the read the gesture started from, so that a change by someone else in between still meets `409 ConflictingChange` (ADR-0014). A marquee and a creation from the palette go on over the new read.
 - Option 2 is revisited only if HealthyData validates incrementally and the number of triples per write then turns out to dominate.
 - The triple counts of ADR-0007 stay the basis for capacity: a model of Archisurance size takes 7,082 triples, and the large model of iteration 3 does not fit in one dataset (593,472 triples).

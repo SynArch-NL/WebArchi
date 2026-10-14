@@ -27,5 +27,5 @@ On a smoke stack rebuilt from clean (`pnpm stack:test:down` and `pnpm stack:test
 
 ## Known limitations and follow-up
 
-- HealthyData's schema rewrites `dtString` on every run of its `ALTER COLUMN ... TYPE` statements; the stacks run `ANALYZE` after it. Whether HealthyData should alter a column only when its type differs is for the user to decide.
+- HealthyData's schema clears the statistics of the value columns on every run of its `ALTER COLUMN ... TYPE` statements; the stacks run `ANALYZE` after it. Whether HealthyData should alter a column only when its type differs is for the user to decide (done in HealthyData pull request #30; corrected after the fact: this summary first said that the schema rewrote `dtString`).
 - The follow-up of the worksets is in their commit summaries: the Properties Manager (iteration 15), the properties of diagram components without a concept (iteration 11), Set Concept Type, the drill-down, and dropping files on the tree (backlog).

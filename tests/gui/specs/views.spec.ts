@@ -81,10 +81,15 @@ test('keeps the selection while the background pans, and a click there selects t
   const corner = { x: box.x + box.width - 20, y: box.y + box.height - 20 };
   const root = viewRoot(page, LAYERED);
   const before = await root.getAttribute('transform');
+  // The background pans with the space bar held (Archi's help: Navigating a View); a plain drag
+  // on the background is a marquee. The canvas takes the keys once it has the focus.
+  await page.locator(`[data-view="${LAYERED}"]`).focus();
+  await page.keyboard.down('Space');
   await page.mouse.move(corner.x, corner.y);
   await page.mouse.down();
   await page.mouse.move(corner.x - 120, corner.y - 60, { steps: 6 });
   await page.mouse.up();
+  await page.keyboard.up('Space');
   await expect(root).not.toHaveAttribute('transform', before ?? '');
   await expect(handles).toHaveCount(9);
   await expect(
@@ -184,4 +189,62 @@ test("greys in the tree what the active view's viewpoint does not allow", async 
   await expect(treeRow(page, 'Handle Claim', 4).locator('span[class*="ghost"]')).toBeVisible();
   await openFolders(page, ['Actors', 3]);
   await expect(treeRow(page, 'Client', 4).locator('span[class*="ghost"]')).toHaveCount(0);
+});
+
+test('selects several figures with Ctrl and a marquee, and opens the menu of the selection', async ({
+  page,
+}) => {
+  await treeRow(page, 'Layered View', 3).dblclick();
+  const client = figure(page, LAYERED, 'Client');
+  await expect(client).toBeVisible();
+  await client.click({ position: { x: 8, y: 30 } });
+  await figure(page, LAYERED, 'External Business Services').click({
+    position: { x: 8, y: 8 },
+    modifiers: ['Control'],
+  });
+  await expect(page.getByRole('heading', { level: 2, name: '(Multiple Selection)' })).toBeVisible();
+  const handles = viewCanvas(page, LAYERED).locator(':scope > g > g:nth-child(4) > rect');
+  await expect(handles).toHaveCount(18);
+  // The last selected is the primary selection, with dark handles.
+  await expect(viewCanvas(page, LAYERED).locator('[data-handle="primary"]')).toHaveCount(8);
+  // Ctrl+A selects every object and connection of the view.
+  await page.keyboard.press('Control+a');
+  await expect.poll(() => handles.count()).toBeGreaterThan(18);
+  // A plain click selects one again, and the menu of the selection has Archi's items; Select in
+  // Model Tree shows the concept.
+  await client.click({ position: { x: 8, y: 30 } });
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Client (Business Actor)' }),
+  ).toBeVisible();
+  await expect(handles).toHaveCount(9);
+  await client.click({ button: 'right', position: { x: 8, y: 30 } });
+  const menu = page.getByRole('menu', { name: 'View menu' });
+  await expect(menu.getByRole('menuitem', { name: /^Delete from Model/ })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: /^Delete from View/ })).not.toHaveAttribute(
+    'aria-disabled',
+    'true',
+  );
+  await menu.getByRole('menuitem', { name: 'Select in Model Tree' }).click();
+  await expect(treeRow(page, 'Client', 4)).toHaveAttribute('aria-selected', 'true');
+  // A click on the background selects nothing; a marquee from the background around the whole
+  // view, small at 10%, selects every object and connection.
+  for (let step = 0; step < 4; step += 1) {
+    await page.getByRole('button', { name: 'Zoom Out' }).click();
+  }
+  await expect(page.getByRole('button', { name: 'Normal (100%)' })).toHaveText('10%');
+  const box = await viewCanvas(page, LAYERED).boundingBox();
+  if (box === null) {
+    throw new Error('The view has no box');
+  }
+  await page.mouse.click(box.x + box.width - 20, box.y + box.height - 20);
+  await expect(handles).toHaveCount(0);
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Layered View', exact: true }),
+  ).toBeVisible();
+  await page.mouse.move(box.x + box.width - 20, box.y + box.height - 20);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 20, box.y + 20, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(() => handles.count()).toBeGreaterThan(18);
+  await expect(page.getByRole('heading', { level: 2, name: '(Multiple Selection)' })).toBeVisible();
 });

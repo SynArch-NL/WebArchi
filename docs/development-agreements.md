@@ -259,7 +259,7 @@ Principle: every WebArchi environment runs HealthyData at the current `main` of 
   - `stack:preview:update` reports a difference;
   - CI checks HealthyData out at `main` and logs the commit.
 - **Daily CI run.** A scheduled CI run runs the smoke suite daily against the latest `main`. This way a breaking HealthyData change is noticed even without a WebArchi commit.
-- **Schema changes.** On every start, a one-off service (`healthydata-schema`) applies the idempotent `sql/OneDB Postgres.sql` of HealthyData `main`. Schema changes therefore also reach a populated preview, without a reset. The schema's `ALTER COLUMN ... TYPE` rewrites the value tables and clears their planner statistics, so the service runs `ANALYZE` after it; without it, every lookup of a stored value scanned all values until the next autoanalyze. Data migrations outside that schema, and a PostgreSQL major upgrade (pinned to 16), are explicit, documented steps. Resetting the preview data is not an option for them.
+- **Schema changes.** On every start, a one-off service (`healthydata-schema`) applies the idempotent `sql/OneDB Postgres.sql` of HealthyData `main`. Schema changes therefore also reach a populated preview, without a reset. The service runs `ANALYZE` after the schema, so that the planner statistics are current after every start: until HealthyData pull request #30, the schema's `ALTER COLUMN ... TYPE` cleared those of the value columns on every run, after which every lookup of a stored value scanned all values until the next autoanalyze. Data migrations outside that schema, and a PostgreSQL major upgrade (pinned to 16), are explicit, documented steps. Resetting the preview data is not an option for them.
 - **Exception.** If a new HealthyData `main` breaks WebArchi, a stack may only be pinned temporarily to an earlier commit by explicit decision. The reason and the recovery task are recorded in the commit summary. Recovery happens through a change in WebArchi or a pull request to HealthyData (with approval, see `AGENTS.md`), after which the stack follows `main` again.
 
 ## 11. Git, documentation, GUI slices, and CI
@@ -306,8 +306,9 @@ Examples of suitable slices: `model-tree`, `properties-panel`, `view-render-read
 
 - **CI jobs:**
   - `checks`: checkout with the Archi submodule, install, generator check (`pnpm generate:check`, which also covers the generated HealthyData client), typecheck, lint, formatting, architecture rules (depcruise), unit tests, and build;
-  - `integration-smoke`: check HealthyData out at `main` (secret `HEALTHYDATA_REPO_TOKEN`), start the smoke stack, run the smoke suite, and keep `test-results/` as an artifact. The smoke suite includes the HealthyData contract check;
-  - a scheduled daily run of `integration-smoke` (§10).
+  - `integration-smoke`: check HealthyData out at `main` (secret `HEALTHYDATA_REPO_TOKEN`), start the smoke stack, run the smoke suite and the GUI tests, and keep `test-results/` as an artifact. The smoke suite includes the HealthyData contract check;
+  - the jobs run on pull requests and by hand, not on pushes: the local runs before a pull request cover a push (testing.md, "CI"), and a run on GitHub adds a build from scratch on Linux, HealthyData `main` at the moment of the merge, and the evidence on the pull request (iteration 11);
+  - a scheduled daily run of `integration-smoke` alone (§10).
 - **OpenAPI:** the app-api publishes an OpenAPI contract. Contract changes are therefore visible in the diff, and the web client and mocks are derived from it.
 
 ## 12. Open decisions

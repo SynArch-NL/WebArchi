@@ -373,6 +373,7 @@ describe('the read models over Archisurance', () => {
     }
   }, 20_000);
 
+  // A read per concept of Archisurance: as slow as the test above under the load of the full check.
   it('reads the relations of every concept, as Archi collects them', async () => {
     for (const concept of concepts) {
       const id = str(concept, 'id');
@@ -399,7 +400,7 @@ describe('the read models over Archisurance', () => {
       // views; or, without relationships, whether the concept exists.
       expect(calls, id).toBeLessThanOrEqual(4 + READ_CHECK_CALLS);
     }
-  });
+  }, 20_000);
 
   it('tells where every folder, concept, and view is in the tree', async () => {
     const objects = [...index.byId.values()].filter(

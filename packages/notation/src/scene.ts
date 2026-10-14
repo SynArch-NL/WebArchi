@@ -43,6 +43,7 @@ import { manhattanPoints } from './manhattan.ts';
 import {
   defaultSize,
   drawFigure,
+  type FigureInput,
   resolveStyle,
   type Figure,
   type FigureStyle,
@@ -173,6 +174,8 @@ export interface SceneObject {
   readonly bounds: Bounds;
   /** The figure, drawn at (0, 0). */
   readonly figure: Figure;
+  /** What the figure was drawn from, apart from its size: to draw it again at another size. */
+  readonly drawing: Omit<FigureInput, 'bounds'>;
   /** The lines of the label, at (0, 0) like the figure. */
   readonly label: readonly LabelLine[];
   readonly style: FigureStyle;
@@ -214,6 +217,8 @@ export interface Scene {
   readonly connections: readonly SceneConnection[];
   /** The number of objects drawn as a placeholder, because the notation lacks their figure. */
   readonly placeholders: number;
+  /** How the scene measures text, to draw a figure again at another size. */
+  readonly measure: TextMeasure;
 }
 
 const ACCESS_TYPES: Readonly<Record<string, number>> = {
@@ -326,30 +331,28 @@ function sceneObject(
         : node.eClass === 'DiagramModelReference'
           ? (referenced?.name ?? '')
           : (node.name ?? ''));
-  const figure = drawFigure(
-    {
-      objectClass: node.eClass,
-      ...(concept === undefined ? {} : { elementClass: concept.type }),
-      figureType: node.type ?? 0,
-      bounds: { x: 0, y: 0, ...size },
-      style,
-      text,
-      ...(node.borderType === undefined ? {} : { borderType: node.borderType }),
-      ...(concept?.junctionType === undefined ? {} : { junctionType: concept.junctionType }),
-      ...(image === undefined ? {} : { image }),
-      ...(referenced === undefined ? {} : { referencedClass: referenced.type }),
-      ...(node.borderColor === undefined || node.borderColor === ''
-        ? {}
-        : { borderColour: node.borderColor }),
-    },
-    measure,
-  );
+  const drawing: Omit<FigureInput, 'bounds'> = {
+    objectClass: node.eClass,
+    ...(concept === undefined ? {} : { elementClass: concept.type }),
+    figureType: node.type ?? 0,
+    style,
+    text,
+    ...(node.borderType === undefined ? {} : { borderType: node.borderType }),
+    ...(concept?.junctionType === undefined ? {} : { junctionType: concept.junctionType }),
+    ...(image === undefined ? {} : { image }),
+    ...(referenced === undefined ? {} : { referencedClass: referenced.type }),
+    ...(node.borderColor === undefined || node.borderColor === ''
+      ? {}
+      : { borderColour: node.borderColor }),
+  };
+  const figure = drawFigure({ ...drawing, bounds: { x: 0, y: 0, ...size } }, measure);
   return {
     id: node.id,
     parentId: parent?.id,
     eClass: node.eClass,
     bounds,
     figure,
+    drawing,
     label: figure.label === undefined ? [] : layoutLabel(text, figure.label, style.font, measure),
     style,
     text,
@@ -577,7 +580,7 @@ export function drawnLines(connections: readonly SceneConnection[]): SceneConnec
 }
 
 /** Whether Archi hides a connection because one end is nested in the other (`shouldBeHiddenConnection`). */
-function hiddenConnections(
+export function hiddenConnections(
   objects: readonly SceneObject[],
   connections: readonly SceneConnection[],
 ): Set<string> {
@@ -745,6 +748,36 @@ export function buildScene(
     objects,
     connections,
     placeholders: objects.filter((object) => object.figure.fidelity === 'placeholder').length,
+    measure,
+  };
+}
+
+/**
+ * The scene with an object at other absolute bounds, its figure and label drawn again for the new
+ * size. Nothing else changes: the caller moves what is nested in it and routes the connections.
+ */
+export function resizedObject(scene: Scene, id: string, bounds: Bounds): Scene {
+  return {
+    ...scene,
+    objects: scene.objects.map((object) => {
+      if (object.id !== id) {
+        return object;
+      }
+      const size = { width: bounds.width, height: bounds.height };
+      const figure = drawFigure(
+        { ...object.drawing, bounds: { x: 0, y: 0, ...size } },
+        scene.measure,
+      );
+      return {
+        ...object,
+        bounds,
+        figure,
+        label:
+          figure.label === undefined
+            ? []
+            : layoutLabel(object.text, figure.label, object.style.font, scene.measure),
+      };
+    }),
   };
 }
 

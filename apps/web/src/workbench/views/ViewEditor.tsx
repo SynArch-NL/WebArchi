@@ -1,13 +1,20 @@
-// A view in a tab of the editor area, read-only, drawn by the own engine of ADR-0012
-// (`@webarchi/diagram` on the scene of `@webarchi/notation`). Rebuilt after Archi's diagram editor
+// A view in a tab of the editor area, drawn by the own engine of ADR-0012 (`@webarchi/diagram` on
+// the scene of `@webarchi/notation`). Rebuilt after Archi's diagram editor
 // (archi-master/com.archimatetool.editor/src/com/archimatetool/editor/diagram/):
 // - it opens at 100%, and zooms in steps, to 100%, or to fit;
-// - a press selects an object or connection; the properties show its concept with the figure's
-//   own appearance, label, figure, and image, the component itself when it has no concept, or the
-//   view for the background;
+// - the engine stays while the view is read again after an edit: the scene is updated in place,
+//   and the viewport and the selection stay (GEF refreshes its edit parts in place);
+// - the selection tool selects an object or connection with a press, more with Ctrl, the primary
+//   selection with Shift, and the objects within a marquee drawn on the background; the marquee
+//   tool takes the connections within it too; Ctrl+A selects all (SelectAllAction); the
+//   properties show the selection: one object's concept with the figure's own appearance, label,
+//   figure, and image, the component itself when it has no concept, "(Multiple Selection)" for
+//   several, or the view for the background;
+// - the context menu of the selection, with Archi's groups (AbstractDiagramEditorContextMenuProvider),
+//   at the pointer or, by the keyboard, at the primary selection; Alt+Enter shows the properties;
 // - with "Link to Editor" on (TreeSelectionSynchroniser, off by default as `LINK_VIEW`), the
 //   selection shows in the model tree, a selection in the tree selects the concept's figures here,
-//   and activating the view selects it in the tree;
+//   and activating the view selects it in the tree; Select in Model Tree does so once;
 // - the active view is the workbench's, for the viewpoint filter of the tree and the outline,
 //   until another view becomes active or this one is out of sight;
 // - opened from "Used in Views", also when it is open already, it selects the concept
@@ -19,35 +26,201 @@
 // - building the scene and drawing it are timed in the browser's performance timeline
 //   (`webarchi:scene`, `webarchi:draw`), for the measurement of opening a view (pnpm measure:view).
 
-import { useQuery } from '@tanstack/react-query';
-import { defaultName } from '@webarchi/core';
-import type { ViewContent } from '@webarchi/app-api-client';
-import { mountDiagram, type Diagram, type DiagramTarget } from '@webarchi/diagram';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { createArchiId, defaultFolderType, defaultName } from '@webarchi/core';
+import { labelEditOf, labelEditOperation, type LabelEdit } from './directEdit.ts';
+import { alignedBounds, matchedBounds, reordered, type Alignment, type Match } from './position.ts';
+import type { Operation, ViewContent } from '@webarchi/app-api-client';
+import {
+  DEFAULT_GRID,
+  mountDiagram,
+  toScreen,
+  type DiagramTarget,
+  type Viewport,
+  type Creation,
+  type Diagram,
+  type DiagramMode,
+  type GridSettings,
+  type Selection,
+} from '@webarchi/diagram';
 import {
   APPROXIMATE_MEASURE,
   buildScene,
   canvasMeasure,
+  defaultSize,
   viewImagePaths,
   type Scene,
   type SceneConcept,
   type SceneImage,
+  type Bounds,
+  type SceneObject,
   type SceneView,
   type TextMeasure,
   type ViewInput,
 } from '@webarchi/notation';
 import type { DockviewPanelApi, IDockviewPanelProps } from 'dockview-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { viewImagesQuery, viewQuery } from '../../api/queries.ts';
+import {
+  conceptQuery,
+  modelQuery,
+  relationsQuery,
+  treeQuery,
+  viewImagesQuery,
+  viewQuery,
+} from '../../api/queries.ts';
+import { useEditing } from '../../editing/EditingContext.tsx';
+import { readExpected } from '../../editing/operations.ts';
+import { nameText } from '../../editing/text.ts';
+import { ContextMenu } from '../../menu/ContextMenu.tsx';
 import { useRevealInTree } from '../properties/sections.tsx';
+import { useDelete } from '../tree/removeAndDuplicate.tsx';
+import { componentIn } from '../componentIn.ts';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import type { ActiveDiagram } from '../diagrams.ts';
+import type { MenuProfile } from '../tree/treeMenu.ts';
 import { ExportMenu } from './ExportMenu.tsx';
+import { Palette, SELECT_TOOL, type PaletteTool } from './Palette.tsx';
+import { draggedObjects, dropPlan, TREE_DRAG_FORMAT, type KnownRelationship } from './treeDrop.ts';
 import styles from './ViewEditor.module.css';
+import { viewMenu, type ViewActionId, type ViewMenuState } from './viewMenu.ts';
+
+/** The engine's mode for a tool of the palette: a creation tool creates. */
+const modeOf = (tool: PaletteTool): DiagramMode =>
+  tool.kind === 'select' || tool.kind === 'marquee' ? tool.kind : 'create';
 
 /** The zoom levels of the editor's steps. */
 const ZOOM_LEVELS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
+
+/**
+ * The cell editor over a label (Archi's LabelDirectEditManager and MultiLineTextDirectEditManager):
+ * a text area over the object's bounds at the viewport's scale, with the focus and the text
+ * selected; Enter commits a name, Ctrl+Enter a content, Escape cancels, a blur commits.
+ */
+function LabelEditor({
+  edit,
+  viewport,
+  onChange,
+  onCommit,
+  onCancel,
+}: {
+  edit: LabelEdit & { value: string };
+  viewport: Viewport;
+  onChange: (value: string) => void;
+  onCommit: () => void;
+  onCancel: () => void;
+}) {
+  const { t } = useTranslation();
+  const field = useRef<HTMLTextAreaElement>(null);
+  const ended = useRef(false);
+  useEffect(() => {
+    const element = field.current;
+    if (element !== null) {
+      element.focus({ preventScroll: true });
+      element.select();
+    }
+  }, []);
+  const end = (commit: boolean) => {
+    if (ended.current) {
+      return;
+    }
+    ended.current = true;
+    if (commit) {
+      onCommit();
+    } else {
+      onCancel();
+    }
+  };
+  const topLeft = toScreen(viewport, { x: edit.bounds.x, y: edit.bounds.y });
+  const { k } = viewport;
+  return (
+    <textarea
+      ref={field}
+      className={styles.labelEditor}
+      aria-label={t('views.labelEditor')}
+      value={edit.value}
+      rows={edit.multiLine ? 3 : 1}
+      wrap={edit.multiLine ? 'soft' : 'off'}
+      style={{
+        left: topLeft.x,
+        top: topLeft.y,
+        width: Math.max(40, edit.bounds.width * k),
+        height: Math.max(
+          20,
+          (edit.multiLine ? edit.bounds.height : Math.min(edit.bounds.height, 22)) * k,
+        ),
+        textAlign:
+          edit.textAlignment === 1 ? 'left' : edit.textAlignment === 4 ? 'right' : 'center',
+      }}
+      onChange={(event) => {
+        onChange(event.currentTarget.value);
+      }}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          end(false);
+        } else if (event.key === 'Enter' && (!edit.multiLine || event.ctrlKey || event.metaKey)) {
+          event.preventDefault();
+          end(true);
+        }
+      }}
+      onBlur={() => {
+        end(true);
+      }}
+      onPointerDown={(event) => {
+        event.stopPropagation();
+      }}
+    />
+  );
+}
+
+/**
+ * The grid and snapping of the views, kept per browser (Archi keeps them as preferences): the
+ * toggles of Position ▸ change them for every view.
+ */
+const GRID_KEY = 'webarchi.diagram.grid.v1';
+
+function storedGrid(): GridSettings {
+  try {
+    const stored = window.localStorage.getItem(GRID_KEY);
+    if (stored !== null) {
+      const values = JSON.parse(stored) as Partial<GridSettings>;
+      return {
+        size: typeof values.size === 'number' && values.size > 0 ? values.size : DEFAULT_GRID.size,
+        snap: values.snap ?? DEFAULT_GRID.snap,
+        visible: values.visible ?? DEFAULT_GRID.visible,
+        guides: values.guides ?? DEFAULT_GRID.guides,
+      };
+    }
+  } catch {
+    // Storage that cannot be read gives the defaults.
+  }
+  return DEFAULT_GRID;
+}
+
+function storeGrid(grid: GridSettings): void {
+  try {
+    window.localStorage.setItem(GRID_KEY, JSON.stringify(grid));
+  } catch {
+    // Storage that cannot be written keeps the setting for this page only.
+  }
+}
+
+/** The bounds of a diagram object relative to its container, as the model stores them. */
+function relativeTo(
+  object: SceneObject,
+  objects: readonly SceneObject[],
+): { x: number; y: number; width: number; height: number } {
+  const parent = objects.find((each) => each.id === object.parentId);
+  return {
+    x: object.bounds.x - (parent?.bounds.x ?? 0),
+    y: object.bounds.y - (parent?.bounds.y ?? 0),
+    width: object.bounds.width,
+    height: object.bounds.height,
+  };
+}
 
 let measure: TextMeasure | undefined;
 /** Text is measured on a canvas, as Archi measures it with SWT; without one, approximately. */
@@ -92,6 +265,10 @@ function figuresOf(scene: Scene, conceptId: string): string[] {
   ];
 }
 
+/** The key of a selection of the workbench, to tell the view's own selection from another. */
+const keyOf = (selection: readonly { readonly id: string }[]) =>
+  selection.map((each) => each.id).join('\n');
+
 /**
  * The dockview panel of a view: its parameters say which view, and what to select in it for the
  * request that opened it.
@@ -118,18 +295,38 @@ function ViewEditor({
 }) {
   const { t } = useTranslation();
   const workbench = useWorkbench();
+  const editing = useEditing();
+  const queries = useQueryClient();
   const { modelId, selected, selection, linked } = workbench;
+  const { start: startDeleteFromModel, dialog: deleteDialog } = useDelete();
   const content = useQuery(viewQuery(modelId, viewId));
+  // The top-level folders, for the folder of a new element, and the model's specializations.
+  const tree = useQuery(treeQuery(modelId));
+  const model = useQuery(modelQuery(modelId));
+  const profiles: readonly MenuProfile[] = model.data?.profiles ?? [];
+  /** The new objects to select once the view that holds them is read. */
+  const pendingSelect = useRef<readonly string[]>([]);
   const revealInTree = useRevealInTree();
   const host = useRef<HTMLDivElement>(null);
   const diagram = useRef<Diagram | undefined>(undefined);
-  /** The concept selected in this view, so that its own selection does not come back to it. */
+  /** The selection that this view gave the workbench, so that it does not come back to it. */
   const selectedHere = useRef<string | undefined>(undefined);
   const [scale, setScale] = useState(1);
+  const [tool, setTool] = useState<PaletteTool>(SELECT_TOOL);
+  const [keepTool, setKeepTool] = useState(false);
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | undefined>(undefined);
+  const [menuState, setMenuState] = useState<ViewMenuState | undefined>(undefined);
   const [exportFailure, setExportFailure] = useState<string | undefined>(undefined);
-  // The callbacks of the engine see the latest workbench through this.
-  const latest = useRef({ workbench, revealInTree });
-  latest.current = { workbench, revealInTree };
+  const [grid, setGrid] = useState<GridSettings>(storedGrid);
+  /** The label under direct edit, with the text as typed so far. */
+  const [labelEdit, setLabelEdit] = useState<
+    (LabelEdit & { value: string; expected: Promise<string> }) | undefined
+  >(undefined);
+  /** Changes with the viewport while a label is under edit, so that its editor follows it. */
+  const [, setViewportTick] = useState(0);
+  const editingLabel = useRef(false);
+  /** Whether the object selected next edits its name at once (a new object of the palette). */
+  const pendingEdit = useRef(false);
 
   const view = content.data?.view;
   const concepts = useMemo(
@@ -187,6 +384,33 @@ function ViewEditor({
           },
     [view, viewId, t],
   );
+  // The callbacks of the engine see the latest of these through this.
+  const versions = content.data?.versions;
+  const latest = useRef({
+    workbench,
+    revealInTree,
+    concepts,
+    viewSelection,
+    versions,
+    view,
+    views,
+  });
+  latest.current = { workbench, revealInTree, concepts, viewSelection, versions, view, views };
+  /** The scene as the engine last had it from a read or an edit, to tell what a gesture changed. */
+  const shown = useRef<Scene | undefined>(undefined);
+  /** The scene as last read: what a gesture goes back to when its edit cannot be saved. */
+  const readScene = useRef<Scene | undefined>(undefined);
+  /** The versions of every scene read, by the scene (ADR-0014). */
+  const versionsOfScene = useRef(new WeakMap<Scene, Readonly<Record<string, string>>>());
+  /**
+   * The read that the engine shows and its versions: what an edit of the view expects. A read
+   * that came during a gesture waits for its end in the engine; until it is shown, the gesture's
+   * edit expects the versions of the read it started from, so that a change by someone else in
+   * between still conflicts.
+   */
+  const shownRead = useRef<Scene | undefined>(undefined);
+  const shownVersions = useRef<Readonly<Record<string, string>> | undefined>(undefined);
+  const versionOf = (id: string): string => shownVersions.current?.[id] ?? '';
 
   // The tab's title is the view's name.
   useEffect(() => {
@@ -195,64 +419,719 @@ function ViewEditor({
     }
   }, [panel, viewSelection]);
 
-  // The engine, while the scene is there.
-  useEffect(() => {
-    const element = host.current;
-    if (scene === undefined || element === null) {
+  /**
+   * The workbench's selection for the engine's: the concept of each object or connection that
+   * shows one, the component itself otherwise, and the view when nothing is selected.
+   */
+  const applySelection = (chosenIds: Selection) => {
+    const current = diagram.current;
+    if (current === undefined) {
       return;
     }
-    const onSelect = (target: DiagramTarget | undefined) => {
-      const current = diagram.current;
-      if (current === undefined) {
-        return;
-      }
-      const { workbench: now, revealInTree: showInTree } = latest.current;
-      const figure = current.scene();
-      const object =
-        target?.kind === 'object'
-          ? figure.objects.find((each) => each.id === target.id)
-          : undefined;
+    const {
+      workbench: now,
+      revealInTree: showInTree,
+      concepts: known,
+      viewSelection: own,
+    } = latest.current;
+    const figure = current.scene();
+    const chosen = chosenIds.ids.flatMap((id): Selected[] => {
+      const object = figure.objects.find((each) => each.id === id);
       const connection =
-        target?.kind === 'connection'
-          ? figure.connections.find((each) => each.id === target.id)
-          : undefined;
+        object === undefined ? figure.connections.find((each) => each.id === id) : undefined;
       const pressed = object ?? connection;
+      if (pressed === undefined) {
+        return [];
+      }
       const conceptId = object?.elementId ?? connection?.relationshipId;
-      const concept = conceptId === undefined ? undefined : concepts.get(conceptId);
-      current.select(target === undefined ? [] : [target.id]);
-      const component = pressed === undefined ? undefined : { viewId, id: pressed.id };
-      const chosen: Selected | undefined =
+      const concept = conceptId === undefined ? undefined : known.get(conceptId);
+      const component = { viewId, id: pressed.id };
+      return [
         concept !== undefined
           ? {
               id: concept.id,
               kind: concept.kind,
               type: concept.type,
               label: concept.label,
-              ...(component === undefined ? {} : { component }),
+              component,
             }
-          : pressed !== undefined && component !== undefined
-            ? {
-                id: pressed.id,
-                kind: 'component',
-                type: pressed.eClass,
-                label: pressed.text.trim() === '' ? defaultName(pressed.eClass) : pressed.text,
-                component,
-              }
-            : viewSelection;
-      if (chosen === undefined) {
+          : {
+              id: pressed.id,
+              kind: 'component',
+              type: pressed.eClass,
+              label: pressed.text.trim() === '' ? defaultName(pressed.eClass) : pressed.text,
+              component,
+            },
+      ];
+    });
+    const [first] = chosen;
+    if (first === undefined) {
+      if (own !== undefined) {
+        selectedHere.current = keyOf([own]);
+        now.select(own);
+      }
+      return;
+    }
+    selectedHere.current = keyOf(chosen);
+    now.select(chosen.length === 1 ? first : chosen);
+    const concept = chosen.find((each) => each.kind !== 'component');
+    if (now.linked && concept !== undefined) {
+      void showInTree(concept.id).catch(() => undefined);
+    }
+  };
+  const apply = useRef(applySelection);
+  apply.current = applySelection;
+
+  /**
+   * A gesture that moved, resized, or nested objects, as one edit with the versions of the view as
+   * read: a `reparentComponents` of the objects whose container changed and a `setBounds` of
+   * the others whose bounds did (Archi: the layout policy's AddObjectCommand and
+   * SetConstraintObjectCommand, "Move/Resize"), as a compound when both. The engine keeps the
+   * changed scene until the view is read again.
+   */
+  const applyEdit = (changed: Scene, before: Scene) => {
+    shown.current = changed;
+    const previous = new Map(before.objects.map((object) => [object.id, object]));
+    const storedOf = (id: string): { width?: unknown; height?: unknown } => {
+      const found = componentIn(latest.current.view ?? {}, id);
+      const bounds = found?.bounds;
+      return typeof bounds === 'object' && bounds !== null ? bounds : {};
+    };
+    const sameBounds = (a: ReturnType<typeof relativeTo>, b: ReturnType<typeof relativeTo>) =>
+      a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+    const moves: Extract<Operation, { type: 'reparentComponents' }>['moves'][number][] = [];
+    const changes: Extract<Operation, { type: 'setBounds' }>['changes'][number][] = [];
+    for (const object of changed.objects) {
+      const was = previous.get(object.id);
+      if (was === undefined) {
+        continue;
+      }
+      const relative = relativeTo(object, changed.objects);
+      const wasRelative = relativeTo(was, before.objects);
+      if (was.parentId === object.parentId && sameBounds(relative, wasRelative)) {
+        continue;
+      }
+      // A default size (-1) stays one while only the place changed, as Archi keeps it.
+      const stored = storedOf(object.id);
+      const sameSize =
+        was.bounds.width === object.bounds.width && was.bounds.height === object.bounds.height;
+      const bounds = {
+        ...relative,
+        width: sameSize && stored.width === -1 ? -1 : relative.width,
+        height: sameSize && stored.height === -1 ? -1 : relative.height,
+      };
+      const target = { kind: 'component' as const, id: object.id };
+      const expected = versionOf(object.id);
+      if (was.parentId !== object.parentId) {
+        moves.push({
+          target,
+          expected,
+          container:
+            object.parentId === undefined
+              ? { kind: 'view', id: viewId }
+              : { kind: 'component', id: object.parentId },
+          bounds,
+        });
+      } else {
+        changes.push({ target, expected, bounds });
+      }
+    }
+    const operations: Operation[] = [
+      ...(moves.length > 0 ? [{ type: 'reparentComponents' as const, moves }] : []),
+      ...(changes.length > 0 ? [{ type: 'setBounds' as const, changes }] : []),
+    ];
+    const [single] = operations;
+    if (single === undefined) {
+      // Nothing to store; a read that came during the gesture was dropped for the edit that is
+      // not made, so the newest read is shown now.
+      const current = diagram.current;
+      const newest = readScene.current;
+      if (current !== undefined && newest !== undefined && newest !== shownRead.current) {
+        current.update(newest);
+      }
+      return;
+    }
+    const operation: Operation =
+      operations.length === 1
+        ? single
+        : {
+            type: 'compound',
+            operations: operations as Extract<Operation, { type: 'compound' }>['operations'],
+          };
+    void editing.run(t('editing.labels.setBounds'), operation).then((result) => {
+      // Refused or failed (also a 503 or a lost connection), and no later gesture since: the
+      // engine shows the scene as last read again, until a read brings the truth.
+      const current = diagram.current;
+      const confirmed = readScene.current;
+      if (result === undefined && shown.current === changed && current && confirmed) {
+        current.update(confirmed);
+      }
+    });
+  };
+  const edit = useRef(applyEdit);
+  edit.current = applyEdit;
+
+  /**
+   * A creation gesture of the palette's tool: a note, a group, or the object of a new element in
+   * the container under the press, at the default size for a click or the drawn size for a drag
+   * (Archi: CreateDiagramObjectCommand, CreateDiagramArchimateObjectCommand); a new element is a
+   * compound of createElement in the top-level folder of its class and addComponents. The new
+   * object is selected once the view is read again; the tool returns to selection unless it is
+   * kept on.
+   */
+  const createAt = (creation: Creation) => {
+    const current = diagram.current;
+    if (current === undefined || (tool.kind !== 'object' && tool.kind !== 'element')) {
+      return;
+    }
+    const figure = current.scene();
+    const container = figure.objects.find((object) => object.id === creation.containerId);
+    const elementType = tool.kind === 'element' ? tool.elementType : undefined;
+    const eClass = tool.kind === 'object' ? tool.eClass : 'DiagramModelArchimateObject';
+    const size =
+      creation.bounds.width > 0
+        ? { width: creation.bounds.width, height: creation.bounds.height }
+        : defaultSize(eClass, elementType, 0);
+    const bounds = {
+      x: creation.bounds.x - (container?.bounds.x ?? 0),
+      y: creation.bounds.y - (container?.bounds.y ?? 0),
+      ...size,
+    };
+    const id = createArchiId();
+    const place = {
+      container:
+        container === undefined
+          ? { kind: 'view' as const, id: viewId }
+          : { kind: 'component' as const, id: container.id },
+    };
+    let operation: Operation;
+    if (tool.kind === 'object') {
+      // ArchimateDiagramModelFactory names a group, and aligns its text to the left.
+      const object =
+        tool.eClass === 'DiagramModelGroup'
+          ? { eClass: tool.eClass, id, name: defaultName(tool.eClass), textAlignment: 1, bounds }
+          : { eClass: tool.eClass, id, bounds };
+      operation = { type: 'addComponents', components: [{ ...place, object }] };
+    } else {
+      const folderType = defaultFolderType(tool.elementType);
+      const folder = tree.data?.items.find(
+        (item) => item.kind === 'folder' && item.folderType === folderType,
+      );
+      if (folder === undefined) {
         return;
       }
-      selectedHere.current = chosen.id;
-      now.select(chosen);
-      if (now.linked && chosen.kind !== 'component') {
-        void showInTree(chosen.id).catch(() => undefined);
+      const elementId = createArchiId();
+      operation = {
+        type: 'compound',
+        operations: [
+          {
+            type: 'createElement',
+            folder: folder.id,
+            elementType: tool.elementType,
+            id: elementId,
+            ...(tool.profile === undefined ? {} : { profile: tool.profile.id }),
+          },
+          {
+            type: 'addComponents',
+            components: [
+              {
+                ...place,
+                object: {
+                  eClass: 'DiagramModelArchimateObject',
+                  id,
+                  archimateElement: elementId,
+                  bounds,
+                },
+              },
+            ],
+          },
+        ],
+      };
+    }
+    pendingSelect.current = [id];
+    // Archi edits the name of a new object at once (EDIT_NAME_ON_NEW_OBJECT), not of a junction.
+    pendingEdit.current = elementType !== 'Junction';
+    void editing.run(t('editing.labels.createDiagramObject'), operation, {
+      redone: () => {
+        pendingSelect.current = [id];
+      },
+    });
+    if (!keepTool) {
+      setTool(SELECT_TOOL);
+    }
+  };
+  const create = useRef(createAt);
+  create.current = createAt;
+
+  /** The stored bounds of a component, to keep a default size (-1) when only its place changes. */
+  const storedBoundsOf = (id: string): { width?: unknown; height?: unknown } => {
+    const found = componentIn(latest.current.view ?? {}, id);
+    const bounds = found?.bounds;
+    return typeof bounds === 'object' && bounds !== null ? bounds : {};
+  };
+
+  /**
+   * Delete from View (Archi: GEF's DeleteAction with PartComponentEditPolicy and
+   * DiagramCommandFactory): the selected objects and connections leave the view, with what is
+   * nested in or attached to them (the app-api takes those along), as one delete with the
+   * versions of the view as read; no question is asked. The inverse is a restore.
+   */
+  const deleteFromView = () => {
+    const current = diagram.current;
+    if (current === undefined) {
+      return;
+    }
+    const targets = current.selection().ids.map((id) => ({
+      target: { kind: 'component' as const, id },
+      expected: versionOf(id),
+    }));
+    if (targets.length === 0) {
+      return;
+    }
+    void editing.run(t('editing.labels.deleteFromView'), { type: 'delete', targets });
+  };
+
+  /**
+   * Delete from View (keep children) (Archi: DeleteContainerAction): the children of every
+   * selected container move to its container, at the same place on the canvas, and then the
+   * container leaves the view; as one compound of reparentComponents and delete.
+   */
+  const deleteKeepChildren = () => {
+    const current = diagram.current;
+    if (current === undefined) {
+      return;
+    }
+    const figure = current.scene();
+    const chosen = new Set(current.selection().ids);
+    const containers = figure.objects.filter(
+      (object) =>
+        chosen.has(object.id) && figure.objects.some((each) => each.parentId === object.id),
+    );
+    if (containers.length === 0) {
+      return;
+    }
+    // The nearest container above that the delete does not take: Archi's action handles the
+    // containers one after the other, so the children of a container in a deleted container end
+    // up where that container's children go.
+    const deleted = new Set(containers.map((container) => container.id));
+    const keptAbove = (container: SceneObject): SceneObject | undefined => {
+      let parent = figure.objects.find((each) => each.id === container.parentId);
+      while (parent !== undefined && deleted.has(parent.id)) {
+        const above = parent.parentId;
+        parent = figure.objects.find((each) => each.id === above);
       }
+      return parent;
     };
-    const mounted = timed('webarchi:draw', () =>
+    const moves = containers.flatMap((container) => {
+      const parent = keptAbove(container);
+      const origin = { x: parent?.bounds.x ?? 0, y: parent?.bounds.y ?? 0 };
+      return (
+        figure.objects
+          // A child that is a deleted container itself stays where it is: its own children move,
+          // and a move would change the version that its delete expects.
+          .filter((child) => child.parentId === container.id && !deleted.has(child.id))
+          .map((child) => {
+            const stored = storedBoundsOf(child.id);
+            return {
+              target: { kind: 'component' as const, id: child.id },
+              expected: versionOf(child.id),
+              container:
+                parent === undefined
+                  ? { kind: 'view' as const, id: viewId }
+                  : { kind: 'component' as const, id: parent.id },
+              bounds: {
+                x: child.bounds.x - origin.x,
+                y: child.bounds.y - origin.y,
+                width: stored.width === -1 ? -1 : child.bounds.width,
+                height: stored.height === -1 ? -1 : child.bounds.height,
+              },
+            };
+          })
+      );
+    });
+    void editing.run(t('editing.labels.deleteKeepChildren'), {
+      type: 'compound',
+      operations: [
+        { type: 'reparentComponents', moves },
+        {
+          type: 'delete',
+          targets: containers.map((container) => ({
+            target: { kind: 'component' as const, id: container.id },
+            expected: versionOf(container.id),
+          })),
+        },
+      ],
+    });
+  };
+
+  /**
+   * Delete from Model (Archi: DeleteFromModelAction): the concepts that the selection shows leave
+   * the model, with their relationships and every component that shows them in any view; with the
+   * question and the impact of the dry run, as the model tree asks them.
+   */
+  const deleteFromModel = () => {
+    const concepts = selection.flatMap((each) =>
+      each.kind === 'element' || each.kind === 'relationship'
+        ? [
+            {
+              id: each.id,
+              kind: each.kind,
+              type: each.type,
+              text: each.label,
+              label: each.label,
+              name: each.label,
+            },
+          ]
+        : [],
+    );
+    if (concepts.length === 0) {
+      return;
+    }
+    startDeleteFromModel(concepts, () => undefined, t('editing.labels.deleteFromModel'));
+  };
+
+  /**
+   * New bounds of objects, as one setBounds with the versions of the view as read, relative to
+   * their containers; a default size (-1) stays one while the size does not change.
+   */
+  const setBoundsOf = (
+    label: string,
+    changes: readonly { readonly object: SceneObject; readonly bounds: Bounds }[],
+  ) => {
+    const current = diagram.current;
+    if (current === undefined || changes.length === 0) {
+      return;
+    }
+    const figure = current.scene();
+    void editing.run(label, {
+      type: 'setBounds',
+      changes: changes.map(({ object, bounds }) => {
+        const parent = figure.objects.find((each) => each.id === object.parentId);
+        const stored = storedBoundsOf(object.id);
+        const sameSize =
+          bounds.width === object.bounds.width && bounds.height === object.bounds.height;
+        return {
+          target: { kind: 'component' as const, id: object.id },
+          expected: versionOf(object.id),
+          bounds: {
+            x: bounds.x - (parent?.bounds.x ?? 0),
+            y: bounds.y - (parent?.bounds.y ?? 0),
+            width: sameSize && stored.width === -1 ? -1 : bounds.width,
+            height: sameSize && stored.height === -1 ? -1 : bounds.height,
+          },
+        };
+      }),
+    });
+  };
+
+  /** The selected objects, in the order of the selection, and the primary one. */
+  const selectedObjects = () => {
+    const current = diagram.current;
+    if (current === undefined) {
+      return { objects: [], primary: undefined };
+    }
+    const figure = current.scene();
+    const chosen = current.selection();
+    const objects = chosen.ids.flatMap((id) => {
+      const object = figure.objects.find((each) => each.id === id);
+      return object === undefined ? [] : [object];
+    });
+    return { objects, primary: objects.find((object) => object.id === chosen.primary) };
+  };
+
+  /**
+   * Order ▸ (Archi: ObjectPositionAction): the selected objects move among the children of their
+   * containers as Archi's list moves them, one after the other; every child of a changed container
+   * gets its new place, as one reorderComponents.
+   */
+  const reorder = (kind: 'bringToFront' | 'bringForward' | 'sendToBack' | 'sendBackward') => {
+    const current = diagram.current;
+    if (current === undefined) {
+      return;
+    }
+    const changed = reordered(current.scene(), current.selection().ids, kind);
+    if (changed.length === 0) {
+      return;
+    }
+    void editing.run(t(`views.menu.${kind}`), {
+      type: 'reorderComponents',
+      changes: changed.map(({ id, position }) => ({
+        target: { kind: 'component' as const, id },
+        expected: versionOf(id),
+        position,
+      })),
+    });
+  };
+
+  /** Position ▸ Align (GEF's AlignmentAction): the others line up with the primary selection. */
+  const align = (alignment: Alignment) => {
+    const { objects, primary } = selectedObjects();
+    if (primary === undefined || objects.length < 2) {
+      return;
+    }
+    setBoundsOf(t(`views.menu.${alignment}`), alignedBounds(objects, primary, alignment));
+  };
+
+  /** Position ▸ Match (GEF's MatchWidthAction, MatchHeightAction, MatchSizeAction). */
+  const match = (what: Match) => {
+    const { objects, primary } = selectedObjects();
+    if (primary === undefined || objects.length < 2) {
+      return;
+    }
+    setBoundsOf(t(`views.menu.${what}`), matchedBounds(objects, primary, what));
+  };
+
+  /** Default Size (Archi: DefaultEditPartSizeAction): the figure's default size for each object. */
+  const applyDefaultSize = () => {
+    const { objects } = selectedObjects();
+    const changes = objects.flatMap((object) => {
+      const size = defaultSize(object.eClass, object.elementClass, object.drawing.figureType);
+      return size.width === object.bounds.width && size.height === object.bounds.height
+        ? []
+        : [{ object, bounds: { ...object.bounds, ...size } }];
+    });
+    setBoundsOf(t('views.menu.defaultSize'), changes);
+  };
+
+  /**
+   * Direct editing (Archi: the edit parts' performRequest with REQ_DIRECT_EDIT, and the Rename
+   * action): the label of an object or connection in an editor over it; Enter commits a name,
+   * Ctrl+Enter the content of a note (Enter is a new line there), Escape cancels, and the editor
+   * commits when it loses the focus. A name is one line; the edit is one rename or setContent.
+   */
+  const startLabelEdit = (id: string) => {
+    const current = diagram.current;
+    if (current === undefined) {
+      return;
+    }
+    const { concepts: known, view: stored } = latest.current;
+    const edit = labelEditOf(current.scene(), id, {
+      conceptName: (conceptId) => known.get(conceptId)?.name ?? '',
+      componentText: (componentId, field) =>
+        textOf(componentIn(stored ?? {}, componentId) ?? {}, field),
+      textAlignment: (componentId) => {
+        const value = componentIn(stored ?? {}, componentId)?.textAlignment;
+        return typeof value === 'number' ? value : undefined;
+      },
+    });
+    if (edit === undefined) {
+      return;
+    }
+    current.cancel();
+    // The version that the text was read at goes with the edit (ADR-0014): a change by someone
+    // else before the commit conflicts, instead of being overwritten with the stale text. A
+    // component's version comes with the view; a concept's is read now, and a failed read shows
+    // when the edit is committed.
+    const expected: Promise<string> =
+      edit.target.kind === 'component'
+        ? Promise.resolve(versionOf(edit.target.id))
+        : readExpected(modelId, queries, [
+            { id: edit.target.id, kind: edit.target.conceptKind },
+          ]).then(([first]) => first?.expected ?? '');
+    expected.catch(() => undefined);
+    editingLabel.current = true;
+    setLabelEdit({ ...edit, value: edit.text, expected });
+  };
+  const commitLabelEdit = () => {
+    const edit = labelEdit;
+    editingLabel.current = false;
+    setLabelEdit(undefined);
+    host.current?.focus({ preventScroll: true });
+    if (edit === undefined || edit.value === edit.text) {
+      return;
+    }
+    const label = t(
+      edit.field === 'content' ? 'editing.labels.setContent' : 'editing.labels.rename',
+    );
+    edit.expected.then(
+      (version) => {
+        void editing.run(label, labelEditOperation(edit, edit.value, version));
+      },
+      (error: unknown) => {
+        editing.report(label, error);
+      },
+    );
+  };
+  const cancelLabelEdit = () => {
+    editingLabel.current = false;
+    setLabelEdit(undefined);
+    host.current?.focus({ preventScroll: true });
+  };
+  const editLabel = useRef(startLabelEdit);
+  editLabel.current = startLabelEdit;
+
+  /**
+   * A double click (REQ_OPEN) elsewhere than on the label: a reference opens the view it refers to
+   * (DiagramModelReferenceEditPart), anything else shows the Properties.
+   */
+  const open = (target: DiagramTarget) => {
+    const current = diagram.current;
+    const object = current?.scene().objects.find((each) => each.id === target.id);
+    if (object?.eClass === 'DiagramModelReference') {
+      const referenced = textOf(
+        componentIn(latest.current.view ?? {}, target.id) ?? {},
+        'referencedModel',
+      );
+      const view = latest.current.views.get(referenced);
+      if (referenced !== '') {
+        workbench.openView({ id: referenced, label: view?.name ?? referenced });
+      }
+      return;
+    }
+    workbench.showPanel('properties');
+  };
+  const openTarget = useRef(open);
+  openTarget.current = open;
+
+  /** Whether a drag over the canvas is the tree's, of this model (checked again at the drop). */
+  const acceptsDrag = (event: DragEvent) => event.dataTransfer.types.includes(TREE_DRAG_FORMAT);
+
+  /**
+   * A drop of objects of the model tree (Archi: ArchimateDNDEditPolicy, "Add Elements"): their
+   * objects, references, and connections in the container under the pointer, as one
+   * addComponents, after the relationships of the dropped elements and the ends of the dropped
+   * relationships are read; with Ctrl held, a copy, which adds no connections to the elements.
+   */
+  const dropAt = async (event: DragEvent) => {
+    const current = diagram.current;
+    const dragged = draggedObjects(event.dataTransfer);
+    if (current === undefined || dragged?.modelId !== modelId) {
+      return;
+    }
+    const client = { x: event.clientX, y: event.clientY };
+    const copy = event.ctrlKey || event.dataTransfer.dropEffect === 'copy';
+    const at = current.pointAt(client);
+    const containerId = current.containerAt(client);
+    const known = (item: {
+      readonly id: string;
+      readonly type: string;
+      readonly source?: {
+        readonly id: string;
+        readonly kind: 'element' | 'relationship';
+        readonly type: string;
+      };
+      readonly target?: {
+        readonly id: string;
+        readonly kind: 'element' | 'relationship';
+        readonly type: string;
+      };
+    }): KnownRelationship[] =>
+      item.source === undefined || item.target === undefined
+        ? []
+        : [{ id: item.id, type: item.type, source: item.source, target: item.target }];
+    const relationships = new Map<string, readonly KnownRelationship[]>();
+    const label = t('editing.labels.addElements');
+    try {
+      await Promise.all(
+        dragged.items.map(async (item) => {
+          if (item.kind === 'element') {
+            const response = await queries.query(relationsQuery(modelId, item.id));
+            relationships.set(
+              item.id,
+              response.items.map((each) => ({
+                id: each.relationship.id,
+                type: each.relationship.type,
+                source: each.source,
+                target: each.target,
+              })),
+            );
+          } else if (item.kind === 'relationship') {
+            relationships.set(item.id, known(await queries.query(conceptQuery(modelId, item.id))));
+          }
+        }),
+      );
+    } catch (error: unknown) {
+      editing.report(label, error);
+      return;
+    }
+    const plan = dropPlan({
+      dragged,
+      viewId,
+      scene: current.scene(),
+      containerId,
+      at,
+      relationships,
+      copy,
+    });
+    if (plan === undefined) {
+      return;
+    }
+    pendingSelect.current = plan.objectIds;
+    void editing.run(label, plan.operation, {
+      redone: () => {
+        pendingSelect.current = plan.objectIds;
+      },
+    });
+  };
+
+  /**
+   * A read that the engine takes into use: its versions are what the edits expect from now on, and
+   * new objects are selected once the read that holds them is shown (Archi selects them and edits
+   * the name of a created one). The engine itself takes out of the selection what the read lacks.
+   */
+  const onSceneShown = (taken: Scene) => {
+    const current = diagram.current;
+    shown.current = taken;
+    shownRead.current = taken;
+    shownVersions.current = versionsOfScene.current.get(taken);
+    const created = pendingSelect.current.filter((id) =>
+      taken.objects.some((object) => object.id === id),
+    );
+    if (current === undefined || created.length === 0) {
+      return;
+    }
+    pendingSelect.current = [];
+    current.select(created);
+    apply.current(current.selection());
+    if (pendingEdit.current && created[0] !== undefined) {
+      pendingEdit.current = false;
+      editLabel.current(created[0]);
+    }
+  };
+  const sceneShown = useRef(onSceneShown);
+  sceneShown.current = onSceneShown;
+
+  // The engine, mounted once the scene is there and kept while the view is read again.
+  useEffect(() => {
+    const element = host.current;
+    if (scene === undefined || element === null) {
+      return;
+    }
+    if (content.data !== undefined) {
+      versionsOfScene.current.set(scene, content.data.versions);
+    }
+    readScene.current = scene;
+    const current = diagram.current;
+    if (current !== undefined) {
+      // Shown at once, or after a gesture under way (sceneShown).
+      current.update(scene);
+      return;
+    }
+    diagram.current = timed('webarchi:draw', () =>
       mountDiagram(element, scene, {
-        readOnly: true,
-        onSelect,
+        grid,
+        onSelectionChange: (chosen) => {
+          apply.current(chosen);
+        },
+        onChange: (changed, before) => {
+          edit.current(changed, before);
+        },
+        onSceneShown: (taken) => {
+          sceneShown.current(taken);
+        },
+        onEdit: (target) => {
+          editLabel.current(target.id);
+        },
+        onOpen: (target) => {
+          openTarget.current(target);
+        },
+        onCreate: (creation) => {
+          create.current(creation);
+        },
         onViewport: (viewport) => {
+          if (editingLabel.current) {
+            setViewportTick((tick) => tick + 1);
+          }
           setScale(viewport.k);
           if (latest.current.workbench.diagrams.active()?.viewId === viewId) {
             latest.current.workbench.diagrams.changed();
@@ -260,14 +1139,27 @@ function ViewEditor({
         },
       }),
     );
-    diagram.current = mounted;
-    return () => {
-      mounted.destroy();
-      diagram.current = undefined;
-    };
-    // The scene decides; the rest is read through `latest`.
+    diagram.current.setMode(modeOf(tool));
+    shown.current = scene;
+    shownRead.current = scene;
+    shownVersions.current = versionsOfScene.current.get(scene);
+    // The scene decides; the rest is read through `latest`, `apply`, and `edit`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene]);
+  useEffect(
+    () => () => {
+      diagram.current?.destroy();
+      diagram.current = undefined;
+    },
+    [],
+  );
+  useEffect(() => {
+    diagram.current?.setMode(modeOf(tool));
+  }, [tool]);
+  useEffect(() => {
+    diagram.current?.setGrid(grid);
+    storeGrid(grid);
+  }, [grid]);
 
   // The concept that the view was opened for: each request selects and shows it.
   useEffect(() => {
@@ -351,7 +1243,7 @@ function ViewEditor({
     if (current === undefined || !linked || selected === undefined) {
       return;
     }
-    if (selection.length === 1 && selectedHere.current === selected.id) {
+    if (selectedHere.current === keyOf(selection)) {
       return;
     }
     selectedHere.current = undefined;
@@ -379,6 +1271,196 @@ function ViewEditor({
         : [...ZOOM_LEVELS].reverse().find((level) => level < k - 1e-6);
     if (next !== undefined) {
       current.zoomTo(next);
+    }
+  };
+
+  /** Opens the menu for the engine's selection at a point of the window. */
+  const openMenu = (at: { x: number; y: number }) => {
+    const current = diagram.current;
+    if (current === undefined) {
+      return;
+    }
+    const figure = current.scene();
+    const chosen = current.selection();
+    setMenuState({
+      selected: chosen.ids.flatMap((id): ViewMenuState['selected'][number][] => {
+        const object = figure.objects.find((each) => each.id === id);
+        if (object !== undefined) {
+          const siblings = figure.objects.filter((each) => each.parentId === object.parentId);
+          return [
+            {
+              id,
+              kind: 'object' as const,
+              concept: object.elementId !== undefined,
+              container: figure.objects.some((each) => each.parentId === id),
+              first: siblings[0]?.id === id,
+              last: siblings.at(-1)?.id === id,
+            },
+          ];
+        }
+        const connection = figure.connections.find((each) => each.id === id);
+        return connection === undefined
+          ? []
+          : [
+              {
+                id,
+                kind: 'connection' as const,
+                concept: connection.relationshipId !== undefined,
+                container: false,
+              },
+            ];
+      }),
+      undo: editing.state.undo,
+      redo: editing.state.redo,
+      grid,
+    });
+    setMenuAt(at);
+  };
+  /** The menu by the keyboard: at the primary selection, or at the top left of the view. */
+  const openMenuAtSelection = () => {
+    const current = diagram.current;
+    const element = host.current;
+    if (current === undefined || element === null) {
+      return;
+    }
+    const box = element.getBoundingClientRect();
+    const primary = current.selection().primary;
+    const object = current.scene().objects.find((each) => each.id === primary);
+    if (object === undefined) {
+      openMenu({ x: box.left + 24, y: box.top + 24 });
+      return;
+    }
+    const point = toScreen(current.viewport(), {
+      x: object.bounds.x + object.bounds.width / 2,
+      y: object.bounds.y + object.bounds.height / 2,
+    });
+    openMenu({ x: box.left + point.x, y: box.top + point.y });
+  };
+  const act = (id: ViewActionId) => {
+    const current = diagram.current;
+    switch (id) {
+      case 'undo':
+        void editing.undo();
+        break;
+      case 'redo':
+        void editing.redo();
+        break;
+      case 'delete':
+        deleteFromView();
+        break;
+      case 'deleteKeepChildren':
+        deleteKeepChildren();
+        break;
+      case 'deleteFromModel':
+        deleteFromModel();
+        break;
+      case 'bringToFront':
+      case 'bringForward':
+      case 'sendToBack':
+      case 'sendBackward':
+        reorder(id);
+        break;
+      case 'alignLeft':
+      case 'alignCenter':
+      case 'alignRight':
+      case 'alignTop':
+      case 'alignMiddle':
+      case 'alignBottom':
+        align(id);
+        break;
+      case 'matchWidth':
+      case 'matchHeight':
+      case 'matchSize':
+        match(id);
+        break;
+      case 'defaultSize':
+        applyDefaultSize();
+        break;
+      case 'rename': {
+        // Once the menu has closed and given the focus back, so that the editor keeps it.
+        const primary = current?.selection().primary;
+        if (primary !== undefined) {
+          setTimeout(() => {
+            editLabel.current(primary);
+          }, 0);
+        }
+        break;
+      }
+      case 'selectInTree': {
+        const concept = selection.find(
+          (each) => each.kind === 'element' || each.kind === 'relationship',
+        );
+        if (concept !== undefined) {
+          void revealInTree(concept.id).catch(() => undefined);
+        }
+        break;
+      }
+      case 'snapToGrid':
+        setGrid((current) => ({ ...current, snap: !current.snap }));
+        break;
+      case 'gridVisible':
+        setGrid((current) => ({ ...current, visible: !current.visible }));
+        break;
+      case 'snapToGuides':
+        setGrid((current) => ({ ...current, guides: !current.guides }));
+        break;
+      case 'properties':
+        workbench.showPanel('properties');
+        break;
+      default:
+        // The edits of the later worksets of iteration 11 are disabled in the menu.
+        break;
+    }
+    current?.cancel();
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const current = diagram.current;
+    if (current === undefined) {
+      return;
+    }
+    if ((event.ctrlKey || event.metaKey) && (event.key === 'a' || event.key === 'A')) {
+      event.preventDefault();
+      apply.current(current.selectAll());
+    } else if (event.key.startsWith('Arrow') && !event.altKey && !event.ctrlKey) {
+      // The arrow keys move the selection by a pixel, or a grid step with Shift; the moves are
+      // one change once the keys rest.
+      const step = event.shiftKey ? grid.size : 1;
+      const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
+      const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
+      if (dx !== 0 || dy !== 0) {
+        event.preventDefault();
+        current.nudge(dx, dy);
+      }
+    } else if (event.key === 'F2') {
+      event.preventDefault();
+      const primary = current.selection().primary;
+      if (primary !== undefined) {
+        startLabelEdit(primary);
+      }
+    } else if ((event.ctrlKey || event.metaKey) && event.key === '/') {
+      event.preventDefault();
+      applyDefaultSize();
+    } else if (event.key === 'Delete' && !event.ctrlKey && !event.altKey) {
+      // Delete removes the selection from the view; Shift+Delete deletes it from the model.
+      event.preventDefault();
+      current.cancel();
+      if (event.shiftKey) {
+        deleteFromModel();
+      } else {
+        deleteFromView();
+      }
+    } else if (event.key === 'Escape') {
+      current.cancel();
+      if (tool.kind !== 'select' && tool.kind !== 'marquee') {
+        setTool(SELECT_TOOL);
+        setKeepTool(false);
+      }
+    } else if (event.altKey && event.key === 'Enter') {
+      event.preventDefault();
+      workbench.showPanel('properties');
+    } else if ((event.key === 'F10' && event.shiftKey) || event.key === 'ContextMenu') {
+      event.preventDefault();
+      openMenuAtSelection();
     }
   };
 
@@ -447,13 +1529,87 @@ function ViewEditor({
           {t('views.loading')}
         </p>
       ) : null}
-      <div
-        ref={host}
-        className={styles.canvas}
-        role="img"
-        aria-label={viewSelection?.label ?? t('views.loading')}
-        data-view={viewId}
-      />
+      <div className={styles.body}>
+        <div
+          ref={host}
+          className={styles.canvas}
+          role="img"
+          aria-label={viewSelection?.label ?? t('views.loading')}
+          data-view={viewId}
+          tabIndex={0}
+          onPointerDown={() => {
+            host.current?.focus({ preventScroll: true });
+          }}
+          onKeyDown={onKeyDown}
+          onDragOver={(event) => {
+            if (acceptsDrag(event)) {
+              event.preventDefault();
+              event.dataTransfer.dropEffect = event.ctrlKey ? 'copy' : 'move';
+            }
+          }}
+          onDrop={(event) => {
+            if (acceptsDrag(event)) {
+              event.preventDefault();
+              void dropAt(event);
+            }
+          }}
+          onContextMenu={(event) => {
+            const current = diagram.current;
+            if (current === undefined) {
+              return;
+            }
+            event.preventDefault();
+            // A right click outside the selection selects what it is on, alone; on the background,
+            // nothing (GEF's selection tool).
+            const target = current.targetAt({ x: event.clientX, y: event.clientY });
+            const chosen = current.selection();
+            if (target === undefined ? chosen.ids.length > 0 : !chosen.ids.includes(target.id)) {
+              current.select(target === undefined ? [] : [target.id]);
+              apply.current(current.selection());
+            }
+            openMenu({ x: event.clientX, y: event.clientY });
+          }}
+        />
+        {labelEdit === undefined || diagram.current === undefined ? null : (
+          <LabelEditor
+            edit={labelEdit}
+            viewport={diagram.current.viewport()}
+            onChange={(value) => {
+              setLabelEdit((current) =>
+                current === undefined
+                  ? undefined
+                  : { ...current, value: current.multiLine ? value : nameText(value) },
+              );
+            }}
+            onCommit={commitLabelEdit}
+            onCancel={cancelLabelEdit}
+          />
+        )}
+        <Palette
+          viewpoint={viewSelection?.viewpoint}
+          profiles={profiles}
+          active={tool}
+          onChoose={(chosen, keep) => {
+            setTool(chosen);
+            setKeepTool(keep);
+            host.current?.focus({ preventScroll: true });
+          }}
+        />
+      </div>
+      {deleteDialog}
+      {menuAt === undefined || menuState === undefined ? null : (
+        <ContextMenu
+          label={t('views.menuLabel')}
+          entries={viewMenu(menuState, t)}
+          at={menuAt}
+          onChoose={(id) => {
+            act(id as ViewActionId);
+          }}
+          onClose={() => {
+            setMenuAt(undefined);
+          }}
+        />
+      )}
     </div>
   );
 }
