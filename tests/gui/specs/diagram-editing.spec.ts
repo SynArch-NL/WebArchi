@@ -446,3 +446,40 @@ test('drops an element of the tree on a view that is zoomed in, and undoes it', 
     await expect(figure(page, LAYERED, 'Customer')).toHaveCount(0);
   }
 });
+
+test('resizes a figure right after moving it, while the view is read again, and undoes both', async ({
+  page,
+}) => {
+  const client = figure(page, LAYERED, 'Client');
+  const before = await placeOf(page, 'Client');
+  const widthOf = async () => Math.round((await client.boundingBox())?.width ?? 0);
+  const widthBefore = await widthOf();
+  const box = await client.boundingBox();
+  if (box === null) {
+    throw new Error('Client has no box');
+  }
+  const centre = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await drag(page, centre, { x: centre.x + 60, y: centre.y + 36 });
+  // At once, without waiting for the read that follows the move: the east handle, slowly, so
+  // that the read comes during the resize. It goes on with the scene it started on.
+  const east = await viewCanvas(page, LAYERED)
+    .locator('[data-handle="primary"]')
+    .nth(3)
+    .boundingBox();
+  if (east === null) {
+    throw new Error('No east handle');
+  }
+  const handle = { x: east.x + east.width / 2, y: east.y + east.height / 2 };
+  await page.mouse.move(handle.x, handle.y);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + 48, handle.y, { steps: 30 });
+  await page.mouse.up();
+  await expect.poll(widthOf).toBeGreaterThan(widthBefore + 30);
+  // Both edits are stored: after the reads, the figure keeps its new place and size.
+  await expect(page.getByRole('region', { name: 'Messages' }).getByRole('alert')).toHaveCount(0);
+  await expect.poll(widthOf, { timeout: 10_000 }).toBeGreaterThan(widthBefore + 30);
+  await page.getByRole('button', { name: 'Undo Move/Resize' }).click();
+  await expect.poll(widthOf).toBe(widthBefore);
+  await page.getByRole('button', { name: 'Undo Move/Resize' }).click();
+  await expect(client).toHaveAttribute('transform', before ?? '');
+});

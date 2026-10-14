@@ -128,8 +128,16 @@ export interface DiagramTarget {
 export interface DiagramOptions {
   /** The relationship types allowed between two concepts, for drawing a relationship. */
   readonly rules?: RelationshipRules;
-  /** Called with the scene after a gesture changed it. Without it, nothing moves. */
-  readonly onChange?: (scene: Scene) => void;
+  /**
+   * Called with the scene after a gesture changed it, and the scene the gesture started on.
+   * Without it, nothing moves.
+   */
+  readonly onChange?: (scene: Scene, before: Scene) => void;
+  /**
+   * Called when a scene of `update` is taken into use: at once, or, when it came during a drag, a
+   * resize, or moves by the keys, once that gesture ended without a change.
+   */
+  readonly onSceneShown?: (scene: Scene) => void;
   /** The ID of a new connection and its relationship. */
   readonly newId?: () => string;
   /** No gestures change the scene: a press selects what is under the pointer. */
@@ -159,7 +167,12 @@ export interface Diagram {
   viewport(): Viewport;
   /** The size of the diagram's area on screen, in pixels. */
   size(): { readonly width: number; readonly height: number };
-  /** A new scene; the selection and the viewport stay as far as the scene allows. */
+  /**
+   * A new scene; the selection and the viewport stay as far as the scene allows. During a drag, a
+   * resize, or moves by the keys not reported yet, the scene is held: the gesture goes on with
+   * the scene it started on, and the held scene is taken into use when the gesture ends without
+   * a change, or dropped when it reported one (a newer scene follows its edit).
+   */
   update(scene: Scene): void;
   setMode(mode: DiagramMode): void;
   /** Shows these objects and connections as selected, the last as the primary selection. */
@@ -344,6 +357,8 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   /** The scene before the moves by the keys that are not reported yet, with their timer. */
   let nudgeBase: Scene | undefined;
   let nudgeTimer: ReturnType<typeof setTimeout> | undefined;
+  /** A scene from outside that came during a gesture that changes the scene (see `update`). */
+  let heldScene: Scene | undefined;
   let guides: readonly Guide[] = [];
   /** The container under the pointer while dragging: an object, or the view (`undefined`); and
    * whether it differs from the container of a dragged object. */
@@ -611,6 +626,30 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     return object === undefined ? undefined : { id: object.id, kind: 'object' };
   };
 
+  /**
+   * Takes a scene from outside into use: what the selection held that the scene lacks leaves it,
+   * and the owner hears of both.
+   */
+  const takeScene = (nextScene: Scene) => {
+    connect = undefined;
+    scene = nextScene;
+    render();
+    showFeedback();
+    changeSelection(keptSelection(scene, selected));
+    options.onSceneShown?.(scene);
+  };
+  /**
+   * The end of a gesture: a scene held during it is taken into use when the gesture changed
+   * nothing, and dropped when it reported a change, since a newer scene follows its edit.
+   */
+  const endGesture = (changed: boolean) => {
+    const held = heldScene;
+    heldScene = undefined;
+    if (held !== undefined && !changed) {
+      takeScene(held);
+    }
+  };
+
   const changeSelection = (next: Selection) => {
     if (sameSelection(selected, next)) {
       return;
@@ -630,8 +669,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       const base = nudgeBase;
       nudgeBase = undefined;
       if (base !== scene) {
-        options.onChange?.(scene);
+        options.onChange?.(scene, base);
       }
+      endGesture(base !== scene);
     }
   };
 
@@ -884,6 +924,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       marquee = undefined;
     }
     showFeedback();
+    endGesture(false);
   };
   // The browser releases the pointer capture by itself after pointerup and pointercancel.
   const onPointerUp = (event: PointerEvent) => {
@@ -931,7 +972,10 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       }
       return;
     }
-    if (pendingPress !== undefined) {
+    if (
+      pendingPress !== undefined &&
+      [...scene.objects, ...scene.connections].some((each) => each.id === pendingPress)
+    ) {
       const id = pendingPress;
       pendingPress = undefined;
       changeSelection({ ids: [id], primary: id });
@@ -946,8 +990,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         options.onEdit?.({ id, kind: 'object' });
       }
     }
+    pendingPress = undefined;
     if (drag !== undefined) {
-      const { moved, ids } = drag;
+      const { moved, ids, base } = drag;
       const target = dropTarget;
       drag = undefined;
       dropTarget = undefined;
@@ -958,22 +1003,25 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       }
       showFeedback();
       if (moved) {
-        options.onChange?.(scene);
+        options.onChange?.(scene, base);
       }
+      endGesture(moved);
     } else if (resize !== undefined) {
-      const { changed } = resize;
+      const { changed, base } = resize;
       resize = undefined;
       if (changed) {
-        options.onChange?.(scene);
+        options.onChange?.(scene, base);
       }
+      endGesture(changed);
     } else if (connect !== undefined) {
       const added = finishConnect(connect, scene, newId());
       connect = undefined;
       showFeedback();
       if (added !== undefined) {
+        const before = scene;
         scene = added;
         render();
-        options.onChange?.(scene);
+        options.onChange?.(scene, before);
       }
     }
   };
@@ -1113,25 +1161,14 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       panTo(centre);
     },
     update(nextScene) {
-      // A scene from outside wins over a gesture in progress, also over moves by the keys that
-      // are not reported yet; the selection keeps what it has.
-      drag = undefined;
-      resize = undefined;
-      connect = undefined;
-      marquee = undefined;
-      pendingPress = undefined;
-      guides = [];
-      dropTarget = undefined;
-      creation = undefined;
-      if (nudgeTimer !== undefined) {
-        clearTimeout(nudgeTimer);
-        nudgeTimer = undefined;
+      // A gesture that changes the scene goes on with the scene it started on; the scene from
+      // outside waits for its end (the user's choice, 2026-10-14). A marquee and a creation go
+      // on over the new scene; drawing a connection ends.
+      if (drag !== undefined || resize !== undefined || nudgeBase !== undefined) {
+        heldScene = nextScene;
+        return;
       }
-      nudgeBase = undefined;
-      showFeedback();
-      scene = nextScene;
-      selected = keptSelection(scene, selected);
-      render();
+      takeScene(nextScene);
     },
     setMode(nextMode) {
       cancelGesture();
@@ -1140,7 +1177,10 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     },
     fit,
     destroy() {
+      // Nothing is taken into use any more: the moves by the keys are reported, and that is all.
+      heldScene = undefined;
       flushNudge();
+      heldScene = undefined;
       selection.on('.zoom', null);
       svg.removeEventListener('pointerdown', onPointerDown);
       svg.removeEventListener('pointermove', onPointerMove);

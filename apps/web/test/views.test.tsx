@@ -1767,3 +1767,84 @@ describe('dropping objects of the tree on a zoomed view', { timeout: 30_000 }, (
     expect(object?.bounds).toMatchObject({ x: -33, y: -33 });
   });
 });
+
+describe('a read of the view during a gesture', { timeout: 30_000 }, () => {
+  it('keeps a drag going when the view is read again, and the move expects the version it started from', async () => {
+    window.localStorage.setItem(
+      GRID_KEY,
+      JSON.stringify({ size: 12, snap: false, visible: false, guides: false }),
+    );
+    const client = await openLayeredView();
+    const component = componentShowing('1337');
+    const startVersion = fixtures.views[LAYERED]?.versions[component.id];
+    // The next read answers another version of Client, as after someone else's edit.
+    const content = fixtures.views[LAYERED];
+    if (content === undefined) {
+      throw new Error('No Layered View');
+    }
+    let reads = 0;
+    server.use(
+      http.get(`*/api/models/:modelId/views/${LAYERED}`, () => {
+        reads += 1;
+        return HttpResponse.json({
+          ...content,
+          versions: { ...content.versions, [component.id]: 'changed-by-someone-else' },
+        });
+      }),
+    );
+    const sent = operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [],
+      inverse: body.operation,
+      lastChange: { by: 'test', at: '2026-10-14T00:00:00.000Z', operation: 'setBounds' },
+    }));
+    const figure = layer(0).find((node) => node.textContent === 'Client');
+    const match = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(figure?.getAttribute('transform') ?? '');
+    if (match === null) {
+      throw new Error('No figure Client');
+    }
+    const from = { clientX: Number(match[1]) + 20, clientY: Number(match[2]) + 20 };
+    const pointer = (type: string, dx: number, dy: number) =>
+      canvas()?.dispatchEvent(
+        new PointerEvent(type, {
+          bubbles: true,
+          button: 0,
+          pointerId: 1,
+          clientX: from.clientX + dx,
+          clientY: from.clientY + dy,
+        }),
+      );
+    pointer('pointerdown', 0, 0);
+    pointer('pointermove', 10, 5);
+    // The view is read again while the pointer is still down.
+    await client.invalidateQueries({ queryKey: ['models', fixtures.MODEL_ID, 'views', LAYERED] });
+    await waitFor(() => {
+      expect(reads).toBeGreaterThan(0);
+    });
+    pointer('pointermove', 30, 10);
+    pointer('pointerup', 30, 10);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    // The drag was not broken off, and it expects the version of the read it started from, so that
+    // the other change meets a conflict instead of being overwritten.
+    expect(sent[0]?.operation).toEqual({
+      type: 'setBounds',
+      changes: [
+        {
+          target: { kind: 'component', id: component.id },
+          expected: startVersion,
+          bounds: {
+            x: component.bounds.x + 30,
+            y: component.bounds.y + 10,
+            width: component.bounds.width,
+            height: component.bounds.height,
+          },
+        },
+      ],
+    });
+  });
+});

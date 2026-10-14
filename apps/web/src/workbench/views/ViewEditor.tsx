@@ -269,11 +269,6 @@ function figuresOf(scene: Scene, conceptId: string): string[] {
 const keyOf = (selection: readonly { readonly id: string }[]) =>
   selection.map((each) => each.id).join('\n');
 
-const sameSelection = (a: Selection, b: Selection) =>
-  a.primary === b.primary &&
-  a.ids.length === b.ids.length &&
-  a.ids.every((id, i) => b.ids[i] === id);
-
 /**
  * The dockview panel of a view: its parameters say which view, and what to select in it for the
  * request that opened it.
@@ -405,6 +400,17 @@ function ViewEditor({
   const shown = useRef<Scene | undefined>(undefined);
   /** The scene as last read: what a gesture goes back to when its edit cannot be saved. */
   const readScene = useRef<Scene | undefined>(undefined);
+  /** The versions of every scene read, by the scene (ADR-0014). */
+  const versionsOfScene = useRef(new WeakMap<Scene, Readonly<Record<string, string>>>());
+  /**
+   * The read that the engine shows and its versions: what an edit of the view expects. A read
+   * that came during a gesture waits for its end in the engine; until it is shown, the gesture's
+   * edit expects the versions of the read it started from, so that a change by someone else in
+   * between still conflicts.
+   */
+  const shownRead = useRef<Scene | undefined>(undefined);
+  const shownVersions = useRef<Readonly<Record<string, string>> | undefined>(undefined);
+  const versionOf = (id: string): string => shownVersions.current?.[id] ?? '';
 
   // The tab's title is the view's name.
   useEffect(() => {
@@ -483,12 +489,8 @@ function ViewEditor({
    * SetConstraintObjectCommand, "Move/Resize"), as a compound when both. The engine keeps the
    * changed scene until the view is read again.
    */
-  const applyEdit = (changed: Scene) => {
-    const before = shown.current;
+  const applyEdit = (changed: Scene, before: Scene) => {
     shown.current = changed;
-    if (before === undefined) {
-      return;
-    }
     const previous = new Map(before.objects.map((object) => [object.id, object]));
     const storedOf = (id: string): { width?: unknown; height?: unknown } => {
       const found = componentIn(latest.current.view ?? {}, id);
@@ -519,7 +521,7 @@ function ViewEditor({
         height: sameSize && stored.height === -1 ? -1 : relative.height,
       };
       const target = { kind: 'component' as const, id: object.id };
-      const expected = latest.current.versions?.[object.id] ?? '';
+      const expected = versionOf(object.id);
       if (was.parentId !== object.parentId) {
         moves.push({
           target,
@@ -540,6 +542,13 @@ function ViewEditor({
     ];
     const [single] = operations;
     if (single === undefined) {
+      // Nothing to store; a read that came during the gesture was dropped for the edit that is
+      // not made, so the newest read is shown now.
+      const current = diagram.current;
+      const newest = readScene.current;
+      if (current !== undefined && newest !== undefined && newest !== shownRead.current) {
+        current.update(newest);
+      }
       return;
     }
     const operation: Operation =
@@ -556,7 +565,6 @@ function ViewEditor({
       const confirmed = readScene.current;
       if (result === undefined && shown.current === changed && current && confirmed) {
         current.update(confirmed);
-        shown.current = confirmed;
       }
     });
   };
@@ -675,7 +683,7 @@ function ViewEditor({
     }
     const targets = current.selection().ids.map((id) => ({
       target: { kind: 'component' as const, id },
-      expected: latest.current.versions?.[id] ?? '',
+      expected: versionOf(id),
     }));
     if (targets.length === 0) {
       return;
@@ -702,7 +710,6 @@ function ViewEditor({
     if (containers.length === 0) {
       return;
     }
-    const versionOf = (id: string) => latest.current.versions?.[id] ?? '';
     // The nearest container above that the delete does not take: Archi's action handles the
     // containers one after the other, so the children of a container in a deleted container end
     // up where that container's children go.
@@ -805,7 +812,7 @@ function ViewEditor({
           bounds.width === object.bounds.width && bounds.height === object.bounds.height;
         return {
           target: { kind: 'component' as const, id: object.id },
-          expected: latest.current.versions?.[object.id] ?? '',
+          expected: versionOf(object.id),
           bounds: {
             x: bounds.x - (parent?.bounds.x ?? 0),
             y: bounds.y - (parent?.bounds.y ?? 0),
@@ -850,7 +857,7 @@ function ViewEditor({
       type: 'reorderComponents',
       changes: changed.map(({ id, position }) => ({
         target: { kind: 'component' as const, id },
-        expected: latest.current.versions?.[id] ?? '',
+        expected: versionOf(id),
         position,
       })),
     });
@@ -917,7 +924,7 @@ function ViewEditor({
     // when the edit is committed.
     const expected: Promise<string> =
       edit.target.kind === 'component'
-        ? Promise.resolve(latest.current.versions?.[edit.target.id] ?? '')
+        ? Promise.resolve(versionOf(edit.target.id))
         : readExpected(modelId, queries, [
             { id: edit.target.id, kind: edit.target.conceptKind },
           ]).then(([first]) => first?.expected ?? '');
@@ -1057,37 +1064,47 @@ function ViewEditor({
     });
   };
 
+  /**
+   * A read that the engine takes into use: its versions are what the edits expect from now on, and
+   * new objects are selected once the read that holds them is shown (Archi selects them and edits
+   * the name of a created one). The engine itself takes out of the selection what the read lacks.
+   */
+  const onSceneShown = (taken: Scene) => {
+    const current = diagram.current;
+    shown.current = taken;
+    shownRead.current = taken;
+    shownVersions.current = versionsOfScene.current.get(taken);
+    const created = pendingSelect.current.filter((id) =>
+      taken.objects.some((object) => object.id === id),
+    );
+    if (current === undefined || created.length === 0) {
+      return;
+    }
+    pendingSelect.current = [];
+    current.select(created);
+    apply.current(current.selection());
+    if (pendingEdit.current && created[0] !== undefined) {
+      pendingEdit.current = false;
+      editLabel.current(created[0]);
+    }
+  };
+  const sceneShown = useRef(onSceneShown);
+  sceneShown.current = onSceneShown;
+
   // The engine, mounted once the scene is there and kept while the view is read again.
   useEffect(() => {
     const element = host.current;
     if (scene === undefined || element === null) {
       return;
     }
+    if (content.data !== undefined) {
+      versionsOfScene.current.set(scene, content.data.versions);
+    }
+    readScene.current = scene;
     const current = diagram.current;
     if (current !== undefined) {
-      const before = current.selection();
+      // Shown at once, or after a gesture under way (sceneShown).
       current.update(scene);
-      shown.current = scene;
-      readScene.current = scene;
-      // New objects are selected once the view that holds them is read (Archi selects them and
-      // edits the name of a created one; the direct edit comes with workset 11).
-      const created = pendingSelect.current.filter((id) =>
-        scene.objects.some((object) => object.id === id),
-      );
-      if (created.length > 0) {
-        pendingSelect.current = [];
-        current.select(created);
-        apply.current(current.selection());
-        if (pendingEdit.current && created[0] !== undefined) {
-          pendingEdit.current = false;
-          editLabel.current(created[0]);
-        }
-        return;
-      }
-      // What the edit took out of the view leaves the selection.
-      if (!sameSelection(before, current.selection())) {
-        apply.current(current.selection());
-      }
       return;
     }
     diagram.current = timed('webarchi:draw', () =>
@@ -1096,8 +1113,11 @@ function ViewEditor({
         onSelectionChange: (chosen) => {
           apply.current(chosen);
         },
-        onChange: (changed) => {
-          edit.current(changed);
+        onChange: (changed, before) => {
+          edit.current(changed, before);
+        },
+        onSceneShown: (taken) => {
+          sceneShown.current(taken);
         },
         onEdit: (target) => {
           editLabel.current(target.id);
@@ -1121,7 +1141,8 @@ function ViewEditor({
     );
     diagram.current.setMode(modeOf(tool));
     shown.current = scene;
-    readScene.current = scene;
+    shownRead.current = scene;
+    shownVersions.current = versionsOfScene.current.get(scene);
     // The scene decides; the rest is read through `latest`, `apply`, and `edit`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene]);

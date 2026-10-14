@@ -212,21 +212,13 @@ describe('the DOM of the own engine', () => {
     expect(changes).toHaveLength(0);
   });
 
-  it('cancels a drag when the mode changes or a scene comes from outside', () => {
+  it('cancels a drag when the mode changes', () => {
     const changes: Scene[] = [];
     const { diagram, objects } = mount(scene, changes);
     fire(diagram.svg, 'pointerdown', 200, 150);
     fire(diagram.svg, 'pointermove', 260, 190);
     diagram.setMode('connect');
     expect(objects?.children[0]?.getAttribute('transform')).toBe('translate(0 0)');
-    diagram.setMode('select');
-    fire(diagram.svg, 'pointerdown', 200, 150);
-    fire(diagram.svg, 'pointermove', 260, 190);
-    const outside = moveObject(scene, 's', 0, 10);
-    diagram.update(outside);
-    fire(diagram.svg, 'pointermove', 300, 200);
-    fire(diagram.svg, 'pointerup', 300, 200);
-    expect(diagram.scene()).toBe(outside);
     expect(changes).toHaveLength(0);
   });
 
@@ -655,12 +647,16 @@ describe('the own engine, editing: moving and resizing', () => {
       diagram.nudge(-1, 0);
       diagram.flush();
       expect(changes).toHaveLength(2);
-      // A scene from outside drops a nudge that is not reported yet.
+      // A scene from outside waits for moves by the keys that are not reported yet: they are
+      // reported once they rest, and the scene is dropped, since a newer one follows the edit.
       diagram.nudge(5, 5);
-      diagram.update(scene);
+      const outside = moveObject(scene, 's', 0, 10);
+      diagram.update(outside);
+      expect(boundsOf(diagram, 'r2')).toEqual(at(505, 57, 120, 55));
       vi.advanceTimersByTime(NUDGE_REST_MS + 1);
-      expect(changes).toHaveLength(2);
-      expect(boundsOf(diagram, 'r2')).toEqual(at(500, 40, 120, 55));
+      expect(changes).toHaveLength(3);
+      expect(diagram.scene()).not.toBe(outside);
+      expect(boundsOf(diagram, 'r2')).toEqual(at(505, 57, 120, 55));
     } finally {
       vi.useRealTimers();
     }
@@ -966,5 +962,103 @@ describe('the SVG IDs of a diagram', () => {
         host.remove();
       }
     }
+  });
+});
+
+describe('a scene from outside during a gesture', () => {
+  function mountWatched(initial: Scene = scene) {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const changes: { scene: Scene; before: Scene }[] = [];
+    const shown: Scene[] = [];
+    mounted = mountDiagram(host, initial, {
+      onChange: (changed, before) => changes.push({ scene: changed, before }),
+      onSceneShown: (taken) => shown.push(taken),
+      grid: { size: 12, snap: false, visible: false, guides: false },
+    });
+    return { diagram: mounted, changes, shown };
+  }
+  const outside = moveObject(scene, 's', 0, 10);
+
+  it('lets a drag go on with the scene it started on, and drops the scene when the drag changed it', () => {
+    const { diagram, changes, shown } = mountWatched();
+    fire(diagram.svg, 'pointerdown', 200, 150);
+    fire(diagram.svg, 'pointermove', 260, 190);
+    diagram.update(outside);
+    // The drag is not broken off: it goes on moving the actor.
+    fire(diagram.svg, 'pointermove', 300, 200);
+    fire(diagram.svg, 'pointerup', 300, 200);
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.before).toBe(scene);
+    expect(changes[0]?.scene.objects.find((object) => object.id === 'a')?.bounds).toEqual(
+      at(100, 50, 300, 200),
+    );
+    // The scene from outside predates the drag's edit: a newer one follows, so it is not shown.
+    expect(shown).toEqual([]);
+    expect(diagram.scene()).toBe(changes[0]?.scene);
+  });
+
+  it('shows the scene from outside once a press ends without a move', () => {
+    const { diagram, changes, shown } = mountWatched();
+    fire(diagram.svg, 'pointerdown', 200, 150);
+    diagram.update(outside);
+    expect(diagram.scene()).toBe(scene);
+    fire(diagram.svg, 'pointerup', 200, 150);
+    expect(changes).toEqual([]);
+    expect(shown).toEqual([outside]);
+    expect(diagram.scene()).toBe(outside);
+    // The press selected the actor, which the scene from outside still has.
+    expect(diagram.selection().ids).toEqual(['a']);
+  });
+
+  it('lets a resize go on, and shows the scene from outside when the resize is cancelled', () => {
+    const { diagram, changes, shown } = mountWatched();
+    diagram.select(['s']);
+    const service = scene.objects.find((object) => object.id === 's');
+    if (service === undefined) {
+      throw new Error('No service');
+    }
+    const corner = {
+      x: service.bounds.x + service.bounds.width,
+      y: service.bounds.y + service.bounds.height,
+    };
+    fire(diagram.svg, 'pointerdown', corner.x, corner.y);
+    fire(diagram.svg, 'pointermove', corner.x + 20, corner.y + 10);
+    diagram.update(outside);
+    fire(diagram.svg, 'pointermove', corner.x + 40, corner.y + 20);
+    expect(diagram.scene().objects.find((object) => object.id === 's')?.bounds).toEqual(
+      at(service.bounds.x, service.bounds.y, service.bounds.width + 40, service.bounds.height + 20),
+    );
+    // Escape: the resize ends without a change, and the scene from outside is taken.
+    diagram.cancel();
+    expect(changes).toEqual([]);
+    expect(shown).toEqual([outside]);
+    expect(diagram.scene()).toBe(outside);
+  });
+
+  it('takes a scene from outside at once during a marquee, which goes on', () => {
+    const { diagram, shown } = mountWatched();
+    fire(diagram.svg, 'pointerdown', 900, 900);
+    fire(diagram.svg, 'pointermove', 850, 850);
+    diagram.update(outside);
+    expect(shown).toEqual([outside]);
+    expect(diagram.scene()).toBe(outside);
+    // The marquee from the background still selects what it ends around.
+    fire(diagram.svg, 'pointermove', 400, 100);
+    fire(diagram.svg, 'pointerup', 400, 100);
+    expect(diagram.selection().ids).toContain('s');
+  });
+
+  it('takes a scene from outside at once when no gesture is under way, and keeps what it can of the selection', () => {
+    const { diagram, shown } = mountWatched();
+    diagram.select(['s', 'r2']);
+    const without = buildScene(
+      { id: 'v', children: [element('s', 'service', at(500, 300, 120, 55))] },
+      CONCEPTS,
+      APPROXIMATE_MEASURE,
+    );
+    diagram.update(without);
+    expect(shown).toEqual([without]);
+    expect(diagram.selection().ids).toEqual(['s']);
   });
 });
