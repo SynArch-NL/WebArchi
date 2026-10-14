@@ -1,7 +1,7 @@
 // The DOM binding of the engine: an SVG element in the page that draws a scene, keeps it up to
 // date with as few DOM changes as possible, pans and zooms with d3-zoom, and turns pointer events
 // into the gestures of `interactions.ts`. Every change stays on the local copy of the scene;
-// `onChange` hands it to the caller.
+// `onChange` hands it to the caller when a gesture ends. Without `onChange`, nothing moves.
 //
 // Selection, rebuilt from the behaviour of GEF's selection tools and Archi's palette tools (EPL and
 // MIT; no GEF code; archi-analysis §4.13, Archi's help view_palette_tools):
@@ -14,6 +14,15 @@
 // - the background pans with the space bar held, the middle button, or in read-only mode, and the
 //   wheel zooms;
 // - `onSelectionChange` reports what the user selected; `select` shows a selection from outside.
+// Moving and resizing, rebuilt from GEF's drag and resize trackers, SnapToGrid, and SnapToGeometry
+// (EPL), and Archi's SetConstraintObjectCommand (MIT):
+// - a drag of a selected object moves the whole selection, with what is nested in it; a drag of a
+//   handle resizes that object, no smaller than MIN_SIZE, and shifts its nested objects as Archi
+//   does; an object nested in another stays within it;
+// - with the grid on, the moved corner or the dragged edge snaps to it; with the guides on, the
+//   edges and centre snap to those of the other objects, and a guide line shows where;
+// - the arrow keys move the selection (`nudge`), as one change once the keys rest;
+// - the grid is drawn when it is visible.
 // Read-only, a press reports the object or connection under the pointer to `onSelect`, or nothing
 // for a click on the background, which a drag pans.
 
@@ -36,22 +45,35 @@ import {
 import {
   connectTo,
   connectionAt,
-  dragTo,
+  DEFAULT_GRID,
   finishConnect,
+  gridMove,
+  gridResize,
+  guideMove,
+  handleAt,
+  handlePositions,
+  isResizable,
   keptSelection,
+  limitedMove,
   marqueeResult,
   marqueeSelection,
+  moveSelection,
   NO_SELECTION,
   objectAt,
   pressSelection,
   rectangleBetween,
+  resizedBounds,
+  resizeObject,
   selectAll,
   startConnect,
-  startDrag,
+  topLevelIds,
+  withinContainer,
   type Connect,
-  type Drag,
+  type GridSettings,
+  type Guide,
   type Modifiers,
   type RelationshipRules,
+  type ResizeDirection,
   type Selection,
 } from './interactions.ts';
 import { IDENTITY, MAX_SCALE, MIN_SCALE, fitViewport, toModel, type Viewport } from './viewport.ts';
@@ -100,6 +122,8 @@ export interface DiagramOptions {
   readonly onSelectionChange?: (selection: Selection) => void;
   /** Called whenever the viewport changes: by panning, zooming, or fitting. */
   readonly onViewport?: (viewport: Viewport) => void;
+  /** The grid and snapping to begin with; Archi's defaults without it. */
+  readonly grid?: GridSettings;
 }
 
 export interface Diagram {
@@ -120,6 +144,16 @@ export interface Diagram {
   targetAt(client: Point): DiagramTarget | undefined;
   /** Ends a gesture under way without its result. */
   cancel(): void;
+  /** The grid and snapping. */
+  grid(): GridSettings;
+  setGrid(settings: GridSettings): void;
+  /**
+   * Moves the selection by (dx, dy), as the arrow keys do; the change is reported once the keys
+   * rest (`NUDGE_REST_MS`), or at `flush`.
+   */
+  nudge(dx: number, dy: number): void;
+  /** Reports a move by the keys at once. */
+  flush(): void;
   /** Scrolls the diagram so that the object or connection is in view, if it is not. */
   reveal(id: string): void;
   fit(): void;
@@ -133,6 +167,23 @@ export interface Diagram {
 const HANDLE = 6;
 /** How far, in pixels, a press on the background may move and still count as a click. */
 const CLICK_TOLERANCE = 3;
+/** How close, in pixels, an edge comes to a guide before it snaps (GEF's SnapToGeometry). */
+const GUIDE_THRESHOLD = 5;
+/** How long the arrow keys rest before their moves are one change. */
+export const NUDGE_REST_MS = 400;
+/** How far the grid reaches, in model units: beyond any view. */
+const GRID_REACH = 100_000;
+
+const CURSORS: Readonly<Record<ResizeDirection, string>> = {
+  n: 'ns-resize',
+  s: 'ns-resize',
+  e: 'ew-resize',
+  w: 'ew-resize',
+  ne: 'nesw-resize',
+  sw: 'nesw-resize',
+  nw: 'nwse-resize',
+  se: 'nwse-resize',
+};
 
 /** A layer of keyed nodes: each item has one DOM node, patched or replaced when it changes. */
 function keyedLayer<T extends { readonly id: string }>(
@@ -222,12 +273,36 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   let scene = initial;
   let viewport: Viewport = IDENTITY;
   let mode: DiagramMode = 'select';
-  let drag: Drag | undefined;
+  let gridSettings: GridSettings = options.grid ?? DEFAULT_GRID;
+  /** A drag of the selection: the objects it moves, where it began, and the scene it moves from. */
+  let drag:
+    | {
+        readonly ids: readonly string[];
+        readonly origin: Point;
+        readonly base: Scene;
+        moved: boolean;
+      }
+    | undefined;
+  /** A resize by a handle. */
+  let resize:
+    | {
+        readonly id: string;
+        readonly direction: ResizeDirection;
+        readonly origin: Point;
+        readonly base: Scene;
+        readonly bounds: Bounds;
+        changed: boolean;
+      }
+    | undefined;
   let connect: Connect | undefined;
   /** A marquee under way: where it began, where the pointer is, and the keys held. */
   let marquee: { origin: Point; pointer: Point; modifiers: Modifiers } | undefined;
   /** A press on a selected object that selects it alone when it ends without a drag. */
   let pendingPress: string | undefined;
+  /** The scene before the moves by the keys that are not reported yet, with their timer. */
+  let nudgeBase: Scene | undefined;
+  let nudgeTimer: ReturnType<typeof setTimeout> | undefined;
+  let guides: readonly Guide[] = [];
   let spaceDown = false;
   let next = 0;
   let selected: Selection = NO_SELECTION;
@@ -235,6 +310,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   const rules: RelationshipRules = options.rules ?? (() => []);
   const newId = options.newId ?? (() => `new-${String(++next)}`);
   const readOnly = options.readOnly === true;
+  const editable = !readOnly && options.onChange !== undefined;
 
   const placeObject = (node: SVGElement, object: SceneObject) => {
     node.setAttribute('transform', `translate(${object.bounds.x} ${object.bounds.y})`);
@@ -272,9 +348,30 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     () => false,
   );
 
+  /**
+   * The grid, when visible: lines every `size` units, drawn as the background of the SVG element
+   * at the scale and offset of the viewport, under everything the layers draw.
+   */
+  const showGrid = () => {
+    if (!gridSettings.visible) {
+      svg.style.backgroundImage = '';
+      svg.style.backgroundSize = '';
+      svg.style.backgroundPosition = '';
+      svg.removeAttribute('data-grid');
+      return;
+    }
+    const size = gridSettings.size * viewport.k;
+    svg.style.backgroundImage =
+      'linear-gradient(to right, #d0d0d0 1px, transparent 1px), ' +
+      'linear-gradient(to bottom, #d0d0d0 1px, transparent 1px)';
+    svg.style.backgroundSize = `${String(size)}px ${String(size)}px`;
+    svg.style.backgroundPosition = `${String(viewport.x)}px ${String(viewport.y)}px`;
+    svg.setAttribute('data-grid', String(gridSettings.size));
+  };
+
   /** The selection: a border with handles at the corners and sides of an object, as GEF draws
    * it, and a handle at each point of a connection; the primary selection has dark handles, the
-   * others light ones; the handles keep their size when zoomed. */
+   * others light ones; the handles keep their size when zoomed. A junction has no handles. */
   const showSelection = () => {
     selectionLayer.replaceChildren();
     const size = HANDLE / viewport.k;
@@ -312,17 +409,10 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
             },
           }),
         );
-        for (const [hx, hy] of [
-          [x, y],
-          [x + width / 2, y],
-          [x + width, y],
-          [x + width, y + height / 2],
-          [x + width, y + height],
-          [x + width / 2, y + height],
-          [x, y + height],
-          [x, y + height / 2],
-        ] as const) {
-          selectionLayer.appendChild(handle(hx, hy, primary));
+        if (isResizable(object)) {
+          for (const position of handlePositions(object.bounds)) {
+            selectionLayer.appendChild(handle(position.x, position.y, primary));
+          }
         }
         continue;
       }
@@ -341,6 +431,22 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
 
   const showFeedback = () => {
     feedbackLayer.replaceChildren();
+    for (const guide of guides) {
+      feedbackLayer.appendChild(
+        createSvgElement(document, {
+          tag: 'line',
+          attributes: {
+            x1: guide.axis === 'x' ? guide.at : -GRID_REACH,
+            y1: guide.axis === 'y' ? guide.at : -GRID_REACH,
+            x2: guide.axis === 'x' ? guide.at : GRID_REACH,
+            y2: guide.axis === 'y' ? guide.at : GRID_REACH,
+            stroke: '#3399ff',
+            'stroke-width': 1 / viewport.k,
+            'data-guide': guide.axis,
+          },
+        }),
+      );
+    }
     if (marquee !== undefined) {
       const rect = rectangleBetween(marquee.origin, marquee.pointer);
       feedbackLayer.appendChild(
@@ -425,6 +531,21 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     options.onSelectionChange?.(selected);
   };
 
+  /** Reports the moves by the keys so far, as one change. */
+  const flushNudge = () => {
+    if (nudgeTimer !== undefined) {
+      clearTimeout(nudgeTimer);
+      nudgeTimer = undefined;
+    }
+    if (nudgeBase !== undefined) {
+      const base = nudgeBase;
+      nudgeBase = undefined;
+      if (base !== scene) {
+        options.onChange?.(scene);
+      }
+    }
+  };
+
   // Pan on the background: in read-only mode with a drag, else with the space bar held or the
   // middle button; the wheel zooms. Objects, connections, and the marquee take their own gestures.
   const zoomBehaviour = zoom<SVGSVGElement, unknown>()
@@ -459,6 +580,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       if (scaled) {
         showSelection();
       }
+      showGrid();
       options.onViewport?.(viewport);
     });
   const selection = select(svg);
@@ -493,6 +615,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       }
       return;
     }
+    flushNudge();
     if (mode === 'connect') {
       connect = startConnect(scene, at);
       if (connect !== undefined) {
@@ -500,6 +623,23 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         showFeedback();
       }
       return;
+    }
+    // A handle of a selected object resizes it.
+    const handle = editable ? handleAt(scene, selected, at, HANDLE / viewport.k) : undefined;
+    if (handle !== undefined) {
+      const object = scene.objects.find((each) => each.id === handle.id);
+      if (object !== undefined) {
+        resize = {
+          id: handle.id,
+          direction: handle.direction,
+          origin: at,
+          base: scene,
+          bounds: object.bounds,
+          changed: false,
+        };
+        capture(event);
+        return;
+      }
     }
     if (target === undefined) {
       marquee = { origin: at, pointer: at, modifiers: modifiersOf(event) };
@@ -517,26 +657,81 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     } else {
       changeSelection(pressSelection(selected, target.id, modifiers));
     }
-    if (plain && target.kind === 'object' && options.onChange !== undefined) {
-      drag = startDrag(scene, at);
-      if (drag !== undefined) {
-        capture(event);
-      }
+    if (plain && target.kind === 'object' && editable) {
+      drag = { ids: topLevelIds(scene, selected.ids), origin: at, base: scene, moved: false };
+      capture(event);
     }
   };
   const onPointerMove = (event: PointerEvent) => {
-    if (drag === undefined && connect === undefined && marquee === undefined) {
+    const at = modelPoint({ x: event.clientX, y: event.clientY });
+    if (
+      drag === undefined &&
+      resize === undefined &&
+      connect === undefined &&
+      marquee === undefined
+    ) {
+      if (editable) {
+        const handle = handleAt(scene, selected, at, HANDLE / viewport.k);
+        svg.style.cursor =
+          handle === undefined ? (spaceDown ? 'grab' : '') : CURSORS[handle.direction];
+      }
       return;
     }
-    const at = modelPoint({ x: event.clientX, y: event.clientY });
     if (marquee !== undefined) {
       marquee = { ...marquee, pointer: at };
       showFeedback();
     } else if (drag !== undefined) {
-      if (Math.hypot(at.x - drag.origin.x, at.y - drag.origin.y) > 0) {
-        pendingPress = undefined;
+      const first = drag.base.objects.find((each) => each.id === drag?.ids[0]);
+      let dx = at.x - drag.origin.x;
+      let dy = at.y - drag.origin.y;
+      guides = [];
+      if (first !== undefined) {
+        if (gridSettings.snap) {
+          ({ dx, dy } = gridMove(first.bounds, dx, dy, gridSettings.size));
+        } else if (gridSettings.guides) {
+          const moving = new Set(drag.ids);
+          for (const object of drag.base.objects) {
+            for (let parent = object.parentId; parent !== undefined;) {
+              if (moving.has(parent)) {
+                moving.add(object.id);
+                break;
+              }
+              parent = drag.base.objects.find((each) => each.id === parent)?.parentId;
+            }
+          }
+          const others = drag.base.objects
+            .filter((object) => !moving.has(object.id))
+            .map((object) => object.bounds);
+          const snappedMove = guideMove(first.bounds, dx, dy, others, GUIDE_THRESHOLD / viewport.k);
+          ({ dx, dy } = snappedMove);
+          guides = snappedMove.guides;
+        }
       }
-      scene = dragTo(drag, at);
+      ({ dx, dy } = limitedMove(drag.base, drag.ids, dx, dy));
+      if (dx !== 0 || dy !== 0) {
+        pendingPress = undefined;
+        drag.moved = true;
+      }
+      scene = moveSelection(drag.base, drag.ids, dx, dy);
+      render();
+      showFeedback();
+    } else if (resize !== undefined) {
+      let bounds = resizedBounds(
+        resize.bounds,
+        resize.direction,
+        at.x - resize.origin.x,
+        at.y - resize.origin.y,
+      );
+      if (gridSettings.snap) {
+        bounds = gridResize(bounds, resize.direction, gridSettings.size);
+      }
+      bounds = withinContainer(resize.base, resize.id, bounds);
+      resize.changed =
+        bounds.x !== resize.bounds.x ||
+        bounds.y !== resize.bounds.y ||
+        bounds.width !== resize.bounds.width ||
+        bounds.height !== resize.bounds.height;
+      scene = resizeObject(resize.base, resize.id, bounds);
       render();
     } else if (connect !== undefined) {
       connect = connectTo(connect, scene, at, rules);
@@ -547,16 +742,22 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   const cancelGesture = () => {
     backgroundPress = undefined;
     pendingPress = undefined;
+    guides = [];
     if (drag !== undefined) {
       scene = drag.base;
       drag = undefined;
       render();
     }
+    if (resize !== undefined) {
+      scene = resize.base;
+      resize = undefined;
+      render();
+    }
     if (connect !== undefined || marquee !== undefined) {
       connect = undefined;
       marquee = undefined;
-      showFeedback();
     }
+    showFeedback();
   };
   // The browser releases the pointer capture by itself after pointerup and pointercancel.
   const onPointerUp = (event: PointerEvent) => {
@@ -591,9 +792,17 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       changeSelection({ ids: [id], primary: id });
     }
     if (drag !== undefined) {
-      const moved = drag.base !== scene;
+      const { moved } = drag;
       drag = undefined;
+      guides = [];
+      showFeedback();
       if (moved) {
+        options.onChange?.(scene);
+      }
+    } else if (resize !== undefined) {
+      const { changed } = resize;
+      resize = undefined;
+      if (changed) {
         options.onChange?.(scene);
       }
     } else if (connect !== undefined) {
@@ -658,6 +867,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
   };
 
+  showGrid();
   render();
   return {
     svg,
@@ -676,6 +886,29 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     },
     targetAt,
     cancel: cancelGesture,
+    grid: () => gridSettings,
+    setGrid(settings) {
+      gridSettings = settings;
+      showGrid();
+    },
+    nudge(dx, dy) {
+      if (!editable) {
+        return;
+      }
+      const ids = topLevelIds(scene, selected.ids);
+      if (ids.length === 0) {
+        return;
+      }
+      nudgeBase ??= scene;
+      const limited = limitedMove(scene, ids, dx, dy);
+      scene = moveSelection(scene, ids, limited.dx, limited.dy);
+      render();
+      if (nudgeTimer !== undefined) {
+        clearTimeout(nudgeTimer);
+      }
+      nudgeTimer = setTimeout(flushNudge, NUDGE_REST_MS);
+    },
+    flush: flushNudge,
     reveal(id) {
       const bounds = boundsOf(id);
       if (bounds === undefined) {
@@ -699,11 +932,19 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       panTo(centre);
     },
     update(nextScene) {
-      // A scene from outside wins over a gesture in progress; the selection keeps what it has.
+      // A scene from outside wins over a gesture in progress, also over moves by the keys that
+      // are not reported yet; the selection keeps what it has.
       drag = undefined;
+      resize = undefined;
       connect = undefined;
       marquee = undefined;
       pendingPress = undefined;
+      guides = [];
+      if (nudgeTimer !== undefined) {
+        clearTimeout(nudgeTimer);
+        nudgeTimer = undefined;
+      }
+      nudgeBase = undefined;
       showFeedback();
       scene = nextScene;
       selected = keptSelection(scene, selected);
@@ -715,6 +956,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     },
     fit,
     destroy() {
+      flushNudge();
       selection.on('.zoom', null);
       svg.removeEventListener('pointerdown', onPointerDown);
       svg.removeEventListener('pointermove', onPointerMove);

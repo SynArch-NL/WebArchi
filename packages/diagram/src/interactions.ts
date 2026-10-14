@@ -7,8 +7,11 @@ import {
   addConnection,
   centre,
   connectionStyle,
+  drawnLines,
   midpoint,
   moveObject,
+  resizedObject,
+  routeConnections,
   type Bounds,
   type Point,
   type Scene,
@@ -310,4 +313,324 @@ export function finishConnect(
     lineWidth: 1,
     text: '',
   });
+}
+
+// ---- Moving and resizing (rebuilt from GEF's drag trackers and SnapToGrid/SnapToGeometry, EPL,
+// and Archi's SetConstraintObjectCommand and DiagramLayoutPolicy, MIT; no GEF code) ----
+
+/** The eight resize handles of an object, by the edge or corner they drag. */
+export type ResizeDirection = 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w' | 'nw';
+
+export const RESIZE_DIRECTIONS: readonly ResizeDirection[] = [
+  'nw',
+  'n',
+  'ne',
+  'e',
+  'se',
+  's',
+  'sw',
+  'w',
+];
+
+/**
+ * The grid and the snapping of a view (Archi's preferences GRID_SIZE, GRID_SNAP, GRID_VISIBLE, and
+ * GRID_SHOW_GUIDELINES).
+ */
+export interface GridSettings {
+  readonly size: number;
+  readonly snap: boolean;
+  readonly visible: boolean;
+  readonly guides: boolean;
+}
+
+/** Archi's defaults (PreferenceInitializer): a grid of 12, snapping on, hidden, guides on. */
+export const DEFAULT_GRID: GridSettings = { size: 12, snap: true, visible: false, guides: true };
+
+/** The smallest size a drag leaves an object. */
+export const MIN_SIZE = 10;
+
+/** An alignment guide shown while dragging: a line across the view at a coordinate. */
+export interface Guide {
+  readonly axis: 'x' | 'y';
+  readonly at: number;
+}
+
+/** The handle positions of an object's bounds, in the order of RESIZE_DIRECTIONS. */
+export function handlePositions(bounds: Bounds): readonly Point[] {
+  const { x, y, width, height } = bounds;
+  return [
+    { x, y },
+    { x: x + width / 2, y },
+    { x: x + width, y },
+    { x: x + width, y: y + height / 2 },
+    { x: x + width, y: y + height },
+    { x: x + width / 2, y: y + height },
+    { x, y: y + height },
+    { x, y: y + height / 2 },
+  ];
+}
+
+/** Whether an object can be resized: every object but a junction (Archi's LeafEditPart). */
+export function isResizable(object: SceneObject): boolean {
+  return object.elementClass !== 'Junction';
+}
+
+/** The resize handle of a selected object at a point, within a tolerance in model units. */
+export function handleAt(
+  scene: Scene,
+  selection: Selection,
+  at: Point,
+  tolerance: number,
+): { readonly id: string; readonly direction: ResizeDirection } | undefined {
+  for (const id of [...selection.ids].reverse()) {
+    const object = scene.objects.find((each) => each.id === id);
+    if (object === undefined || !isResizable(object)) {
+      continue;
+    }
+    const positions = handlePositions(object.bounds);
+    for (const [index, position] of positions.entries()) {
+      const direction = RESIZE_DIRECTIONS[index];
+      if (
+        direction !== undefined &&
+        Math.abs(at.x - position.x) <= tolerance &&
+        Math.abs(at.y - position.y) <= tolerance
+      ) {
+        return { id, direction };
+      }
+    }
+  }
+  return undefined;
+}
+
+/** The selected objects without those nested in another selected object: what a drag moves. */
+export function topLevelIds(scene: Scene, ids: readonly string[]): string[] {
+  const selected = new Set(ids);
+  const byId = new Map(scene.objects.map((object) => [object.id, object]));
+  return ids.filter((id) => {
+    const object = byId.get(id);
+    if (object === undefined) {
+      return false;
+    }
+    for (let parent = object.parentId; parent !== undefined; parent = byId.get(parent)?.parentId) {
+      if (selected.has(parent)) {
+        return false;
+      }
+    }
+    return true;
+  });
+}
+
+/**
+ * The movement that keeps every moved object within its container: an object nested in another
+ * never goes above or left of it (SetConstraintObjectCommand.canExecute refuses a negative place;
+ * the drag stops there instead).
+ */
+export function limitedMove(
+  scene: Scene,
+  ids: readonly string[],
+  dx: number,
+  dy: number,
+): { readonly dx: number; readonly dy: number } {
+  const byId = new Map(scene.objects.map((object) => [object.id, object]));
+  let limitedX = dx;
+  let limitedY = dy;
+  for (const id of ids) {
+    const object = byId.get(id);
+    const parent = object?.parentId === undefined ? undefined : byId.get(object.parentId);
+    if (object === undefined || parent === undefined) {
+      continue;
+    }
+    limitedX = Math.max(limitedX, parent.bounds.x - object.bounds.x);
+    limitedY = Math.max(limitedY, parent.bounds.y - object.bounds.y);
+  }
+  return { dx: limitedX, dy: limitedY };
+}
+
+/** The scene with the selected objects, and what is nested in them, moved by whole pixels. */
+export function moveSelection(scene: Scene, ids: readonly string[], dx: number, dy: number): Scene {
+  let result = scene;
+  for (const id of topLevelIds(scene, ids)) {
+    result = moveObject(result, id, Math.round(dx), Math.round(dy));
+  }
+  return result;
+}
+
+/** The bounds after dragging a handle by (dx, dy), no smaller than MIN_SIZE. */
+export function resizedBounds(
+  base: Bounds,
+  direction: ResizeDirection,
+  dx: number,
+  dy: number,
+): Bounds {
+  let { x, y, width, height } = base;
+  if (direction.includes('e')) {
+    width = Math.max(MIN_SIZE, width + dx);
+  }
+  if (direction.includes('s')) {
+    height = Math.max(MIN_SIZE, height + dy);
+  }
+  if (direction.includes('w')) {
+    const moved = Math.min(dx, width - MIN_SIZE);
+    x += moved;
+    width -= moved;
+  }
+  if (direction.includes('n')) {
+    const moved = Math.min(dy, height - MIN_SIZE);
+    y += moved;
+    height -= moved;
+  }
+  return {
+    x: Math.round(x),
+    y: Math.round(y),
+    width: Math.round(width),
+    height: Math.round(height),
+  };
+}
+
+/**
+ * The scene with an object at new absolute bounds. The objects nested in it keep their places,
+ * unless its top or left edge passed them: then they all shift so that the first one lies at the
+ * edge, as SetConstraintObjectCommand shifts them (DIAGRAM_OBJECT_RESIZE_BEHAVIOUR 0).
+ */
+export function resizeObject(scene: Scene, id: string, bounds: Bounds): Scene {
+  const object = scene.objects.find((each) => each.id === id);
+  if (object === undefined) {
+    return scene;
+  }
+  const children = scene.objects.filter((each) => each.parentId === id);
+  const shiftX = Math.max(0, ...children.map((child) => bounds.x - child.bounds.x));
+  const shiftY = Math.max(0, ...children.map((child) => bounds.y - child.bounds.y));
+  // The figure and label are drawn again for the new size.
+  let result: Scene = resizedObject(scene, id, bounds);
+  if (shiftX > 0 || shiftY > 0) {
+    for (const child of children) {
+      result = moveObject(result, child.id, shiftX, shiftY);
+    }
+  }
+  const affected = new Set<string>();
+  for (const connection of result.connections) {
+    if (connection.sourceId === id || connection.targetId === id) {
+      affected.add(connection.id);
+    }
+  }
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const connection of result.connections) {
+      if (
+        !affected.has(connection.id) &&
+        (affected.has(connection.sourceId) || affected.has(connection.targetId))
+      ) {
+        affected.add(connection.id);
+        grew = true;
+      }
+    }
+  }
+  return {
+    ...result,
+    connections: drawnLines(
+      routeConnections(result.objects, result.connections, affected, result.router),
+    ),
+  };
+}
+
+/** The bounds kept within the container of the object: x and y at or after its edges. */
+export function withinContainer(scene: Scene, id: string, bounds: Bounds): Bounds {
+  const object = scene.objects.find((each) => each.id === id);
+  const parent =
+    object?.parentId === undefined
+      ? undefined
+      : scene.objects.find((each) => each.id === object.parentId);
+  if (parent === undefined) {
+    return bounds;
+  }
+  const x = Math.max(bounds.x, parent.bounds.x);
+  const y = Math.max(bounds.y, parent.bounds.y);
+  return {
+    x,
+    y,
+    width: bounds.width - (x - bounds.x),
+    height: bounds.height - (y - bounds.y),
+  };
+}
+
+const snapped = (value: number, size: number) => Math.round(value / size) * size;
+
+/** A move with its top-left corner on the grid (GEF's SnapToGrid snaps the dragged bounds). */
+export function gridMove(
+  bounds: Bounds,
+  dx: number,
+  dy: number,
+  size: number,
+): { readonly dx: number; readonly dy: number } {
+  return {
+    dx: snapped(bounds.x + dx, size) - bounds.x,
+    dy: snapped(bounds.y + dy, size) - bounds.y,
+  };
+}
+
+/** A resize with the dragged edges on the grid. */
+export function gridResize(bounds: Bounds, direction: ResizeDirection, size: number): Bounds {
+  let { x, y, width, height } = bounds;
+  if (direction.includes('e')) {
+    width = Math.max(MIN_SIZE, snapped(x + width, size) - x);
+  }
+  if (direction.includes('s')) {
+    height = Math.max(MIN_SIZE, snapped(y + height, size) - y);
+  }
+  if (direction.includes('w')) {
+    const left = Math.min(snapped(x, size), x + width - MIN_SIZE);
+    width += x - left;
+    x = left;
+  }
+  if (direction.includes('n')) {
+    const top = Math.min(snapped(y, size), y + height - MIN_SIZE);
+    height += y - top;
+    y = top;
+  }
+  return { x, y, width, height };
+}
+
+const edges = (bounds: Bounds, axis: 'x' | 'y'): number[] =>
+  axis === 'x'
+    ? [bounds.x, bounds.x + bounds.width / 2, bounds.x + bounds.width]
+    : [bounds.y, bounds.y + bounds.height / 2, bounds.y + bounds.height];
+
+/**
+ * A move snapped to the alignment guides (GEF's SnapToGeometry): the edges and the centre of the
+ * moved bounds to those of the other objects, when they come within the threshold.
+ */
+export function guideMove(
+  bounds: Bounds,
+  dx: number,
+  dy: number,
+  others: readonly Bounds[],
+  threshold: number,
+): { readonly dx: number; readonly dy: number; readonly guides: Guide[] } {
+  const guides: Guide[] = [];
+  const snapAxis = (axis: 'x' | 'y', delta: number): number => {
+    const moved = edges(
+      axis === 'x' ? { ...bounds, x: bounds.x + delta } : { ...bounds, y: bounds.y + delta },
+      axis,
+    );
+    let best: { readonly diff: number; readonly at: number } | undefined;
+    for (const other of others) {
+      for (const at of edges(other, axis)) {
+        for (const edge of moved) {
+          const diff = at - edge;
+          if (
+            Math.abs(diff) <= threshold &&
+            (best === undefined || Math.abs(diff) < Math.abs(best.diff))
+          ) {
+            best = { diff, at };
+          }
+        }
+      }
+    }
+    if (best === undefined) {
+      return delta;
+    }
+    guides.push({ axis, at: best.at });
+    return delta + best.diff;
+  };
+  return { dx: snapAxis('x', dx), dy: snapAxis('y', dy), guides };
 }

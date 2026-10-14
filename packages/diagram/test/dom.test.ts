@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   APPROXIMATE_MEASURE,
@@ -13,10 +13,13 @@ import {
 } from '@webarchi/notation';
 
 import {
+  DEFAULT_GRID,
   MAX_SCALE,
+  NUDGE_REST_MS,
   mountDiagram,
   type Diagram,
   type DiagramTarget,
+  type GridSettings,
   type Selection,
   type Viewport,
 } from '../src/index.ts';
@@ -87,6 +90,7 @@ function mount(initial: Scene, changes: Scene[] = []) {
   mounted = mountDiagram(host, initial, {
     rules: () => ['AssociationRelationship'],
     onChange: (changed) => changes.push(changed),
+    grid: { size: 12, snap: false, visible: false, guides: false },
   });
   const [objects, connections, feedback] = [...(mounted.svg.firstElementChild?.children ?? [])];
   const ids = (layer: Element | undefined) =>
@@ -354,6 +358,7 @@ describe('the own engine, editing: the selection', () => {
     mounted = mountDiagram(host, scene, {
       ...options,
       onSelectionChange: (selection) => selections.push(selection),
+      grid: { size: 12, snap: false, visible: false, guides: false },
     });
     const layers = [...(mounted.svg.firstElementChild?.children ?? [])];
     return {
@@ -473,5 +478,187 @@ describe('the own engine, editing: the selection', () => {
     expect(feedback?.children).toHaveLength(0);
     fireWith(diagram.svg, 'pointerup', 650, 120);
     expect(diagram.selection()).toEqual({ ids: [], primary: undefined });
+  });
+});
+
+describe('the own engine, editing: moving and resizing', () => {
+  function fireWith(
+    target: Element,
+    type: string,
+    x: number,
+    y: number,
+    init: { ctrlKey?: boolean; shiftKey?: boolean } = {},
+  ) {
+    target.dispatchEvent(
+      new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        pointerId: 1,
+        button: 0,
+        clientX: x,
+        clientY: y,
+        ...init,
+      }),
+    );
+  }
+  function mountEditable(grid: Partial<GridSettings> = {}) {
+    const host = document.createElement('div');
+    Object.defineProperty(host, 'clientWidth', { value: 800 });
+    Object.defineProperty(host, 'clientHeight', { value: 600 });
+    document.body.append(host);
+    const changes: Scene[] = [];
+    mounted = mountDiagram(host, scene, {
+      onChange: (changed) => changes.push(changed),
+      grid: { ...DEFAULT_GRID, snap: false, visible: false, guides: false, ...grid },
+    });
+    const layers = [...(mounted.svg.firstElementChild?.children ?? [])];
+    return { diagram: mounted, objects: layers[0], feedback: layers[2], changes, host };
+  }
+  const boundsOf = (diagram: Diagram, id: string) =>
+    diagram.scene().objects.find((object) => object.id === id)?.bounds;
+  const drag = (svg: Element, from: [number, number], to: [number, number], init = {}) => {
+    fireWith(svg, 'pointerdown', from[0], from[1], init);
+    fireWith(svg, 'pointermove', to[0], to[1], init);
+    fireWith(svg, 'pointerup', to[0], to[1], init);
+  };
+
+  it('drags the whole selection with what is nested in it, and reports the scene once', () => {
+    const { diagram, changes } = mountEditable();
+    diagram.select(['r2', 's', 'a']);
+    drag(diagram.svg, [560, 60], [600, 90]);
+    expect(boundsOf(diagram, 'r2')).toEqual(at(540, 70, 120, 55));
+    expect(boundsOf(diagram, 's')).toEqual(at(540, 330, 120, 55));
+    expect(boundsOf(diagram, 'a')).toEqual(at(40, 30, 300, 200));
+    // The object nested in a moved one moves along, and is not moved twice when selected too.
+    expect(boundsOf(diagram, 'r')).toEqual(at(60, 70, 120, 55));
+    expect(changes).toHaveLength(1);
+    expect(diagram.selection().ids).toEqual(['r2', 's', 'a']);
+    // A press on a selected object without a drag selects it alone afterwards.
+    fireWith(diagram.svg, 'pointerdown', 600, 90);
+    fireWith(diagram.svg, 'pointerup', 600, 90);
+    expect(diagram.selection()).toEqual({ ids: ['r2'], primary: 'r2' });
+    expect(changes).toHaveLength(1);
+  });
+
+  it('keeps a nested object within its container when dragged', () => {
+    const { diagram, changes } = mountEditable();
+    diagram.select(['r']);
+    drag(diagram.svg, [60, 60], [10, 20]);
+    expect(boundsOf(diagram, 'r')).toEqual(at(0, 0, 120, 55));
+    expect(changes).toHaveLength(1);
+  });
+
+  it('resizes an object by its handles, no smaller than the minimum, and shifts what is nested', () => {
+    const { diagram, objects, changes } = mountEditable();
+    diagram.select(['a']);
+    const drawn = objects?.children[0];
+    // The south-east handle of a (0, 0, 300, 200) at (300, 200).
+    drag(diagram.svg, [300, 200], [340, 230]);
+    expect(boundsOf(diagram, 'a')).toEqual(at(0, 0, 340, 230));
+    // The figure is drawn again for its new size.
+    expect(objects?.children[0]).not.toBe(drawn);
+    expect(objects?.children[0]?.querySelector('rect')?.getAttribute('width')).toBe('339');
+    expect(boundsOf(diagram, 'r')).toEqual(at(20, 40, 120, 55));
+    // The north-west handle moved past the nested object: it shifts to the edge.
+    drag(diagram.svg, [0, 0], [50, 60]);
+    expect(boundsOf(diagram, 'a')).toEqual(at(50, 60, 290, 170));
+    expect(boundsOf(diagram, 'r')).toEqual(at(50, 60, 120, 55));
+    // No smaller than the minimum.
+    drag(diagram.svg, [340, 230], [10, 10]);
+    expect(boundsOf(diagram, 'a')?.width).toBe(10);
+    expect(boundsOf(diagram, 'a')?.height).toBe(10);
+    expect(changes).toHaveLength(3);
+  });
+
+  it('shows no handles on a junction, and resizes nothing read-only or without onChange', () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const junction = buildScene(
+      {
+        id: 'v',
+        children: [
+          {
+            eClass: 'DiagramModelArchimateObject',
+            id: 'j',
+            archimateElement: 'and',
+            bounds: at(100, 100, 15, 15),
+          },
+        ],
+      },
+      new Map([['and', { type: 'Junction', name: '' }]]),
+      APPROXIMATE_MEASURE,
+    );
+    mounted = mountDiagram(host, junction, { onChange: () => undefined });
+    mounted.select(['j']);
+    const selection = mounted.svg.firstElementChild?.children[3];
+    expect(selection?.querySelectorAll('[data-handle]')).toHaveLength(0);
+    mounted.destroy();
+    const { diagram, changes } = (() => {
+      const other = document.createElement('div');
+      document.body.append(other);
+      const changed: Scene[] = [];
+      mounted = mountDiagram(other, scene, {});
+      return { diagram: mounted, changes: changed };
+    })();
+    diagram.select(['a']);
+    drag(diagram.svg, [300, 200], [340, 230]);
+    expect(boundsOf(diagram, 'a')).toEqual(at(0, 0, 300, 200));
+    expect(changes).toHaveLength(0);
+  });
+
+  it('snaps a move and a resize to the grid, and shows the grid when it is visible', () => {
+    const { diagram } = mountEditable({ snap: true, size: 12 });
+    diagram.select(['r2']);
+    drag(diagram.svg, [560, 60], [575, 70]);
+    expect(boundsOf(diagram, 'r2')).toEqual(at(516, 48, 120, 55));
+    drag(diagram.svg, [636, 103], [650, 120]);
+    expect(boundsOf(diagram, 'r2')).toEqual(at(516, 48, 132, 72));
+    expect(diagram.svg.style.backgroundImage).toBe('');
+    diagram.setGrid({ ...diagram.grid(), visible: true });
+    expect(diagram.svg.style.backgroundImage).toContain('linear-gradient');
+    expect(diagram.svg.getAttribute('data-grid')).toBe('12');
+    diagram.zoomTo(2);
+    expect(diagram.svg.style.backgroundSize).toBe('24px 24px');
+  });
+
+  it('snaps a move to the alignment guides of the other objects, with a guide line while dragging', () => {
+    const { diagram, feedback } = mountEditable({ guides: true });
+    diagram.select(['s']);
+    // s (500, 300) dragged towards x 503: its left edge snaps to the left edge of r2 at 500.
+    fireWith(diagram.svg, 'pointerdown', 560, 320);
+    fireWith(diagram.svg, 'pointermove', 563, 420);
+    expect(boundsOf(diagram, 's')?.x).toBe(500);
+    expect(feedback?.querySelector('[data-guide="x"]')?.getAttribute('x1')).toBe('500');
+    fireWith(diagram.svg, 'pointerup', 563, 420);
+    expect(feedback?.children).toHaveLength(0);
+    expect(boundsOf(diagram, 's')).toEqual(at(500, 400, 120, 55));
+  });
+
+  it('moves the selection with nudges, reported as one change once they rest', () => {
+    vi.useFakeTimers();
+    try {
+      const { diagram, changes } = mountEditable();
+      diagram.select(['r2']);
+      diagram.nudge(1, 0);
+      diagram.nudge(0, 12);
+      expect(boundsOf(diagram, 'r2')).toEqual(at(501, 52, 120, 55));
+      expect(changes).toHaveLength(0);
+      vi.advanceTimersByTime(NUDGE_REST_MS + 1);
+      expect(changes).toHaveLength(1);
+      expect(changes[0]?.objects.find((object) => object.id === 'r2')?.bounds).toEqual(
+        at(501, 52, 120, 55),
+      );
+      diagram.nudge(-1, 0);
+      diagram.flush();
+      expect(changes).toHaveLength(2);
+      // A scene from outside drops a nudge that is not reported yet.
+      diagram.nudge(5, 5);
+      diagram.update(scene);
+      vi.advanceTimersByTime(NUDGE_REST_MS + 1);
+      expect(changes).toHaveLength(2);
+      expect(boundsOf(diagram, 'r2')).toEqual(at(500, 40, 120, 55));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

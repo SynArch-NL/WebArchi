@@ -1,13 +1,15 @@
 // @vitest-environment happy-dom
 
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import type { OperationRequest, OperationResult } from '@webarchi/app-api-client';
+import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { IMAGE_LOAD_LIMIT_MS, imageUrl, viewImagesQuery } from '../src/api/queries.ts';
 import { imageFileName } from '../src/workbench/views/exportView.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
-import { renderWithProviders, useFixtureServer } from './render.tsx';
+import { renderWithProviders, server, useFixtureServer } from './render.tsx';
 
 const LAYOUT_KEY = 'webarchi.workbench.layout.v1';
 const LAYERED = '4056';
@@ -452,7 +454,8 @@ function clickOn(text: string, init: { ctrlKey?: boolean; shiftKey?: boolean } =
   if (match === null) {
     throw new Error(`No figure ${text}`);
   }
-  const at = { clientX: Number(match[1]) + 5, clientY: Number(match[2]) + 5 };
+  // Well inside the figure: a press at its corner would take its resize handle once selected.
+  const at = { clientX: Number(match[1]) + 20, clientY: Number(match[2]) + 20 };
   for (const type of ['pointerdown', 'pointerup']) {
     canvas()?.dispatchEvent(
       new PointerEvent(type, { bubbles: true, button: 0, pointerId: 1, ...at, ...init }),
@@ -549,6 +552,7 @@ describe('the selection and the menu of a view', () => {
       'PasteCtrl+V',
       'Delete from ViewDelete',
       'RenameF2',
+      'Position▸',
       'PropertiesAlt+Enter',
     ]);
     await waitFor(() => {
@@ -578,5 +582,207 @@ describe('the selection and the menu of a view', () => {
     expect(canvas()).toBe(svg);
     expect(screen.getByRole('button', { name: 'Normal (100%)' }).textContent).toBe('150%');
     expect(layer(3)).toHaveLength(9);
+  });
+});
+
+interface StoredBounds {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** The component of the Layered View that shows the concept, with its stored bounds and parent. */
+function componentShowing(conceptId: string) {
+  const view = fixtures.views[LAYERED]?.view as Record<string, unknown> | undefined;
+  let found:
+    { id: string; bounds: StoredBounds; parentBounds: { x: number; y: number } } | undefined;
+  const boundsOf = (child: Record<string, unknown>): StoredBounds => {
+    const stored = (child.bounds ?? {}) as Partial<StoredBounds>;
+    return {
+      x: stored.x ?? 0,
+      y: stored.y ?? 0,
+      width: stored.width ?? -1,
+      height: stored.height ?? -1,
+    };
+  };
+  const visit = (object: Record<string, unknown>, parentBounds: { x: number; y: number }) => {
+    for (const child of (object.children as Record<string, unknown>[] | undefined) ?? []) {
+      const bounds = boundsOf(child);
+      if (child.archimateElement === conceptId) {
+        found = { id: child.id as string, bounds, parentBounds };
+      }
+      visit(child, { x: parentBounds.x + bounds.x, y: parentBounds.y + bounds.y });
+    }
+  };
+  if (view !== undefined) {
+    visit(view, { x: 0, y: 0 });
+  }
+  if (found === undefined) {
+    throw new Error(`No component shows ${conceptId}`);
+  }
+  return found;
+}
+
+/** Drags the figure with this text by (dx, dy), from well inside it. */
+function dragFigure(text: string, dx: number, dy: number) {
+  const figure = layer(0).find((node) => node.textContent === text);
+  const match = /translate\(([-\d.]+) ([-\d.]+)\)/.exec(figure?.getAttribute('transform') ?? '');
+  if (match === null) {
+    throw new Error(`No figure ${text}`);
+  }
+  const from = { clientX: Number(match[1]) + 20, clientY: Number(match[2]) + 20 };
+  const to = { clientX: from.clientX + dx, clientY: from.clientY + dy };
+  const svg = canvas();
+  svg?.dispatchEvent(
+    new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerId: 1, ...from }),
+  );
+  svg?.dispatchEvent(
+    new PointerEvent('pointermove', { bubbles: true, button: 0, pointerId: 1, ...to }),
+  );
+  svg?.dispatchEvent(
+    new PointerEvent('pointerup', { bubbles: true, button: 0, pointerId: 1, ...to }),
+  );
+}
+
+/** Answers the operations route and keeps what it was sent. */
+function operationsRoute(answer: (request: OperationRequest) => OperationResult) {
+  const sent: OperationRequest[] = [];
+  server.use(
+    http.post('*/api/models/:modelId/operations', async ({ request }) => {
+      const body = (await request.json()) as OperationRequest;
+      sent.push(body);
+      return HttpResponse.json(answer(body));
+    }),
+  );
+  return sent;
+}
+
+const GRID_KEY = 'webarchi.diagram.grid.v1';
+
+describe('moving and resizing in a view', () => {
+  it('sends a drag as one Move/Resize with the relative bounds and the versions of the view', async () => {
+    // Without snapping, so that the drag lands where the pointer went.
+    window.localStorage.setItem(
+      GRID_KEY,
+      JSON.stringify({ size: 12, snap: false, visible: false, guides: false }),
+    );
+    await openLayeredView();
+    const client = componentShowing('1337');
+    const sent = operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [{ target: { kind: 'component', id: client.id }, version: 'moved' }],
+      inverse: body.operation,
+      lastChange: { by: 'test', at: '2026-10-14T00:00:00.000Z', operation: 'setBounds' },
+    }));
+    dragFigure('Client', 30, 10);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toEqual({
+      type: 'setBounds',
+      changes: [
+        {
+          target: { kind: 'component', id: client.id },
+          expected: fixtures.views[LAYERED]?.versions[client.id],
+          bounds: {
+            x: client.bounds.x + 30,
+            y: client.bounds.y + 10,
+            width: client.bounds.width,
+            height: client.bounds.height,
+          },
+        },
+      ],
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Undo Move/Resize' })).toBeTruthy();
+    });
+    // The figure stays where the drag left it until the view is read again.
+    expect(heading()).toBe('Client (Business Actor)');
+  });
+
+  it('moves the selection with the arrow keys as one change once they rest', async () => {
+    window.localStorage.setItem(
+      GRID_KEY,
+      JSON.stringify({ size: 12, snap: false, visible: false, guides: false }),
+    );
+    await openLayeredView();
+    const client = componentShowing('1337');
+    const sent = operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [{ target: { kind: 'component', id: client.id }, version: 'moved' }],
+      inverse: body.operation,
+    }));
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    const canvasHost = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (canvasHost === null) {
+      throw new Error('No view');
+    }
+    fireEvent.keyDown(canvasHost, { key: 'ArrowRight' });
+    fireEvent.keyDown(canvasHost, { key: 'ArrowRight' });
+    fireEvent.keyDown(canvasHost, { key: 'ArrowDown', shiftKey: true });
+    await waitFor(
+      () => {
+        expect(sent).toHaveLength(1);
+      },
+      { timeout: 3000 },
+    );
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'setBounds',
+      changes: [
+        {
+          target: { kind: 'component', id: client.id },
+          bounds: { x: client.bounds.x + 2, y: client.bounds.y + 12 },
+        },
+      ],
+    });
+  });
+
+  it('toggles the grid and snapping from Position ▸, and keeps them for the browser', async () => {
+    await openLayeredView();
+    const svg = canvas();
+    if (svg === null) {
+      throw new Error('No canvas');
+    }
+    expect(svg.getAttribute('data-grid')).toBeNull();
+    fireEvent.contextMenu(svg, { clientX: -50, clientY: -50 });
+    const menu = await screen.findByRole('menu', { name: 'View menu' });
+    fireEvent.click(within(menu).getByRole('menuitem', { name: /^Position/ }));
+    const position = await screen.findByRole('menu', { name: 'Position' });
+    const gridVisible = within(position).getByRole('menuitemcheckbox', { name: 'Grid Visible' });
+    expect(gridVisible.getAttribute('aria-checked')).toBe('false');
+    expect(
+      within(position)
+        .getByRole('menuitemcheckbox', { name: 'Snap to Grid' })
+        .getAttribute('aria-checked'),
+    ).toBe('true');
+    fireEvent.click(gridVisible);
+    await waitFor(() => {
+      expect(svg.getAttribute('data-grid')).toBe('12');
+    });
+    expect(JSON.parse(window.localStorage.getItem(GRID_KEY) ?? '{}')).toMatchObject({
+      visible: true,
+      snap: true,
+    });
+    fireEvent.contextMenu(svg, { clientX: -50, clientY: -50 });
+    fireEvent.click(
+      within(await screen.findByRole('menu', { name: 'View menu' })).getByRole('menuitem', {
+        name: /^Position/,
+      }),
+    );
+    expect(
+      within(await screen.findByRole('menu', { name: 'Position' }))
+        .getByRole('menuitemcheckbox', { name: 'Grid Visible' })
+        .getAttribute('aria-checked'),
+    ).toBe('true');
   });
 });

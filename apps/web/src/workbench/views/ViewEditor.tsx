@@ -30,10 +30,12 @@ import { useQuery } from '@tanstack/react-query';
 import { defaultName } from '@webarchi/core';
 import type { ViewContent } from '@webarchi/app-api-client';
 import {
+  DEFAULT_GRID,
   mountDiagram,
   toScreen,
   type Diagram,
   type DiagramMode,
+  type GridSettings,
   type Selection,
 } from '@webarchi/diagram';
 import {
@@ -44,6 +46,7 @@ import {
   type Scene,
   type SceneConcept,
   type SceneImage,
+  type SceneObject,
   type SceneView,
   type TextMeasure,
   type ViewInput,
@@ -64,6 +67,72 @@ import { viewMenu, type ViewActionId, type ViewMenuState } from './viewMenu.ts';
 
 /** The zoom levels of the editor's steps. */
 const ZOOM_LEVELS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
+
+/**
+ * The grid and snapping of the views, kept per browser (Archi keeps them as preferences): the
+ * toggles of Position ▸ change them for every view.
+ */
+const GRID_KEY = 'webarchi.diagram.grid.v1';
+
+function storedGrid(): GridSettings {
+  try {
+    const stored = window.localStorage.getItem(GRID_KEY);
+    if (stored !== null) {
+      const values = JSON.parse(stored) as Partial<GridSettings>;
+      return {
+        size: typeof values.size === 'number' && values.size > 0 ? values.size : DEFAULT_GRID.size,
+        snap: values.snap ?? DEFAULT_GRID.snap,
+        visible: values.visible ?? DEFAULT_GRID.visible,
+        guides: values.guides ?? DEFAULT_GRID.guides,
+      };
+    }
+  } catch {
+    // Storage that cannot be read gives the defaults.
+  }
+  return DEFAULT_GRID;
+}
+
+function storeGrid(grid: GridSettings): void {
+  try {
+    window.localStorage.setItem(GRID_KEY, JSON.stringify(grid));
+  } catch {
+    // Storage that cannot be written keeps the setting for this page only.
+  }
+}
+
+/** The diagram component with the ID, anywhere in the view's object as read. */
+function componentIn(
+  view: Record<string, unknown>,
+  id: string,
+): Record<string, unknown> | undefined {
+  for (const name of ['children', 'sourceConnections']) {
+    const list = view[name];
+    for (const child of Array.isArray(list) ? (list as Record<string, unknown>[]) : []) {
+      if (child.id === id) {
+        return child;
+      }
+      const found = componentIn(child, id);
+      if (found !== undefined) {
+        return found;
+      }
+    }
+  }
+  return undefined;
+}
+
+/** The bounds of a diagram object relative to its container, as the model stores them. */
+function relativeTo(
+  object: SceneObject,
+  objects: readonly SceneObject[],
+): { x: number; y: number; width: number; height: number } {
+  const parent = objects.find((each) => each.id === object.parentId);
+  return {
+    x: object.bounds.x - (parent?.bounds.x ?? 0),
+    y: object.bounds.y - (parent?.bounds.y ?? 0),
+    width: object.bounds.width,
+    height: object.bounds.height,
+  };
+}
 
 let measure: TextMeasure | undefined;
 /** Text is measured on a canvas, as Archi measures it with SWT; without one, approximately. */
@@ -156,6 +225,7 @@ function ViewEditor({
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | undefined>(undefined);
   const [menuState, setMenuState] = useState<ViewMenuState | undefined>(undefined);
   const [exportFailure, setExportFailure] = useState<string | undefined>(undefined);
+  const [grid, setGrid] = useState<GridSettings>(storedGrid);
 
   const view = content.data?.view;
   const concepts = useMemo(
@@ -214,8 +284,11 @@ function ViewEditor({
     [view, viewId, t],
   );
   // The callbacks of the engine see the latest of these through this.
-  const latest = useRef({ workbench, revealInTree, concepts, viewSelection });
-  latest.current = { workbench, revealInTree, concepts, viewSelection };
+  const versions = content.data?.versions;
+  const latest = useRef({ workbench, revealInTree, concepts, viewSelection, versions, view });
+  latest.current = { workbench, revealInTree, concepts, viewSelection, versions, view };
+  /** The scene as the engine last had it from a read or an edit, to tell what a gesture changed. */
+  const shown = useRef<Scene | undefined>(undefined);
 
   // The tab's title is the view's name.
   useEffect(() => {
@@ -287,6 +360,60 @@ function ViewEditor({
   const apply = useRef(applySelection);
   apply.current = applySelection;
 
+  /**
+   * A gesture that moved or resized objects, as one `setBounds` of every object whose bounds
+   * changed, with the versions of the view as read (Archi: SetConstraintObjectCommand,
+   * "Move/Resize"). The engine keeps the moved scene until the view is read again.
+   */
+  const applyEdit = (changed: Scene) => {
+    const before = shown.current;
+    shown.current = changed;
+    if (before === undefined) {
+      return;
+    }
+    const previous = new Map(before.objects.map((object) => [object.id, object]));
+    const storedOf = (id: string): { width?: unknown; height?: unknown } => {
+      const found = componentIn(latest.current.view ?? {}, id);
+      const bounds = found?.bounds;
+      return typeof bounds === 'object' && bounds !== null ? bounds : {};
+    };
+    const changes = changed.objects.flatMap((object) => {
+      const was = previous.get(object.id);
+      if (
+        was === undefined ||
+        (was.bounds.x === object.bounds.x &&
+          was.bounds.y === object.bounds.y &&
+          was.bounds.width === object.bounds.width &&
+          was.bounds.height === object.bounds.height)
+      ) {
+        return [];
+      }
+      const relative = relativeTo(object, changed.objects);
+      // A default size (-1) stays one while only the place changed, as Archi keeps it.
+      const stored = storedOf(object.id);
+      const sameSize =
+        was.bounds.width === object.bounds.width && was.bounds.height === object.bounds.height;
+      const bounds = {
+        ...relative,
+        width: sameSize && stored.width === -1 ? -1 : relative.width,
+        height: sameSize && stored.height === -1 ? -1 : relative.height,
+      };
+      return [
+        {
+          target: { kind: 'component' as const, id: object.id },
+          expected: latest.current.versions?.[object.id] ?? '',
+          bounds,
+        },
+      ];
+    });
+    if (changes.length === 0) {
+      return;
+    }
+    void editing.run(t('editing.labels.setBounds'), { type: 'setBounds', changes });
+  };
+  const edit = useRef(applyEdit);
+  edit.current = applyEdit;
+
   // The engine, mounted once the scene is there and kept while the view is read again.
   useEffect(() => {
     const element = host.current;
@@ -297,6 +424,7 @@ function ViewEditor({
     if (current !== undefined) {
       const before = current.selection();
       current.update(scene);
+      shown.current = scene;
       // What the edit took out of the view leaves the selection.
       if (!sameSelection(before, current.selection())) {
         apply.current(current.selection());
@@ -305,8 +433,12 @@ function ViewEditor({
     }
     diagram.current = timed('webarchi:draw', () =>
       mountDiagram(element, scene, {
+        grid,
         onSelectionChange: (chosen) => {
           apply.current(chosen);
+        },
+        onChange: (changed) => {
+          edit.current(changed);
         },
         onViewport: (viewport) => {
           setScale(viewport.k);
@@ -317,7 +449,8 @@ function ViewEditor({
       }),
     );
     diagram.current.setMode(tool);
-    // The scene decides; the rest is read through `latest` and `apply`.
+    shown.current = scene;
+    // The scene decides; the rest is read through `latest`, `apply`, and `edit`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scene]);
   useEffect(
@@ -330,6 +463,10 @@ function ViewEditor({
   useEffect(() => {
     diagram.current?.setMode(tool);
   }, [tool]);
+  useEffect(() => {
+    diagram.current?.setGrid(grid);
+    storeGrid(grid);
+  }, [grid]);
 
   // The concept that the view was opened for: each request selects and shows it.
   useEffect(() => {
@@ -479,6 +616,7 @@ function ViewEditor({
       }),
       undo: editing.state.undo,
       redo: editing.state.redo,
+      grid,
     });
     setMenuAt(at);
   };
@@ -520,6 +658,15 @@ function ViewEditor({
         }
         break;
       }
+      case 'snapToGrid':
+        setGrid((current) => ({ ...current, snap: !current.snap }));
+        break;
+      case 'gridVisible':
+        setGrid((current) => ({ ...current, visible: !current.visible }));
+        break;
+      case 'snapToGuides':
+        setGrid((current) => ({ ...current, guides: !current.guides }));
+        break;
       case 'properties':
         workbench.showPanel('properties');
         break;
@@ -537,6 +684,16 @@ function ViewEditor({
     if ((event.ctrlKey || event.metaKey) && (event.key === 'a' || event.key === 'A')) {
       event.preventDefault();
       apply.current(current.selectAll());
+    } else if (event.key.startsWith('Arrow') && !event.altKey && !event.ctrlKey) {
+      // The arrow keys move the selection by a pixel, or a grid step with Shift; the moves are
+      // one change once the keys rest.
+      const step = event.shiftKey ? grid.size : 1;
+      const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
+      const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
+      if (dx !== 0 || dy !== 0) {
+        event.preventDefault();
+        current.nudge(dx, dy);
+      }
     } else if (event.key === 'Escape') {
       current.cancel();
     } else if (event.altKey && event.key === 'Enter') {

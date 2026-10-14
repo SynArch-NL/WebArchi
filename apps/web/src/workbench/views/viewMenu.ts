@@ -7,6 +7,7 @@
 // of iteration 11 brings, or a later iteration (Cut, Copy, Paste, Select Objects of Same Type), are
 // disabled until then.
 
+import type { GridSettings } from '@webarchi/diagram';
 import type { TFunction } from 'i18next';
 
 import type { MenuEntry } from '../../menu/ContextMenu.tsx';
@@ -38,6 +39,9 @@ export type ViewActionId =
   | 'matchHeight'
   | 'matchSize'
   | 'defaultSize'
+  | 'snapToGrid'
+  | 'gridVisible'
+  | 'snapToGuides'
   | 'properties';
 
 /** The selection of the view, as far as the menu's enablement needs it. */
@@ -54,6 +58,8 @@ export interface ViewMenuState {
   /** The labels of the commands that Undo and Redo apply to, if any. */
   readonly undo: string | undefined;
   readonly redo: string | undefined;
+  /** The grid and snapping, for the toggles of Position ▸ (Archi's ToggleGrid* actions). */
+  readonly grid: GridSettings;
 }
 
 /**
@@ -65,6 +71,9 @@ const AVAILABLE: ReadonlySet<ViewActionId> = new Set<ViewActionId>([
   'undo',
   'redo',
   'selectInTree',
+  'snapToGrid',
+  'gridVisible',
+  'snapToGuides',
   'properties',
 ]);
 
@@ -133,41 +142,64 @@ export function viewMenu(state: ViewMenuState, t: TFunction): MenuEntry[] {
           ]
         : []),
     ],
-    any
-      ? [
+    [
+      ...(any
+        ? [
+            {
+              kind: 'submenu' as const,
+              id: 'order',
+              label: t('views.menu.order'),
+              entries: [
+                action('bringToFront', t('views.menu.bringToFront')),
+                action('bringForward', t('views.menu.bringForward')),
+                action('sendToBack', t('views.menu.sendToBack')),
+                action('sendBackward', t('views.menu.sendBackward')),
+              ],
+            },
+          ]
+        : []),
+      // Position ▸ holds the grid and snapping of the view too (Archi's View ▸ Position menu),
+      // so it is there also without a selection.
+      {
+        kind: 'submenu',
+        id: 'position',
+        label: t('views.menu.position'),
+        entries: [
           {
-            kind: 'submenu',
-            id: 'order',
-            label: t('views.menu.order'),
-            entries: [
-              action('bringToFront', t('views.menu.bringToFront')),
-              action('bringForward', t('views.menu.bringForward')),
-              action('sendToBack', t('views.menu.sendToBack')),
-              action('sendBackward', t('views.menu.sendBackward')),
-            ],
+            kind: 'action',
+            id: 'snapToGrid',
+            label: t('views.menu.snapToGrid'),
+            checked: state.grid.snap,
           },
           {
-            kind: 'submenu',
-            id: 'position',
-            label: t('views.menu.position'),
-            entries: [
-              action('alignLeft', t('views.menu.alignLeft')),
-              action('alignCenter', t('views.menu.alignCenter')),
-              action('alignRight', t('views.menu.alignRight')),
-              { kind: 'separator' },
-              action('alignTop', t('views.menu.alignTop')),
-              action('alignMiddle', t('views.menu.alignMiddle')),
-              action('alignBottom', t('views.menu.alignBottom')),
-              { kind: 'separator' },
-              action('matchWidth', t('views.menu.matchWidth')),
-              action('matchHeight', t('views.menu.matchHeight')),
-              action('matchSize', t('views.menu.matchSize')),
-              { kind: 'separator' },
-              action('defaultSize', t('views.menu.defaultSize'), { keys: 'Ctrl+/' }),
-            ],
+            kind: 'action',
+            id: 'gridVisible',
+            label: t('views.menu.gridVisible'),
+            checked: state.grid.visible,
           },
-        ]
-      : [],
+          {
+            kind: 'action',
+            id: 'snapToGuides',
+            label: t('views.menu.snapToGuides'),
+            checked: state.grid.guides,
+          },
+          { kind: 'separator' },
+          action('alignLeft', t('views.menu.alignLeft')),
+          action('alignCenter', t('views.menu.alignCenter')),
+          action('alignRight', t('views.menu.alignRight')),
+          { kind: 'separator' },
+          action('alignTop', t('views.menu.alignTop')),
+          action('alignMiddle', t('views.menu.alignMiddle')),
+          action('alignBottom', t('views.menu.alignBottom')),
+          { kind: 'separator' },
+          action('matchWidth', t('views.menu.matchWidth')),
+          action('matchHeight', t('views.menu.matchHeight')),
+          action('matchSize', t('views.menu.matchSize')),
+          { kind: 'separator' },
+          action('defaultSize', t('views.menu.defaultSize'), { keys: 'Ctrl+/' }),
+        ],
+      },
+    ],
     [action('properties', t('views.menu.properties'), { keys: 'Alt+Enter' })],
   ];
   const entries: MenuEntry[] = [];
