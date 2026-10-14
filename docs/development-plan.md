@@ -853,6 +853,32 @@ At the start of an iteration, the contents are refined into worksets and recorde
     - **locking:** in Archi only the canvas classes are `Lockable` (`canvas.ecore`), ArchiMate views have no Lock; it moves to iteration 19 with the canvas;
     - **Reset Image Aspect Ratio:** images and image fills only; iteration 13 with the Image tab;
     - the Legend tool (backlog, with the legends); the Connection tool, the Magic Connector, the relationship tools, bendpoints, and the ARM dialog on nesting: iteration 12.
+- **Result (done 2026-10-14, fourteen worksets, commit summaries `commit-summary-iteration11-*.md`):**
+  - **Delivered:**
+    - **Components as operation targets with versions of their own** (workset 2): the versions route and the view read model answer the version of every diagram component, so that a gesture needs no read before it starts.
+    - **The view operations of the app-api with their inverses** (workset 3): `addComponents`, `setBounds`, `reparentComponents`, `reorderComponents`, `setContent`, Delete from View as `delete` with component targets and `restore` as its inverse, the object operations on component targets, each with its contract, refusals, round trip, smoke step, and measurement.
+    - **The editable view** (workset 4): the engine mounted once and kept across reads, Archi's selection with Ctrl and Shift, a primary selection with dark handles, two marquee tools, Ctrl+A, and the context menu with Archi's groups and keys.
+    - **Moving and resizing** (workset 6): eight handles, a north or west resize that shifts the children, the grid of 12 px with snapping, the alignment guides, the arrow keys, and the settings per browser.
+    - **Nesting and un-nesting** (workset 6): every object except notes and junctions a container, the drop target highlighted, the bounds relative to the new container.
+    - **The palette** (workset 7): Archi's groups in Archi's order limited to the viewpoint, a click at the default size or a drag at the drawn size, a new element as a compound of `createElement` and `addComponents`, the tool kept with Shift or a double click.
+    - **Dragging from the model tree** (workset 8): elements placed 150 px apart and wrapped after 400 px, a relationship with its missing ends, a view as a reference, the connections of a dropped element unless the drop is a copy, into the container under the pointer.
+    - **Deleting** (workset 9): Delete from View without a question, Delete from View (keep children), and Delete from Model with the question and the impact of the dry run; Undo as a restore.
+    - **Order and position** (workset 10): Bring to Front, Bring Forward, Send to Back, Send Backward; Align Left, Center, Right, Top, Middle, Bottom; Match Width, Height, Size; Default Size (Ctrl+/), enabled as Archi enables them.
+    - **Direct editing** (workset 11): a click on the label of the selected object, F2, or Rename edits an element's name, a group's name, a note's content, or a connection's relationship in place; a new object of the palette is named at once; a double click opens the Properties or the referenced view; the Main tab of groups, notes, and plain connections edits their name, documentation, and content (deferred from iteration 10).
+    - **CI on GitHub** (workset 13, asked for by the user): the workflow runs on pull requests, daily, and by hand, no longer on pushes, with the assessment of which smoke runs GitHub still needs.
+  - **Acceptance:**
+    - **Playwright flows per interaction:** every workset that changed the GUI has its flow on an imported copy of Archisurance (`views.spec.ts`, `diagram-editing.spec.ts`), and `acceptance.spec.ts` edits a view in one flow: add from the palette and the tree, move, resize, nest, order, rename, delete, undo, and redo (workset 12).
+    - **The export after the flows:** the edited copy's export is imported once more, which the app-api accepts only when Archi's model checker does; the round trips of the smoke suite cover every view operation (worksets 3 and 12).
+    - **The conflict of two sessions on one object of a view:** the later move is refused with the message and the view is read again; the move goes through on the version read again (workset 12).
+    - **The mutation budget:** every operation on one object, the five view operations among them, takes 0.23 to 0.54 s on Archisurance and on the large model of 197,051 triples ([measurements/iteration11-mutations.md](measurements/iteration11-mutations.md)); over the budget stay the restore of a deleted element with its relationships on the large model (1.11 s) and the duplicate of a view of about forty objects (1.2 s), as in iteration 9.
+    - **The visual check:** the selection and the menu, the grid, the drop target, the palette with a tool in hand, a drop from the tree, and the direct editor, on the preview or on an imported copy on the smoke stack.
+  - **Findings that the refinement did not foresee:**
+    - **The stored places of a container's children may have gaps** (deletes and moves keep them, and the view read does not show them), so Order ▸ names every child of a changed container with its new place, where Archi moves one list entry (workset 10).
+    - **A resized object kept the figure of its old size** until the view was read again; the scene now keeps what a figure was drawn from, and draws it again at the new size (workset 6).
+    - **Rename from the context menu closed the editor at once,** because the menu gives the focus back when it closes; the editor opens once the menu has closed (workset 11).
+    - **The virtualised tree pushes the Views folder out of sight** once a long folder is open, so a flow opens the view before the folders (workset 12).
+    - **The large model imported at its full size in 67 s** against 109 s in iteration 9, with HealthyData's pages of up to 1000 items and the incremental validation (workset 12); the import at the capacity budget stays in the backlog.
+  - **Deviations from Archi, recorded in the commit summaries:** Delete from Model always asks, with the impact of the dry run; the editor of a connection's label opens with F2 or Rename only; the editor takes the page's font; the ARM question on a drop or a new element in an element waits for iteration 12 with the other relationship dialogs.
 
 #### Iteration 12: Connections, magic connector, and ARM
 

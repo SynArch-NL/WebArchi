@@ -32,7 +32,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Views become
 | 11 | Direct editing: a click on the label of a selected object, F2, or Rename edits the name (an element's name in the concept, a group's name, a note's text, a reference not editable), a double click opens the Properties or the referenced view, a new object named inline; the Main and Properties tabs of components without a concept (deferred from iteration 10) | done | `commit-summary-iteration11-direct-edit.md` |
 | 12 | The acceptance flows: add, move, nest, resize, order, rename, delete, undo, and redo in one Playwright flow with the export checked after it; the conflict of two browser sessions on one object; the mutation measurements; the visual check; the golden images unchanged | done | `commit-summary-iteration11-flows.md` |
 | 13 | CI on GitHub (asked for by the user on 2026-10-13): the workflow runs on pull requests, daily, and by hand, no longer on pushes, with the checks job left out of the daily run; and the assessment of which smoke runs GitHub still needs when they ran locally (testing.md, "CI") | done | `commit-summary-iteration11-ci.md` |
-| 14 | Iteration close: plan update, the full smoke and GUI suites, acceptance, pull request with GitHub review | next | `commit-summary-iteration11-close.md` |
+| 14 | Iteration close: plan update, the full smoke and GUI suites, acceptance, pull request with GitHub review | in review | `commit-summary-iteration11-close.md` |
 
 **Choices of the refinement, with a default until the user decides otherwise** (the refinement of iteration 11 in the development plan):
 
@@ -49,7 +49,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Views become
 
 ## Next step
 
-Workset 14 of iteration 11: the iteration close. Update the development plan (iteration 11 done, with its deviations and what moved to later iterations), run the full smoke suite on a clean smoke stack with HealthyData at `main` (`pnpm stack:test:reset -- --confirm`, `pnpm smoke:integration`) and the full GUI suite, check the acceptance of the plan against the flows, write `commit-summary-iteration11-close.md`, push the branch, open the pull request to `main` with the CI change taking effect there, and review the complete diff as AGENTS.md asks (a comment review on GitHub, findings fixed on the branch in a separate commit with their summary). The user merges.
+The pull request of iteration 11 (`iteration11` to `main`) is open with the Claude review of AGENTS.md on it; the findings are fixed on the branch in `commit-summary-iteration11-review-fixes.md`, or listed there with the reason. The user merges the pull request after the review and with green CI; this is the first pull request under the CI triggers of workset 13. Then iteration 12 (connections, the Magic Connector, and ARM) starts with its refinement into worksets, on a new branch that the user asks for.
 
 ## Decisions taken
 
