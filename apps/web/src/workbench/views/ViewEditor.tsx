@@ -68,6 +68,7 @@ import {
 import { useEditing } from '../../editing/EditingContext.tsx';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
 import { useRevealInTree } from '../properties/sections.tsx';
+import { useDelete } from '../tree/removeAndDuplicate.tsx';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import type { ActiveDiagram } from '../diagrams.ts';
 import type { MenuProfile } from '../tree/treeMenu.ts';
@@ -231,6 +232,7 @@ function ViewEditor({
   const editing = useEditing();
   const queries = useQueryClient();
   const { modelId, selected, selection, linked } = workbench;
+  const { start: startDeleteFromModel, dialog: deleteDialog } = useDelete();
   const content = useQuery(viewQuery(modelId, viewId));
   // The top-level folders, for the folder of a new element, and the model's specializations.
   const tree = useQuery(treeQuery(modelId));
@@ -551,6 +553,118 @@ function ViewEditor({
   };
   const create = useRef(createAt);
   create.current = createAt;
+
+  /** The stored bounds of a component, to keep a default size (-1) when only its place changes. */
+  const storedBoundsOf = (id: string): { width?: unknown; height?: unknown } => {
+    const found = componentIn(latest.current.view ?? {}, id);
+    const bounds = found?.bounds;
+    return typeof bounds === 'object' && bounds !== null ? bounds : {};
+  };
+
+  /**
+   * Delete from View (Archi: GEF's DeleteAction with PartComponentEditPolicy and
+   * DiagramCommandFactory): the selected objects and connections leave the view, with what is
+   * nested in or attached to them (the app-api takes those along), as one delete with the
+   * versions of the view as read; no question is asked. The inverse is a restore.
+   */
+  const deleteFromView = () => {
+    const current = diagram.current;
+    if (current === undefined) {
+      return;
+    }
+    const targets = current.selection().ids.map((id) => ({
+      target: { kind: 'component' as const, id },
+      expected: latest.current.versions?.[id] ?? '',
+    }));
+    if (targets.length === 0) {
+      return;
+    }
+    void editing.run(t('editing.labels.deleteFromView'), { type: 'delete', targets });
+  };
+
+  /**
+   * Delete from View (keep children) (Archi: DeleteContainerAction): the children of every
+   * selected container move to its container, at the same place on the canvas, and then the
+   * container leaves the view; as one compound of reparentComponents and delete.
+   */
+  const deleteKeepChildren = () => {
+    const current = diagram.current;
+    if (current === undefined) {
+      return;
+    }
+    const figure = current.scene();
+    const chosen = new Set(current.selection().ids);
+    const containers = figure.objects.filter(
+      (object) =>
+        chosen.has(object.id) && figure.objects.some((each) => each.parentId === object.id),
+    );
+    if (containers.length === 0) {
+      return;
+    }
+    const versionOf = (id: string) => latest.current.versions?.[id] ?? '';
+    const moves = containers.flatMap((container) => {
+      const parent = figure.objects.find((each) => each.id === container.parentId);
+      const origin = { x: parent?.bounds.x ?? 0, y: parent?.bounds.y ?? 0 };
+      return figure.objects
+        .filter((child) => child.parentId === container.id)
+        .map((child) => {
+          const stored = storedBoundsOf(child.id);
+          return {
+            target: { kind: 'component' as const, id: child.id },
+            expected: versionOf(child.id),
+            container:
+              parent === undefined
+                ? { kind: 'view' as const, id: viewId }
+                : { kind: 'component' as const, id: parent.id },
+            bounds: {
+              x: child.bounds.x - origin.x,
+              y: child.bounds.y - origin.y,
+              width: stored.width === -1 ? -1 : child.bounds.width,
+              height: stored.height === -1 ? -1 : child.bounds.height,
+            },
+          };
+        });
+    });
+    void editing.run(t('editing.labels.deleteKeepChildren'), {
+      type: 'compound',
+      operations: [
+        { type: 'reparentComponents', moves },
+        {
+          type: 'delete',
+          targets: containers.map((container) => ({
+            target: { kind: 'component' as const, id: container.id },
+            expected: versionOf(container.id),
+          })),
+        },
+      ],
+    });
+  };
+
+  /**
+   * Delete from Model (Archi: DeleteFromModelAction): the concepts that the selection shows leave
+   * the model, with their relationships and every component that shows them in any view; with the
+   * question and the impact of the dry run, as the model tree asks them.
+   */
+  const deleteFromModel = () => {
+    const concepts = selection.flatMap((each) =>
+      each.kind === 'element' || each.kind === 'relationship'
+        ? [
+            {
+              id: each.id,
+              kind: each.kind,
+              type: each.type,
+              text: each.label,
+              label: each.label,
+              name: each.label,
+            },
+          ]
+        : [],
+    );
+    if (concepts.length === 0) {
+      return;
+    }
+    startDeleteFromModel(concepts, () => undefined, t('editing.labels.deleteFromModel'));
+  };
 
   /** Whether a drag over the canvas is the tree's, of this model (checked again at the drop). */
   const acceptsDrag = (event: DragEvent) => event.dataTransfer.types.includes(TREE_DRAG_FORMAT);
@@ -874,6 +988,15 @@ function ViewEditor({
       case 'redo':
         void editing.redo();
         break;
+      case 'delete':
+        deleteFromView();
+        break;
+      case 'deleteKeepChildren':
+        deleteKeepChildren();
+        break;
+      case 'deleteFromModel':
+        deleteFromModel();
+        break;
       case 'selectInTree': {
         const concept = selection.find(
           (each) => each.kind === 'element' || each.kind === 'relationship',
@@ -918,6 +1041,15 @@ function ViewEditor({
       if (dx !== 0 || dy !== 0) {
         event.preventDefault();
         current.nudge(dx, dy);
+      }
+    } else if (event.key === 'Delete' && !event.ctrlKey && !event.altKey) {
+      // Delete removes the selection from the view; Shift+Delete deletes it from the model.
+      event.preventDefault();
+      current.cancel();
+      if (event.shiftKey) {
+        deleteFromModel();
+      } else {
+        deleteFromView();
       }
     } else if (event.key === 'Escape') {
       current.cancel();
@@ -1051,6 +1183,7 @@ function ViewEditor({
           }}
         />
       </div>
+      {deleteDialog}
       {menuAt === undefined || menuState === undefined ? null : (
         <ContextMenu
           label={t('views.menuLabel')}

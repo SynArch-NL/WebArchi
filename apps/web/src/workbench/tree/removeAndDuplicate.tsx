@@ -52,7 +52,10 @@ interface Asking {
   readonly after: () => void;
 }
 
-/** Delete, with Archi's question and the impact of the dry run, and what follows it. */
+/**
+ * Delete, with Archi's question and the impact of the dry run, and what follows it; also for
+ * Delete from Model in a view, which names its own label (DeleteFromModelAction).
+ */
 export function useDelete() {
   const { t } = useTranslation();
   const { modelId, closeViews } = useWorkbench();
@@ -81,7 +84,7 @@ export function useDelete() {
   );
 
   const start = useCallback(
-    (objects: readonly TreeItem[], after: () => void) => {
+    (objects: readonly TreeItem[], after: () => void, label?: string) => {
       const deleted = objects.filter(canDelete);
       if (deleted.length === 0) {
         return;
@@ -100,7 +103,7 @@ export function useDelete() {
           setAsking({
             operation,
             impact,
-            label: labelOf(impact, deleted.length === 1 ? deleted[0] : undefined),
+            label: label ?? labelOf(impact, deleted.length === 1 ? deleted[0] : undefined),
             after,
           });
         })

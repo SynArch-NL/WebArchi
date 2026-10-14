@@ -219,3 +219,55 @@ test('drops an element of the tree on the view with its connections, and undoes 
   await expect(dropped).toHaveCount(0);
   await expect.poll(() => connections.count()).toBe(before);
 });
+
+test('deletes from the view, keeps the children of a group, and deletes from the model with its question', async ({
+  page,
+}) => {
+  const client = figure(page, LAYERED, 'Client');
+  // Delete removes Client from the view without a question; Undo brings it back.
+  await client.click({ position: { x: 8, y: 30 } });
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Client (Business Actor)' }),
+  ).toBeVisible();
+  await page.keyboard.press('Delete');
+  await expect(client).toHaveCount(0);
+  // The view is selected afterwards (the Hints panel has a heading of its own).
+  await expect(
+    page
+      .getByRole('tabpanel', { name: 'Properties' })
+      .getByRole('heading', { level: 2, name: 'Layered View' }),
+  ).toBeVisible();
+  await page.getByRole('button', { name: 'Undo Delete from View' }).click();
+  await expect(client).toBeVisible();
+
+  // Delete from View (keep children) removes the group and leaves its services on the view.
+  const group = figure(page, LAYERED, 'External Business Services');
+  // Customer Information Service, whose label wraps, by a word of it.
+  const service = viewCanvas(page, LAYERED)
+    .locator(':scope > g > g:first-child > g')
+    .filter({ hasText: 'Information' })
+    .first();
+  await group.click({ button: 'right', position: { x: 8, y: 8 } });
+  await page
+    .getByRole('menu', { name: 'View menu' })
+    .getByRole('menuitem', { name: /^Delete from View \(keep children\)/ })
+    .click();
+  await expect(group).toHaveCount(0);
+  await expect(service).toBeVisible();
+  await page.getByRole('button', { name: 'Undo Delete from View (keep children)' }).click();
+  await expect(group).toBeVisible();
+
+  // Shift+Delete asks first, and deletes Client from the model: the tree loses it too.
+  await openFolders(page, ['Business', 2], ['Actors', 3]);
+  await expect(treeRow(page, 'Client', 4)).toBeVisible();
+  await client.click({ position: { x: 8, y: 30 } });
+  await page.keyboard.press('Shift+Delete');
+  const dialog = page.getByRole('dialog', { name: 'Delete' });
+  await expect(dialog).toContainText('Are you sure you want to delete the selected element(s)?');
+  await dialog.getByRole('button', { name: 'Yes' }).click();
+  await expect(client).toHaveCount(0);
+  await expect(treeRow(page, 'Client', 4)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo Delete from Model' }).click();
+  await expect(client).toBeVisible();
+  await expect(treeRow(page, 'Client', 4)).toBeVisible();
+});

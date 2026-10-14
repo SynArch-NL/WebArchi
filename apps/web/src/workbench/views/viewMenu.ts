@@ -63,13 +63,16 @@ export interface ViewMenuState {
 }
 
 /**
- * The actions that the view carries out in this workset; the others are shown disabled until
- * their workset brings them (iteration 11, worksets 5 to 11; Cut, Copy, Paste, and Select Objects
- * of Same Type in iteration 14).
+ * The actions that the view carries out so far; the others are shown disabled until their
+ * workset brings them (iteration 11, worksets 10 and 11; Cut, Copy, Paste, and Select Objects of
+ * Same Type in iteration 14).
  */
 const AVAILABLE: ReadonlySet<ViewActionId> = new Set<ViewActionId>([
   'undo',
   'redo',
+  'delete',
+  'deleteKeepChildren',
+  'deleteFromModel',
   'selectInTree',
   'snapToGrid',
   'gridVisible',

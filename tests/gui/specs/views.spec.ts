@@ -220,7 +220,7 @@ test('selects several figures with Ctrl and a marquee, and opens the menu of the
   await client.click({ button: 'right', position: { x: 8, y: 30 } });
   const menu = page.getByRole('menu', { name: 'View menu' });
   await expect(menu.getByRole('menuitem', { name: /^Delete from Model/ })).toBeVisible();
-  await expect(menu.getByRole('menuitem', { name: /^Delete from View/ })).toHaveAttribute(
+  await expect(menu.getByRole('menuitem', { name: /^Delete from View/ })).not.toHaveAttribute(
     'aria-disabled',
     'true',
   );

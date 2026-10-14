@@ -10,6 +10,7 @@ import { imageFileName } from '../src/workbench/views/exportView.ts';
 import { TREE_DRAG_FORMAT } from '../src/workbench/views/treeDrop.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
+import * as recorded from './fixtures/operations.ts';
 import { renderWithProviders, server, useFixtureServer } from './render.tsx';
 
 const LAYOUT_KEY = 'webarchi.workbench.layout.v1';
@@ -106,7 +107,8 @@ function pressOn(text: string) {
   );
 }
 
-describe('views in the editor area', () => {
+// The full check loads the machine; opening the workbench with a view can take seconds then.
+describe('views in the editor area', { timeout: 30_000 }, () => {
   it('opens a view from the tree in a tab, drawn by the own engine', async () => {
     await openLayeredView();
     expect(tabTitles()).toContain('Layered View');
@@ -524,13 +526,13 @@ describe('the selection and the menu of a view', () => {
       'RenameF2',
       'Select in Model Tree',
       'Select Objects of Same Type',
-      'Orderâ–¸',
-      'Positionâ–¸',
+      'Order▸',
+      'Position▸',
       'PropertiesAlt+Enter',
     ]);
     const item = (name: RegExp) => within(menu).getByRole('menuitem', { name });
     expect(item(/^Undo/).getAttribute('aria-disabled')).toBe('true');
-    expect(item(/^Delete from View/).getAttribute('aria-disabled')).toBe('true');
+    expect(item(/^Delete from View/).getAttribute('aria-disabled')).not.toBe('true');
     expect(item(/^Select in Model Tree/).getAttribute('aria-disabled')).not.toBe('true');
     fireEvent.click(item(/^Select in Model Tree/));
     await waitFor(() => {
@@ -553,7 +555,7 @@ describe('the selection and the menu of a view', () => {
       'PasteCtrl+V',
       'Delete from ViewDelete',
       'RenameF2',
-      'Positionâ–¸',
+      'Position▸',
       'PropertiesAlt+Enter',
     ]);
     await waitFor(() => {
@@ -748,7 +750,7 @@ describe('moving and resizing in a view', () => {
     });
   });
 
-  it('toggles the grid and snapping from Position â–¸, and keeps them for the browser', async () => {
+  it('toggles the grid and snapping from Position ▸, and keeps them for the browser', async () => {
     await openLayeredView();
     const svg = canvas();
     if (svg === null) {
@@ -1118,5 +1120,140 @@ describe('dropping objects of the tree on a view', { timeout: 30_000 }, () => {
       items: [{ id: '1337', kind: 'element', type: 'BusinessActor' }],
     });
     expect(dataTransfer.effectAllowed).toBe('copyMove');
+  });
+});
+
+describe('deleting in a view', { timeout: 30_000 }, () => {
+  const canvasHost = () => {
+    const host = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (host === null) {
+      throw new Error('No view');
+    }
+    return host;
+  };
+  const done = (body: OperationRequest): OperationResult => ({
+    dryRun: false,
+    changed: true,
+    valid: true,
+    violations: [],
+    versions: [],
+    inverse: body.operation,
+    lastChange: { by: 'test', at: '2026-10-14T00:00:00.000Z', operation: body.operation.type },
+  });
+
+  it('deletes the selection from the view with the Delete key, as one delete with the versions of the view', async () => {
+    await openLayeredView();
+    const client = componentShowing('1337');
+    const sent = operationsRoute(done);
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    fireEvent.keyDown(canvasHost(), { key: 'Delete' });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]).toEqual({
+      operation: {
+        type: 'delete',
+        targets: [
+          {
+            target: { kind: 'component', id: client.id },
+            expected: fixtures.views[LAYERED]?.versions[client.id],
+          },
+        ],
+      },
+    });
+    expect(await screen.findByRole('button', { name: 'Undo Delete from View' })).toBeTruthy();
+  });
+
+  it('moves the children to the container above before Delete from View (keep children)', async () => {
+    await openLayeredView();
+    // Customer Information Service (1226) is nested in the group External Business Services.
+    const child = componentShowing('1226');
+    const group = '4073';
+    const sent = operationsRoute(done);
+    const at = clickOn('External Business Services');
+    await waitFor(() => {
+      expect(heading()).toBe('External Business Services');
+    });
+    fireEvent.contextMenu(canvas() ?? canvasHost(), at);
+    const menu = await screen.findByRole('menu', { name: 'View menu' });
+    fireEvent.click(within(menu).getByRole('menuitem', { name: /^Delete from View \(keep/ }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    const operation = sent[0]?.operation as { type: string; operations: unknown[] };
+    expect(operation.type).toBe('compound');
+    expect(operation.operations).toHaveLength(2);
+    expect(operation.operations[0]).toMatchObject({
+      type: 'reparentComponents',
+      moves: expect.arrayContaining([
+        {
+          target: { kind: 'component', id: child.id },
+          expected: fixtures.views[LAYERED]?.versions[child.id],
+          container: { kind: 'view', id: LAYERED },
+          bounds: {
+            x: child.bounds.x + child.parentBounds.x,
+            y: child.bounds.y + child.parentBounds.y,
+            width: child.bounds.width,
+            height: child.bounds.height,
+          },
+        },
+      ]) as unknown,
+    });
+    expect(operation.operations[1]).toEqual({
+      type: 'delete',
+      targets: [
+        {
+          target: { kind: 'component', id: group },
+          expected: fixtures.views[LAYERED]?.versions[group],
+        },
+      ],
+    });
+    expect(
+      await screen.findByRole('button', { name: 'Undo Delete from View (keep children)' }),
+    ).toBeTruthy();
+  });
+
+  it('asks with the impact of the dry run before Delete from Model, and deletes the concept', async () => {
+    await openLayeredView();
+    const sent = operationsRoute((body) =>
+      body.dryRun === true ? recorded.deleteDryRun : { ...recorded.deleteDryRun, dryRun: false },
+    );
+    server.use(
+      http.get('*/api/models/:modelId/versions', ({ request }) => {
+        const ids = new URL(request.url).searchParams.getAll('ids');
+        return HttpResponse.json({
+          items: ids.map((id) => ({ target: { kind: 'concept', id }, version: `v-${id}` })),
+          missing: [],
+        });
+      }),
+    );
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    fireEvent.keyDown(canvasHost(), { key: 'Delete', shiftKey: true });
+    const dialog = await screen.findByRole('dialog', { name: 'Delete' });
+    expect(dialog.textContent).toContain(
+      'Are you sure you want to delete the selected element(s)?',
+    );
+    expect(dialog.textContent).toContain('Elements and relationships (2)');
+    expect(sent).toEqual([
+      {
+        operation: {
+          type: 'delete',
+          targets: [{ target: { kind: 'concept', id: '1337' }, expected: 'v-1337' }],
+        },
+        dryRun: true,
+      },
+    ]);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Yes' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    expect(sent[1]).toEqual({ operation: sent[0]?.operation });
+    expect(await screen.findByRole('button', { name: 'Undo Delete from Model' })).toBeTruthy();
   });
 });
