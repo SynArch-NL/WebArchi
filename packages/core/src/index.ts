@@ -13,3 +13,7 @@ export * from './relationships-matrix.ts';
 export * from './viewpoints.ts';
 export * from './tree.ts';
 export * from './label-expressions.ts';
+export * from './bendpoints.ts';
+export * from './connection-rules.ts';
+export * from './magic-connector.ts';
+export * from './nested-relations.ts';

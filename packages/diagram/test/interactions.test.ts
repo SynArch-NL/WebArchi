@@ -20,6 +20,7 @@ import {
   toModel,
   toScreen,
   type RelationshipRules,
+  snappedPoint,
 } from '../src/index.ts';
 
 const at = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
@@ -230,5 +231,14 @@ describe('the selection of the engine (GEF and Archi behaviour, rebuilt)', async
       selection(['r2', 'c1']),
     );
     expect(keptSelection(scene, selection(['s', 'r2'], 's'))).toEqual(selection(['s', 'r2'], 's'));
+  });
+});
+
+describe('snapping a bendpoint to the grid (Archi ExtendedConnectionBendpointTrackerTests)', () => {
+  it('setNearestSnapPoint', () => {
+    expect(snappedPoint({ x: 101, y: 139 }, 10)).toEqual({ x: 100, y: 140 });
+    expect(snappedPoint({ x: 101, y: 139 }, 12)).toEqual({ x: 96, y: 144 });
+    expect(snappedPoint({ x: 101, y: 139 }, 21)).toEqual({ x: 105, y: 147 });
+    expect(snappedPoint({ x: 37, y: 56 }, 9)).toEqual({ x: 36, y: 54 });
   });
 });

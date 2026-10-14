@@ -25,7 +25,14 @@
 // changes only its position. Every position is in integers, as in Archi, so that the drawing is
 // the same as drawing at the bounds themselves.
 
-import { getViewpoint, isAllowedConcept, type ConceptType } from '@webarchi/core';
+import {
+  DEFAULT_ARM_SETTINGS,
+  getViewpoint,
+  hidesNestedConnection,
+  isAllowedConcept,
+  type ArmSettings,
+  type ConceptType,
+} from '@webarchi/core';
 
 import {
   connectionPoints,
@@ -154,6 +161,8 @@ export interface SceneResources {
    * the name or content that the component shows otherwise.
    */
   readonly labels?: ReadonlyMap<string, string>;
+  /** The model's ARM settings, which decide the nested connections that are hidden; Archi's defaults without them. */
+  readonly arm?: ArmSettings;
 }
 
 /** What the objects of a scene are built from. */
@@ -219,6 +228,8 @@ export interface Scene {
   readonly placeholders: number;
   /** How the scene measures text, to draw a figure again at another size. */
   readonly measure: TextMeasure;
+  /** The ARM settings that decide which nested connections are hidden; Archi's defaults without them. */
+  readonly arm?: ArmSettings;
 }
 
 const ACCESS_TYPES: Readonly<Record<string, number>> = {
@@ -579,10 +590,17 @@ export function drawnLines(connections: readonly SceneConnection[]): SceneConnec
   });
 }
 
-/** Whether Archi hides a connection because one end is nested in the other (`shouldBeHiddenConnection`). */
+/**
+ * The connections that Archi hides because one end is nested in the other
+ * (`DiagramModelUtils.shouldBeHiddenConnection`): between an object and its direct parent, a plain
+ * connection always and a relationship's when the ARM settings hide its type, nothing when they do
+ * not use nested connections; and a connection whose source, or else its target, is a hidden
+ * connection.
+ */
 export function hiddenConnections(
   objects: readonly SceneObject[],
   connections: readonly SceneConnection[],
+  arm: ArmSettings = DEFAULT_ARM_SETTINGS,
 ): Set<string> {
   const parents = new Map(objects.map((object) => [object.id, object.parentId]));
   const byId = new Map(connections.map((connection) => [connection.id, connection]));
@@ -601,11 +619,10 @@ export function hiddenConnections(
       parents.has(sourceId) &&
       parents.has(targetId) &&
       (parents.get(targetId) === sourceId || parents.get(sourceId) === targetId);
-    // An ArchiMate connection is hidden for every relationship type, a plain one always.
     const source = byId.get(sourceId);
     const target = byId.get(targetId);
     const result =
-      nested ||
+      (nested && hidesNestedConnection(arm, connection.relationshipClass)) ||
       (source !== undefined && isHidden(source)) ||
       (source === undefined && target !== undefined && isHidden(target));
     if (result) {
@@ -720,7 +737,8 @@ export function buildScene(
   const unrouted = viewConnections.map(([connection, owner]) =>
     sceneConnection(connection, owner, concepts, hideJunctionArrows, measure, context.labels),
   );
-  const hidden = hiddenConnections(objects, unrouted);
+  const arm = resources.arm ?? DEFAULT_ARM_SETTINGS;
+  const hidden = hiddenConnections(objects, unrouted, arm);
   const ghosted = ghostedConnections(objects, unrouted, allowed);
   const router = routerOf(view);
   const connections = drawnLines(
@@ -749,6 +767,7 @@ export function buildScene(
     connections,
     placeholders: objects.filter((object) => object.figure.fidelity === 'placeholder').length,
     measure,
+    arm,
   };
 }
 
@@ -828,7 +847,9 @@ export function addConnection(
   connection: Omit<SceneConnection, 'points' | 'line' | 'hidden'>,
 ): Scene {
   const added = { ...connection, points: [], line: [], hidden: false };
-  const hidden = hiddenConnections(scene.objects, [...scene.connections, added]).has(connection.id);
+  const hidden = hiddenConnections(scene.objects, [...scene.connections, added], scene.arm).has(
+    connection.id,
+  );
   const connections = [...scene.connections, { ...added, hidden }];
   return {
     ...scene,

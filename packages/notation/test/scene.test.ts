@@ -3,7 +3,14 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { loadArchimateFile } from '@webarchi/archimate-io';
-import { ACCESS_TYPES, indexModel, isSubtypeOf, type ModelIndex } from '@webarchi/core';
+import {
+  ACCESS_TYPES,
+  DEFAULT_ARM_SETTINGS,
+  indexModel,
+  isSubtypeOf,
+  type ArmSettings,
+  type ModelIndex,
+} from '@webarchi/core';
 
 import {
   APPROXIMATE_MEASURE,
@@ -647,4 +654,103 @@ describe('the three views of the spike, within 1 px of the model', () => {
       });
     });
   }
+});
+
+describe('the nested connections that are hidden (Archi DiagramModelUtilsNestedRelationsTests)', () => {
+  // dm
+  //  |-- dmo1 (element1)
+  //  |     |-- dmo2 (element2)
+  //  |-- dmo3 (element1)
+  //        |-- dmo4 (element2)
+  //             |-- dmo5 (element3)
+  // relationship1 is a composition from element1 to element2, relationship2 an association from
+  // element2 to element3.
+  const concepts: ReadonlyMap<string, SceneConcept> = new Map([
+    ['element1', { type: 'BusinessActor', name: '' }],
+    ['element2', { type: 'BusinessActor', name: '' }],
+    ['element3', { type: 'BusinessActor', name: '' }],
+    ['relationship1', { type: 'CompositionRelationship', name: '' }],
+    ['relationship2', { type: 'AssociationRelationship', name: '', directed: false }],
+  ]);
+  const connect = (id: string, source: string, target: string, relationship: string) => ({
+    eClass: 'DiagramModelArchimateConnection',
+    id,
+    source,
+    target,
+    archimateRelationship: relationship,
+  });
+  /** The view with one connection, owned by its source, and whether it is hidden. */
+  const hidden = (
+    connection: ReturnType<typeof connect>,
+    arm: ArmSettings = DEFAULT_ARM_SETTINGS,
+  ): boolean | undefined => {
+    const owned = (id: string) => (connection.source === id ? [connection] : []);
+    const view: ViewInput = {
+      id: 'dm',
+      children: [
+        element('dmo1', 'element1', at(0, 0, 300, 200), {
+          sourceConnections: owned('dmo1'),
+          children: [
+            element('dmo2', 'element2', at(10, 30, 120, 55), { sourceConnections: owned('dmo2') }),
+          ],
+        }),
+        element('dmo3', 'element1', at(400, 0, 400, 300), {
+          sourceConnections: owned('dmo3'),
+          children: [
+            element('dmo4', 'element2', at(10, 30, 300, 200), {
+              sourceConnections: owned('dmo4'),
+              children: [element('dmo5', 'element3', at(10, 30, 120, 55))],
+            }),
+          ],
+        }),
+      ],
+    };
+    return buildScene(view, concepts, APPROXIMATE_MEASURE, { arm }).connections.find(
+      (each) => each.id === connection.id,
+    )?.hidden;
+  };
+
+  it('isNestedConnectionTypeRelationship and shouldBeHiddenConnection', () => {
+    expect(hidden(connect('c', 'dmo1', 'dmo2', 'relationship1'))).toBe(true);
+    // The other way round.
+    expect(hidden(connect('c', 'dmo2', 'dmo1', 'relationship1'))).toBe(true);
+    // Not with the nested connections off; and with them on.
+    const off = { ...DEFAULT_ARM_SETTINGS, useNestedConnections: false };
+    expect(hidden(connect('c', 'dmo3', 'dmo4', 'relationship1'), off)).toBe(false);
+    expect(hidden(connect('c', 'dmo3', 'dmo4', 'relationship1'))).toBe(true);
+    // An association too, by default.
+    expect(hidden(connect('c', 'dmo4', 'dmo5', 'relationship2'))).toBe(true);
+  });
+
+  it('keeps a type that the settings do not hide, and a grandchild, visible', () => {
+    const compositions: ArmSettings = {
+      ...DEFAULT_ARM_SETTINGS,
+      hiddenRelationsTypes: ['CompositionRelationship'],
+    };
+    expect(hidden(connect('c', 'dmo4', 'dmo5', 'relationship2'), compositions)).toBe(false);
+    expect(hidden(connect('c', 'dmo3', 'dmo4', 'relationship1'), compositions)).toBe(true);
+    // Only a direct parent counts.
+    expect(hidden(connect('c', 'dmo3', 'dmo5', 'relationship1'))).toBe(false);
+  });
+
+  it('hides a plain connection between a group and its note unless the settings are off', () => {
+    const view: ViewInput = {
+      id: 'v',
+      children: [
+        {
+          eClass: 'DiagramModelGroup',
+          id: 'g',
+          bounds: at(0, 0, 400, 200),
+          sourceConnections: [
+            { eClass: 'DiagramModelConnection', id: 'c', source: 'g', target: 'n' },
+          ],
+          children: [{ eClass: 'DiagramModelNote', id: 'n', bounds: at(10, 30, 185, 80) }],
+        },
+      ],
+    };
+    const of = (arm: ArmSettings) =>
+      buildScene(view, concepts, APPROXIMATE_MEASURE, { arm }).connections[0]?.hidden;
+    expect(of({ ...DEFAULT_ARM_SETTINGS, hiddenRelationsTypes: [] })).toBe(true);
+    expect(of({ ...DEFAULT_ARM_SETTINGS, useNestedConnections: false })).toBe(false);
+  });
 });

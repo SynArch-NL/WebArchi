@@ -601,6 +601,15 @@ export function withinContainer(scene: Scene, id: string, bounds: Bounds): Bound
 
 const snapped = (value: number, size: number) => Math.round(value / size) * size;
 
+/**
+ * A point on the nearest crossing of the grid, as a bendpoint snaps (Archi's
+ * ExtendedConnectionBendpointTracker.setNearestSnapPoint; Java's Math.round rounds a half up, as
+ * JavaScript's does).
+ */
+export function snappedPoint(point: Point, size: number): Point {
+  return { x: snapped(point.x, size), y: snapped(point.y, size) };
+}
+
 /** A move with its top-left corner on the grid (GEF's SnapToGrid snaps the dragged bounds). */
 export function gridMove(
   bounds: Bounds,
@@ -820,7 +829,7 @@ export function reparentObjects(
     );
   }
   const objects = [...staying.slice(0, insertAt), ...placed, ...staying.slice(insertAt)];
-  const hidden = hiddenConnections(objects, scene.connections);
+  const hidden = hiddenConnections(objects, scene.connections, scene.arm);
   const affected = new Set<string>();
   for (const connection of scene.connections) {
     const wasHidden = connection.hidden;
