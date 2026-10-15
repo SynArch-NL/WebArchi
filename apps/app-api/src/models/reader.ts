@@ -23,6 +23,7 @@ import {
   RDF_FEATURES,
   RDF_TERMS,
   RELATIONSHIP_TYPES,
+  appearanceDefaultsOf,
   armSettingsOf,
   compareLabels,
   compareTreeNodes,
@@ -36,6 +37,7 @@ import {
   supportsLabelExpression,
   sortTreeNodes,
   treeLabel,
+  type AppearanceDefaults,
   type ArmSettings,
   type LabelContext,
   type ModelObject,
@@ -73,6 +75,8 @@ import type {
   ConceptRef,
   ConceptViewsResponse,
   FolderResponse,
+  ImagesResponse,
+  LabelPreviewResponse,
   KeyValue,
   LastChange,
   ModelDetails,
@@ -155,8 +159,20 @@ export interface ModelReader {
   relations(modelId: string, conceptId: string): Promise<RelationsResponse>;
   conceptViews(modelId: string, conceptId: string): Promise<ConceptViewsResponse>;
   view(modelId: string, viewId: string): Promise<ViewContent>;
+  /**
+   * The label that a component of a view would show with a label expression, rendered as the
+   * view renders it; `null` without one, when the figure shows its own text.
+   */
+  labelPreview(
+    modelId: string,
+    viewId: string,
+    componentId: string,
+    expression: string,
+  ): Promise<LabelPreviewResponse>;
   /** An image of the model, by its path in the archive (ADR-0007). */
   image(modelId: string, path: string): Promise<StoredImage>;
+  /** The images of the model with their sizes, the smallest first. */
+  images(modelId: string): Promise<ImagesResponse>;
   search(modelId: string, criteria: SearchCriteria): Promise<SearchResponse>;
   /** The keys of the user properties in the model, to filter the search on. */
   propertyKeys(modelId: string): Promise<PropertyKeysResponse>;
@@ -325,6 +341,15 @@ function armSettingsResponse(settings: ArmSettings): ArmSettingsResponse {
     newRelationsTypes: [...settings.newRelationsTypes],
     newReverseRelationsTypes: [...settings.newReverseRelationsTypes],
     hiddenRelationsTypes: [...settings.hiddenRelationsTypes],
+  };
+}
+
+/** The appearance defaults as the read model answers them, with records of their own. */
+function appearanceDefaultsResponse(defaults: AppearanceDefaults): AppearanceDefaults {
+  return {
+    ...defaults,
+    fillColours: { ...defaults.fillColours },
+    figures: { ...defaults.figures },
   };
 }
 
@@ -1149,6 +1174,58 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
   const profileNames = (profiles: ReadonlyMap<string, ModelObject>) =>
     new Map([...profiles.values()].map((profile) => [text(profile, 'id'), text(profile, 'name')]));
 
+  /**
+   * A view with every component, what the components refer to, and the model's specializations,
+   * as the view read model and the label preview read them.
+   */
+  async function loadView(model: string, modelId: string, viewId: string) {
+    const view = resourceIri(model, 'view', viewId);
+    const [own, first, profiles] = await Promise.all([
+      subjectTriples(view),
+      contentsOf([view]),
+      profilesOf(model),
+    ]);
+    if (own.length === 0) {
+      await assertModel(model, modelId);
+      throw new ModelReadError('ViewNotFound', `No view ${viewId} in model ${modelId}`);
+    }
+    // Down through the contained resources, one search per level. Resources without an Archi
+    // ID (bendpoints, properties, features) contain nothing, so they end the descent.
+    const graphs = [...first];
+    let level = first;
+    for (;;) {
+      const containers = level
+        .map((graph) => graph.subject)
+        .filter((subject) => archiIdOf(model, subject) !== undefined);
+      if (containers.length === 0) {
+        break;
+      }
+      level = await contentsOf(containers);
+      graphs.push(...level);
+    }
+    const object = triplesToObjects(toRdf([...own, ...triplesOf(graphs)]), model, [view]).get(view);
+    if (object === undefined) {
+      throw new ModelReadError('ViewNotFound', `No view ${viewId} in model ${modelId}`);
+    }
+    const referenced = new Set<string>();
+    for (const graph of graphs) {
+      for (const predicate of [PREDICATES.element, PREDICATES.relationship]) {
+        const target = valueOf(graph, predicate);
+        const id = target === undefined ? undefined : archiIdOf(model, target);
+        if (id !== undefined) {
+          referenced.add(id);
+        }
+      }
+      const viewTarget = valueOf(graph, predicateOf('DiagramModelReference.referencedModel'));
+      const id = viewTarget === undefined ? undefined : archiIdOf(model, viewTarget);
+      if (id !== undefined) {
+        referenced.add(id);
+      }
+    }
+    const referenceGraphs = await resourcesById(model, referenced);
+    return { view, own, first, graphs, object, referenceGraphs, profiles };
+  }
+
   return {
     model: (modelId) =>
       guarded(() =>
@@ -1190,6 +1267,9 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             metadata: keyValues(metadata?.entries),
             profiles,
             arm: armSettingsResponse(armSettingsOf(featureValues(values.features))),
+            appearance: appearanceDefaultsResponse(
+              appearanceDefaultsOf(featureValues(values.features)),
+            ),
             version: storedVersion(model, [...own, ...triplesOf(parts)]),
             ...lastChangeOf(own),
           };
@@ -1579,52 +1659,11 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
       guarded(() =>
         consistent(modelId, async () => {
           const model = modelIriOf(modelId);
-          const view = resourceIri(model, 'view', viewId);
-          const [own, first, profiles] = await Promise.all([
-            subjectTriples(view),
-            contentsOf([view]),
-            profilesOf(model),
-          ]);
-          if (own.length === 0) {
-            await assertModel(model, modelId);
-            throw new ModelReadError('ViewNotFound', `No view ${viewId} in model ${modelId}`);
-          }
-          // Down through the contained resources, one search per level. Resources without an Archi
-          // ID (bendpoints, properties, features) contain nothing, so they end the descent.
-          const graphs = [...first];
-          let level = first;
-          for (;;) {
-            const containers = level
-              .map((graph) => graph.subject)
-              .filter((subject) => archiIdOf(model, subject) !== undefined);
-            if (containers.length === 0) {
-              break;
-            }
-            level = await contentsOf(containers);
-            graphs.push(...level);
-          }
-          const object = triplesToObjects(toRdf([...own, ...triplesOf(graphs)]), model, [view]).get(
-            view,
+          const { view, own, first, graphs, object, referenceGraphs, profiles } = await loadView(
+            model,
+            modelId,
+            viewId,
           );
-          if (object === undefined) {
-            throw new ModelReadError('ViewNotFound', `No view ${viewId} in model ${modelId}`);
-          }
-          const referenced = new Set<string>();
-          for (const graph of graphs) {
-            for (const predicate of [PREDICATES.element, PREDICATES.relationship]) {
-              const target = valueOf(graph, predicate);
-              const id = target === undefined ? undefined : archiIdOf(model, target);
-              if (id !== undefined) {
-                referenced.add(id);
-              }
-            }
-            const viewTarget = valueOf(graph, predicateOf('DiagramModelReference.referencedModel'));
-            const id = viewTarget === undefined ? undefined : archiIdOf(model, viewTarget);
-            if (id !== undefined) {
-              referenced.add(id);
-            }
-          }
-          const referenceGraphs = await resourcesById(model, referenced);
           const references = shallow(model, referenceGraphs);
           const labels = await viewLabels(model, own, object, referenceGraphs, profiles);
           const names = profileNames(profiles);
@@ -1659,6 +1698,85 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             version: storedVersion(view, [...own, ...triplesOf(first)]),
             versions: componentVersions(model, graphs),
           };
+        }),
+      ),
+
+    labelPreview: (modelId, viewId, componentId, expression) =>
+      guarded(() =>
+        consistent(modelId, async () => {
+          const model = modelIriOf(modelId);
+          const { own, object, referenceGraphs, profiles } = await loadView(model, modelId, viewId);
+          // The view with the component's expression in place of its own.
+          const found = { component: false };
+          const withExpression = (container: ModelObject): ModelObject => {
+            const values = fields(container);
+            const visit = (name: string) =>
+              Array.isArray(values[name])
+                ? { [name]: (values[name] as ModelObject[]).map(withExpression) }
+                : {};
+            const changed: Readonly<Record<string, unknown>> = {
+              ...values,
+              ...visit('children'),
+              ...visit('sourceConnections'),
+            };
+            if (text(container, 'id') !== componentId) {
+              return changed as unknown as ModelObject;
+            }
+            found.component = true;
+            const features = Array.isArray(values.features)
+              ? (values.features as { readonly name: string; readonly value: string }[])
+              : [];
+            return {
+              ...changed,
+              features: [
+                ...features.filter((feature) => feature.name !== LABEL_EXPRESSION),
+                { eClass: 'Feature', name: LABEL_EXPRESSION, value: expression },
+              ],
+            } as unknown as ModelObject;
+          };
+          const previewed = withExpression(object);
+          if (!found.component) {
+            throw new ModelReadError(
+              'ObjectNotFound',
+              `No component ${componentId} in view ${viewId} of model ${modelId}`,
+            );
+          }
+          const labels =
+            expression === ''
+              ? {}
+              : await viewLabels(model, own, previewed, referenceGraphs, profiles);
+          return { text: labels[componentId] ?? null };
+        }),
+      ),
+
+    images: (modelId) =>
+      guarded(() =>
+        consistent(modelId, async () => {
+          const model = modelIriOf(modelId);
+          const graphs = await search([
+            { predicate: RDF_TERMS.model, objects: [iriObject(model)] },
+            { predicate: RDF_TERMS.type, objects: [iriObject(RDF_TERMS.imageClass)] },
+          ]);
+          if (graphs.length === 0) {
+            await assertModel(model, modelId);
+          }
+          // Archi's image gallery (ImageManagerDialog) shows the smallest first.
+          const items = graphs.flatMap((graph) => {
+            const path = valueOf(graph, RDF_TERMS.imagePath);
+            const data = valueOf(graph, RDF_TERMS.imageData);
+            const source = valueOf(graph, RDF_TERMS.imageSvg);
+            const bytes =
+              data !== undefined
+                ? data.length / 2
+                : source !== undefined
+                  ? svgBytes(source).length
+                  : undefined;
+            return path === undefined || bytes === undefined ? [] : [{ path, bytes }];
+          });
+          items.sort(
+            (a, b) => a.bytes - b.bytes || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0),
+          );
+          return { items };
         }),
       ),
 

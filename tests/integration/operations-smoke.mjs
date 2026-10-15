@@ -1311,6 +1311,165 @@ export async function operationsSmoke({
   );
 
   await step(
+    'app-api formats components, sets a label expression and the appearance defaults, and undoes it all',
+    async () => {
+      // The "Goal and Principle View" of Archisurance, with its first group and two of its goals.
+      const viewId = '16fe3cf9';
+      const group = 'ecc8b6ec';
+      const goal = '859942c2';
+      const secondGoal = 'da42643d';
+      const view = () => readJson(`${base}/views/${viewId}`);
+      const start = await view();
+      const startModel = await readJson(base);
+      const timings = [];
+      const inverses = [];
+      const apply = async (operation) => {
+        const { response, json, durationMs } = await operate(operation);
+        assert(
+          response.status === 200,
+          `${operation.type} answered HTTP ${response.status}: ${json.code ?? ''}`,
+        );
+        timings.push(`${operation.type} ${Math.round(durationMs)} ms`);
+        inverses.unshift(json.inverse);
+        return json;
+      };
+      const component = (id) => ({ kind: 'component', id });
+      const feature = (object, name) =>
+        object.features?.find((candidate) => candidate.name === name)?.value;
+      const find = (content, id) => {
+        let found;
+        const visit = (object) => {
+          for (const child of [...(object.children ?? []), ...(object.sourceConnections ?? [])]) {
+            if (child.id === id) {
+              found = child;
+            }
+            visit(child);
+          }
+        };
+        visit(content.view);
+        return found;
+      };
+
+      await apply({
+        type: 'setFormat',
+        target: component(goal),
+        formats: {
+          fillColor: '#ABCDEF',
+          gradient: 0,
+          deriveElementLineColor: false,
+          lineColor: '#123456',
+          font: '1|Arial|11.0|1|',
+          figure: 1,
+          textPosition: 2,
+        },
+        expected: start.versions[goal],
+      });
+      const formatted = await view();
+      await apply({
+        type: 'compound',
+        operations: [goal, secondGoal].map((id) => ({
+          type: 'setFormat',
+          target: component(id),
+          formats: { fontColor: '#ff0000' },
+          expected: formatted.versions[id],
+        })),
+      });
+      await apply({
+        type: 'setLabelExpression',
+        target: component(secondGoal),
+        expression: '${name} (${type})',
+        expected: (await view()).versions[secondGoal],
+      });
+      const shown = await view();
+      const goalObject = find(shown, goal);
+      assert(
+        goalObject?.fillColor === '#abcdef' &&
+          goalObject.type === 1 &&
+          goalObject.fontColor === '#ff0000' &&
+          feature(goalObject, 'gradient') === '0',
+        'the view does not show the new formats',
+      );
+      assert(
+        typeof shown.labels?.[secondGoal] === 'string' && shown.labels[secondGoal].endsWith(')'),
+        'the view does not render the new label expression',
+      );
+
+      // What the Label and Image tabs read.
+      const preview = await readJson(
+        `${base}/views/${viewId}/label-preview?component=${goal}&expression=${encodeURIComponent('[${name}]')}`,
+      );
+      assert(
+        typeof preview.text === 'string' && preview.text.startsWith('['),
+        `the label preview answered ${JSON.stringify(preview)}`,
+      );
+      const images = await readJson(`${base}/images`);
+      assert(Array.isArray(images.items), 'the images of the model are not a list');
+
+      // What a component does not have, and what a format does not take.
+      for (const [formats, id, code] of [
+        [{ connectionStyle: 2 }, goal, 'NotApplicable'],
+        [{ iconColor: null }, group, 'NotApplicable'],
+        [{ font: 'Arial' }, goal, 'InvalidFormat'],
+        [{ imagePath: 'images/missing.png' }, goal, 'ObjectNotFound'],
+      ]) {
+        const { response, json } = await operate({
+          type: 'setFormat',
+          target: component(id),
+          formats,
+          expected: (await view()).versions[id],
+        });
+        assert(
+          json.code === code,
+          `setFormat ${JSON.stringify(formats)} answered HTTP ${response.status} ${json.code ?? ''}`,
+        );
+      }
+
+      const model = await readJson(base);
+      await apply({
+        type: 'setAppearanceDefaults',
+        defaults: {
+          ...model.appearance,
+          fillColours: { BusinessActor: '#eeeeee' },
+          figures: { Goal: 1 },
+          deriveElementLineColours: false,
+        },
+        expected: model.version,
+      });
+      const withDefaults = await readJson(base);
+      assert(
+        withDefaults.appearance.fillColours.BusinessActor === '#eeeeee' &&
+          withDefaults.appearance.figures.Goal === 1 &&
+          withDefaults.appearance.deriveElementLineColours === false,
+        'the model does not answer its new appearance defaults',
+      );
+
+      // The model with the formats exports as a file that Archi's checker accepts.
+      const exported = await fetch(`${base}/export`, {
+        signal: AbortSignal.timeout(writeBudgetMs),
+      });
+      assert(exported.ok, `the export answered HTTP ${exported.status}`);
+      load(new Uint8Array(await exported.arrayBuffer()));
+
+      for (const inverse of inverses) {
+        const { response, json } = await operate(inverse);
+        assert(
+          response.status === 200,
+          `the inverse ${inverse.type} answered HTTP ${response.status}: ${json.code ?? ''}`,
+        );
+      }
+      const end = await view();
+      const endModel = await readJson(base);
+      assert(
+        end.version === start.version &&
+          JSON.stringify(end.view) === JSON.stringify(start.view) &&
+          JSON.stringify(endModel.appearance) === JSON.stringify(startModel.appearance),
+        'the inverses did not bring the view and the model back to what they were',
+      );
+      return timings.join(', ');
+    },
+  );
+
+  await step(
     'the other operations and their inverses, with a valid export of the model between them',
     async () => {
       const tree = await readJson(`${base}/tree`);

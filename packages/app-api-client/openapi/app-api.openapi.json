@@ -1799,6 +1799,59 @@
                 "schema": {
                   "description": "A stored model with its properties.",
                   "properties": {
+                    "appearance": {
+                      "description": "The model's appearance defaults (Archi's preferences Colours and Figures), which give new components explicit figures and colours, so that a component without a colour keeps Archi’s and Archi shows the model the same. Archi keeps them per workspace; WebArchi per model, as features of the model.",
+                      "properties": {
+                        "connectionLineColour": {
+                          "anyOf": [
+                            {
+                              "description": "#rrggbb.",
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            },
+                            { "type": "null" }
+                          ],
+                          "description": "The line colour of new connections; null for Archi’s."
+                        },
+                        "deriveElementLineColours": {
+                          "description": "New objects derive their line colour from their fill colour.",
+                          "type": "boolean"
+                        },
+                        "elementLineColour": {
+                          "anyOf": [
+                            {
+                              "description": "#rrggbb.",
+                              "pattern": "^#[0-9a-fA-F]{6}$",
+                              "type": "string"
+                            },
+                            { "type": "null" }
+                          ],
+                          "description": "The line colour of new objects; null for Archi’s."
+                        },
+                        "figures": {
+                          "additionalProperties": { "maximum": 1, "minimum": 0, "type": "integer" },
+                          "description": "The figure of new objects by element class: 1 for its own shape; a class without one gets the box with an icon.",
+                          "type": "object"
+                        },
+                        "fillColours": {
+                          "additionalProperties": {
+                            "description": "#rrggbb.",
+                            "pattern": "^#[0-9a-fA-F]{6}$",
+                            "type": "string"
+                          },
+                          "description": "The fill colour of new objects by class: an element class, DiagramModelNote, DiagramModelGroup, or DiagramModelLegend. A class without one gets Archi’s colour.",
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "fillColours",
+                        "elementLineColour",
+                        "connectionLineColour",
+                        "deriveElementLineColours",
+                        "figures"
+                      ],
+                      "type": "object"
+                    },
                     "arm": {
                       "description": "The model's ARM settings (Automatic Relationship Management; Archi's preferences Connections ▸ ARM): whether nested objects stand for their relationships, when a nesting offers a new relationship, the types it offers from the parent to the child and the other way round, and the types whose connections a nesting hides. Archi keeps them per workspace; WebArchi per model, as features of the model, with Archi’s defaults.",
                       "properties": {
@@ -1970,6 +2023,7 @@
                     "metadata",
                     "profiles",
                     "arm",
+                    "appearance",
                     "version"
                   ],
                   "type": "object"
@@ -2862,6 +2916,123 @@
           }
         },
         "summary": "An image of a model",
+        "tags": ["views"]
+      }
+    },
+    "/api/models/{modelId}/images": {
+      "get": {
+        "description": "The path and size of every image that the model holds (ADR-0007), the smallest first, as Archi's image gallery shows them (ImageManagerDialog). The bytes are the image route's.",
+        "parameters": [
+          {
+            "description": "The ID of a stored model, as the import answered it.",
+            "in": "path",
+            "name": "modelId",
+            "required": true,
+            "schema": { "maxLength": 200, "pattern": "^[A-Za-z0-9._~-]+$", "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The images that a model holds, for the Image tab's gallery.",
+                  "properties": {
+                    "items": {
+                      "description": "The images, the smallest first.",
+                      "items": {
+                        "properties": {
+                          "bytes": {
+                            "description": "The size of the image in bytes.",
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "path": {
+                            "description": "The path of the image in the archive.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["path", "bytes"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["items"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The images that a model holds, for the Image tab's gallery."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "The images of a model",
         "tags": ["views"]
       }
     },
@@ -4514,6 +4685,377 @@
                             },
                             "required": ["type", "settings", "expected"],
                             "type": "object"
+                          },
+                          {
+                            "description": "Changes formats of a diagram component (Archi: the formatting commands of the property sections, such as FillColorCommand, FontCompoundCommand, or FeatureCommand, and the Format Painter). A format that the component does not have, as Archi’s sections decide (a junction has no font, an image object no fill colour, a legend no text position), is 400 NotApplicable; a value that the format does not take is 400 InvalidFormat; an image that the model does not hold is 404 ObjectNotFound. A selection of several components is a compound of these. The inverse sets the old values of the same formats.",
+                            "properties": {
+                              "expected": {
+                                "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                "type": "string"
+                              },
+                              "formats": {
+                                "additionalProperties": false,
+                                "description": "Formats of a diagram component, as Archi's Appearance, Figure, Image, and Legend tabs edit them. A value at its default is stored as absent.",
+                                "minProperties": 1,
+                                "properties": {
+                                  "alpha": {
+                                    "description": "The fill opacity.",
+                                    "maximum": 255,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "borderColor": {
+                                    "anyOf": [
+                                      {
+                                        "description": "A colour as #rrggbb.",
+                                        "pattern": "^#[0-9a-fA-F]{6}$",
+                                        "type": "string"
+                                      },
+                                      { "type": "null" }
+                                    ],
+                                    "description": "A colour as #rrggbb, stored in lower case; null for the default."
+                                  },
+                                  "borderType": {
+                                    "description": "A group's border, 0 tabbed or 1 rectangle; a note's, 0 dog ear, 1 rectangle, 2 none.",
+                                    "maximum": 2,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "connectionStyle": {
+                                    "description": "A plain connection's line and arrows: the line 0 solid, 2 dashed, 4 dotted; the target's arrow 1 filled, 16 hollow, 64 line; the source's 8, 32, 128; at most one of each.",
+                                    "maximum": 255,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "deriveElementLineColor": {
+                                    "description": "An object's line colour derives from its fill colour.",
+                                    "type": "boolean"
+                                  },
+                                  "figure": {
+                                    "description": "An element's figure: 0 the box with an icon, 1 its shape.",
+                                    "maximum": 1,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "fillColor": {
+                                    "anyOf": [
+                                      {
+                                        "description": "A colour as #rrggbb.",
+                                        "pattern": "^#[0-9a-fA-F]{6}$",
+                                        "type": "string"
+                                      },
+                                      { "type": "null" }
+                                    ],
+                                    "description": "A colour as #rrggbb, stored in lower case; null for the default."
+                                  },
+                                  "font": {
+                                    "anyOf": [
+                                      { "maxLength": 500, "minLength": 1, "type": "string" },
+                                      { "type": "null" }
+                                    ],
+                                    "description": "The font as SWT's FontData string, such as 1|Arial|11.0|1| (version, name, height, style: 1 bold, 2 italic); null for the default view font."
+                                  },
+                                  "fontColor": {
+                                    "anyOf": [
+                                      {
+                                        "description": "A colour as #rrggbb.",
+                                        "pattern": "^#[0-9a-fA-F]{6}$",
+                                        "type": "string"
+                                      },
+                                      { "type": "null" }
+                                    ],
+                                    "description": "A colour as #rrggbb, stored in lower case; null for the default."
+                                  },
+                                  "gradient": {
+                                    "description": "The gradient: -1 none, 0 top, 1 left, 2 right, 3 bottom.",
+                                    "maximum": 3,
+                                    "minimum": -1,
+                                    "type": "integer"
+                                  },
+                                  "hideJunctionArrows": {
+                                    "description": "The connections of a junction hide their arrowheads at it.",
+                                    "type": "boolean"
+                                  },
+                                  "iconColor": {
+                                    "anyOf": [
+                                      {
+                                        "description": "A colour as #rrggbb.",
+                                        "pattern": "^#[0-9a-fA-F]{6}$",
+                                        "type": "string"
+                                      },
+                                      { "type": "null" }
+                                    ],
+                                    "description": "A colour as #rrggbb, stored in lower case; null for the default."
+                                  },
+                                  "iconVisible": {
+                                    "description": "Show Icon: 0 if no image is defined, 1 always, 2 never.",
+                                    "maximum": 2,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "imagePath": {
+                                    "anyOf": [
+                                      { "maxLength": 1000, "minLength": 1, "type": "string" },
+                                      { "type": "null" }
+                                    ],
+                                    "description": "The path of an image that the model holds; null for none."
+                                  },
+                                  "imagePosition": {
+                                    "description": "The position of the image: 0 to 8 from top left to bottom right, row by row; 9 fill.",
+                                    "maximum": 9,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "imageSource": {
+                                    "description": "An element's image: 0 from its specialization, 1 its own.",
+                                    "maximum": 1,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "legend": {
+                                    "additionalProperties": false,
+                                    "description": "A legend's options (Archi: LegendSection), stored as its feature legend, display=15,rows=15,offset=0,color=1,sort=1.",
+                                    "properties": {
+                                      "colorScheme": {
+                                        "description": "The colours of the icons: 0 none, 1 Archi’s, 2 the model’s.",
+                                        "maximum": 2,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "elements": {
+                                        "description": "List the element classes of the view.",
+                                        "type": "boolean"
+                                      },
+                                      "relations": {
+                                        "description": "List the relationship classes of the view.",
+                                        "type": "boolean"
+                                      },
+                                      "rowsPerColumn": {
+                                        "description": "The entries in a column.",
+                                        "maximum": 100,
+                                        "minimum": 1,
+                                        "type": "integer"
+                                      },
+                                      "sortMethod": {
+                                        "description": "The order of the entries: 0 by name, 1 by category.",
+                                        "maximum": 1,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "specializationElements": {
+                                        "description": "List the specializations of the elements of the view.",
+                                        "type": "boolean"
+                                      },
+                                      "specializationRelations": {
+                                        "description": "List the specializations of the relationships of the view.",
+                                        "type": "boolean"
+                                      },
+                                      "widthOffset": {
+                                        "description": "The width added between columns.",
+                                        "maximum": 200,
+                                        "minimum": -200,
+                                        "type": "integer"
+                                      }
+                                    },
+                                    "required": [
+                                      "elements",
+                                      "relations",
+                                      "specializationElements",
+                                      "specializationRelations",
+                                      "rowsPerColumn",
+                                      "widthOffset",
+                                      "colorScheme",
+                                      "sortMethod"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  "lineAlpha": {
+                                    "description": "The line opacity.",
+                                    "maximum": 255,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "lineColor": {
+                                    "anyOf": [
+                                      {
+                                        "description": "A colour as #rrggbb.",
+                                        "pattern": "^#[0-9a-fA-F]{6}$",
+                                        "type": "string"
+                                      },
+                                      { "type": "null" }
+                                    ],
+                                    "description": "A colour as #rrggbb, stored in lower case; null for the default."
+                                  },
+                                  "lineStyle": {
+                                    "description": "An object's line: 0 solid, 1 dashed, 2 dotted, 3 none.",
+                                    "maximum": 3,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "lineWidth": {
+                                    "description": "The line width: 1 normal, 2 medium, 3 heavy.",
+                                    "maximum": 3,
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  },
+                                  "nameVisible": {
+                                    "description": "A connection shows its label.",
+                                    "type": "boolean"
+                                  },
+                                  "textAlignment": {
+                                    "anyOf": [
+                                      { "enum": [1], "type": "number" },
+                                      { "enum": [2], "type": "number" },
+                                      { "enum": [4], "type": "number" }
+                                    ],
+                                    "description": "The text alignment: 1 left, 2 centre, 4 right."
+                                  },
+                                  "textPosition": {
+                                    "description": "An object's text position, 0 top, 1 centre, 2 bottom; a connection's label position, 0 source, 1 middle, 2 target.",
+                                    "maximum": 2,
+                                    "minimum": 0,
+                                    "type": "integer"
+                                  },
+                                  "textRelativePosition": {
+                                    "anyOf": [
+                                      { "enum": [2], "type": "number" },
+                                      { "enum": [1], "type": "number" },
+                                      { "enum": [4], "type": "number" },
+                                      { "enum": [16], "type": "number" },
+                                      { "enum": [8], "type": "number" },
+                                      { "enum": [17], "type": "number" },
+                                      { "enum": [9], "type": "number" },
+                                      { "enum": [20], "type": "number" },
+                                      { "enum": [12], "type": "number" }
+                                    ],
+                                    "description": "The offset of a connection's label at its middle: 2 centre, 1 north, 4 south, 16 east, 8 west, 17 north-east, 9 north-west, 20 south-east, 12 south-west."
+                                  }
+                                },
+                                "type": "object"
+                              },
+                              "target": {
+                                "description": "A diagram object, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": { "enum": ["component"], "type": "string" }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              },
+                              "type": { "enum": ["setFormat"], "type": "string" }
+                            },
+                            "required": ["type", "target", "formats", "expected"],
+                            "type": "object"
+                          },
+                          {
+                            "description": "Changes the label expression of a diagram component or a folder (Archi: LabelRendererSection), stored as its feature labelExpression; empty is stored as absent. A folder's expression gives the labels of its contents in the model tree. A junction, a legend, and an image object have none (400 NotApplicable). The inverse sets the old one.",
+                            "properties": {
+                              "expected": {
+                                "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                "type": "string"
+                              },
+                              "expression": {
+                                "description": "The label expression, such as ${name} (${type}); empty for none.",
+                                "maxLength": 10000,
+                                "type": "string"
+                              },
+                              "target": {
+                                "description": "A diagram component or a folder, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": {
+                                    "anyOf": [
+                                      { "enum": ["component"], "type": "string" },
+                                      { "enum": ["folder"], "type": "string" }
+                                    ]
+                                  }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              },
+                              "type": { "enum": ["setLabelExpression"], "type": "string" }
+                            },
+                            "required": ["type", "target", "expression", "expected"],
+                            "type": "object"
+                          },
+                          {
+                            "description": "Changes the model's appearance defaults (Archi: the preference pages Colours and Figures), which give new components their figure and colours. They are stored as features of the model; a class that has no default colour or figure, or a colour that is not one, is 400 InvalidFormat. The inverse sets the defaults back.",
+                            "properties": {
+                              "defaults": {
+                                "description": "The model's appearance defaults (Archi's preferences Colours and Figures), which give new components explicit figures and colours, so that a component without a colour keeps Archi’s and Archi shows the model the same. Archi keeps them per workspace; WebArchi per model, as features of the model.",
+                                "properties": {
+                                  "connectionLineColour": {
+                                    "anyOf": [
+                                      {
+                                        "description": "#rrggbb.",
+                                        "pattern": "^#[0-9a-fA-F]{6}$",
+                                        "type": "string"
+                                      },
+                                      { "type": "null" }
+                                    ],
+                                    "description": "The line colour of new connections; null for Archi’s."
+                                  },
+                                  "deriveElementLineColours": {
+                                    "description": "New objects derive their line colour from their fill colour.",
+                                    "type": "boolean"
+                                  },
+                                  "elementLineColour": {
+                                    "anyOf": [
+                                      {
+                                        "description": "#rrggbb.",
+                                        "pattern": "^#[0-9a-fA-F]{6}$",
+                                        "type": "string"
+                                      },
+                                      { "type": "null" }
+                                    ],
+                                    "description": "The line colour of new objects; null for Archi’s."
+                                  },
+                                  "figures": {
+                                    "additionalProperties": {
+                                      "maximum": 1,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "description": "The figure of new objects by element class: 1 for its own shape; a class without one gets the box with an icon.",
+                                    "type": "object"
+                                  },
+                                  "fillColours": {
+                                    "additionalProperties": {
+                                      "description": "#rrggbb.",
+                                      "pattern": "^#[0-9a-fA-F]{6}$",
+                                      "type": "string"
+                                    },
+                                    "description": "The fill colour of new objects by class: an element class, DiagramModelNote, DiagramModelGroup, or DiagramModelLegend. A class without one gets Archi’s colour.",
+                                    "type": "object"
+                                  }
+                                },
+                                "required": [
+                                  "fillColours",
+                                  "elementLineColour",
+                                  "connectionLineColour",
+                                  "deriveElementLineColours",
+                                  "figures"
+                                ],
+                                "type": "object"
+                              },
+                              "expected": {
+                                "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                "type": "string"
+                              },
+                              "type": { "enum": ["setAppearanceDefaults"], "type": "string" }
+                            },
+                            "required": ["type", "defaults", "expected"],
+                            "type": "object"
                           }
                         ],
                         "description": "One edit of a model."
@@ -6153,6 +6695,377 @@
                                     "type": { "enum": ["setArmSettings"], "type": "string" }
                                   },
                                   "required": ["type", "settings", "expected"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "Changes formats of a diagram component (Archi: the formatting commands of the property sections, such as FillColorCommand, FontCompoundCommand, or FeatureCommand, and the Format Painter). A format that the component does not have, as Archi’s sections decide (a junction has no font, an image object no fill colour, a legend no text position), is 400 NotApplicable; a value that the format does not take is 400 InvalidFormat; an image that the model does not hold is 404 ObjectNotFound. A selection of several components is a compound of these. The inverse sets the old values of the same formats.",
+                                  "properties": {
+                                    "expected": {
+                                      "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                      "type": "string"
+                                    },
+                                    "formats": {
+                                      "additionalProperties": false,
+                                      "description": "Formats of a diagram component, as Archi's Appearance, Figure, Image, and Legend tabs edit them. A value at its default is stored as absent.",
+                                      "minProperties": 1,
+                                      "properties": {
+                                        "alpha": {
+                                          "description": "The fill opacity.",
+                                          "maximum": 255,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "borderColor": {
+                                          "anyOf": [
+                                            {
+                                              "description": "A colour as #rrggbb.",
+                                              "pattern": "^#[0-9a-fA-F]{6}$",
+                                              "type": "string"
+                                            },
+                                            { "type": "null" }
+                                          ],
+                                          "description": "A colour as #rrggbb, stored in lower case; null for the default."
+                                        },
+                                        "borderType": {
+                                          "description": "A group's border, 0 tabbed or 1 rectangle; a note's, 0 dog ear, 1 rectangle, 2 none.",
+                                          "maximum": 2,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "connectionStyle": {
+                                          "description": "A plain connection's line and arrows: the line 0 solid, 2 dashed, 4 dotted; the target's arrow 1 filled, 16 hollow, 64 line; the source's 8, 32, 128; at most one of each.",
+                                          "maximum": 255,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "deriveElementLineColor": {
+                                          "description": "An object's line colour derives from its fill colour.",
+                                          "type": "boolean"
+                                        },
+                                        "figure": {
+                                          "description": "An element's figure: 0 the box with an icon, 1 its shape.",
+                                          "maximum": 1,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "fillColor": {
+                                          "anyOf": [
+                                            {
+                                              "description": "A colour as #rrggbb.",
+                                              "pattern": "^#[0-9a-fA-F]{6}$",
+                                              "type": "string"
+                                            },
+                                            { "type": "null" }
+                                          ],
+                                          "description": "A colour as #rrggbb, stored in lower case; null for the default."
+                                        },
+                                        "font": {
+                                          "anyOf": [
+                                            { "maxLength": 500, "minLength": 1, "type": "string" },
+                                            { "type": "null" }
+                                          ],
+                                          "description": "The font as SWT's FontData string, such as 1|Arial|11.0|1| (version, name, height, style: 1 bold, 2 italic); null for the default view font."
+                                        },
+                                        "fontColor": {
+                                          "anyOf": [
+                                            {
+                                              "description": "A colour as #rrggbb.",
+                                              "pattern": "^#[0-9a-fA-F]{6}$",
+                                              "type": "string"
+                                            },
+                                            { "type": "null" }
+                                          ],
+                                          "description": "A colour as #rrggbb, stored in lower case; null for the default."
+                                        },
+                                        "gradient": {
+                                          "description": "The gradient: -1 none, 0 top, 1 left, 2 right, 3 bottom.",
+                                          "maximum": 3,
+                                          "minimum": -1,
+                                          "type": "integer"
+                                        },
+                                        "hideJunctionArrows": {
+                                          "description": "The connections of a junction hide their arrowheads at it.",
+                                          "type": "boolean"
+                                        },
+                                        "iconColor": {
+                                          "anyOf": [
+                                            {
+                                              "description": "A colour as #rrggbb.",
+                                              "pattern": "^#[0-9a-fA-F]{6}$",
+                                              "type": "string"
+                                            },
+                                            { "type": "null" }
+                                          ],
+                                          "description": "A colour as #rrggbb, stored in lower case; null for the default."
+                                        },
+                                        "iconVisible": {
+                                          "description": "Show Icon: 0 if no image is defined, 1 always, 2 never.",
+                                          "maximum": 2,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "imagePath": {
+                                          "anyOf": [
+                                            { "maxLength": 1000, "minLength": 1, "type": "string" },
+                                            { "type": "null" }
+                                          ],
+                                          "description": "The path of an image that the model holds; null for none."
+                                        },
+                                        "imagePosition": {
+                                          "description": "The position of the image: 0 to 8 from top left to bottom right, row by row; 9 fill.",
+                                          "maximum": 9,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "imageSource": {
+                                          "description": "An element's image: 0 from its specialization, 1 its own.",
+                                          "maximum": 1,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "legend": {
+                                          "additionalProperties": false,
+                                          "description": "A legend's options (Archi: LegendSection), stored as its feature legend, display=15,rows=15,offset=0,color=1,sort=1.",
+                                          "properties": {
+                                            "colorScheme": {
+                                              "description": "The colours of the icons: 0 none, 1 Archi’s, 2 the model’s.",
+                                              "maximum": 2,
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            },
+                                            "elements": {
+                                              "description": "List the element classes of the view.",
+                                              "type": "boolean"
+                                            },
+                                            "relations": {
+                                              "description": "List the relationship classes of the view.",
+                                              "type": "boolean"
+                                            },
+                                            "rowsPerColumn": {
+                                              "description": "The entries in a column.",
+                                              "maximum": 100,
+                                              "minimum": 1,
+                                              "type": "integer"
+                                            },
+                                            "sortMethod": {
+                                              "description": "The order of the entries: 0 by name, 1 by category.",
+                                              "maximum": 1,
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            },
+                                            "specializationElements": {
+                                              "description": "List the specializations of the elements of the view.",
+                                              "type": "boolean"
+                                            },
+                                            "specializationRelations": {
+                                              "description": "List the specializations of the relationships of the view.",
+                                              "type": "boolean"
+                                            },
+                                            "widthOffset": {
+                                              "description": "The width added between columns.",
+                                              "maximum": 200,
+                                              "minimum": -200,
+                                              "type": "integer"
+                                            }
+                                          },
+                                          "required": [
+                                            "elements",
+                                            "relations",
+                                            "specializationElements",
+                                            "specializationRelations",
+                                            "rowsPerColumn",
+                                            "widthOffset",
+                                            "colorScheme",
+                                            "sortMethod"
+                                          ],
+                                          "type": "object"
+                                        },
+                                        "lineAlpha": {
+                                          "description": "The line opacity.",
+                                          "maximum": 255,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "lineColor": {
+                                          "anyOf": [
+                                            {
+                                              "description": "A colour as #rrggbb.",
+                                              "pattern": "^#[0-9a-fA-F]{6}$",
+                                              "type": "string"
+                                            },
+                                            { "type": "null" }
+                                          ],
+                                          "description": "A colour as #rrggbb, stored in lower case; null for the default."
+                                        },
+                                        "lineStyle": {
+                                          "description": "An object's line: 0 solid, 1 dashed, 2 dotted, 3 none.",
+                                          "maximum": 3,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "lineWidth": {
+                                          "description": "The line width: 1 normal, 2 medium, 3 heavy.",
+                                          "maximum": 3,
+                                          "minimum": 1,
+                                          "type": "integer"
+                                        },
+                                        "nameVisible": {
+                                          "description": "A connection shows its label.",
+                                          "type": "boolean"
+                                        },
+                                        "textAlignment": {
+                                          "anyOf": [
+                                            { "enum": [1], "type": "number" },
+                                            { "enum": [2], "type": "number" },
+                                            { "enum": [4], "type": "number" }
+                                          ],
+                                          "description": "The text alignment: 1 left, 2 centre, 4 right."
+                                        },
+                                        "textPosition": {
+                                          "description": "An object's text position, 0 top, 1 centre, 2 bottom; a connection's label position, 0 source, 1 middle, 2 target.",
+                                          "maximum": 2,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "textRelativePosition": {
+                                          "anyOf": [
+                                            { "enum": [2], "type": "number" },
+                                            { "enum": [1], "type": "number" },
+                                            { "enum": [4], "type": "number" },
+                                            { "enum": [16], "type": "number" },
+                                            { "enum": [8], "type": "number" },
+                                            { "enum": [17], "type": "number" },
+                                            { "enum": [9], "type": "number" },
+                                            { "enum": [20], "type": "number" },
+                                            { "enum": [12], "type": "number" }
+                                          ],
+                                          "description": "The offset of a connection's label at its middle: 2 centre, 1 north, 4 south, 16 east, 8 west, 17 north-east, 9 north-west, 20 south-east, 12 south-west."
+                                        }
+                                      },
+                                      "type": "object"
+                                    },
+                                    "target": {
+                                      "description": "A diagram object, by its Archi ID.",
+                                      "properties": {
+                                        "id": {
+                                          "description": "An Archi ID, unique within its model.",
+                                          "maxLength": 200,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": { "enum": ["component"], "type": "string" }
+                                      },
+                                      "required": ["kind", "id"],
+                                      "type": "object"
+                                    },
+                                    "type": { "enum": ["setFormat"], "type": "string" }
+                                  },
+                                  "required": ["type", "target", "formats", "expected"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "Changes the label expression of a diagram component or a folder (Archi: LabelRendererSection), stored as its feature labelExpression; empty is stored as absent. A folder's expression gives the labels of its contents in the model tree. A junction, a legend, and an image object have none (400 NotApplicable). The inverse sets the old one.",
+                                  "properties": {
+                                    "expected": {
+                                      "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                      "type": "string"
+                                    },
+                                    "expression": {
+                                      "description": "The label expression, such as ${name} (${type}); empty for none.",
+                                      "maxLength": 10000,
+                                      "type": "string"
+                                    },
+                                    "target": {
+                                      "description": "A diagram component or a folder, by its Archi ID.",
+                                      "properties": {
+                                        "id": {
+                                          "description": "An Archi ID, unique within its model.",
+                                          "maxLength": 200,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": {
+                                          "anyOf": [
+                                            { "enum": ["component"], "type": "string" },
+                                            { "enum": ["folder"], "type": "string" }
+                                          ]
+                                        }
+                                      },
+                                      "required": ["kind", "id"],
+                                      "type": "object"
+                                    },
+                                    "type": { "enum": ["setLabelExpression"], "type": "string" }
+                                  },
+                                  "required": ["type", "target", "expression", "expected"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "Changes the model's appearance defaults (Archi: the preference pages Colours and Figures), which give new components their figure and colours. They are stored as features of the model; a class that has no default colour or figure, or a colour that is not one, is 400 InvalidFormat. The inverse sets the defaults back.",
+                                  "properties": {
+                                    "defaults": {
+                                      "description": "The model's appearance defaults (Archi's preferences Colours and Figures), which give new components explicit figures and colours, so that a component without a colour keeps Archi’s and Archi shows the model the same. Archi keeps them per workspace; WebArchi per model, as features of the model.",
+                                      "properties": {
+                                        "connectionLineColour": {
+                                          "anyOf": [
+                                            {
+                                              "description": "#rrggbb.",
+                                              "pattern": "^#[0-9a-fA-F]{6}$",
+                                              "type": "string"
+                                            },
+                                            { "type": "null" }
+                                          ],
+                                          "description": "The line colour of new connections; null for Archi’s."
+                                        },
+                                        "deriveElementLineColours": {
+                                          "description": "New objects derive their line colour from their fill colour.",
+                                          "type": "boolean"
+                                        },
+                                        "elementLineColour": {
+                                          "anyOf": [
+                                            {
+                                              "description": "#rrggbb.",
+                                              "pattern": "^#[0-9a-fA-F]{6}$",
+                                              "type": "string"
+                                            },
+                                            { "type": "null" }
+                                          ],
+                                          "description": "The line colour of new objects; null for Archi’s."
+                                        },
+                                        "figures": {
+                                          "additionalProperties": {
+                                            "maximum": 1,
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          },
+                                          "description": "The figure of new objects by element class: 1 for its own shape; a class without one gets the box with an icon.",
+                                          "type": "object"
+                                        },
+                                        "fillColours": {
+                                          "additionalProperties": {
+                                            "description": "#rrggbb.",
+                                            "pattern": "^#[0-9a-fA-F]{6}$",
+                                            "type": "string"
+                                          },
+                                          "description": "The fill colour of new objects by class: an element class, DiagramModelNote, DiagramModelGroup, or DiagramModelLegend. A class without one gets Archi’s colour.",
+                                          "type": "object"
+                                        }
+                                      },
+                                      "required": [
+                                        "fillColours",
+                                        "elementLineColour",
+                                        "connectionLineColour",
+                                        "deriveElementLineColours",
+                                        "figures"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "expected": {
+                                      "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                      "type": "string"
+                                    },
+                                    "type": { "enum": ["setAppearanceDefaults"], "type": "string" }
+                                  },
+                                  "required": ["type", "defaults", "expected"],
                                   "type": "object"
                                 }
                               ],
@@ -7884,6 +8797,377 @@
                               },
                               "required": ["type", "settings", "expected"],
                               "type": "object"
+                            },
+                            {
+                              "description": "Changes formats of a diagram component (Archi: the formatting commands of the property sections, such as FillColorCommand, FontCompoundCommand, or FeatureCommand, and the Format Painter). A format that the component does not have, as Archi’s sections decide (a junction has no font, an image object no fill colour, a legend no text position), is 400 NotApplicable; a value that the format does not take is 400 InvalidFormat; an image that the model does not hold is 404 ObjectNotFound. A selection of several components is a compound of these. The inverse sets the old values of the same formats.",
+                              "properties": {
+                                "expected": {
+                                  "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                  "type": "string"
+                                },
+                                "formats": {
+                                  "additionalProperties": false,
+                                  "description": "Formats of a diagram component, as Archi's Appearance, Figure, Image, and Legend tabs edit them. A value at its default is stored as absent.",
+                                  "minProperties": 1,
+                                  "properties": {
+                                    "alpha": {
+                                      "description": "The fill opacity.",
+                                      "maximum": 255,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "borderColor": {
+                                      "anyOf": [
+                                        {
+                                          "description": "A colour as #rrggbb.",
+                                          "pattern": "^#[0-9a-fA-F]{6}$",
+                                          "type": "string"
+                                        },
+                                        { "type": "null" }
+                                      ],
+                                      "description": "A colour as #rrggbb, stored in lower case; null for the default."
+                                    },
+                                    "borderType": {
+                                      "description": "A group's border, 0 tabbed or 1 rectangle; a note's, 0 dog ear, 1 rectangle, 2 none.",
+                                      "maximum": 2,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "connectionStyle": {
+                                      "description": "A plain connection's line and arrows: the line 0 solid, 2 dashed, 4 dotted; the target's arrow 1 filled, 16 hollow, 64 line; the source's 8, 32, 128; at most one of each.",
+                                      "maximum": 255,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "deriveElementLineColor": {
+                                      "description": "An object's line colour derives from its fill colour.",
+                                      "type": "boolean"
+                                    },
+                                    "figure": {
+                                      "description": "An element's figure: 0 the box with an icon, 1 its shape.",
+                                      "maximum": 1,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "fillColor": {
+                                      "anyOf": [
+                                        {
+                                          "description": "A colour as #rrggbb.",
+                                          "pattern": "^#[0-9a-fA-F]{6}$",
+                                          "type": "string"
+                                        },
+                                        { "type": "null" }
+                                      ],
+                                      "description": "A colour as #rrggbb, stored in lower case; null for the default."
+                                    },
+                                    "font": {
+                                      "anyOf": [
+                                        { "maxLength": 500, "minLength": 1, "type": "string" },
+                                        { "type": "null" }
+                                      ],
+                                      "description": "The font as SWT's FontData string, such as 1|Arial|11.0|1| (version, name, height, style: 1 bold, 2 italic); null for the default view font."
+                                    },
+                                    "fontColor": {
+                                      "anyOf": [
+                                        {
+                                          "description": "A colour as #rrggbb.",
+                                          "pattern": "^#[0-9a-fA-F]{6}$",
+                                          "type": "string"
+                                        },
+                                        { "type": "null" }
+                                      ],
+                                      "description": "A colour as #rrggbb, stored in lower case; null for the default."
+                                    },
+                                    "gradient": {
+                                      "description": "The gradient: -1 none, 0 top, 1 left, 2 right, 3 bottom.",
+                                      "maximum": 3,
+                                      "minimum": -1,
+                                      "type": "integer"
+                                    },
+                                    "hideJunctionArrows": {
+                                      "description": "The connections of a junction hide their arrowheads at it.",
+                                      "type": "boolean"
+                                    },
+                                    "iconColor": {
+                                      "anyOf": [
+                                        {
+                                          "description": "A colour as #rrggbb.",
+                                          "pattern": "^#[0-9a-fA-F]{6}$",
+                                          "type": "string"
+                                        },
+                                        { "type": "null" }
+                                      ],
+                                      "description": "A colour as #rrggbb, stored in lower case; null for the default."
+                                    },
+                                    "iconVisible": {
+                                      "description": "Show Icon: 0 if no image is defined, 1 always, 2 never.",
+                                      "maximum": 2,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "imagePath": {
+                                      "anyOf": [
+                                        { "maxLength": 1000, "minLength": 1, "type": "string" },
+                                        { "type": "null" }
+                                      ],
+                                      "description": "The path of an image that the model holds; null for none."
+                                    },
+                                    "imagePosition": {
+                                      "description": "The position of the image: 0 to 8 from top left to bottom right, row by row; 9 fill.",
+                                      "maximum": 9,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "imageSource": {
+                                      "description": "An element's image: 0 from its specialization, 1 its own.",
+                                      "maximum": 1,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "legend": {
+                                      "additionalProperties": false,
+                                      "description": "A legend's options (Archi: LegendSection), stored as its feature legend, display=15,rows=15,offset=0,color=1,sort=1.",
+                                      "properties": {
+                                        "colorScheme": {
+                                          "description": "The colours of the icons: 0 none, 1 Archi’s, 2 the model’s.",
+                                          "maximum": 2,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "elements": {
+                                          "description": "List the element classes of the view.",
+                                          "type": "boolean"
+                                        },
+                                        "relations": {
+                                          "description": "List the relationship classes of the view.",
+                                          "type": "boolean"
+                                        },
+                                        "rowsPerColumn": {
+                                          "description": "The entries in a column.",
+                                          "maximum": 100,
+                                          "minimum": 1,
+                                          "type": "integer"
+                                        },
+                                        "sortMethod": {
+                                          "description": "The order of the entries: 0 by name, 1 by category.",
+                                          "maximum": 1,
+                                          "minimum": 0,
+                                          "type": "integer"
+                                        },
+                                        "specializationElements": {
+                                          "description": "List the specializations of the elements of the view.",
+                                          "type": "boolean"
+                                        },
+                                        "specializationRelations": {
+                                          "description": "List the specializations of the relationships of the view.",
+                                          "type": "boolean"
+                                        },
+                                        "widthOffset": {
+                                          "description": "The width added between columns.",
+                                          "maximum": 200,
+                                          "minimum": -200,
+                                          "type": "integer"
+                                        }
+                                      },
+                                      "required": [
+                                        "elements",
+                                        "relations",
+                                        "specializationElements",
+                                        "specializationRelations",
+                                        "rowsPerColumn",
+                                        "widthOffset",
+                                        "colorScheme",
+                                        "sortMethod"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "lineAlpha": {
+                                      "description": "The line opacity.",
+                                      "maximum": 255,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "lineColor": {
+                                      "anyOf": [
+                                        {
+                                          "description": "A colour as #rrggbb.",
+                                          "pattern": "^#[0-9a-fA-F]{6}$",
+                                          "type": "string"
+                                        },
+                                        { "type": "null" }
+                                      ],
+                                      "description": "A colour as #rrggbb, stored in lower case; null for the default."
+                                    },
+                                    "lineStyle": {
+                                      "description": "An object's line: 0 solid, 1 dashed, 2 dotted, 3 none.",
+                                      "maximum": 3,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "lineWidth": {
+                                      "description": "The line width: 1 normal, 2 medium, 3 heavy.",
+                                      "maximum": 3,
+                                      "minimum": 1,
+                                      "type": "integer"
+                                    },
+                                    "nameVisible": {
+                                      "description": "A connection shows its label.",
+                                      "type": "boolean"
+                                    },
+                                    "textAlignment": {
+                                      "anyOf": [
+                                        { "enum": [1], "type": "number" },
+                                        { "enum": [2], "type": "number" },
+                                        { "enum": [4], "type": "number" }
+                                      ],
+                                      "description": "The text alignment: 1 left, 2 centre, 4 right."
+                                    },
+                                    "textPosition": {
+                                      "description": "An object's text position, 0 top, 1 centre, 2 bottom; a connection's label position, 0 source, 1 middle, 2 target.",
+                                      "maximum": 2,
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "textRelativePosition": {
+                                      "anyOf": [
+                                        { "enum": [2], "type": "number" },
+                                        { "enum": [1], "type": "number" },
+                                        { "enum": [4], "type": "number" },
+                                        { "enum": [16], "type": "number" },
+                                        { "enum": [8], "type": "number" },
+                                        { "enum": [17], "type": "number" },
+                                        { "enum": [9], "type": "number" },
+                                        { "enum": [20], "type": "number" },
+                                        { "enum": [12], "type": "number" }
+                                      ],
+                                      "description": "The offset of a connection's label at its middle: 2 centre, 1 north, 4 south, 16 east, 8 west, 17 north-east, 9 north-west, 20 south-east, 12 south-west."
+                                    }
+                                  },
+                                  "type": "object"
+                                },
+                                "target": {
+                                  "description": "A diagram object, by its Archi ID.",
+                                  "properties": {
+                                    "id": {
+                                      "description": "An Archi ID, unique within its model.",
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "kind": { "enum": ["component"], "type": "string" }
+                                  },
+                                  "required": ["kind", "id"],
+                                  "type": "object"
+                                },
+                                "type": { "enum": ["setFormat"], "type": "string" }
+                              },
+                              "required": ["type", "target", "formats", "expected"],
+                              "type": "object"
+                            },
+                            {
+                              "description": "Changes the label expression of a diagram component or a folder (Archi: LabelRendererSection), stored as its feature labelExpression; empty is stored as absent. A folder's expression gives the labels of its contents in the model tree. A junction, a legend, and an image object have none (400 NotApplicable). The inverse sets the old one.",
+                              "properties": {
+                                "expected": {
+                                  "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                  "type": "string"
+                                },
+                                "expression": {
+                                  "description": "The label expression, such as ${name} (${type}); empty for none.",
+                                  "maxLength": 10000,
+                                  "type": "string"
+                                },
+                                "target": {
+                                  "description": "A diagram component or a folder, by its Archi ID.",
+                                  "properties": {
+                                    "id": {
+                                      "description": "An Archi ID, unique within its model.",
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "kind": {
+                                      "anyOf": [
+                                        { "enum": ["component"], "type": "string" },
+                                        { "enum": ["folder"], "type": "string" }
+                                      ]
+                                    }
+                                  },
+                                  "required": ["kind", "id"],
+                                  "type": "object"
+                                },
+                                "type": { "enum": ["setLabelExpression"], "type": "string" }
+                              },
+                              "required": ["type", "target", "expression", "expected"],
+                              "type": "object"
+                            },
+                            {
+                              "description": "Changes the model's appearance defaults (Archi: the preference pages Colours and Figures), which give new components their figure and colours. They are stored as features of the model; a class that has no default colour or figure, or a colour that is not one, is 400 InvalidFormat. The inverse sets the defaults back.",
+                              "properties": {
+                                "defaults": {
+                                  "description": "The model's appearance defaults (Archi's preferences Colours and Figures), which give new components explicit figures and colours, so that a component without a colour keeps Archi’s and Archi shows the model the same. Archi keeps them per workspace; WebArchi per model, as features of the model.",
+                                  "properties": {
+                                    "connectionLineColour": {
+                                      "anyOf": [
+                                        {
+                                          "description": "#rrggbb.",
+                                          "pattern": "^#[0-9a-fA-F]{6}$",
+                                          "type": "string"
+                                        },
+                                        { "type": "null" }
+                                      ],
+                                      "description": "The line colour of new connections; null for Archi’s."
+                                    },
+                                    "deriveElementLineColours": {
+                                      "description": "New objects derive their line colour from their fill colour.",
+                                      "type": "boolean"
+                                    },
+                                    "elementLineColour": {
+                                      "anyOf": [
+                                        {
+                                          "description": "#rrggbb.",
+                                          "pattern": "^#[0-9a-fA-F]{6}$",
+                                          "type": "string"
+                                        },
+                                        { "type": "null" }
+                                      ],
+                                      "description": "The line colour of new objects; null for Archi’s."
+                                    },
+                                    "figures": {
+                                      "additionalProperties": {
+                                        "maximum": 1,
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "description": "The figure of new objects by element class: 1 for its own shape; a class without one gets the box with an icon.",
+                                      "type": "object"
+                                    },
+                                    "fillColours": {
+                                      "additionalProperties": {
+                                        "description": "#rrggbb.",
+                                        "pattern": "^#[0-9a-fA-F]{6}$",
+                                        "type": "string"
+                                      },
+                                      "description": "The fill colour of new objects by class: an element class, DiagramModelNote, DiagramModelGroup, or DiagramModelLegend. A class without one gets Archi’s colour.",
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": [
+                                    "fillColours",
+                                    "elementLineColour",
+                                    "connectionLineColour",
+                                    "deriveElementLineColours",
+                                    "figures"
+                                  ],
+                                  "type": "object"
+                                },
+                                "expected": {
+                                  "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                  "type": "string"
+                                },
+                                "type": { "enum": ["setAppearanceDefaults"], "type": "string" }
+                              },
+                              "required": ["type", "defaults", "expected"],
+                              "type": "object"
                             }
                           ],
                           "description": "One edit of a model."
@@ -9523,6 +10807,388 @@
                                       "type": { "enum": ["setArmSettings"], "type": "string" }
                                     },
                                     "required": ["type", "settings", "expected"],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "description": "Changes formats of a diagram component (Archi: the formatting commands of the property sections, such as FillColorCommand, FontCompoundCommand, or FeatureCommand, and the Format Painter). A format that the component does not have, as Archi’s sections decide (a junction has no font, an image object no fill colour, a legend no text position), is 400 NotApplicable; a value that the format does not take is 400 InvalidFormat; an image that the model does not hold is 404 ObjectNotFound. A selection of several components is a compound of these. The inverse sets the old values of the same formats.",
+                                    "properties": {
+                                      "expected": {
+                                        "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                        "type": "string"
+                                      },
+                                      "formats": {
+                                        "additionalProperties": false,
+                                        "description": "Formats of a diagram component, as Archi's Appearance, Figure, Image, and Legend tabs edit them. A value at its default is stored as absent.",
+                                        "minProperties": 1,
+                                        "properties": {
+                                          "alpha": {
+                                            "description": "The fill opacity.",
+                                            "maximum": 255,
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          },
+                                          "borderColor": {
+                                            "anyOf": [
+                                              {
+                                                "description": "A colour as #rrggbb.",
+                                                "pattern": "^#[0-9a-fA-F]{6}$",
+                                                "type": "string"
+                                              },
+                                              { "type": "null" }
+                                            ],
+                                            "description": "A colour as #rrggbb, stored in lower case; null for the default."
+                                          },
+                                          "borderType": {
+                                            "description": "A group's border, 0 tabbed or 1 rectangle; a note's, 0 dog ear, 1 rectangle, 2 none.",
+                                            "maximum": 2,
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          },
+                                          "connectionStyle": {
+                                            "description": "A plain connection's line and arrows: the line 0 solid, 2 dashed, 4 dotted; the target's arrow 1 filled, 16 hollow, 64 line; the source's 8, 32, 128; at most one of each.",
+                                            "maximum": 255,
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          },
+                                          "deriveElementLineColor": {
+                                            "description": "An object's line colour derives from its fill colour.",
+                                            "type": "boolean"
+                                          },
+                                          "figure": {
+                                            "description": "An element's figure: 0 the box with an icon, 1 its shape.",
+                                            "maximum": 1,
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          },
+                                          "fillColor": {
+                                            "anyOf": [
+                                              {
+                                                "description": "A colour as #rrggbb.",
+                                                "pattern": "^#[0-9a-fA-F]{6}$",
+                                                "type": "string"
+                                              },
+                                              { "type": "null" }
+                                            ],
+                                            "description": "A colour as #rrggbb, stored in lower case; null for the default."
+                                          },
+                                          "font": {
+                                            "anyOf": [
+                                              {
+                                                "maxLength": 500,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              },
+                                              { "type": "null" }
+                                            ],
+                                            "description": "The font as SWT's FontData string, such as 1|Arial|11.0|1| (version, name, height, style: 1 bold, 2 italic); null for the default view font."
+                                          },
+                                          "fontColor": {
+                                            "anyOf": [
+                                              {
+                                                "description": "A colour as #rrggbb.",
+                                                "pattern": "^#[0-9a-fA-F]{6}$",
+                                                "type": "string"
+                                              },
+                                              { "type": "null" }
+                                            ],
+                                            "description": "A colour as #rrggbb, stored in lower case; null for the default."
+                                          },
+                                          "gradient": {
+                                            "description": "The gradient: -1 none, 0 top, 1 left, 2 right, 3 bottom.",
+                                            "maximum": 3,
+                                            "minimum": -1,
+                                            "type": "integer"
+                                          },
+                                          "hideJunctionArrows": {
+                                            "description": "The connections of a junction hide their arrowheads at it.",
+                                            "type": "boolean"
+                                          },
+                                          "iconColor": {
+                                            "anyOf": [
+                                              {
+                                                "description": "A colour as #rrggbb.",
+                                                "pattern": "^#[0-9a-fA-F]{6}$",
+                                                "type": "string"
+                                              },
+                                              { "type": "null" }
+                                            ],
+                                            "description": "A colour as #rrggbb, stored in lower case; null for the default."
+                                          },
+                                          "iconVisible": {
+                                            "description": "Show Icon: 0 if no image is defined, 1 always, 2 never.",
+                                            "maximum": 2,
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          },
+                                          "imagePath": {
+                                            "anyOf": [
+                                              {
+                                                "maxLength": 1000,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              },
+                                              { "type": "null" }
+                                            ],
+                                            "description": "The path of an image that the model holds; null for none."
+                                          },
+                                          "imagePosition": {
+                                            "description": "The position of the image: 0 to 8 from top left to bottom right, row by row; 9 fill.",
+                                            "maximum": 9,
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          },
+                                          "imageSource": {
+                                            "description": "An element's image: 0 from its specialization, 1 its own.",
+                                            "maximum": 1,
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          },
+                                          "legend": {
+                                            "additionalProperties": false,
+                                            "description": "A legend's options (Archi: LegendSection), stored as its feature legend, display=15,rows=15,offset=0,color=1,sort=1.",
+                                            "properties": {
+                                              "colorScheme": {
+                                                "description": "The colours of the icons: 0 none, 1 Archi’s, 2 the model’s.",
+                                                "maximum": 2,
+                                                "minimum": 0,
+                                                "type": "integer"
+                                              },
+                                              "elements": {
+                                                "description": "List the element classes of the view.",
+                                                "type": "boolean"
+                                              },
+                                              "relations": {
+                                                "description": "List the relationship classes of the view.",
+                                                "type": "boolean"
+                                              },
+                                              "rowsPerColumn": {
+                                                "description": "The entries in a column.",
+                                                "maximum": 100,
+                                                "minimum": 1,
+                                                "type": "integer"
+                                              },
+                                              "sortMethod": {
+                                                "description": "The order of the entries: 0 by name, 1 by category.",
+                                                "maximum": 1,
+                                                "minimum": 0,
+                                                "type": "integer"
+                                              },
+                                              "specializationElements": {
+                                                "description": "List the specializations of the elements of the view.",
+                                                "type": "boolean"
+                                              },
+                                              "specializationRelations": {
+                                                "description": "List the specializations of the relationships of the view.",
+                                                "type": "boolean"
+                                              },
+                                              "widthOffset": {
+                                                "description": "The width added between columns.",
+                                                "maximum": 200,
+                                                "minimum": -200,
+                                                "type": "integer"
+                                              }
+                                            },
+                                            "required": [
+                                              "elements",
+                                              "relations",
+                                              "specializationElements",
+                                              "specializationRelations",
+                                              "rowsPerColumn",
+                                              "widthOffset",
+                                              "colorScheme",
+                                              "sortMethod"
+                                            ],
+                                            "type": "object"
+                                          },
+                                          "lineAlpha": {
+                                            "description": "The line opacity.",
+                                            "maximum": 255,
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          },
+                                          "lineColor": {
+                                            "anyOf": [
+                                              {
+                                                "description": "A colour as #rrggbb.",
+                                                "pattern": "^#[0-9a-fA-F]{6}$",
+                                                "type": "string"
+                                              },
+                                              { "type": "null" }
+                                            ],
+                                            "description": "A colour as #rrggbb, stored in lower case; null for the default."
+                                          },
+                                          "lineStyle": {
+                                            "description": "An object's line: 0 solid, 1 dashed, 2 dotted, 3 none.",
+                                            "maximum": 3,
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          },
+                                          "lineWidth": {
+                                            "description": "The line width: 1 normal, 2 medium, 3 heavy.",
+                                            "maximum": 3,
+                                            "minimum": 1,
+                                            "type": "integer"
+                                          },
+                                          "nameVisible": {
+                                            "description": "A connection shows its label.",
+                                            "type": "boolean"
+                                          },
+                                          "textAlignment": {
+                                            "anyOf": [
+                                              { "enum": [1], "type": "number" },
+                                              { "enum": [2], "type": "number" },
+                                              { "enum": [4], "type": "number" }
+                                            ],
+                                            "description": "The text alignment: 1 left, 2 centre, 4 right."
+                                          },
+                                          "textPosition": {
+                                            "description": "An object's text position, 0 top, 1 centre, 2 bottom; a connection's label position, 0 source, 1 middle, 2 target.",
+                                            "maximum": 2,
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          },
+                                          "textRelativePosition": {
+                                            "anyOf": [
+                                              { "enum": [2], "type": "number" },
+                                              { "enum": [1], "type": "number" },
+                                              { "enum": [4], "type": "number" },
+                                              { "enum": [16], "type": "number" },
+                                              { "enum": [8], "type": "number" },
+                                              { "enum": [17], "type": "number" },
+                                              { "enum": [9], "type": "number" },
+                                              { "enum": [20], "type": "number" },
+                                              { "enum": [12], "type": "number" }
+                                            ],
+                                            "description": "The offset of a connection's label at its middle: 2 centre, 1 north, 4 south, 16 east, 8 west, 17 north-east, 9 north-west, 20 south-east, 12 south-west."
+                                          }
+                                        },
+                                        "type": "object"
+                                      },
+                                      "target": {
+                                        "description": "A diagram object, by its Archi ID.",
+                                        "properties": {
+                                          "id": {
+                                            "description": "An Archi ID, unique within its model.",
+                                            "maxLength": 200,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          },
+                                          "kind": { "enum": ["component"], "type": "string" }
+                                        },
+                                        "required": ["kind", "id"],
+                                        "type": "object"
+                                      },
+                                      "type": { "enum": ["setFormat"], "type": "string" }
+                                    },
+                                    "required": ["type", "target", "formats", "expected"],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "description": "Changes the label expression of a diagram component or a folder (Archi: LabelRendererSection), stored as its feature labelExpression; empty is stored as absent. A folder's expression gives the labels of its contents in the model tree. A junction, a legend, and an image object have none (400 NotApplicable). The inverse sets the old one.",
+                                    "properties": {
+                                      "expected": {
+                                        "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                        "type": "string"
+                                      },
+                                      "expression": {
+                                        "description": "The label expression, such as ${name} (${type}); empty for none.",
+                                        "maxLength": 10000,
+                                        "type": "string"
+                                      },
+                                      "target": {
+                                        "description": "A diagram component or a folder, by its Archi ID.",
+                                        "properties": {
+                                          "id": {
+                                            "description": "An Archi ID, unique within its model.",
+                                            "maxLength": 200,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          },
+                                          "kind": {
+                                            "anyOf": [
+                                              { "enum": ["component"], "type": "string" },
+                                              { "enum": ["folder"], "type": "string" }
+                                            ]
+                                          }
+                                        },
+                                        "required": ["kind", "id"],
+                                        "type": "object"
+                                      },
+                                      "type": { "enum": ["setLabelExpression"], "type": "string" }
+                                    },
+                                    "required": ["type", "target", "expression", "expected"],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "description": "Changes the model's appearance defaults (Archi: the preference pages Colours and Figures), which give new components their figure and colours. They are stored as features of the model; a class that has no default colour or figure, or a colour that is not one, is 400 InvalidFormat. The inverse sets the defaults back.",
+                                    "properties": {
+                                      "defaults": {
+                                        "description": "The model's appearance defaults (Archi's preferences Colours and Figures), which give new components explicit figures and colours, so that a component without a colour keeps Archi’s and Archi shows the model the same. Archi keeps them per workspace; WebArchi per model, as features of the model.",
+                                        "properties": {
+                                          "connectionLineColour": {
+                                            "anyOf": [
+                                              {
+                                                "description": "#rrggbb.",
+                                                "pattern": "^#[0-9a-fA-F]{6}$",
+                                                "type": "string"
+                                              },
+                                              { "type": "null" }
+                                            ],
+                                            "description": "The line colour of new connections; null for Archi’s."
+                                          },
+                                          "deriveElementLineColours": {
+                                            "description": "New objects derive their line colour from their fill colour.",
+                                            "type": "boolean"
+                                          },
+                                          "elementLineColour": {
+                                            "anyOf": [
+                                              {
+                                                "description": "#rrggbb.",
+                                                "pattern": "^#[0-9a-fA-F]{6}$",
+                                                "type": "string"
+                                              },
+                                              { "type": "null" }
+                                            ],
+                                            "description": "The line colour of new objects; null for Archi’s."
+                                          },
+                                          "figures": {
+                                            "additionalProperties": {
+                                              "maximum": 1,
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            },
+                                            "description": "The figure of new objects by element class: 1 for its own shape; a class without one gets the box with an icon.",
+                                            "type": "object"
+                                          },
+                                          "fillColours": {
+                                            "additionalProperties": {
+                                              "description": "#rrggbb.",
+                                              "pattern": "^#[0-9a-fA-F]{6}$",
+                                              "type": "string"
+                                            },
+                                            "description": "The fill colour of new objects by class: an element class, DiagramModelNote, DiagramModelGroup, or DiagramModelLegend. A class without one gets Archi’s colour.",
+                                            "type": "object"
+                                          }
+                                        },
+                                        "required": [
+                                          "fillColours",
+                                          "elementLineColour",
+                                          "connectionLineColour",
+                                          "deriveElementLineColours",
+                                          "figures"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "expected": {
+                                        "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                        "type": "string"
+                                      },
+                                      "type": {
+                                        "enum": ["setAppearanceDefaults"],
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": ["type", "defaults", "expected"],
                                     "type": "object"
                                   }
                                 ],
@@ -11698,6 +13364,151 @@
           }
         },
         "summary": "The whole content of a view",
+        "tags": ["views"]
+      }
+    },
+    "/api/models/{modelId}/views/{viewId}/label-preview": {
+      "get": {
+        "description": "The label that a component of the view would show with the expression, rendered as the view renders its labels (Archi: TextRenderer), for the preview of the Label tab. It reads what the view read reads, and what the expression reaches; it changes nothing.",
+        "parameters": [
+          {
+            "description": "An Archi ID, unique within its model.",
+            "in": "query",
+            "name": "component",
+            "required": true,
+            "schema": { "maxLength": 200, "minLength": 1, "type": "string" }
+          },
+          {
+            "description": "The label expression to render, such as ${name} (${type}).",
+            "in": "query",
+            "name": "expression",
+            "required": true,
+            "schema": { "maxLength": 2000, "type": "string" }
+          },
+          {
+            "description": "The ID of a stored model, as the import answered it.",
+            "in": "path",
+            "name": "modelId",
+            "required": true,
+            "schema": { "maxLength": 200, "pattern": "^[A-Za-z0-9._~-]+$", "type": "string" }
+          },
+          {
+            "description": "An Archi ID, unique within its model.",
+            "in": "path",
+            "name": "viewId",
+            "required": true,
+            "schema": { "maxLength": 200, "minLength": 1, "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The label of a component with a label expression, for the Label tab.",
+                  "properties": {
+                    "text": {
+                      "anyOf": [{ "type": "string" }, { "type": "null" }],
+                      "description": "The label as the view would show it; null for an empty expression, when the figure shows its own text."
+                    }
+                  },
+                  "required": ["text"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The label of a component with a label expression, for the Label tab."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "The label of a component with a label expression",
         "tags": ["views"]
       }
     }

@@ -47,11 +47,20 @@ export async function operationsApp(
     readonly now?: () => Date;
     /** The installed relationship rules; core's generated matrix by default. */
     readonly rules?: () => Promise<RelationshipsMatrix>;
+    /** The images of the models, by model ID and then by their path in the archive. */
+    readonly images?: Readonly<Record<string, ReadonlyMap<string, Uint8Array>>>;
   } & Omit<MemoryHealthyDataOptions, 'mutationToken'> = {},
 ): Promise<OperationsApp> {
-  const { token: tokenOption, now, rules, ...memoryOptions } = options;
+  const { token: tokenOption, now, rules, images, ...memoryOptions } = options;
   const healthyData = memoryHealthyData(
-    models.flatMap(([modelId, model]) => modelToTriples(model, { baseIri: BASE_IRI, modelId })),
+    models.flatMap(([modelId, model]) => {
+      const modelImages = images?.[modelId];
+      return modelToTriples(model, {
+        baseIri: BASE_IRI,
+        modelId,
+        ...(modelImages === undefined ? {} : { images: modelImages }),
+      });
+    }),
     { ...memoryOptions, mutationToken: TOKEN },
   );
   const token = tokenOption === undefined ? TOKEN : tokenOption;

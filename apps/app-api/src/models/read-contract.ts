@@ -191,6 +191,75 @@ export const ArmSettings = Type.Object(
 );
 export type ArmSettings = Static<typeof ArmSettings>;
 
+const DefaultColour = Type.String({ pattern: '^#[0-9a-fA-F]{6}$', description: '#rrggbb.' });
+
+export const AppearanceDefaults = Type.Object(
+  {
+    fillColours: Type.Record(Type.String(), DefaultColour, {
+      description:
+        'The fill colour of new objects by class: an element class, DiagramModelNote, ' +
+        'DiagramModelGroup, or DiagramModelLegend. A class without one gets Archi’s colour.',
+    }),
+    elementLineColour: Type.Union([DefaultColour, Type.Null()], {
+      description: 'The line colour of new objects; null for Archi’s.',
+    }),
+    connectionLineColour: Type.Union([DefaultColour, Type.Null()], {
+      description: 'The line colour of new connections; null for Archi’s.',
+    }),
+    deriveElementLineColours: Type.Boolean({
+      description: 'New objects derive their line colour from their fill colour.',
+    }),
+    figures: Type.Record(Type.String(), Type.Integer({ minimum: 0, maximum: 1 }), {
+      description:
+        'The figure of new objects by element class: 1 for its own shape; a class without one ' +
+        'gets the box with an icon.',
+    }),
+  },
+  {
+    description:
+      "The model's appearance defaults (Archi's preferences Colours and Figures), which give new " +
+      'components explicit figures and colours, so that a component without a colour keeps ' +
+      'Archi’s and Archi shows the model the same. Archi keeps them per workspace; WebArchi per ' +
+      'model, as features of the model.',
+  },
+);
+export type AppearanceDefaults = Static<typeof AppearanceDefaults>;
+
+export const LabelPreviewQuery = Type.Object({
+  component: ArchiId,
+  expression: Type.String({
+    maxLength: 2000,
+    description: 'The label expression to render, such as ${name} (${type}).',
+  }),
+});
+export type LabelPreviewQuery = Static<typeof LabelPreviewQuery>;
+
+export const LabelPreviewResponse = Type.Object(
+  {
+    text: Type.Union([Type.String(), Type.Null()], {
+      description:
+        'The label as the view would show it; null for an empty expression, when the figure ' +
+        'shows its own text.',
+    }),
+  },
+  { description: 'The label of a component with a label expression, for the Label tab.' },
+);
+export type LabelPreviewResponse = Static<typeof LabelPreviewResponse>;
+
+export const ImagesResponse = Type.Object(
+  {
+    items: Type.Array(
+      Type.Object({
+        path: Type.String({ description: 'The path of the image in the archive.' }),
+        bytes: Type.Integer({ minimum: 0, description: 'The size of the image in bytes.' }),
+      }),
+      { description: 'The images, the smallest first.' },
+    ),
+  },
+  { description: "The images that a model holds, for the Image tab's gallery." },
+);
+export type ImagesResponse = Static<typeof ImagesResponse>;
+
 export const ModelDetails = Type.Object(
   {
     ...ModelSummary.properties,
@@ -199,6 +268,7 @@ export const ModelDetails = Type.Object(
     metadata: Type.Array(KeyValue, { description: "The model's metadata entries, in order." }),
     profiles: Type.Array(Profile, { description: 'The specializations, in order.' }),
     arm: ArmSettings,
+    appearance: AppearanceDefaults,
     version: Version,
     lastChange: Type.Optional(LastChange),
   },

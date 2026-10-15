@@ -43,6 +43,7 @@ export const OPERATION_ERROR_STATUS: Readonly<
   InvalidConnection: 400,
   NotApplicable: 400,
   UnknownViewpoint: 400,
+  InvalidFormat: 400,
   MetamodelUnavailable: 503,
   ObjectExists: 409,
   ValidationFailed: 400,
