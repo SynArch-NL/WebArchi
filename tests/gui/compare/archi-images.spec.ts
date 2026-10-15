@@ -1,5 +1,6 @@
-// The pixel comparison with Archi: every view of Archisurance, the kitchen sink, and the fan
-// router's model (straight connections between the same ends), exported as PNG
+// The pixel comparison with Archi: every view of Archisurance, the kitchen sink, the fan router's
+// model (straight connections between the same ends), and the formatting model (formatted through
+// WebArchi's operations, iteration 13), exported as PNG
 // at 100% by the workbench, against the image that Archi 5.5 made of it (fixtures/archi-5.5). It
 // writes a report with the share of differing pixels per view and an image of the differences,
 // and fails for a view above the tolerance that the user agreed on 2026-10-11: 10% of its drawing.
@@ -29,6 +30,11 @@ const FAN_ROUTER = new URL(
   import.meta.url,
 );
 const FAN_ROUTER_FILE = 'fan-router.archimate';
+const FORMATTING = new URL(
+  '../../../packages/notation/test/fixtures/formatting/formatting.archimate',
+  import.meta.url,
+);
+const FORMATTING_FILE = 'formatting.archimate';
 
 /** The share of differing pixels above which a view fails (agreed with the user, 2026-10-11). */
 const TOLERANCE =
@@ -238,6 +244,7 @@ const REFERENCES: readonly { model: string; modelId: (page: Page) => Promise<str
   { model: 'archisurance', modelId: () => Promise.resolve(DEMO_MODEL) },
   { model: 'kitchen-sink', modelId: (page) => storedId(page, KITCHEN_SINK, KITCHEN_SINK_FILE) },
   { model: 'fan-router', modelId: (page) => storedId(page, FAN_ROUTER, FAN_ROUTER_FILE) },
+  { model: 'formatting', modelId: (page) => storedId(page, FORMATTING, FORMATTING_FILE) },
 ];
 
 for (const reference of REFERENCES) {

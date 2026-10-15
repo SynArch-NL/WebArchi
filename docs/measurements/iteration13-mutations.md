@@ -54,3 +54,22 @@ Medians and 95th percentiles of the operation, and medians of the inverse. "Call
 - **The format operations meet the budget** on both models: 0.23 s to 0.25 s on Archisurance and 0.36 s to 0.48 s on the large model, the compound of ten objects included. A `setFormat` reads the class of the component's concept besides the component, one call more than a rename; the compound adds three calls per object, as the compound of ten renames does.
 - **Over the budget stay the restore of a large delete and the duplicate of a view,** as in iterations 9 to 12, accepted by the user on 2026-10-12. The p95 of a rename on Archisurance (1.41 s) is the first of the run, before the caches are warm, as in iteration 12.
 - **The other operations** take what they took in iteration 12, within the variation between runs.
+
+## The acceptance, workset 11
+
+One run on 2026-10-15 at the end of the iteration (`pnpm measure:mutations`), with the app-api and web of workset 11 and HealthyData `main` `a7c0f3a`, on the smoke stack as the GUI flows and the pixel comparison of that day had left it (not made clean first). Since workset 3, the app-api refuses an object of `addComponents` or `restore` without a class of the metamodel (workset 9), which walks the objects of those operations once more.
+
+| Operation | Archisurance | p95 | Inverse | Large model | p95 | Inverse |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| rename | 0.18 s | 0.24 s | 0.17 s | 0.26 s | 0.33 s | 0.25 s |
+| delete of the element with the most relationships (17; 13) | 0.66 s | 0.70 s | 0.91 s | 0.78 s | 0.82 s | 1.29 s |
+| addComponents of one object | 0.20 s | 0.27 s | 0.18 s | 0.27 s | 0.29 s | 0.24 s |
+| delete from the view of its first object | 0.23 s | 0.25 s | 0.31 s | 0.25 s | 0.29 s | 0.28 s |
+| **setFormat of one object** | 0.20 s | 0.22 s | 0.19 s | 0.27 s | 0.29 s | 0.27 s |
+| **compound of setFormat of ten objects** | — | — | — | 0.40 s | 0.49 s | 0.36 s |
+| **setLabelExpression of one object** | 0.19 s | 0.22 s | 0.17 s | 0.27 s | 0.32 s | 0.27 s |
+| **setAppearanceDefaults of the model** | 0.19 s | 0.21 s | 0.18 s | 0.29 s | 0.33 s | 0.27 s |
+| duplicate of a view (37 objects, 28 connections; 42, 42) | 1.16 s | 1.26 s | 0.67 s | 1.64 s | 1.73 s | 0.84 s |
+
+- **Every operation of the iteration meets the budget** on both models, a little faster than in workset 3 (the machine had less to do beside it). The check of the classes leaves `addComponents` and the restores within the variation between runs.
+- **Over the budget stay the duplicate of a view and the restore of the large delete,** as before, accepted by the user on 2026-10-12.

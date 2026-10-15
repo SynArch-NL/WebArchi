@@ -29,7 +29,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The formats 
 | 8 | The Format Painter: the palette tool, empty or primed, a click that takes a format and a click that paints it as one command, the cursor in the source's colour, and the double click that clears it | done | `commit-summary-iteration13-format-painter.md` |
 | 9 | Legends: the figure as Archi 5.10 draws it (`LegendFigure`, `LegendGraphics`), the Legend tool of the palette, the Legend tab, Default Size fitted to the entries, and the legend drawn again when the view changes | done | `commit-summary-iteration13-legends.md` |
 | 10 | The model's appearance defaults: the Colours and Figures of the model's properties, given to new objects of the palette, the Magic Connector, a drop from the tree, and ARM, and the colours of a legend's "User" scheme; with them the text alignment that Archi's factory gives a new note or grouping (left), which WebArchi does not give yet (found in workset 9) | done | `commit-summary-iteration13-appearance-defaults.md` |
-| 11 | The acceptance: a reference model formatted through the operations, exported, and drawn by Archi's command line, compared with the workbench next to the kitchen sink; the Playwright flow of every tab and the Format Painter with the export checked after it; the conflict of two browser sessions on one format; the mutation measurements; the golden images | pending | |
+| 11 | The acceptance: a reference model formatted through the operations, exported, and drawn by Archi's command line, compared with the workbench next to the kitchen sink; the Playwright flow of every tab and the Format Painter with the export checked after it; the conflict of two browser sessions on one format; the mutation measurements; the golden images | done | `commit-summary-iteration13-acceptance.md` |
 | 12 | Iteration close: plan update, the full smoke and GUI suites, acceptance, pull request with GitHub review | pending | |
 
 **Choices of the refinement, with a default until the user decides otherwise** (the refinement of iteration 13 in the development plan):
@@ -47,7 +47,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The formats 
 
 ## Next step
 
-Workset 11 of iteration 13: the acceptance.
+Workset 12 of iteration 13: the close (plan update, the full smoke and GUI suites on a clean smoke stack, pull request with the review).
 
 ## Decisions taken
 

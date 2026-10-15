@@ -1,0 +1,212 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<archimate:model xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:archimate="http://www.archimatetool.com/archimate" name="Formatting" id="id-model-formatting" version="5.0.0">
+  <folder name="Strategy" id="id-folder-strategy" type="strategy"/>
+  <folder name="Business" id="id-folder-business" type="business">
+    <element xsi:type="archimate:BusinessActor" name="Actor" id="e-actor"/>
+    <element xsi:type="archimate:BusinessRole" name="Role" id="e-role"/>
+    <element xsi:type="archimate:BusinessProcess" name="Process" id="e-process"/>
+    <element xsi:type="archimate:BusinessFunction" name="Function" id="e-function"/>
+    <element xsi:type="archimate:BusinessService" name="Service" id="e-service"/>
+    <element xsi:type="archimate:BusinessInterface" name="Interface" id="e-interface"/>
+    <element xsi:type="archimate:BusinessObject" name="Object" id="e-object"/>
+  </folder>
+  <folder name="Application" id="id-folder-application" type="application">
+    <element xsi:type="archimate:ApplicationComponent" name="Component" id="e-component"/>
+    <element xsi:type="archimate:ApplicationService" name="App service" id="e-app-service"/>
+  </folder>
+  <folder name="Technology &amp; Physical" id="id-folder-technology" type="technology">
+    <element xsi:type="archimate:Node" name="Node" id="e-node"/>
+    <element xsi:type="archimate:Device" name="Device" id="e-device"/>
+    <element xsi:type="archimate:Artifact" name="Artifact" id="e-artifact"/>
+    <element xsi:type="archimate:SystemSoftware" name="Software" id="e-software"/>
+  </folder>
+  <folder name="Motivation" id="id-folder-motivation" type="motivation">
+    <element xsi:type="archimate:Goal" name="Goal" id="e-goal"/>
+    <element xsi:type="archimate:Principle" name="Principle" id="e-principle"/>
+    <element xsi:type="archimate:Requirement" name="Requirement" id="e-requirement"/>
+  </folder>
+  <folder name="Implementation &amp; Migration" id="id-folder-implementation" type="implementation_migration"/>
+  <folder name="Other" id="id-folder-other" type="other">
+    <element xsi:type="archimate:Location" name="Location" id="e-location"/>
+    <element xsi:type="archimate:Junction" name="Junction" id="e-junction"/>
+  </folder>
+  <folder name="Relations" id="id-folder-relations" type="relations">
+    <element xsi:type="archimate:ServingRelationship" name="Wide" id="r-serving" source="e-service" target="e-actor"/>
+    <element xsi:type="archimate:TriggeringRelationship" name="Bold label" id="r-triggering" source="e-process" target="e-function"/>
+    <element xsi:type="archimate:FlowRelationship" name="At source" id="r-flow" source="e-function" target="e-process"/>
+    <element xsi:type="archimate:AccessRelationship" name="At target" id="r-access" source="e-process" target="e-object" accessType="1"/>
+    <element xsi:type="archimate:AssociationRelationship" name="Association" id="r-association" source="e-actor" target="e-role"/>
+    <element xsi:type="archimate:AssignmentRelationship" name="Hidden" id="r-assignment" source="e-actor" target="e-role"/>
+    <element xsi:type="archimate:RealizationRelationship" name="Dashed" id="r-realization" source="e-component" target="e-app-service"/>
+    <element xsi:type="archimate:TriggeringRelationship" id="r-to-junction" source="e-process" target="e-junction"/>
+    <element xsi:type="archimate:TriggeringRelationship" id="r-from-junction" source="e-junction" target="e-function"/>
+    <element xsi:type="archimate:RealizationRelationship" name="Labelled" id="r-labelled" source="e-component" target="e-app-service"/>
+  </folder>
+  <folder name="Views" id="id-folder-views" type="diagrams">
+    <element xsi:type="archimate:ArchimateDiagramModel" name="Objects" id="id-view-objects">
+      <child xsi:type="archimate:DiagramObject" id="o-actor" archimateElement="e-actor">
+        <bounds x="24" y="24" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="o-role" archimateElement="e-role">
+        <bounds x="174" y="24" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="o-process" archimateElement="e-process">
+        <bounds x="324" y="24" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="o-function" archimateElement="e-function">
+        <bounds x="474" y="24" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="o-service" archimateElement="e-service">
+        <bounds x="24" y="114" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="o-interface" archimateElement="e-interface">
+        <bounds x="174" y="114" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="o-object" archimateElement="e-object">
+        <bounds x="324" y="114" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="o-component" archimateElement="e-component">
+        <bounds x="474" y="114" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="o-app-service" archimateElement="e-app-service">
+        <bounds x="24" y="204" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="o-node" archimateElement="e-node">
+        <bounds x="174" y="204" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="o-device" archimateElement="e-device">
+        <bounds x="324" y="204" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="o-artifact" archimateElement="e-artifact">
+        <bounds x="474" y="204" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="o-software" archimateElement="e-software">
+        <bounds x="24" y="294" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="o-goal" archimateElement="e-goal">
+        <bounds x="174" y="294" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="o-principle" archimateElement="e-principle">
+        <bounds x="324" y="294" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="o-requirement" archimateElement="e-requirement">
+        <bounds x="474" y="294" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:Note" id="n-dog-ear" textAlignment="1">
+        <bounds x="24" y="384" width="170" height="70"/>
+        <content>A note with a dog ear</content>
+      </child>
+      <child xsi:type="archimate:Note" id="n-rectangle" textAlignment="1">
+        <bounds x="224" y="384" width="170" height="70"/>
+        <content>A note with a rectangle</content>
+      </child>
+      <child xsi:type="archimate:Note" id="n-none" textAlignment="1">
+        <bounds x="424" y="384" width="170" height="70"/>
+        <content>A note without a border</content>
+      </child>
+      <child xsi:type="archimate:Group" id="g-tabbed" name="Tabbed" textAlignment="1">
+        <bounds x="24" y="484" width="270" height="110"/>
+        <child xsi:type="archimate:DiagramObject" id="o-location" archimateElement="e-location">
+          <bounds x="24" y="36" width="120" height="55"/>
+        </child>
+      </child>
+      <child xsi:type="archimate:Group" id="g-rectangle" name="Rectangle" textAlignment="1">
+        <bounds x="324" y="484" width="270" height="110"/>
+      </child>
+    </element>
+    <element xsi:type="archimate:ArchimateDiagramModel" name="Connections" id="id-view-connections">
+      <child xsi:type="archimate:DiagramObject" id="k-service" archimateElement="e-service">
+        <bounds x="24" y="24" width="120" height="55"/>
+        <sourceConnection xsi:type="archimate:Connection" id="k-serving" source="k-service" target="k-actor" archimateRelationship="r-serving"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="k-actor" targetConnections="k-serving" archimateElement="e-actor">
+        <bounds x="324" y="24" width="120" height="55"/>
+        <sourceConnection xsi:type="archimate:Connection" id="k-association" source="k-actor" target="k-role" archimateRelationship="r-association"/>
+        <sourceConnection xsi:type="archimate:Connection" id="k-assignment" source="k-actor" target="k-role" archimateRelationship="r-assignment">
+          <bendpoint startX="150" endX="-150"/>
+        </sourceConnection>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="k-role" targetConnections="k-association k-assignment" archimateElement="e-role">
+        <bounds x="624" y="24" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="k-process" archimateElement="e-process">
+        <bounds x="24" y="164" width="120" height="55"/>
+        <sourceConnection xsi:type="archimate:Connection" id="k-triggering" source="k-process" target="k-function" archimateRelationship="r-triggering"/>
+        <sourceConnection xsi:type="archimate:Connection" id="k-access" source="k-process" target="k-object" archimateRelationship="r-access"/>
+        <sourceConnection xsi:type="archimate:Connection" id="k-to-junction" source="k-process" target="k-junction" archimateRelationship="r-to-junction"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="k-function" targetConnections="k-triggering k-from-junction" archimateElement="e-function">
+        <bounds x="324" y="164" width="120" height="55"/>
+        <sourceConnection xsi:type="archimate:Connection" id="k-flow" source="k-function" target="k-process" archimateRelationship="r-flow">
+          <bendpoint startY="70" endX="300" endY="70"/>
+        </sourceConnection>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="k-object" targetConnections="k-access" archimateElement="e-object">
+        <bounds x="624" y="164" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="k-junction" targetConnections="k-to-junction" archimateElement="e-junction">
+        <bounds x="176" y="306" width="15" height="15"/>
+        <sourceConnection xsi:type="archimate:Connection" id="k-from-junction" source="k-junction" target="k-function" archimateRelationship="r-from-junction"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="k-component" archimateElement="e-component">
+        <bounds x="324" y="384" width="120" height="55"/>
+        <sourceConnection xsi:type="archimate:Connection" id="k-realization" source="k-component" target="k-app-service" archimateRelationship="r-realization"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="k-app-service" targetConnections="k-realization" archimateElement="e-app-service">
+        <bounds x="624" y="384" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:Note" id="k-note-a" textAlignment="1">
+        <bounds x="24" y="504" width="120" height="50"/>
+        <sourceConnection id="k-plain-dashed" source="k-note-a" target="k-note-b"/>
+        <sourceConnection id="k-plain-dotted" source="k-note-a" target="k-note-b">
+          <bendpoint startY="60" endY="60"/>
+        </sourceConnection>
+        <content>From</content>
+      </child>
+      <child xsi:type="archimate:Note" id="k-note-b" targetConnections="k-plain-dashed k-plain-dotted k-plain-lines" textAlignment="1">
+        <bounds x="324" y="504" width="120" height="50"/>
+        <content>To</content>
+      </child>
+      <child xsi:type="archimate:Note" id="k-note-c" textAlignment="1">
+        <bounds x="624" y="504" width="120" height="50"/>
+        <sourceConnection id="k-plain-lines" source="k-note-c" target="k-note-b"/>
+        <content>Lines</content>
+      </child>
+    </element>
+    <element xsi:type="archimate:ArchimateDiagramModel" name="Labels" id="id-view-labels">
+      <child xsi:type="archimate:DiagramObject" id="l-actor" archimateElement="e-actor">
+        <bounds x="24" y="24" width="160" height="70"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="l-component" archimateElement="e-component">
+        <bounds x="24" y="164" width="160" height="70"/>
+        <sourceConnection xsi:type="archimate:Connection" id="l-labelled" source="l-component" target="l-app-service" archimateRelationship="r-labelled"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="l-app-service" targetConnections="l-labelled" archimateElement="e-app-service">
+        <bounds x="384" y="164" width="160" height="70"/>
+      </child>
+      <child xsi:type="archimate:Group" id="l-group" name="Group" textAlignment="1">
+        <bounds x="234" y="24" width="310" height="90"/>
+      </child>
+    </element>
+    <element xsi:type="archimate:ArchimateDiagramModel" name="Figures" id="id-view-figures">
+      <child xsi:type="archimate:DiagramObject" id="f-actor" archimateElement="e-actor">
+        <bounds x="24" y="24" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="f-process" archimateElement="e-process">
+        <bounds x="174" y="24" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="f-function" archimateElement="e-function">
+        <bounds x="324" y="24" width="55" height="55"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="f-node" archimateElement="e-node">
+        <bounds x="24" y="114" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="f-goal" archimateElement="e-goal">
+        <bounds x="174" y="114" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="f-location" archimateElement="e-location">
+        <bounds x="324" y="114" width="120" height="55"/>
+      </child>
+    </element>
+  </folder>
+</archimate:model>

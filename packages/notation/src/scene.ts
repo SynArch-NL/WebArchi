@@ -59,7 +59,11 @@ import {
   ghost,
   type FigureImage,
 } from './figure-parts.ts';
-import { layoutConnectionLabel, type ConnectionLabel } from './connection-labels.ts';
+import {
+  layoutConnectionLabel,
+  type ConnectionEnds,
+  type ConnectionLabel,
+} from './connection-labels.ts';
 import { connectionStyle, lineConnectionStyle, type ConnectionStyle } from './connections.ts';
 import { connectionLine } from './curves.ts';
 import { legendEntries, legendSize, type FigureLegend, type LegendConcept } from './legend.ts';
@@ -239,6 +243,11 @@ export interface SceneConnection {
   readonly line: readonly Point[];
   /** The label, laid out; it is placed along the route when drawn. */
   readonly label?: ConnectionLabel;
+  /**
+   * The bounds of the figures at its ends when it was routed (an object's, or the box of a
+   * connection's route), where a label at an end finds its side.
+   */
+  readonly ends?: ConnectionEnds;
   readonly style: ConnectionStyle;
   readonly lineColour: string;
   readonly lineWidth: number;
@@ -814,11 +823,21 @@ export function routeConnections(
     }
     pending = waiting;
   }
-  return connections.map((connection) =>
-    wanted !== undefined && !wanted.has(connection.id)
-      ? connection
-      : { ...connection, points: routed.get(connection.id) ?? [] },
-  );
+  return connections.map((connection) => {
+    if (wanted !== undefined && !wanted.has(connection.id)) {
+      return connection;
+    }
+    const source = remoteBounds(connection.sourceId);
+    const target = remoteBounds(connection.targetId);
+    return {
+      ...connection,
+      points: routed.get(connection.id) ?? [],
+      ends: {
+        ...(source === undefined ? {} : { source }),
+        ...(target === undefined ? {} : { target }),
+      },
+    };
+  });
 }
 
 /**
