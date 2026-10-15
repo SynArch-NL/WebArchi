@@ -504,6 +504,23 @@ export interface paths {
           };
           content: {
             'application/json': {
+              /** @description The model's appearance defaults (Archi's preferences Colours and Figures), which give new components explicit figures and colours, so that a component without a colour keeps Archi’s and Archi shows the model the same. Archi keeps them per workspace; WebArchi per model, as features of the model. */
+              appearance: {
+                /** @description The line colour of new connections; null for Archi’s. */
+                connectionLineColour: string | null;
+                /** @description New objects derive their line colour from their fill colour. */
+                deriveElementLineColours: boolean;
+                /** @description The line colour of new objects; null for Archi’s. */
+                elementLineColour: string | null;
+                /** @description The figure of new objects by element class: 1 for its own shape; a class without one gets the box with an icon. */
+                figures: {
+                  [key: string]: number;
+                };
+                /** @description The fill colour of new objects by class: an element class, DiagramModelNote, DiagramModelGroup, or DiagramModelLegend. A class without one gets Archi’s colour. */
+                fillColours: {
+                  [key: string]: string;
+                };
+              };
               /** @description The model's ARM settings (Automatic Relationship Management; Archi's preferences Connections ▸ ARM): whether nested objects stand for their relationships, when a nesting offers a new relationship, the types it offers from the parent to the child and the other way round, and the types whose connections a nesting hides. Archi keeps them per workspace; WebArchi per model, as features of the model, with Archi’s defaults. */
               arm: {
                 /** @description Offer to create a new relationship when an element from the model tree is nested. */
@@ -1625,6 +1642,110 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/models/{modelId}/images': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The images of a model
+     * @description The path and size of every image that the model holds (ADR-0007), the smallest first, as Archi's image gallery shows them (ImageManagerDialog). The bytes are the image route's.
+     */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The ID of a stored model, as the import answered it. */
+          modelId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description The images that a model holds, for the Image tab's gallery. */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description The images, the smallest first. */
+              items: {
+                /** @description The size of the image in bytes. */
+                bytes: number;
+                /** @description The path of the image in the archive. */
+                path: string;
+              }[];
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/models/{modelId}/operations': {
     parameters: {
       query?: never;
@@ -2334,6 +2455,126 @@ export interface paths {
                       /** @enum {string} */
                       type: 'setArmSettings';
                     }
+                  | {
+                      /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                      expected: string;
+                      /** @description Formats of a diagram component, as Archi's Appearance, Figure, Image, and Legend tabs edit them. A value at its default is stored as absent. */
+                      formats: {
+                        /** @description The fill opacity. */
+                        alpha?: number;
+                        /** @description A colour as #rrggbb, stored in lower case; null for the default. */
+                        borderColor?: string | null;
+                        /** @description A group's border, 0 tabbed or 1 rectangle; a note's, 0 dog ear, 1 rectangle, 2 none. */
+                        borderType?: number;
+                        /** @description A plain connection's line and arrows: the line 0 solid, 2 dashed, 4 dotted; the target's arrow 1 filled, 16 hollow, 64 line; the source's 8, 32, 128; at most one of each. */
+                        connectionStyle?: number;
+                        /** @description An object's line colour derives from its fill colour. */
+                        deriveElementLineColor?: boolean;
+                        /** @description An element's figure: 0 the box with an icon, 1 its shape. */
+                        figure?: number;
+                        /** @description A colour as #rrggbb, stored in lower case; null for the default. */
+                        fillColor?: string | null;
+                        /** @description The font as SWT's FontData string, such as 1|Arial|11.0|1| (version, name, height, style: 1 bold, 2 italic); null for the default view font. */
+                        font?: string | null;
+                        /** @description A colour as #rrggbb, stored in lower case; null for the default. */
+                        fontColor?: string | null;
+                        /** @description The gradient: -1 none, 0 top, 1 left, 2 right, 3 bottom. */
+                        gradient?: number;
+                        /** @description The connections of a junction hide their arrowheads at it. */
+                        hideJunctionArrows?: boolean;
+                        /** @description A colour as #rrggbb, stored in lower case; null for the default. */
+                        iconColor?: string | null;
+                        /** @description Show Icon: 0 if no image is defined, 1 always, 2 never. */
+                        iconVisible?: number;
+                        /** @description The path of an image that the model holds; null for none. */
+                        imagePath?: string | null;
+                        /** @description The position of the image: 0 to 8 from top left to bottom right, row by row; 9 fill. */
+                        imagePosition?: number;
+                        /** @description An element's image: 0 from its specialization, 1 its own. */
+                        imageSource?: number;
+                        /** @description A legend's options (Archi: LegendSection), stored as its feature legend, display=15,rows=15,offset=0,color=1,sort=1. */
+                        legend?: {
+                          /** @description The colours of the icons: 0 none, 1 Archi’s, 2 the model’s. */
+                          colorScheme: number;
+                          /** @description List the element classes of the view. */
+                          elements: boolean;
+                          /** @description List the relationship classes of the view. */
+                          relations: boolean;
+                          /** @description The entries in a column. */
+                          rowsPerColumn: number;
+                          /** @description The order of the entries: 0 by name, 1 by category. */
+                          sortMethod: number;
+                          /** @description List the specializations of the elements of the view. */
+                          specializationElements: boolean;
+                          /** @description List the specializations of the relationships of the view. */
+                          specializationRelations: boolean;
+                          /** @description The width added between columns. */
+                          widthOffset: number;
+                        };
+                        /** @description The line opacity. */
+                        lineAlpha?: number;
+                        /** @description A colour as #rrggbb, stored in lower case; null for the default. */
+                        lineColor?: string | null;
+                        /** @description An object's line: 0 solid, 1 dashed, 2 dotted, 3 none. */
+                        lineStyle?: number;
+                        /** @description The line width: 1 normal, 2 medium, 3 heavy. */
+                        lineWidth?: number;
+                        /** @description A connection shows its label. */
+                        nameVisible?: boolean;
+                        /** @description The text alignment: 1 left, 2 centre, 4 right. */
+                        textAlignment?: 1 | 2 | 4;
+                        /** @description An object's text position, 0 top, 1 centre, 2 bottom; a connection's label position, 0 source, 1 middle, 2 target. */
+                        textPosition?: number;
+                        /** @description The offset of a connection's label at its middle: 2 centre, 1 north, 4 south, 16 east, 8 west, 17 north-east, 9 north-west, 20 south-east, 12 south-west. */
+                        textRelativePosition?: 2 | 1 | 4 | 16 | 8 | 17 | 9 | 20 | 12;
+                      };
+                      /** @description A diagram object, by its Archi ID. */
+                      target: {
+                        /** @description An Archi ID, unique within its model. */
+                        id: string;
+                        /** @enum {string} */
+                        kind: 'component';
+                      };
+                      /** @enum {string} */
+                      type: 'setFormat';
+                    }
+                  | {
+                      /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                      expected: string;
+                      /** @description The label expression, such as ${name} (${type}); empty for none. */
+                      expression: string;
+                      /** @description A diagram component or a folder, by its Archi ID. */
+                      target: {
+                        /** @description An Archi ID, unique within its model. */
+                        id: string;
+                        kind: 'component' | 'folder';
+                      };
+                      /** @enum {string} */
+                      type: 'setLabelExpression';
+                    }
+                  | {
+                      /** @description The model's appearance defaults (Archi's preferences Colours and Figures), which give new components explicit figures and colours, so that a component without a colour keeps Archi’s and Archi shows the model the same. Archi keeps them per workspace; WebArchi per model, as features of the model. */
+                      defaults: {
+                        /** @description The line colour of new connections; null for Archi’s. */
+                        connectionLineColour: string | null;
+                        /** @description New objects derive their line colour from their fill colour. */
+                        deriveElementLineColours: boolean;
+                        /** @description The line colour of new objects; null for Archi’s. */
+                        elementLineColour: string | null;
+                        /** @description The figure of new objects by element class: 1 for its own shape; a class without one gets the box with an icon. */
+                        figures: {
+                          [key: string]: number;
+                        };
+                        /** @description The fill colour of new objects by class: an element class, DiagramModelNote, DiagramModelGroup, or DiagramModelLegend. A class without one gets Archi’s colour. */
+                        fillColours: {
+                          [key: string]: string;
+                        };
+                      };
+                      /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                      expected: string;
+                      /** @enum {string} */
+                      type: 'setAppearanceDefaults';
+                    }
                 )
               | {
                   /** @description The operations in their order; each sees the changes of the ones before it. */
@@ -3015,6 +3256,126 @@ export interface paths {
                         };
                         /** @enum {string} */
                         type: 'setArmSettings';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description Formats of a diagram component, as Archi's Appearance, Figure, Image, and Legend tabs edit them. A value at its default is stored as absent. */
+                        formats: {
+                          /** @description The fill opacity. */
+                          alpha?: number;
+                          /** @description A colour as #rrggbb, stored in lower case; null for the default. */
+                          borderColor?: string | null;
+                          /** @description A group's border, 0 tabbed or 1 rectangle; a note's, 0 dog ear, 1 rectangle, 2 none. */
+                          borderType?: number;
+                          /** @description A plain connection's line and arrows: the line 0 solid, 2 dashed, 4 dotted; the target's arrow 1 filled, 16 hollow, 64 line; the source's 8, 32, 128; at most one of each. */
+                          connectionStyle?: number;
+                          /** @description An object's line colour derives from its fill colour. */
+                          deriveElementLineColor?: boolean;
+                          /** @description An element's figure: 0 the box with an icon, 1 its shape. */
+                          figure?: number;
+                          /** @description A colour as #rrggbb, stored in lower case; null for the default. */
+                          fillColor?: string | null;
+                          /** @description The font as SWT's FontData string, such as 1|Arial|11.0|1| (version, name, height, style: 1 bold, 2 italic); null for the default view font. */
+                          font?: string | null;
+                          /** @description A colour as #rrggbb, stored in lower case; null for the default. */
+                          fontColor?: string | null;
+                          /** @description The gradient: -1 none, 0 top, 1 left, 2 right, 3 bottom. */
+                          gradient?: number;
+                          /** @description The connections of a junction hide their arrowheads at it. */
+                          hideJunctionArrows?: boolean;
+                          /** @description A colour as #rrggbb, stored in lower case; null for the default. */
+                          iconColor?: string | null;
+                          /** @description Show Icon: 0 if no image is defined, 1 always, 2 never. */
+                          iconVisible?: number;
+                          /** @description The path of an image that the model holds; null for none. */
+                          imagePath?: string | null;
+                          /** @description The position of the image: 0 to 8 from top left to bottom right, row by row; 9 fill. */
+                          imagePosition?: number;
+                          /** @description An element's image: 0 from its specialization, 1 its own. */
+                          imageSource?: number;
+                          /** @description A legend's options (Archi: LegendSection), stored as its feature legend, display=15,rows=15,offset=0,color=1,sort=1. */
+                          legend?: {
+                            /** @description The colours of the icons: 0 none, 1 Archi’s, 2 the model’s. */
+                            colorScheme: number;
+                            /** @description List the element classes of the view. */
+                            elements: boolean;
+                            /** @description List the relationship classes of the view. */
+                            relations: boolean;
+                            /** @description The entries in a column. */
+                            rowsPerColumn: number;
+                            /** @description The order of the entries: 0 by name, 1 by category. */
+                            sortMethod: number;
+                            /** @description List the specializations of the elements of the view. */
+                            specializationElements: boolean;
+                            /** @description List the specializations of the relationships of the view. */
+                            specializationRelations: boolean;
+                            /** @description The width added between columns. */
+                            widthOffset: number;
+                          };
+                          /** @description The line opacity. */
+                          lineAlpha?: number;
+                          /** @description A colour as #rrggbb, stored in lower case; null for the default. */
+                          lineColor?: string | null;
+                          /** @description An object's line: 0 solid, 1 dashed, 2 dotted, 3 none. */
+                          lineStyle?: number;
+                          /** @description The line width: 1 normal, 2 medium, 3 heavy. */
+                          lineWidth?: number;
+                          /** @description A connection shows its label. */
+                          nameVisible?: boolean;
+                          /** @description The text alignment: 1 left, 2 centre, 4 right. */
+                          textAlignment?: 1 | 2 | 4;
+                          /** @description An object's text position, 0 top, 1 centre, 2 bottom; a connection's label position, 0 source, 1 middle, 2 target. */
+                          textPosition?: number;
+                          /** @description The offset of a connection's label at its middle: 2 centre, 1 north, 4 south, 16 east, 8 west, 17 north-east, 9 north-west, 20 south-east, 12 south-west. */
+                          textRelativePosition?: 2 | 1 | 4 | 16 | 8 | 17 | 9 | 20 | 12;
+                        };
+                        /** @description A diagram object, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'component';
+                        };
+                        /** @enum {string} */
+                        type: 'setFormat';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The label expression, such as ${name} (${type}); empty for none. */
+                        expression: string;
+                        /** @description A diagram component or a folder, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          kind: 'component' | 'folder';
+                        };
+                        /** @enum {string} */
+                        type: 'setLabelExpression';
+                      }
+                    | {
+                        /** @description The model's appearance defaults (Archi's preferences Colours and Figures), which give new components explicit figures and colours, so that a component without a colour keeps Archi’s and Archi shows the model the same. Archi keeps them per workspace; WebArchi per model, as features of the model. */
+                        defaults: {
+                          /** @description The line colour of new connections; null for Archi’s. */
+                          connectionLineColour: string | null;
+                          /** @description New objects derive their line colour from their fill colour. */
+                          deriveElementLineColours: boolean;
+                          /** @description The line colour of new objects; null for Archi’s. */
+                          elementLineColour: string | null;
+                          /** @description The figure of new objects by element class: 1 for its own shape; a class without one gets the box with an icon. */
+                          figures: {
+                            [key: string]: number;
+                          };
+                          /** @description The fill colour of new objects by class: an element class, DiagramModelNote, DiagramModelGroup, or DiagramModelLegend. A class without one gets Archi’s colour. */
+                          fillColours: {
+                            [key: string]: string;
+                          };
+                        };
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @enum {string} */
+                        type: 'setAppearanceDefaults';
                       }
                   )[];
                   /** @enum {string} */
@@ -3741,6 +4102,126 @@ export interface paths {
                         /** @enum {string} */
                         type: 'setArmSettings';
                       }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description Formats of a diagram component, as Archi's Appearance, Figure, Image, and Legend tabs edit them. A value at its default is stored as absent. */
+                        formats: {
+                          /** @description The fill opacity. */
+                          alpha?: number;
+                          /** @description A colour as #rrggbb, stored in lower case; null for the default. */
+                          borderColor?: string | null;
+                          /** @description A group's border, 0 tabbed or 1 rectangle; a note's, 0 dog ear, 1 rectangle, 2 none. */
+                          borderType?: number;
+                          /** @description A plain connection's line and arrows: the line 0 solid, 2 dashed, 4 dotted; the target's arrow 1 filled, 16 hollow, 64 line; the source's 8, 32, 128; at most one of each. */
+                          connectionStyle?: number;
+                          /** @description An object's line colour derives from its fill colour. */
+                          deriveElementLineColor?: boolean;
+                          /** @description An element's figure: 0 the box with an icon, 1 its shape. */
+                          figure?: number;
+                          /** @description A colour as #rrggbb, stored in lower case; null for the default. */
+                          fillColor?: string | null;
+                          /** @description The font as SWT's FontData string, such as 1|Arial|11.0|1| (version, name, height, style: 1 bold, 2 italic); null for the default view font. */
+                          font?: string | null;
+                          /** @description A colour as #rrggbb, stored in lower case; null for the default. */
+                          fontColor?: string | null;
+                          /** @description The gradient: -1 none, 0 top, 1 left, 2 right, 3 bottom. */
+                          gradient?: number;
+                          /** @description The connections of a junction hide their arrowheads at it. */
+                          hideJunctionArrows?: boolean;
+                          /** @description A colour as #rrggbb, stored in lower case; null for the default. */
+                          iconColor?: string | null;
+                          /** @description Show Icon: 0 if no image is defined, 1 always, 2 never. */
+                          iconVisible?: number;
+                          /** @description The path of an image that the model holds; null for none. */
+                          imagePath?: string | null;
+                          /** @description The position of the image: 0 to 8 from top left to bottom right, row by row; 9 fill. */
+                          imagePosition?: number;
+                          /** @description An element's image: 0 from its specialization, 1 its own. */
+                          imageSource?: number;
+                          /** @description A legend's options (Archi: LegendSection), stored as its feature legend, display=15,rows=15,offset=0,color=1,sort=1. */
+                          legend?: {
+                            /** @description The colours of the icons: 0 none, 1 Archi’s, 2 the model’s. */
+                            colorScheme: number;
+                            /** @description List the element classes of the view. */
+                            elements: boolean;
+                            /** @description List the relationship classes of the view. */
+                            relations: boolean;
+                            /** @description The entries in a column. */
+                            rowsPerColumn: number;
+                            /** @description The order of the entries: 0 by name, 1 by category. */
+                            sortMethod: number;
+                            /** @description List the specializations of the elements of the view. */
+                            specializationElements: boolean;
+                            /** @description List the specializations of the relationships of the view. */
+                            specializationRelations: boolean;
+                            /** @description The width added between columns. */
+                            widthOffset: number;
+                          };
+                          /** @description The line opacity. */
+                          lineAlpha?: number;
+                          /** @description A colour as #rrggbb, stored in lower case; null for the default. */
+                          lineColor?: string | null;
+                          /** @description An object's line: 0 solid, 1 dashed, 2 dotted, 3 none. */
+                          lineStyle?: number;
+                          /** @description The line width: 1 normal, 2 medium, 3 heavy. */
+                          lineWidth?: number;
+                          /** @description A connection shows its label. */
+                          nameVisible?: boolean;
+                          /** @description The text alignment: 1 left, 2 centre, 4 right. */
+                          textAlignment?: 1 | 2 | 4;
+                          /** @description An object's text position, 0 top, 1 centre, 2 bottom; a connection's label position, 0 source, 1 middle, 2 target. */
+                          textPosition?: number;
+                          /** @description The offset of a connection's label at its middle: 2 centre, 1 north, 4 south, 16 east, 8 west, 17 north-east, 9 north-west, 20 south-east, 12 south-west. */
+                          textRelativePosition?: 2 | 1 | 4 | 16 | 8 | 17 | 9 | 20 | 12;
+                        };
+                        /** @description A diagram object, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'component';
+                        };
+                        /** @enum {string} */
+                        type: 'setFormat';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The label expression, such as ${name} (${type}); empty for none. */
+                        expression: string;
+                        /** @description A diagram component or a folder, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          kind: 'component' | 'folder';
+                        };
+                        /** @enum {string} */
+                        type: 'setLabelExpression';
+                      }
+                    | {
+                        /** @description The model's appearance defaults (Archi's preferences Colours and Figures), which give new components explicit figures and colours, so that a component without a colour keeps Archi’s and Archi shows the model the same. Archi keeps them per workspace; WebArchi per model, as features of the model. */
+                        defaults: {
+                          /** @description The line colour of new connections; null for Archi’s. */
+                          connectionLineColour: string | null;
+                          /** @description New objects derive their line colour from their fill colour. */
+                          deriveElementLineColours: boolean;
+                          /** @description The line colour of new objects; null for Archi’s. */
+                          elementLineColour: string | null;
+                          /** @description The figure of new objects by element class: 1 for its own shape; a class without one gets the box with an icon. */
+                          figures: {
+                            [key: string]: number;
+                          };
+                          /** @description The fill colour of new objects by class: an element class, DiagramModelNote, DiagramModelGroup, or DiagramModelLegend. A class without one gets Archi’s colour. */
+                          fillColours: {
+                            [key: string]: string;
+                          };
+                        };
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @enum {string} */
+                        type: 'setAppearanceDefaults';
+                      }
                   )
                 | {
                     /** @description The operations in their order; each sees the changes of the ones before it. */
@@ -4422,6 +4903,126 @@ export interface paths {
                           };
                           /** @enum {string} */
                           type: 'setArmSettings';
+                        }
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description Formats of a diagram component, as Archi's Appearance, Figure, Image, and Legend tabs edit them. A value at its default is stored as absent. */
+                          formats: {
+                            /** @description The fill opacity. */
+                            alpha?: number;
+                            /** @description A colour as #rrggbb, stored in lower case; null for the default. */
+                            borderColor?: string | null;
+                            /** @description A group's border, 0 tabbed or 1 rectangle; a note's, 0 dog ear, 1 rectangle, 2 none. */
+                            borderType?: number;
+                            /** @description A plain connection's line and arrows: the line 0 solid, 2 dashed, 4 dotted; the target's arrow 1 filled, 16 hollow, 64 line; the source's 8, 32, 128; at most one of each. */
+                            connectionStyle?: number;
+                            /** @description An object's line colour derives from its fill colour. */
+                            deriveElementLineColor?: boolean;
+                            /** @description An element's figure: 0 the box with an icon, 1 its shape. */
+                            figure?: number;
+                            /** @description A colour as #rrggbb, stored in lower case; null for the default. */
+                            fillColor?: string | null;
+                            /** @description The font as SWT's FontData string, such as 1|Arial|11.0|1| (version, name, height, style: 1 bold, 2 italic); null for the default view font. */
+                            font?: string | null;
+                            /** @description A colour as #rrggbb, stored in lower case; null for the default. */
+                            fontColor?: string | null;
+                            /** @description The gradient: -1 none, 0 top, 1 left, 2 right, 3 bottom. */
+                            gradient?: number;
+                            /** @description The connections of a junction hide their arrowheads at it. */
+                            hideJunctionArrows?: boolean;
+                            /** @description A colour as #rrggbb, stored in lower case; null for the default. */
+                            iconColor?: string | null;
+                            /** @description Show Icon: 0 if no image is defined, 1 always, 2 never. */
+                            iconVisible?: number;
+                            /** @description The path of an image that the model holds; null for none. */
+                            imagePath?: string | null;
+                            /** @description The position of the image: 0 to 8 from top left to bottom right, row by row; 9 fill. */
+                            imagePosition?: number;
+                            /** @description An element's image: 0 from its specialization, 1 its own. */
+                            imageSource?: number;
+                            /** @description A legend's options (Archi: LegendSection), stored as its feature legend, display=15,rows=15,offset=0,color=1,sort=1. */
+                            legend?: {
+                              /** @description The colours of the icons: 0 none, 1 Archi’s, 2 the model’s. */
+                              colorScheme: number;
+                              /** @description List the element classes of the view. */
+                              elements: boolean;
+                              /** @description List the relationship classes of the view. */
+                              relations: boolean;
+                              /** @description The entries in a column. */
+                              rowsPerColumn: number;
+                              /** @description The order of the entries: 0 by name, 1 by category. */
+                              sortMethod: number;
+                              /** @description List the specializations of the elements of the view. */
+                              specializationElements: boolean;
+                              /** @description List the specializations of the relationships of the view. */
+                              specializationRelations: boolean;
+                              /** @description The width added between columns. */
+                              widthOffset: number;
+                            };
+                            /** @description The line opacity. */
+                            lineAlpha?: number;
+                            /** @description A colour as #rrggbb, stored in lower case; null for the default. */
+                            lineColor?: string | null;
+                            /** @description An object's line: 0 solid, 1 dashed, 2 dotted, 3 none. */
+                            lineStyle?: number;
+                            /** @description The line width: 1 normal, 2 medium, 3 heavy. */
+                            lineWidth?: number;
+                            /** @description A connection shows its label. */
+                            nameVisible?: boolean;
+                            /** @description The text alignment: 1 left, 2 centre, 4 right. */
+                            textAlignment?: 1 | 2 | 4;
+                            /** @description An object's text position, 0 top, 1 centre, 2 bottom; a connection's label position, 0 source, 1 middle, 2 target. */
+                            textPosition?: number;
+                            /** @description The offset of a connection's label at its middle: 2 centre, 1 north, 4 south, 16 east, 8 west, 17 north-east, 9 north-west, 20 south-east, 12 south-west. */
+                            textRelativePosition?: 2 | 1 | 4 | 16 | 8 | 17 | 9 | 20 | 12;
+                          };
+                          /** @description A diagram object, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'component';
+                          };
+                          /** @enum {string} */
+                          type: 'setFormat';
+                        }
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description The label expression, such as ${name} (${type}); empty for none. */
+                          expression: string;
+                          /** @description A diagram component or a folder, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'component' | 'folder';
+                          };
+                          /** @enum {string} */
+                          type: 'setLabelExpression';
+                        }
+                      | {
+                          /** @description The model's appearance defaults (Archi's preferences Colours and Figures), which give new components explicit figures and colours, so that a component without a colour keeps Archi’s and Archi shows the model the same. Archi keeps them per workspace; WebArchi per model, as features of the model. */
+                          defaults: {
+                            /** @description The line colour of new connections; null for Archi’s. */
+                            connectionLineColour: string | null;
+                            /** @description New objects derive their line colour from their fill colour. */
+                            deriveElementLineColours: boolean;
+                            /** @description The line colour of new objects; null for Archi’s. */
+                            elementLineColour: string | null;
+                            /** @description The figure of new objects by element class: 1 for its own shape; a class without one gets the box with an icon. */
+                            figures: {
+                              [key: string]: number;
+                            };
+                            /** @description The fill colour of new objects by class: an element class, DiagramModelNote, DiagramModelGroup, or DiagramModelLegend. A class without one gets Archi’s colour. */
+                            fillColours: {
+                              [key: string]: string;
+                            };
+                          };
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @enum {string} */
+                          type: 'setAppearanceDefaults';
                         }
                     )[];
                     /** @enum {string} */
@@ -5512,6 +6113,8 @@ export interface paths {
                 /** @description For an ArchiMate view: its viewpoint. */
                 viewpoint?: string;
               }[];
+              /** @description The folder's own label expression, which renders its contents in the model tree; absent when it has none. */
+              labelExpression?: string;
               /** @description The folder's user properties, in order. */
               properties: {
                 key: string;
@@ -5519,6 +6122,134 @@ export interface paths {
               }[];
               /** @description The object's version (ADR-0014): an operation that changes the object sends it back as expected, and gets 409 ConflictingChange when the object has changed since. */
               version: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/models/{modelId}/tree/{folderId}/label-preview': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The label of a folder’s first item with a label expression
+     * @description The label that the folder's first concept or view, by name, would show in the model tree with the expression as the label expression of the folder (Archi: TextRenderer), for the preview of the Label tab; it changes nothing.
+     */
+    get: {
+      parameters: {
+        query: {
+          /** @description The label expression to render, such as ${name} (${type}). */
+          expression: string;
+        };
+        header?: never;
+        path: {
+          /** @description An Archi ID, unique within its model. */
+          folderId: string;
+          /** @description The ID of a stored model, as the import answered it. */
+          modelId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description The label of a component or of the first item of a folder with a label expression, for the Label tab. */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description For a folder: the concept or view of the folder that the label is of. */
+              object?: {
+                /** @description An Archi ID, unique within its model. */
+                id: string;
+                name: string;
+              };
+              /** @description The label as the view or the model tree would show it; null for an empty expression, when the figure or item shows its own text, or for a folder without concepts or views. */
+              text: string | null;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
             };
           };
         };
@@ -5777,6 +6508,136 @@ export interface paths {
                 type: string;
                 viewpoint?: string;
               }[];
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/models/{modelId}/views/{viewId}/label-preview': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The label of a component with a label expression
+     * @description The label that a component of the view would show with the expression, rendered as the view renders its labels (Archi: TextRenderer), for the preview of the Label tab. It reads what the view read reads, and what the expression reaches; it changes nothing.
+     */
+    get: {
+      parameters: {
+        query: {
+          /** @description An Archi ID, unique within its model. */
+          component: string;
+          /** @description The label expression to render, such as ${name} (${type}). */
+          expression: string;
+        };
+        header?: never;
+        path: {
+          /** @description The ID of a stored model, as the import answered it. */
+          modelId: string;
+          /** @description An Archi ID, unique within its model. */
+          viewId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description The label of a component or of the first item of a folder with a label expression, for the Label tab. */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description For a folder: the concept or view of the folder that the label is of. */
+              object?: {
+                /** @description An Archi ID, unique within its model. */
+                id: string;
+                name: string;
+              };
+              /** @description The label as the view or the model tree would show it; null for an empty expression, when the figure or item shows its own text, or for a folder without concepts or views. */
+              text: string | null;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
             };
           };
         };

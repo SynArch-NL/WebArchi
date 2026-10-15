@@ -347,3 +347,41 @@ describe('the place of a drop', () => {
     expect(componentsOf(result)[0]?.object.bounds).toMatchObject({ x: 31, y: 40 });
   });
 });
+
+describe('the appearance defaults of a drop (ArchimateDiagramModelFactory)', () => {
+  const defaults = {
+    fillColours: { BusinessRole: '#123456' },
+    elementLineColour: null,
+    connectionLineColour: '#ff0000',
+    deriveElementLineColours: true,
+    figures: { BusinessRole: 1 },
+  };
+
+  it('gives the new objects and connections the model’s figure and colours', () => {
+    const added = componentsOf(
+      plan({ dragged: { modelId: 'm', items: [element(CUSTOMER)] }, defaults }),
+    );
+    const object = added.find((each) => each.object.archimateElement === CUSTOMER)?.object;
+    expect(object).toMatchObject({
+      type: 1,
+      fillColor: '#123456',
+      bounds: { x: 500, y: 600, ...defaultSize('DiagramModelArchimateObject', 'BusinessRole', 1) },
+    });
+    const connections = added.filter(
+      (each) => each.object.eClass === 'DiagramModelArchimateConnection',
+    );
+    expect(connections.length).toBeGreaterThan(0);
+    for (const connection of connections) {
+      expect(connection.object.lineColor).toBe('#ff0000');
+    }
+  });
+
+  it('gives nothing under Archi’s defaults', () => {
+    const added = componentsOf(plan({ dragged: { modelId: 'm', items: [element(CUSTOMER)] } }));
+    for (const { object } of added) {
+      expect(object.fillColor).toBeUndefined();
+      expect(object.lineColor).toBeUndefined();
+      expect(object.type).toBeUndefined();
+    }
+  });
+});

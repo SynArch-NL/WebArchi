@@ -153,11 +153,58 @@ describe('connection labels', () => {
     expect(source === undefined ? undefined : placeConnectionLabel(source, route)).toEqual(
       at(14, 4, 24, 15),
     );
-    // At the target, leaving it upwards: 14 up and 4 to its right.
+    // At the target, reached from above on its top side: the axes swap, so the label ends 14
+    // before the end along the line, and sits 4 to its right.
     const target = label('call', 2);
     expect(target === undefined ? undefined : placeConnectionLabel(target, route)).toEqual(
-      at(104, 86, 24, 15),
+      at(104, 71, 24, 15),
     );
+  });
+
+  it('near an end, take the side of the figure there (Archi 5.5’s images of the formatting model)', () => {
+    const atTarget = label('At target', 2);
+    const atSource = label('At source', 0);
+    // A line that reaches the left side of its target: the label ends 14 before it, 4 below.
+    expect(
+      atTarget === undefined
+        ? undefined
+        : placeConnectionLabel(
+            atTarget,
+            [
+              { x: 430, y: 178 },
+              { x: 610, y: 178 },
+            ],
+            { target: at(610, 150, 120, 55) },
+          ),
+    ).toEqual(at(610 - 14 - 54, 182, 54, 15));
+    // A line that leaves the bottom of its source: 14 down along it, 4 to its right.
+    expect(
+      atSource === undefined
+        ? undefined
+        : placeConnectionLabel(
+            atSource,
+            [
+              { x: 370, y: 205 },
+              { x: 370, y: 245 },
+              { x: 130, y: 205 },
+            ],
+            { source: at(310, 150, 120, 55) },
+          ),
+    ).toEqual(at(374, 219, 54, 15));
+    // The side comes from the figure, not the way the line goes: a steep line from the right
+    // side of a wide figure still takes that side, 4 below the line at 14 along.
+    expect(
+      atSource === undefined
+        ? undefined
+        : placeConnectionLabel(
+            atSource,
+            [
+              { x: 430, y: 190 },
+              { x: 450, y: 230 },
+            ],
+            { source: at(310, 150, 120, 55) },
+          ),
+    ).toEqual(at(444, 190 + 28 + 4, 54, 15));
   });
 
   it('leave the line out under them, and are drawn with their connection', () => {

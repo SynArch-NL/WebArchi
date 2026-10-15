@@ -85,8 +85,17 @@ export const queryKeys = {
   view: (modelId: string, viewId: string) => ['models', modelId, 'views', viewId] as const,
   images: (modelId: string, paths: readonly string[]) =>
     ['models', modelId, 'images', ...paths] as const,
+  imageList: (modelId: string) => ['models', modelId, 'image-list'] as const,
   treePath: (modelId: string, objectId: string) =>
     ['models', modelId, 'tree-path', objectId] as const,
+  componentLabelPreview: (
+    modelId: string,
+    viewId: string,
+    componentId: string,
+    expression: string,
+  ) => ['models', modelId, 'views', viewId, 'label-preview', componentId, expression] as const,
+  folderLabelPreview: (modelId: string, folderId: string, expression: string) =>
+    ['models', modelId, 'tree', folderId, 'label-preview', expression] as const,
 };
 
 /**
@@ -208,6 +217,40 @@ export const conceptViewsQuery = (modelId: string, conceptId: string) =>
   });
 
 /** A whole view, ready to render; its own properties too. */
+/**
+ * The label that a component of a view would show with a label expression, for the preview of the
+ * Label tab; nothing changes.
+ */
+export const componentLabelPreviewQuery = (
+  modelId: string,
+  viewId: string,
+  componentId: string,
+  expression: string,
+) =>
+  queryOptions({
+    queryKey: queryKeys.componentLabelPreview(modelId, viewId, componentId, expression),
+    queryFn: ({ signal }) =>
+      expectData(
+        api.GET('/api/models/{modelId}/views/{viewId}/label-preview', {
+          params: { path: { modelId, viewId }, query: { component: componentId, expression } },
+          signal,
+        }),
+      ),
+  });
+
+/** The label of a folder's first item with a label expression of the folder, for its preview. */
+export const folderLabelPreviewQuery = (modelId: string, folderId: string, expression: string) =>
+  queryOptions({
+    queryKey: queryKeys.folderLabelPreview(modelId, folderId, expression),
+    queryFn: ({ signal }) =>
+      expectData(
+        api.GET('/api/models/{modelId}/tree/{folderId}/label-preview', {
+          params: { path: { modelId, folderId }, query: { expression } },
+          signal,
+        }),
+      ),
+  });
+
 export const viewQuery = (modelId: string, viewId: string) =>
   queryOptions({
     queryKey: queryKeys.view(modelId, viewId),
@@ -272,6 +315,16 @@ export const viewImagesQuery = (modelId: string, paths: readonly string[]) =>
       );
     },
     staleTime: Number.POSITIVE_INFINITY,
+  });
+
+/** The images that a model holds, with their sizes, the smallest first: the image gallery. */
+export const modelImagesQuery = (modelId: string) =>
+  queryOptions({
+    queryKey: queryKeys.imageList(modelId),
+    queryFn: ({ signal }) =>
+      expectData(
+        api.GET('/api/models/{modelId}/images', { params: { path: { modelId } }, signal }),
+      ),
   });
 
 /** Where a folder, concept, or view is in the model tree. */

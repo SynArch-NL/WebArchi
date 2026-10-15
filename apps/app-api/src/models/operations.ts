@@ -24,23 +24,40 @@ import {
   RDF_FEATURES,
   RDF_TERMS,
   allFeatures,
+  appearanceDefaultsOf,
+  appearanceDefaultsProblem,
   armSettingsOf,
+  componentKindOf,
   circularConnectionBendpoints,
   createArchiId,
   createObject,
   createRelationshipGraph,
   defaultFolderType,
   defaultName,
+  FORMAT_NAMES,
+  formatsOf,
+  formatValueProblem,
   getValidRelationships,
+  hasFormat,
+  hasLabelExpression,
+  isModelClass,
   isSubtypeOf,
   invertedBendpoints,
+  LABEL_EXPRESSION,
   isValidPlainConnection,
   isValidRelationship,
   PLAIN_CONNECTION,
+  putFeature,
+  readFormat,
   visitModel,
+  withAppearanceDefaults,
   withArmSettings,
+  writeFormats,
+  type ComponentKind,
+  type Formats as CoreFormats,
   type ConceptRef,
   type ConceptType,
+  type Feature,
   type ModelObject,
   type RdfClassMapping,
   type RelationshipRef,
@@ -51,6 +68,7 @@ import {
   ModelRdfError,
   XSD_DATE_TIME,
   XSD_STRING,
+  imageIri,
   iri,
   isModelId,
   literal,
@@ -155,6 +173,8 @@ export type OperationErrorCode =
   | 'NotApplicable'
   /** A viewpoint that is not installed in OneDB. */
   | 'UnknownViewpoint'
+  /** A value that a format does not take, such as a colour that is not #rrggbb. */
+  | 'InvalidFormat'
   /** The relationship rules or the viewpoints are not loaded from OneDB yet. */
   | 'MetamodelUnavailable'
   /** The stored model is not one Archi would save, such as a folder outside the top folders. */
@@ -261,6 +281,33 @@ function assertXmlTexts(value: unknown, where: string): void {
   }
 }
 
+/**
+ * Refuses an object that names no class of the metamodel, or that contains such an object: a
+ * restore and a new component come whole from the client, and the model cannot visit an object
+ * without its class.
+ */
+function assertModelClasses(value: unknown, where: string): void {
+  const values =
+    typeof value === 'object' && value !== null ? (value as Readonly<Record<string, unknown>>) : {};
+  const { eClass } = values;
+  if (!isModelClass(eClass)) {
+    throw new OperationError('InvalidObject', `${where} names no class of the metamodel`);
+  }
+  for (const feature of allFeatures(eClass)) {
+    if (feature.kind === 'reference' && feature.containment === true) {
+      const contained = values[feature.name];
+      const items = Array.isArray(contained)
+        ? contained
+        : contained === undefined
+          ? []
+          : [contained];
+      items.forEach((item: unknown, index) => {
+        assertModelClasses(item, `${where}.${feature.name}[${String(index)}]`);
+      });
+    }
+  }
+}
+
 /** The operations that change a text feature of one object. */
 type TextOperation = Exclude<
   Operation,
@@ -357,7 +404,9 @@ const CONCEPT_CLASSES = new Set(
 );
 
 function targetOf(operation: TextOperation): Target {
-  return operation.type === 'setPurpose' || operation.type === 'setArmSettings'
+  return operation.type === 'setPurpose' ||
+    operation.type === 'setArmSettings' ||
+    operation.type === 'setAppearanceDefaults'
     ? { kind: 'model' }
     : operation.target;
 }
@@ -394,6 +443,14 @@ function idsIn(object: ModelObject): string[] {
 
 function describe(target: Target): string {
   return target.kind === 'model' ? 'the model' : `${target.kind} ${target.id}`;
+}
+
+/** What a component or folder is, for a message: its class, with that of its concept. */
+function kindName(kind: ComponentKind): string {
+  if (kind.legend === true) {
+    return 'legend';
+  }
+  return kind.conceptType === undefined ? kind.eClass : `${kind.eClass} of a ${kind.conceptType}`;
 }
 
 /**
@@ -555,6 +612,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     function changeText(
       object: ModelObject,
       operation: TextOperation,
+      /** What a diagram component is, with the class of its concept, for its formats. */
+      kind: ComponentKind = componentKindOf(object as unknown as Readonly<Record<string, unknown>>),
     ): { readonly changed: ModelObject; readonly inverse: (version: string) => Operation } {
       const values = object as unknown as Readonly<Record<string, unknown>>;
       const old = (name: string) => {
@@ -879,6 +938,123 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
             inverse: (version) => ({ type: 'setPurpose', purpose: previous, expected: version }),
           };
         }
+        case 'setFormat': {
+          // Archi's sections show a format only for the components that have it (their filters
+          // and the UI providers' shouldExposeFeature), and offer only the values it takes.
+          const formats = operation.formats as CoreFormats;
+          const names = FORMAT_NAMES.filter((name) => name in formats);
+          // The schema leaves out names that are not formats, which may leave none.
+          if (names.length === 0) {
+            throw new OperationError('InvalidFormat', 'The operation names no format');
+          }
+          for (const name of names) {
+            // A text of a format (a font, an image path) is stored as every other text: one that
+            // an .archimate file cannot hold would not come back from an export.
+            const formatValue: unknown = formats[name];
+            if (typeof formatValue === 'string') {
+              assertXmlText(formatValue, name);
+            }
+            if (!hasFormat(kind, name)) {
+              throw new OperationError(
+                'NotApplicable',
+                `${describe(targetOf(operation))} is a ${kindName(kind)}, which has no ${name}`,
+              );
+            }
+            const problem = formatValueProblem(kind, name, formats[name]);
+            if (problem !== undefined) {
+              throw new OperationError('InvalidFormat', problem);
+            }
+          }
+          // A stored value that no control offers, which an imported file may hold, is set back
+          // as its default: the inverse takes only values that the formats take.
+          const previous = Object.fromEntries(
+            names.map((name) => {
+              const value = readFormat(values, kind, name);
+              return [
+                name,
+                formatValueProblem(kind, name, value) === undefined
+                  ? value
+                  : readFormat({}, kind, name),
+              ];
+            }),
+          );
+          return {
+            changed: writeFormats(values, kind, formats) as unknown as ModelObject,
+            inverse: (version) => ({
+              type: 'setFormat',
+              target: operation.target,
+              formats: previous,
+              expected: version,
+            }),
+          };
+        }
+        case 'setLabelExpression': {
+          if (!hasLabelExpression(kind)) {
+            throw new OperationError(
+              'NotApplicable',
+              `${describe(targetOf(operation))} is a ${kindName(kind)}, which has no label expression`,
+            );
+          }
+          assertXmlText(operation.expression, 'label expression');
+          const features = (Array.isArray(values.features) ? values.features : []) as Feature[];
+          const previous =
+            features.find((feature) => feature.name === LABEL_EXPRESSION)?.value ?? '';
+          return {
+            changed: {
+              ...object,
+              features: putFeature(features, LABEL_EXPRESSION, operation.expression, ''),
+            } as unknown as ModelObject,
+            inverse: (version) => ({
+              type: 'setLabelExpression',
+              target: operation.target,
+              expression: previous,
+              expected: version,
+            }),
+          };
+        }
+        case 'setAppearanceDefaults': {
+          const problem = appearanceDefaultsProblem(operation.defaults);
+          if (problem !== undefined) {
+            throw new OperationError('InvalidFormat', problem);
+          }
+          // Stored as features of the model, in place of those of the defaults.
+          const features = (Array.isArray(values.features) ? values.features : []) as Feature[];
+          const previous = appearanceDefaultsOf(features);
+          return {
+            changed: {
+              ...object,
+              features: withAppearanceDefaults(features, operation.defaults, (name, value) =>
+                createObject('Feature', { name, value }),
+              ),
+            } as unknown as ModelObject,
+            inverse: (version) => ({
+              type: 'setAppearanceDefaults',
+              defaults: {
+                ...previous,
+                fillColours: { ...previous.fillColours },
+                figures: { ...previous.figures },
+              },
+              expected: version,
+            }),
+          };
+        }
+      }
+    }
+
+    /** The triples of one resource. */
+    function ownTriples(subject: string): Promise<readonly StoredTriple[]> {
+      return read(() => client.triplesOfSubject(subject));
+    }
+
+    /** Refuses an image path that the model holds no image for (ADR-0007). */
+    async function checkImage(model: string, path: string): Promise<void> {
+      const triples = await ownTriples(imageIri(model, path));
+      if (
+        !triples.some(
+          (triple) => triple.predicate === RDF_TERMS.type && triple.object === RDF_TERMS.imageClass,
+        )
+      ) {
+        throw new OperationError('ObjectNotFound', `The model has no image ${path}`);
       }
     }
 
@@ -919,7 +1095,27 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           `No viewpoint ${operation.viewpoint} is installed`,
         );
       }
-      const { changed, inverse } = changeText(object, operation);
+      // A component's formats depend on the class of the concept it shows (a junction, a
+      // grouping), and an image that it shows is one that the model holds.
+      const conceptId =
+        target.kind === 'component' &&
+        (operation.type === 'setFormat' || operation.type === 'setLabelExpression')
+          ? ((object as { archimateElement?: string; archimateRelationship?: string })
+              .archimateElement ??
+            (object as { archimateRelationship?: string }).archimateRelationship)
+          : undefined;
+      const conceptType =
+        conceptId === undefined
+          ? undefined
+          : classOf(await ownTriples(resourceIri(model, 'concept', conceptId)))?.[0];
+      if (operation.type === 'setFormat' && typeof operation.formats.imagePath === 'string') {
+        await checkImage(model, operation.formats.imagePath);
+      }
+      const { changed, inverse } = changeText(
+        object,
+        operation,
+        componentKindOf(object as unknown as Readonly<Record<string, unknown>>, conceptType),
+      );
       const value = (predicate: string) =>
         read.own.find((triple) => triple.predicate === predicate)?.object;
       const container = value(RDF_TERMS.container);
@@ -1041,6 +1237,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       as: string = operation.type,
     ): Promise<Built> {
       operation.objects.forEach((item, index) => {
+        assertModelClasses(item.object, `restored object ${String(index)}`);
         assertXmlTexts(item.object, `restored object ${String(index)}`);
       });
       const objects = operation.objects.map((item) => ({
@@ -2429,6 +2626,26 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
               );
             }
           }
+        }
+        // The formats of a new component take the values that `setFormat` takes, and its image
+        // is one that the model holds. Only the formats that its class shows are checked: Archi's
+        // own factory stores others, such as the text alignment of a new legend.
+        const concept = item.element ?? item.relationship;
+        const kind = componentKindOf(
+          item.object,
+          concept === undefined ? undefined : classOf(referenced.get(concept)?.triples ?? [])?.[0],
+        );
+        for (const name of formatsOf(kind)) {
+          const problem = formatValueProblem(kind, name, readFormat(item.object, kind, name));
+          if (problem !== undefined) {
+            throw new OperationError('InvalidFormat', `${what}: ${problem}`);
+          }
+        }
+        const image = formatsOf(kind).includes('imagePath')
+          ? readFormat(item.object, kind, 'imagePath')
+          : null;
+        if (image !== null) {
+          await checkImage(model, image);
         }
       }
       const built = await buildRestore(

@@ -12,8 +12,11 @@
 
 import type { Operation } from '@webarchi/app-api-client';
 import {
+  DEFAULT_APPEARANCE_DEFAULTS,
   RELATIONSHIP_TYPES,
   defaultName,
+  newComponent,
+  type AppearanceDefaults,
   type ElementType,
   type MagicConnectorLayer,
   type RelationshipType,
@@ -188,7 +191,12 @@ export interface MagicElement {
  * top-level folder of its class, its object in the container with its top left at the click, and a
  * relationship from the source to it with its connection, always forward, as one compound.
  */
-export function magicElementOperation(scene: Scene, created: MagicElement): Operation | undefined {
+export function magicElementOperation(
+  scene: Scene,
+  created: MagicElement,
+  /** The model's appearance defaults: the figure and colours of the new object and connection. */
+  defaults: AppearanceDefaults = DEFAULT_APPEARANCE_DEFAULTS,
+): Operation | undefined {
   const source = conceptIn(scene, created.sourceId);
   if (source === undefined) {
     return undefined;
@@ -211,16 +219,20 @@ export function magicElementOperation(scene: Scene, created: MagicElement): Oper
               container === undefined
                 ? { kind: 'view', id: created.viewId }
                 : { kind: 'component', id: container.id },
-            object: {
-              eClass: 'DiagramModelArchimateObject',
-              id: created.ids.object,
-              archimateElement: created.ids.element,
-              bounds: {
-                x: Math.round(created.at.x - (container?.bounds.x ?? 0)),
-                y: Math.round(created.at.y - (container?.bounds.y ?? 0)),
-                ...created.size,
+            object: newComponent(
+              {
+                eClass: 'DiagramModelArchimateObject',
+                id: created.ids.object,
+                archimateElement: created.ids.element,
+                bounds: {
+                  x: Math.round(created.at.x - (container?.bounds.x ?? 0)),
+                  y: Math.round(created.at.y - (container?.bounds.y ?? 0)),
+                  ...created.size,
+                },
               },
-            },
+              { eClass: 'DiagramModelArchimateObject', conceptType: created.elementType },
+              defaults,
+            ),
           },
         ],
       },
@@ -236,13 +248,17 @@ export function magicElementOperation(scene: Scene, created: MagicElement): Oper
         components: [
           {
             container: { kind: 'component', id: created.sourceId },
-            object: {
-              eClass: 'DiagramModelArchimateConnection',
-              id: created.ids.connection,
-              archimateRelationship: created.ids.relationship,
-              source: created.sourceId,
-              target: created.ids.object,
-            },
+            object: newComponent(
+              {
+                eClass: 'DiagramModelArchimateConnection',
+                id: created.ids.connection,
+                archimateRelationship: created.ids.relationship,
+                source: created.sourceId,
+                target: created.ids.object,
+              },
+              { eClass: 'DiagramModelArchimateConnection', conceptType: created.relationshipType },
+              defaults,
+            ),
           },
         ],
       },

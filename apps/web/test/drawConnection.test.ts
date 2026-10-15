@@ -260,3 +260,28 @@ describe('the installed rules in the client', () => {
     expect([...known.incoming('role')]).toEqual([assigned]);
   });
 });
+
+describe('the appearance defaults of a drawn connection (createDiagramModelArchimateConnection)', () => {
+  it('gives the new connection the model’s connection line colour', () => {
+    const operation = drawnConnectionOperation(
+      scene,
+      {
+        type: PLAIN_CONNECTION,
+        sourceId: 'n',
+        targetId: 'a',
+        id: 'new-connection',
+      },
+      {
+        fillColours: {},
+        elementLineColour: '#111111',
+        connectionLineColour: '#00ff00',
+        deriveElementLineColours: true,
+        figures: {},
+      },
+    );
+    expect(operation).toMatchObject({
+      type: 'addComponents',
+      components: [{ object: { eClass: PLAIN_CONNECTION, lineColor: '#00ff00' } }],
+    });
+  });
+});

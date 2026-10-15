@@ -9,10 +9,21 @@
 // - the relationships of the dropped elements to the shown objects become connections too, unless
 //   the drop is a copy (Ctrl held: ADD_ELEMENT_CONNECTIONS off), as the help view_addexisting says;
 // - only objects of the same model; the drop lands in the container under the pointer.
+// - the new objects and connections get what Archi's factory gives them: the figure and colours
+//   of the model's appearance defaults, and their providers' text alignment
+//   (ArchimateDiagramModelFactory, AddDiagramModelReferenceCommand).
 // The plan is a pure function of the dropped objects, what is known of them, the scene, and the
 // drop point; the view editor reads what is needed and runs it as one addComponents.
 
-import { createArchiId, isRelationshipType } from '@webarchi/core';
+import {
+  createArchiId,
+  DEFAULT_APPEARANCE_DEFAULTS,
+  isRelationshipType,
+  newComponent,
+  newComponentFormats,
+  type AppearanceDefaults,
+  type ComponentKind,
+} from '@webarchi/core';
 import type { Operation } from '@webarchi/app-api-client';
 import { defaultSize, type Scene } from '@webarchi/notation';
 
@@ -77,6 +88,8 @@ export interface DropInput {
   readonly copy: boolean;
   /** The ID of a new component; the client's own by default (ADR-0014). */
   readonly newId?: () => string;
+  /** The model's appearance defaults, for the new objects and connections; Archi's by default. */
+  readonly defaults?: AppearanceDefaults;
 }
 
 type Components = Extract<Operation, { type: 'addComponents' }>['components'];
@@ -90,6 +103,7 @@ export function dropPlan(
 ): { readonly operation: Operation; readonly objectIds: readonly string[] } | undefined {
   const { dragged, scene, relationships, copy } = input;
   const newId = input.newId ?? createArchiId;
+  const defaults = input.defaults ?? DEFAULT_APPEARANCE_DEFAULTS;
   const container = scene.objects.find((object) => object.id === input.containerId);
   // The drop point in whole units, as Archi's draw2d points are (AbstractDNDEditPolicy
   // .getDropLocation): a point of the window is a fraction of a unit at most zooms and pans, and
@@ -204,14 +218,24 @@ export function dropPlan(
   // (ArchimateDiagramModelFactory.createDiagramModelArchimateObject), and so does a reference.
   for (const elementId of [...elements, ...again]) {
     const id = newId();
+    const conceptType = typeOf.get(elementId);
+    const kind: ComponentKind = {
+      eClass: 'DiagramModelArchimateObject',
+      ...(conceptType === undefined ? {} : { conceptType }),
+    };
+    const figure = newComponentFormats(kind, defaults).figure ?? 0;
     components.push({
       container: place,
-      object: {
-        eClass: 'DiagramModelArchimateObject',
-        id,
-        archimateElement: elementId,
-        bounds: { x, y, ...defaultSize('DiagramModelArchimateObject', typeOf.get(elementId), 0) },
-      },
+      object: newComponent(
+        {
+          eClass: 'DiagramModelArchimateObject',
+          id,
+          archimateElement: elementId,
+          bounds: { x, y, ...defaultSize('DiagramModelArchimateObject', conceptType, figure) },
+        },
+        kind,
+        defaults,
+      ),
     });
     objectIds.push(id);
     addedObjects.push({ id, conceptId: elementId });
@@ -222,12 +246,16 @@ export function dropPlan(
     const id = newId();
     components.push({
       container: place,
-      object: {
-        eClass: 'DiagramModelReference',
-        id,
-        referencedModel: viewId,
-        bounds: { x, y, ...defaultSize('DiagramModelReference') },
-      },
+      object: newComponent(
+        {
+          eClass: 'DiagramModelReference',
+          id,
+          referencedModel: viewId,
+          bounds: { x, y, ...defaultSize('DiagramModelReference') },
+        },
+        { eClass: 'DiagramModelReference' },
+        defaults,
+      ),
     });
     objectIds.push(id);
     nextPlace();
@@ -243,13 +271,17 @@ export function dropPlan(
     const id = newId();
     components.push({
       container: { kind: 'component', id: sourceId },
-      object: {
-        eClass: 'DiagramModelArchimateConnection',
-        id,
-        archimateRelationship: relation.id,
-        source: sourceId,
-        target: targetId,
-      },
+      object: newComponent(
+        {
+          eClass: 'DiagramModelArchimateConnection',
+          id,
+          archimateRelationship: relation.id,
+          source: sourceId,
+          target: targetId,
+        },
+        { eClass: 'DiagramModelArchimateConnection', conceptType: relation.type },
+        defaults,
+      ),
     });
     show(relation.id, id);
   };

@@ -6,7 +6,14 @@ import { Type, type Static } from 'typebox';
 
 import { ErrorResponse } from '../errors.ts';
 import { Violation } from './contract.ts';
-import { ArchiId, ArmSettings, KeyValue, LastChange, Version } from './read-contract.ts';
+import {
+  AppearanceDefaults,
+  ArchiId,
+  ArmSettings,
+  KeyValue,
+  LastChange,
+  Version,
+} from './read-contract.ts';
 
 /**
  * The kinds of object that an operation addresses by their Archi ID: a folder, a concept, a view,
@@ -912,6 +919,193 @@ export const SetArmSettingsOperation = Type.Object(
   },
 );
 
+const Colour = Type.Union(
+  [Type.String({ pattern: '^#[0-9a-fA-F]{6}$', description: 'A colour as #rrggbb.' }), Type.Null()],
+  { description: 'A colour as #rrggbb, stored in lower case; null for the default.' },
+);
+
+const Range = (minimum: number, maximum: number, description: string) =>
+  Type.Integer({ minimum, maximum, description });
+
+export const LegendOptions = Type.Object(
+  {
+    elements: Type.Boolean({ description: 'List the element classes of the view.' }),
+    relations: Type.Boolean({ description: 'List the relationship classes of the view.' }),
+    specializationElements: Type.Boolean({
+      description: 'List the specializations of the elements of the view.',
+    }),
+    specializationRelations: Type.Boolean({
+      description: 'List the specializations of the relationships of the view.',
+    }),
+    rowsPerColumn: Range(1, 100, 'The entries in a column.'),
+    widthOffset: Range(-200, 200, 'The width added between columns.'),
+    colorScheme: Range(0, 2, 'The colours of the icons: 0 none, 1 Archi’s, 2 the model’s.'),
+    sortMethod: Range(0, 1, 'The order of the entries: 0 by name, 1 by category.'),
+  },
+  {
+    additionalProperties: false,
+    description:
+      "A legend's options (Archi: LegendSection), stored as its feature legend, " +
+      'display=15,rows=15,offset=0,color=1,sort=1.',
+  },
+);
+
+export const Formats = Type.Object(
+  {
+    fillColor: Type.Optional(Colour),
+    gradient: Type.Optional(
+      Range(-1, 3, 'The gradient: -1 none, 0 top, 1 left, 2 right, 3 bottom.'),
+    ),
+    alpha: Type.Optional(Range(0, 255, 'The fill opacity.')),
+    borderColor: Type.Optional(Colour),
+    lineColor: Type.Optional(Colour),
+    deriveElementLineColor: Type.Optional(
+      Type.Boolean({ description: "An object's line colour derives from its fill colour." }),
+    ),
+    lineWidth: Type.Optional(Range(1, 3, 'The line width: 1 normal, 2 medium, 3 heavy.')),
+    lineAlpha: Type.Optional(Range(0, 255, 'The line opacity.')),
+    lineStyle: Type.Optional(Range(0, 3, "An object's line: 0 solid, 1 dashed, 2 dotted, 3 none.")),
+    borderType: Type.Optional(
+      Range(
+        0,
+        2,
+        "A group's border, 0 tabbed or 1 rectangle; a note's, 0 dog ear, 1 rectangle, 2 none.",
+      ),
+    ),
+    iconColor: Type.Optional(Colour),
+    textAlignment: Type.Optional(
+      Type.Union([Type.Literal(1), Type.Literal(2), Type.Literal(4)], {
+        description: 'The text alignment: 1 left, 2 centre, 4 right.',
+      }),
+    ),
+    textPosition: Type.Optional(
+      Range(
+        0,
+        2,
+        "An object's text position, 0 top, 1 centre, 2 bottom; a connection's label position, 0 " +
+          'source, 1 middle, 2 target.',
+      ),
+    ),
+    font: Type.Optional(
+      Type.Union([Type.String({ minLength: 1, maxLength: 500 }), Type.Null()], {
+        description:
+          "The font as SWT's FontData string, such as 1|Arial|11.0|1| (version, name, height, " +
+          'style: 1 bold, 2 italic); null for the default view font.',
+      }),
+    ),
+    fontColor: Type.Optional(Colour),
+    nameVisible: Type.Optional(Type.Boolean({ description: 'A connection shows its label.' })),
+    textRelativePosition: Type.Optional(
+      Type.Union(
+        [2, 1, 4, 16, 8, 17, 9, 20, 12].map((value) => Type.Literal(value)),
+        {
+          description:
+            "The offset of a connection's label at its middle: 2 centre, 1 north, 4 south, 16 " +
+            'east, 8 west, 17 north-east, 9 north-west, 20 south-east, 12 south-west.',
+        },
+      ),
+    ),
+    connectionStyle: Type.Optional(
+      Range(
+        0,
+        255,
+        "A plain connection's line and arrows: the line 0 solid, 2 dashed, 4 dotted; the target's " +
+          "arrow 1 filled, 16 hollow, 64 line; the source's 8, 32, 128; at most one of each.",
+      ),
+    ),
+    hideJunctionArrows: Type.Optional(
+      Type.Boolean({ description: 'The connections of a junction hide their arrowheads at it.' }),
+    ),
+    figure: Type.Optional(Range(0, 1, "An element's figure: 0 the box with an icon, 1 its shape.")),
+    iconVisible: Type.Optional(
+      Range(0, 2, 'Show Icon: 0 if no image is defined, 1 always, 2 never.'),
+    ),
+    imageSource: Type.Optional(
+      Range(0, 1, "An element's image: 0 from its specialization, 1 its own."),
+    ),
+    imagePath: Type.Optional(
+      Type.Union([Type.String({ minLength: 1, maxLength: 1000 }), Type.Null()], {
+        description: 'The path of an image that the model holds; null for none.',
+      }),
+    ),
+    imagePosition: Type.Optional(
+      Range(
+        0,
+        9,
+        'The position of the image: 0 to 8 from top left to bottom right, row by row; 9 fill.',
+      ),
+    ),
+    legend: Type.Optional(LegendOptions),
+  },
+  {
+    additionalProperties: false,
+    minProperties: 1,
+    description:
+      "Formats of a diagram component, as Archi's Appearance, Figure, Image, and Legend tabs " +
+      'edit them. A value at its default is stored as absent.',
+  },
+);
+export type Formats = Static<typeof Formats>;
+
+export const SetFormatOperation = Type.Object(
+  {
+    type: Type.Literal('setFormat'),
+    target: ComponentTarget,
+    formats: Formats,
+    expected: Expected,
+  },
+  {
+    description:
+      'Changes formats of a diagram component (Archi: the formatting commands of the property ' +
+      'sections, such as FillColorCommand, FontCompoundCommand, or FeatureCommand, and the ' +
+      'Format Painter). A format that the component does not have, as Archi’s sections decide ' +
+      '(a junction has no font, an image object no fill colour, a legend no text position), is ' +
+      '400 NotApplicable; a value that the format does not take is 400 InvalidFormat; an image ' +
+      'that the model does not hold is 404 ObjectNotFound. A selection of several components is ' +
+      'a compound of these. The inverse sets the old values of the same formats.',
+  },
+);
+
+export const SetLabelExpressionOperation = Type.Object(
+  {
+    type: Type.Literal('setLabelExpression'),
+    target: Type.Object(
+      {
+        kind: Type.Union([Type.Literal('component'), Type.Literal('folder')]),
+        id: ArchiId,
+      },
+      { description: 'A diagram component or a folder, by its Archi ID.' },
+    ),
+    expression: Type.String({
+      maxLength: 10000,
+      description: 'The label expression, such as ${name} (${type}); empty for none.',
+    }),
+    expected: Expected,
+  },
+  {
+    description:
+      'Changes the label expression of a diagram component or a folder (Archi: ' +
+      'LabelRendererSection), stored as its feature labelExpression; empty is stored as absent. ' +
+      "A folder's expression gives the labels of its contents in the model tree. A junction, a " +
+      'legend, and an image object have none (400 NotApplicable). The inverse sets the old one.',
+  },
+);
+
+export const SetAppearanceDefaultsOperation = Type.Object(
+  {
+    type: Type.Literal('setAppearanceDefaults'),
+    defaults: AppearanceDefaults,
+    expected: Expected,
+  },
+  {
+    description:
+      "Changes the model's appearance defaults (Archi: the preference pages Colours and " +
+      'Figures), which give new components their figure and colours. They are stored as ' +
+      'features of the model; a class that has no default colour or figure, or a colour that ' +
+      'is not one, is 400 InvalidFormat. The inverse sets the defaults back.',
+  },
+);
+
 export const SingleOperation = Type.Union(
   [
     RenameOperation,
@@ -948,6 +1142,9 @@ export const SingleOperation = Type.Union(
     InvertRelationshipsOperation,
     SetConnectionEndsOperation,
     SetArmSettingsOperation,
+    SetFormatOperation,
+    SetLabelExpressionOperation,
+    SetAppearanceDefaultsOperation,
   ],
   { description: 'One edit of a model.' },
 );

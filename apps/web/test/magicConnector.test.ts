@@ -238,3 +238,47 @@ describe('a new element of the Magic Connector', () => {
     });
   });
 });
+
+describe('the appearance defaults of the Magic Connector (ArchimateDiagramModelFactory)', () => {
+  it('gives the new object and connection the model’s figure and colours', () => {
+    const operation = magicElementOperation(
+      scene,
+      {
+        sourceId: 'a',
+        containerId: undefined,
+        viewId: 'v',
+        at: { x: 900, y: 900 },
+        size: { width: 55, height: 55 },
+        folder: 'business-folder',
+        elementType: 'BusinessFunction',
+        relationshipType: 'AssignmentRelationship',
+        ids: { element: 'e', object: 'o', relationship: 'rel', connection: 'c' },
+      },
+      {
+        fillColours: { BusinessFunction: '#abcdef' },
+        elementLineColour: null,
+        connectionLineColour: '#0000ff',
+        deriveElementLineColours: false,
+        figures: { BusinessFunction: 1 },
+      },
+    );
+    expect(operation).toMatchObject({
+      operations: [
+        {},
+        {
+          components: [
+            {
+              object: {
+                type: 1,
+                fillColor: '#abcdef',
+                features: [{ name: 'deriveElementLineColor', value: 'false' }],
+              },
+            },
+          ],
+        },
+        {},
+        { components: [{ object: { lineColor: '#0000ff' } }] },
+      ],
+    });
+  });
+});

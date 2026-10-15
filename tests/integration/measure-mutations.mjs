@@ -459,6 +459,78 @@ async function measureModel(label, modelId, model, times) {
       expected: await version('view', largestView.id),
     }),
   );
+  // The format operations of iteration 13: the formats of one object, of the view's objects at
+  // once (a multi-selection), its label expression, and the model's appearance defaults.
+  results.setFormat = await measure(modelId, 'setFormat of one object', times, async (run) => ({
+    type: 'setFormat',
+    target: component(added),
+    formats: {
+      fillColor: run % 2 === 0 ? '#abcdef' : '#fedcba',
+      gradient: 1,
+      font: '1|Arial|11.0|1|',
+      lineWidth: 2,
+    },
+    expected: await componentVersion(added),
+  }));
+  const formatted = children
+    .filter(
+      (child) =>
+        child.eClass === 'DiagramModelArchimateObject' &&
+        !content.concepts.some(
+          (concept) => concept.id === child.archimateElement && concept.type === 'Junction',
+        ),
+    )
+    .slice(0, 10);
+  if (formatted.length > 1) {
+    results.setFormatOfSelection = {
+      objects: formatted.length,
+      ...(await measure(
+        modelId,
+        `compound of setFormat of ${formatted.length} objects`,
+        times,
+        async () => {
+          const versions = (await readJson(`${base}/views/${largestView.id}`)).versions;
+          return {
+            type: 'compound',
+            operations: formatted.map((child) => ({
+              type: 'setFormat',
+              target: component(child.id),
+              formats: { fontColor: '#ff0000', fillColor: '#eeeeee' },
+              expected: versions[child.id],
+            })),
+          };
+        },
+      )),
+    };
+  }
+  results.setLabelExpression = await measure(
+    modelId,
+    'setLabelExpression of one object',
+    times,
+    async (run) => ({
+      type: 'setLabelExpression',
+      target: component(added),
+      expression: '${name} (${type}) ' + String(run),
+      expected: await componentVersion(added),
+    }),
+  );
+  results.setAppearanceDefaults = await measure(
+    modelId,
+    'setAppearanceDefaults of the model',
+    times,
+    async () => {
+      const details = await readJson(base);
+      return {
+        type: 'setAppearanceDefaults',
+        defaults: {
+          ...details.appearance,
+          fillColours: { BusinessActor: '#eeeeee', Goal: '#ffffcc' },
+          figures: { Goal: 1 },
+        },
+        expected: details.version,
+      };
+    },
+  );
   await request('POST', `${base}/operations`, { operation: kept.json.inverse });
   const firstChild = children.find((child) => child.eClass !== 'DiagramModelNote');
   if (firstChild !== undefined) {

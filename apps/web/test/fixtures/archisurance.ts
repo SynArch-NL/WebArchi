@@ -63,6 +63,13 @@ export const model: ModelDetails = {
       'FlowRelationship',
     ],
   },
+  appearance: {
+    fillColours: {},
+    elementLineColour: null,
+    connectionLineColour: null,
+    deriveElementLineColours: true,
+    figures: {},
+  },
   version: '48c3ae4a04098cb0885e56a06caccee5',
   source: 'Archisurance.archimate',
 };

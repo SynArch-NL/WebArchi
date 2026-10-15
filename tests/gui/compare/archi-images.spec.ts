@@ -1,5 +1,6 @@
-// The pixel comparison with Archi: every view of Archisurance, the kitchen sink, and the fan
-// router's model (straight connections between the same ends), exported as PNG
+// The pixel comparison with Archi: every view of Archisurance, the kitchen sink, the fan router's
+// model (straight connections between the same ends), and the formatting model (formatted through
+// WebArchi's operations, iteration 13), exported as PNG
 // at 100% by the workbench, against the image that Archi 5.5 made of it (fixtures/archi-5.5). It
 // writes a report with the share of differing pixels per view and an image of the differences,
 // and fails for a view above the tolerance that the user agreed on 2026-10-11: 10% of its drawing.
@@ -29,6 +30,11 @@ const FAN_ROUTER = new URL(
   import.meta.url,
 );
 const FAN_ROUTER_FILE = 'fan-router.archimate';
+const FORMATTING = new URL(
+  '../../../packages/notation/test/fixtures/formatting/formatting.archimate',
+  import.meta.url,
+);
+const FORMATTING_FILE = 'formatting.archimate';
 
 /** The share of differing pixels above which a view fails (agreed with the user, 2026-10-11). */
 const TOLERANCE =
@@ -53,14 +59,25 @@ interface Comparison {
   readonly share: number;
 }
 
-/** The ID of a stored reference model, imported first when the smoke stack has none. */
+/** The reference models imported by this run, by file name (one worker runs the comparison). */
+const imported = new Map<string, string>();
+
+/**
+ * The ID of a reference model as its file is now: imported once per run, after the copies that
+ * earlier runs left on the smoke stack are deleted, so that a changed fixture (such as the
+ * formatting model, made again by `pnpm make:formatting-model`) is never compared as it was.
+ */
 async function storedId(page: Page, file: URL, fileName: string): Promise<string> {
+  const known = imported.get(fileName);
+  if (known !== undefined) {
+    return known;
+  }
   const list = (await (await page.request.get('/api/models')).json()) as {
     items: { id: string; source?: string }[];
   };
-  const stored = list.items.find((item) => item.source === fileName);
-  if (stored !== undefined) {
-    return stored.id;
+  for (const stale of list.items.filter((item) => item.source === fileName)) {
+    const deleted = await page.request.delete(`/api/models/${stale.id}`, { timeout: 120_000 });
+    expect(deleted.status(), `the delete of an earlier copy of ${fileName}`).toBe(204);
   }
   const response = await page.request.post(`/api/models/import?fileName=${fileName}`, {
     headers: { 'content-type': 'application/octet-stream' },
@@ -68,7 +85,9 @@ async function storedId(page: Page, file: URL, fileName: string): Promise<string
     timeout: 120_000,
   });
   expect(response.ok(), await response.text()).toBe(true);
-  return ((await response.json()) as { id: string }).id;
+  const id = ((await response.json()) as { id: string }).id;
+  imported.set(fileName, id);
+  return id;
 }
 
 /** Opens a view by its link and exports it as PNG at 100%. */
@@ -238,6 +257,7 @@ const REFERENCES: readonly { model: string; modelId: (page: Page) => Promise<str
   { model: 'archisurance', modelId: () => Promise.resolve(DEMO_MODEL) },
   { model: 'kitchen-sink', modelId: (page) => storedId(page, KITCHEN_SINK, KITCHEN_SINK_FILE) },
   { model: 'fan-router', modelId: (page) => storedId(page, FAN_ROUTER, FAN_ROUTER_FILE) },
+  { model: 'formatting', modelId: (page) => storedId(page, FORMATTING, FORMATTING_FILE) },
 ];
 
 for (const reference of REFERENCES) {

@@ -4,7 +4,8 @@
 // view in one test with the export checked afterwards, and the conflict of two sessions that move
 // the same object; and of iteration 12: the editing of connections in one test (drawing, a
 // bendpoint, a reconnect, an inversion, the Magic Connector, the router, and ARM) with the export
-// checked afterwards, and the conflict of two sessions that bend the same connection. On a copy
+// checked afterwards, and the conflict of two sessions that bend the same connection; and of
+// iteration 13: the conflict of two sessions that format the same object. On a copy
 // of Archisurance that the tests import and delete again: never on the demo model.
 
 import {
@@ -640,6 +641,43 @@ test('two sessions turn the same connection round: the later inversion meets the
       other.getByRole('button', { name: 'Undo Invert Connection Direction' }),
     ).toBeVisible();
     await expect.poll(ends).toEqual(['Accept', 'Valuate']);
+  } finally {
+    await other.context().close();
+  }
+});
+
+test('two sessions format the same object: the later format meets the conflict, and the view is read again', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const other = await secondSession(browser, baseURL);
+  try {
+    for (const session of [page, other]) {
+      await openModel(session, modelId);
+      await treeRow(session, 'Layered View', 3).dblclick();
+      await figureIn(session, 'Client').click();
+      await propertiesTab(session, 'Appearance').click();
+    }
+    // The first session gives Client another fill colour; the second still shows the old one.
+    await page.getByLabel('Choose Fill Colour').fill('#123456');
+    await expect(page.getByRole('button', { name: 'Undo Change Fill Colour' })).toBeVisible();
+
+    // The second session's line width meets the change of the same object: the notice, the view
+    // read again with the first session's colour, and nothing to undo.
+    const width = other.getByRole('combobox', { name: 'Line Width' });
+    await width.selectOption('3');
+    await expect(other.getByRole('region', { name: 'Messages' }).getByRole('alert')).toContainText(
+      'Line Width was not done: what it changes was changed since it was read, perhaps by someone else. The model has been read again.',
+    );
+    await expect(
+      other.locator('[data-view="4056"] > svg').locator('[fill="#123456"]').first(),
+    ).toBeAttached();
+    await expect(other.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+
+    // On the version read again, the second session's line width goes through.
+    await width.selectOption('3');
+    await expect(other.getByRole('button', { name: 'Undo Line Width' })).toBeEnabled();
   } finally {
     await other.context().close();
   }

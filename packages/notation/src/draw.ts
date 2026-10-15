@@ -82,7 +82,10 @@ export function drawSceneConnection(
   }
   const line = connection.line.length >= 2 ? connection.line : connection.points;
   const label = connection.label;
-  const place = label === undefined ? undefined : placeConnectionLabel(label, connection.points);
+  const place =
+    label === undefined
+      ? undefined
+      : placeConnectionLabel(label, connection.points, connection.ends);
   if (label === undefined || place === undefined) {
     return drawConnection(
       connection.points,
@@ -175,7 +178,9 @@ function connectionBox(connection: SceneConnection): Bounds | undefined {
   }
   const covered = [...points, ...connection.line];
   const place =
-    connection.label === undefined ? undefined : placeConnectionLabel(connection.label, points);
+    connection.label === undefined
+      ? undefined
+      : placeConnectionLabel(connection.label, points, connection.ends);
   if (place !== undefined) {
     covered.push(
       { x: place.x, y: place.y },

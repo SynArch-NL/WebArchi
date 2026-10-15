@@ -349,13 +349,15 @@ Playwright's Chromium is installed once with `pnpm --filter @webarchi/gui-tests 
 
 ## Pixel comparison with Archi
 
-`pnpm compare:archi` (`tests/gui/compare/archi-images.spec.ts`) compares every view of Archisurance, the kitchen sink, and the fan router's model (`packages/notation/test/fixtures/fan-router.archimate`: straight connections between the same ends), as the workbench exports it as PNG, with the image that Archi 5.5 drew of it (`tests/gui/fixtures/archi-5.5/`, made with Archi's command line; see its README). It opens each view by its link (`#/models/<model>/views/<view>`), imports the kitchen sink and the fan router's model into the smoke stack when they are missing, and writes `test-results/archi-images/report.md` with the share of the drawing that differs per view, and an image of the differences per view.
+`pnpm compare:archi` (`tests/gui/compare/archi-images.spec.ts`) compares every view of Archisurance, the kitchen sink, the fan router's model (`packages/notation/test/fixtures/fan-router.archimate`: straight connections between the same ends), and the formatting model (`packages/notation/test/fixtures/formatting/formatting.archimate`: formatted through WebArchi's own operations), as the workbench exports it as PNG, with the image that Archi 5.5 drew of it (`tests/gui/fixtures/archi-5.5/`, made with Archi's command line; see its README). It opens each view by its link (`#/models/<model>/views/<view>`), imports the kitchen sink, the fan router's model, and the formatting model into the smoke stack once per run, after deleting the copies that earlier runs left, and writes `test-results/archi-images/report.md` with the share of the drawing that differs per view, and an image of the differences per view.
 
 ```bash
 pnpm stack:test:up && pnpm compare:archi
 ```
 
 The comparison is meaningful on Windows with Segoe UI, the font that Archi draws views with, so it runs on the development machine and not in CI. It fails a view above the tolerance that the user agreed on: 10% of its drawing, the sketch view left out until iteration 19. `WEBARCHI_PIXEL_TOLERANCE` sets another tolerance for a run. Run it after every change to figures, connections, text, or formatting, and keep the result in [measurements/iteration08-archi-images.md](measurements/iteration08-archi-images.md).
+
+`pnpm make:formatting-model` (`tests/integration/make-formatting-model.mjs`) makes the formatting model again on the smoke stack, from its base `formatting-base.archimate`, through the `setFormat` and `setLabelExpression` operations; after a change of it, Archi's command line draws its images again (the README of the images); the next comparison imports the new file.
 
 ## Opening a view of 500 objects
 

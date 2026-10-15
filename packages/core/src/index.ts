@@ -17,3 +17,8 @@ export * from './bendpoints.ts';
 export * from './connection-rules.ts';
 export * from './magic-connector.ts';
 export * from './nested-relations.ts';
+export * from './fonts.ts';
+export * from './legend-options.ts';
+export * from './formats.ts';
+export * from './format-painter.ts';
+export * from './appearance-defaults.ts';

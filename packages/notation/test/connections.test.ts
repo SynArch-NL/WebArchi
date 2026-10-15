@@ -5,6 +5,8 @@ import {
   decorationPoints,
   decorationShape,
   drawConnection,
+  lineConnectionType,
+  lineConnectionTypeValue,
   svgMarkup,
 } from '../src/index.ts';
 
@@ -140,5 +142,20 @@ describe('decorations along the line', () => {
         '<polyline points="0.5,0.5 50.5,0.5 50.5,40.5" fill="none" stroke-dasharray="6 3"/>' +
         '<polygon points="50.5,40.5 47.5,33.5 53.5,33.5" fill="#000000" stroke="#000000"/></g>',
     );
+  });
+});
+
+describe('lineConnectionTypeValue (DiagramConnectionLineStyleSection)', () => {
+  it('writes the bits that lineConnectionType reads', () => {
+    expect(lineConnectionTypeValue({ lineStyle: 'solid', source: 'none', target: 'none' })).toBe(0);
+    expect(lineConnectionTypeValue({ lineStyle: 'dashed', source: 'hollow', target: 'fill' })).toBe(
+      2 | 32 | 1,
+    );
+    expect(lineConnectionTypeValue({ lineStyle: 'dotted', source: 'line', target: 'line' })).toBe(
+      4 | 128 | 64,
+    );
+    for (const value of [0, 2, 4, 1, 16, 64, 8, 32, 128, 2 | 16 | 8, 4 | 64 | 32]) {
+      expect(lineConnectionTypeValue(lineConnectionType(value))).toBe(value);
+    }
   });
 });

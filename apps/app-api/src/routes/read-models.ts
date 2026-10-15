@@ -14,6 +14,10 @@ import {
   FolderResponse,
   ImageQuery,
   ImageResponse,
+  FolderLabelPreviewQuery,
+  ImagesResponse,
+  LabelPreviewQuery,
+  LabelPreviewResponse,
   ModelDetails,
   ModelParams,
   RelationsResponse,
@@ -233,6 +237,73 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     },
     (request, reply) =>
       answer(request, reply, () => reader.view(request.params.modelId, request.params.viewId)),
+  );
+
+  app.get(
+    '/api/models/:modelId/views/:viewId/label-preview',
+    {
+      schema: {
+        summary: 'The label of a component with a label expression',
+        description:
+          'The label that a component of the view would show with the expression, rendered as ' +
+          'the view renders its labels (Archi: TextRenderer), for the preview of the Label tab. ' +
+          'It reads what the view read reads, and what the expression reaches; it changes nothing.',
+        tags: ['views'],
+        params: ViewParams,
+        querystring: LabelPreviewQuery,
+        response: { 200: LabelPreviewResponse, 400: ErrorResponse, ...ERRORS },
+      },
+    },
+    (request, reply) =>
+      answer(request, reply, () =>
+        reader.labelPreview(
+          request.params.modelId,
+          request.params.viewId,
+          request.query.component,
+          request.query.expression,
+        ),
+      ),
+  );
+
+  app.get(
+    '/api/models/:modelId/tree/:folderId/label-preview',
+    {
+      schema: {
+        summary: 'The label of a folder’s first item with a label expression',
+        description:
+          "The label that the folder's first concept or view, by name, would show in the model " +
+          'tree with the expression as the label expression of the folder (Archi: ' +
+          'TextRenderer), for the preview of the Label tab; it changes nothing.',
+        tags: ['model tree'],
+        params: FolderParams,
+        querystring: FolderLabelPreviewQuery,
+        response: { 200: LabelPreviewResponse, 400: ErrorResponse, ...ERRORS },
+      },
+    },
+    (request, reply) =>
+      answer(request, reply, () =>
+        reader.folderLabelPreview(
+          request.params.modelId,
+          request.params.folderId,
+          request.query.expression,
+        ),
+      ),
+  );
+
+  app.get(
+    '/api/models/:modelId/images',
+    {
+      schema: {
+        summary: 'The images of a model',
+        description:
+          'The path and size of every image that the model holds (ADR-0007), the smallest first, ' +
+          "as Archi's image gallery shows them (ImageManagerDialog). The bytes are the image route's.",
+        tags: ['views'],
+        params: ModelParams,
+        response: { 200: ImagesResponse, ...ERRORS },
+      },
+    },
+    (request, reply) => answer(request, reply, () => reader.images(request.params.modelId)),
   );
 
   app.get(

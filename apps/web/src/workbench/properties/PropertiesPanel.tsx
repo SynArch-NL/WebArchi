@@ -37,9 +37,11 @@ import {
 import { ClassIcon } from '../../icons.tsx';
 import { useWorkbench, type Selected, type SelectedComponent } from '../WorkbenchContext.tsx';
 import { ArmSettingsTab } from './ArmSettingsTab.tsx';
-import { componentTabs, findComponent } from './componentSections.tsx';
+import { ColoursTab, FiguresTab } from './AppearanceDefaultsTabs.tsx';
+import { componentTabs, findComponent, formatSelection } from './componentSections.tsx';
 import styles from './PropertiesPanel.module.css';
 import { keepsName, useEditSelection, useRenameSelection } from './edits.ts';
+import { FolderLabelTab } from './labelSection.tsx';
 import { PropertiesTab } from './PropertiesTab.tsx';
 import {
   CheckField,
@@ -54,6 +56,7 @@ import {
 /** The tabs in the order of Archi's property sheet. */
 const TABS = [
   'main',
+  'legend',
   'properties',
   'analysis',
   'appearance',
@@ -61,6 +64,8 @@ const TABS = [
   'figure',
   'image',
   'arm',
+  'colours',
+  'figures',
 ] as const;
 
 type Tab = (typeof TABS)[number];
@@ -75,6 +80,11 @@ interface Sheet {
 interface Multiple {
   /** Whether every selected object is of the kind of the first, such as a concept. */
   readonly sameKind: boolean;
+  /**
+   * Whether every selected object is a diagram component of the view: their formats show for all
+   * of them, whatever they are, as Archi's Appearance sections do.
+   */
+  readonly components: boolean;
   /** Whether every selected object is of the class of the first, such as an access relationship. */
   readonly sameType: boolean;
 }
@@ -92,6 +102,10 @@ export function PropertiesPanel() {
       ? {
           sameKind: selection.every((each) => sheetKind(each) === sheetKind(selected)),
           sameType: selection.every((each) => each.type === selected.type),
+          components: selection.every(
+            (each) =>
+              each.component !== undefined && each.component.viewId === selected.component?.viewId,
+          ),
         }
       : undefined;
   const props = {
@@ -218,7 +232,20 @@ function ofSeveral(
     status: 'success',
     sheet: {
       title,
-      tabs: multiple.sameKind ? tabs : { properties: tabs.properties },
+      tabs: multiple.sameKind
+        ? tabs
+        : {
+            properties: tabs.properties,
+            // The formats of diagram components, which apply to every selected one that has them.
+            ...(multiple.components
+              ? {
+                  appearance: tabs.appearance,
+                  label: tabs.label,
+                  figure: tabs.figure,
+                  image: tabs.image,
+                }
+              : {}),
+          },
     },
   };
 }
@@ -291,7 +318,7 @@ function ComponentProperties(props: SheetProps) {
 /** The sheet of the diagram component of a selection, from the content of its view. */
 function useComponentSheet(selected: Selected): SheetResult {
   const { t } = useTranslation();
-  const { modelId } = useWorkbench();
+  const { modelId, selection: selectedObjects } = useWorkbench();
   const selection: SelectedComponent | undefined = selected.component;
   const content = useQuery({
     ...viewQuery(modelId, selection?.viewId ?? ''),
@@ -304,7 +331,23 @@ function useComponentSheet(selected: Selected): SheetResult {
     const component = findComponent(data.view, selection.id);
     return {
       title: selected.label,
-      tabs: component === undefined ? {} : componentTabs(component, data, t),
+      tabs:
+        component === undefined
+          ? {}
+          : componentTabs(
+              component,
+              data,
+              t,
+              // Every selected component of the view, the shown one first, for the formats.
+              formatSelection(data, [
+                selection.id,
+                ...selectedObjects.flatMap((each) =>
+                  each.component?.viewId === selection.viewId && each.component.id !== selection.id
+                    ? [each.component.id]
+                    : [],
+                ),
+              ]),
+            ),
     };
   });
 }
@@ -330,6 +373,8 @@ function useModelSheet(): SheetResult {
         ),
         properties: <PropertiesTab />,
         arm: <ArmSettingsTab settings={data.arm} version={data.version} />,
+        colours: <ColoursTab defaults={data.appearance} version={data.version} />,
+        figures: <FiguresTab defaults={data.appearance} version={data.version} />,
       },
     };
   });
@@ -349,6 +394,14 @@ function useFolderSheet(folderId: string): SheetResult {
           </>
         ),
         properties: <PropertiesTab />,
+        // A folder's label expression renders its contents in the model tree.
+        label: (
+          <FolderLabelTab
+            folderId={data.folder.id}
+            expression={data.labelExpression ?? ''}
+            version={data.version}
+          />
+        ),
       },
     };
   });

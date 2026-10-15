@@ -42,6 +42,7 @@ export type ViewActionId =
   | 'matchHeight'
   | 'matchSize'
   | 'defaultSize'
+  | 'resetAspectRatio'
   | 'snapToGrid'
   | 'gridVisible'
   | 'snapToGuides'
@@ -77,6 +78,11 @@ export interface ViewMenuState {
   readonly invertible?: boolean;
   /** The router of the view's connections (ConnectionRouterAction); Manual when not given. */
   readonly router?: 'manual' | 'manhattan';
+  /**
+   * Whether Reset Image Aspect Ratio changes a selected object (ResetAspectRatioAction): an image
+   * object, or one that its image fills, whose size is not of the image's ratio.
+   */
+  readonly aspectRatio?: boolean;
 }
 
 /**
@@ -107,6 +113,7 @@ const AVAILABLE: ReadonlySet<ViewActionId> = new Set<ViewActionId>([
   'matchHeight',
   'matchSize',
   'defaultSize',
+  'resetAspectRatio',
   'snapToGrid',
   'gridVisible',
   'snapToGuides',
@@ -249,6 +256,9 @@ export function viewMenu(state: ViewMenuState, t: TFunction): MenuEntry[] {
           action('matchSize', t('views.menu.matchSize'), { enabled: several }),
           { kind: 'separator' },
           action('defaultSize', t('views.menu.defaultSize'), { keys: 'Ctrl+/', enabled: some }),
+          action('resetAspectRatio', t('views.menu.resetAspectRatio'), {
+            enabled: state.aspectRatio === true,
+          }),
         ],
       },
     ],

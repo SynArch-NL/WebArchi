@@ -52,6 +52,11 @@ import {
   defaultName,
   existingRelationshipsOfType,
   getViewpoint,
+  aspectRatioSize,
+  colourClassOf,
+  componentKindOf,
+  isPaintable,
+  paintedFormats,
   isAllowedConcept,
   isValidConnection,
   isValidRelationship,
@@ -65,8 +70,23 @@ import {
   type ConnectionType,
   type NestedRelationshipOption,
   type RelationshipType,
+  DEFAULT_APPEARANCE_DEFAULTS,
+  DEFAULT_LEGEND_OPTIONS,
+  LEGEND_FEATURE,
+  legendOptionsString,
+  newComponent,
+  newComponentFormats,
+  type ComponentKind,
 } from '@webarchi/core';
 import { labelEditOf, labelEditOperation, type LabelEdit } from './directEdit.ts';
+import { textMeasure } from './textMeasure.ts';
+import {
+  painterCursor,
+  painterSource,
+  painterSourceOf,
+  setPainterSource,
+  usePainterSource,
+} from './formatPainter.ts';
 import { alignedBounds, matchedBounds, reordered, type Alignment, type Match } from './position.ts';
 import type { Operation, ViewContent } from '@webarchi/app-api-client';
 import {
@@ -84,19 +104,22 @@ import {
   type Selection,
 } from '@webarchi/diagram';
 import {
-  APPROXIMATE_MEASURE,
   buildScene,
-  canvasMeasure,
+  defaultFillColour,
   defaultSize,
+  fontPixels,
+  LEGEND_DEFAULT_SIZE,
+  objectDefaultSize,
+  parseFont,
   viewImagePaths,
   type Bendpoint,
   type Scene,
   type SceneConcept,
   type SceneImage,
   type Bounds,
+  type Point,
   type SceneObject,
   type SceneView,
-  type TextMeasure,
   type ViewInput,
 } from '@webarchi/notation';
 import type { DockviewPanelApi, IDockviewPanelProps } from 'dockview-react';
@@ -149,9 +172,12 @@ import { viewMenu, type ViewActionId, type ViewMenuState } from './viewMenu.ts';
 const modeOf = (tool: PaletteTool): DiagramMode =>
   tool.kind === 'select' || tool.kind === 'marquee'
     ? tool.kind
-    : tool.kind === 'connection' || tool.kind === 'magic'
-      ? 'connect'
-      : 'create';
+    : tool.kind === 'formatPainter'
+      ? // The Format Painter takes the clicks before the engine does (paintAt).
+        'select'
+      : tool.kind === 'connection' || tool.kind === 'magic'
+        ? 'connect'
+        : 'create';
 
 /** The zoom levels of the editor's steps. */
 const ZOOM_LEVELS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
@@ -197,6 +223,7 @@ function LabelEditor({
   };
   const topLeft = toScreen(viewport, { x: edit.bounds.x, y: edit.bounds.y });
   const { k } = viewport;
+  const editorFont = parseFont(edit.font);
   return (
     <textarea
       ref={field}
@@ -215,6 +242,12 @@ function LabelEditor({
         ),
         textAlign:
           edit.textAlignment === 1 ? 'left' : edit.textAlignment === 4 ? 'right' : 'center',
+        // The figure's font at the viewport's scale, as Archi's cell editor takes it.
+        fontFamily: `"${editorFont.family}", sans-serif`,
+        fontSize: fontPixels(editorFont) * k,
+        fontWeight: editorFont.bold ? 'bold' : 'normal',
+        fontStyle: editorFont.italic ? 'italic' : 'normal',
+        color: edit.fontColour ?? '#000000',
       }}
       onChange={(event) => {
         onChange(event.currentTarget.value);
@@ -283,16 +316,6 @@ function relativeTo(
     width: object.bounds.width,
     height: object.bounds.height,
   };
-}
-
-let measure: TextMeasure | undefined;
-/** Text is measured on a canvas, as Archi measures it with SWT; without one, approximately. */
-function textMeasure(): TextMeasure {
-  if (measure === undefined) {
-    const context = document.createElement('canvas').getContext('2d');
-    measure = context === null ? APPROXIMATE_MEASURE : canvasMeasure(context);
-  }
-  return measure;
 }
 
 type ViewConcept = ViewContent['concepts'][number];
@@ -480,6 +503,17 @@ function ViewEditor({
   // The model's ARM settings decide the nested connections that the view hides; the scene waits
   // for them, so that a hidden connection does not show for a moment; without them, Archi's defaults.
   const arm = model.data?.arm ?? (model.isError ? DEFAULT_ARM_SETTINGS : undefined);
+  const fillColours = model.data?.appearance.fillColours;
+  /** The model's appearance defaults, which new components get; Archi's until the model is read. */
+  const appearance = model.data?.appearance ?? DEFAULT_APPEARANCE_DEFAULTS;
+  /** The figure that a new object of an element class gets (DEFAULT_FIGURE_PREFIX). */
+  const newFigure = (elementType: string | undefined) =>
+    elementType === undefined
+      ? 0
+      : (newComponentFormats(
+          { eClass: 'DiagramModelArchimateObject', conceptType: elementType },
+          appearance,
+        ).figure ?? 0);
   const scene = useMemo(
     () =>
       content.data === undefined || images === undefined || arm === undefined
@@ -489,10 +523,17 @@ function ViewEditor({
               content.data.view as unknown as ViewInput,
               concepts as ReadonlyMap<string, SceneConcept>,
               textMeasure(),
-              { images, views, labels: new Map(Object.entries(content.data.labels)), arm },
+              {
+                images,
+                views,
+                labels: new Map(Object.entries(content.data.labels)),
+                arm,
+                // A legend with the colour scheme User shows the model's colours.
+                ...(fillColours === undefined ? {} : { fillColours }),
+              },
             ),
           ),
-    [content.data, concepts, images, views, arm],
+    [content.data, concepts, images, views, arm, fillColours],
   );
   const viewSelection = useMemo<Selected | undefined>(
     () =>
@@ -590,7 +631,8 @@ function ViewEditor({
           : {
               id: pressed.id,
               kind: 'component',
-              type: pressed.eClass,
+              // A legend has its own icon and hint (NoteUIProvider, HintsView).
+              type: object?.drawing.legend === undefined ? pressed.eClass : 'DiagramModelLegend',
               label: pressed.text.trim() === '' ? defaultName(pressed.eClass) : pressed.text,
               component,
             },
@@ -876,10 +918,13 @@ function ViewEditor({
     const container = figure.objects.find((object) => object.id === creation.containerId);
     const elementType = tool.kind === 'element' ? tool.elementType : undefined;
     const eClass = tool.kind === 'object' ? tool.eClass : 'DiagramModelArchimateObject';
+    const legend = tool.kind === 'object' && tool.legend === true;
     const size =
       creation.bounds.width > 0
         ? { width: creation.bounds.width, height: creation.bounds.height }
-        : defaultSize(eClass, elementType, 0);
+        : legend
+          ? LEGEND_DEFAULT_SIZE
+          : defaultSize(eClass, elementType, newFigure(elementType));
     const bounds = {
       x: creation.bounds.x - (container?.bounds.x ?? 0),
       y: creation.bounds.y - (container?.bounds.y ?? 0),
@@ -894,12 +939,33 @@ function ViewEditor({
     };
     let operation: Operation;
     if (tool.kind === 'object') {
-      // ArchimateDiagramModelFactory names a group, and aligns its text to the left.
+      // ArchimateDiagramModelFactory names a group, and a legend "Legend" with the default
+      // options; the formats of the providers and the model's defaults follow (newComponent).
+      const kind: ComponentKind = legend
+        ? { eClass: tool.eClass, legend: true }
+        : { eClass: tool.eClass };
       const object =
         tool.eClass === 'DiagramModelGroup'
-          ? { eClass: tool.eClass, id, name: defaultName(tool.eClass), textAlignment: 1, bounds }
-          : { eClass: tool.eClass, id, bounds };
-      operation = { type: 'addComponents', components: [{ ...place, object }] };
+          ? { eClass: tool.eClass, id, name: defaultName(tool.eClass), bounds }
+          : legend
+            ? {
+                eClass: tool.eClass,
+                id,
+                name: t('views.palette.legend'),
+                bounds,
+                features: [
+                  {
+                    eClass: 'Feature',
+                    name: LEGEND_FEATURE,
+                    value: legendOptionsString(DEFAULT_LEGEND_OPTIONS),
+                  },
+                ],
+              }
+            : { eClass: tool.eClass, id, bounds };
+      operation = {
+        type: 'addComponents',
+        components: [{ ...place, object: newComponent(object, kind, appearance) }],
+      };
     } else {
       const folderType = defaultFolderType(tool.elementType);
       const folder = tree.data?.items.find(
@@ -924,12 +990,16 @@ function ViewEditor({
             components: [
               {
                 ...place,
-                object: {
-                  eClass: 'DiagramModelArchimateObject',
-                  id,
-                  archimateElement: elementId,
-                  bounds,
-                },
+                object: newComponent(
+                  {
+                    eClass: 'DiagramModelArchimateObject',
+                    id,
+                    archimateElement: elementId,
+                    bounds,
+                  },
+                  { eClass: 'DiagramModelArchimateObject', conceptType: tool.elementType },
+                  appearance,
+                ),
               },
             ],
           },
@@ -973,8 +1043,9 @@ function ViewEditor({
               operations: [...operation.operations, ...nested] as typeof operation.operations,
             };
       pendingSelect.current = [id];
-      // Archi edits the name of a new object at once (EDIT_NAME_ON_NEW_OBJECT), not of a junction.
-      pendingEdit.current = elementType !== 'Junction';
+      // Archi edits the name of a new object at once (EDIT_NAME_ON_NEW_OBJECT), not of a junction
+      // nor of a legend, whose edit part has no direct edit (LegendEditPart).
+      pendingEdit.current = elementType !== 'Junction' && !legend;
       void editing.run(t('editing.labels.createDiagramObject'), all, {
         redone: () => {
           pendingSelect.current = [id];
@@ -1136,14 +1207,18 @@ function ViewEditor({
             }
           : { create: false, id: chosen };
     }
-    const operation = drawnConnectionOperation(scene, {
-      type: connectionType,
-      sourceId: drawn.sourceId,
-      targetId: drawn.targetId,
-      id,
-      ...(relationship === undefined ? {} : { relationship }),
-      ...(loop === undefined ? {} : { loop }),
-    });
+    const operation = drawnConnectionOperation(
+      scene,
+      {
+        type: connectionType,
+        sourceId: drawn.sourceId,
+        targetId: drawn.targetId,
+        id,
+        ...(relationship === undefined ? {} : { relationship }),
+        ...(loop === undefined ? {} : { loop }),
+      },
+      appearance,
+    );
     pendingSelect.current = [id];
     void runEdit(label, operation, {
       redone: () => {
@@ -1239,17 +1314,25 @@ function ViewEditor({
       relationship: createArchiId(),
       connection: createArchiId(),
     };
-    const operation = magicElementOperation(scene, {
-      sourceId: drawn.sourceId,
-      containerId: magicContainerAt(scene, drawn.at),
-      viewId,
-      at: drawn.at,
-      size: defaultSize('DiagramModelArchimateObject', choice.elementType, 0),
-      folder: folder.id,
-      elementType: choice.elementType,
-      relationshipType: choice.relationshipType,
-      ids,
-    });
+    const operation = magicElementOperation(
+      scene,
+      {
+        sourceId: drawn.sourceId,
+        containerId: magicContainerAt(scene, drawn.at),
+        viewId,
+        at: drawn.at,
+        size: defaultSize(
+          'DiagramModelArchimateObject',
+          choice.elementType,
+          newFigure(choice.elementType),
+        ),
+        folder: folder.id,
+        elementType: choice.elementType,
+        relationshipType: choice.relationshipType,
+        ids,
+      },
+      appearance,
+    );
     if (operation === undefined) {
       return;
     }
@@ -1730,11 +1813,34 @@ function ViewEditor({
     setBoundsOf(t(`views.menu.${what}`), matchedBounds(objects, primary, what));
   };
 
-  /** Default Size (Archi: DefaultEditPartSizeAction): the figure's default size for each object. */
+  /**
+   * The sizes that Reset Image Aspect Ratio gives the selected objects (ResetAspectRatioAction):
+   * an image object, or an object that its image fills, keeps its larger side and takes the
+   * image's ratio for the other, when they differ by more than 0.01.
+   */
+  const aspectRatioChanges = () =>
+    selectedObjects().objects.flatMap((object) => {
+      const image = object.drawing.image;
+      if (image === undefined || (object.eClass !== 'DiagramModelImage' && image.position !== 9)) {
+        return [];
+      }
+      const size = aspectRatioSize(object.bounds, image);
+      return size === undefined ? [] : [{ object, bounds: { ...object.bounds, ...size } }];
+    });
+
+  /**
+   * Default Size (Archi: DefaultEditPartSizeAction): the default size of each object's figure
+   * (`getDefaultSize`): a legend's fits its entries, an image's is the image's.
+   */
   const applyDefaultSize = () => {
+    const current = diagram.current;
+    if (current === undefined) {
+      return;
+    }
+    const scene = current.scene();
     const { objects } = selectedObjects();
     const changes = objects.flatMap((object) => {
-      const size = defaultSize(object.eClass, object.elementClass, object.drawing.figureType);
+      const size = objectDefaultSize(scene, object);
       return size.width === object.bounds.width && size.height === object.bounds.height
         ? []
         : [{ object, bounds: { ...object.bounds, ...size } }];
@@ -1761,6 +1867,15 @@ function ViewEditor({
       textAlignment: (componentId) => {
         const value = componentIn(stored ?? {}, componentId)?.textAlignment;
         return typeof value === 'number' ? value : undefined;
+      },
+      font: (componentId) => {
+        const component = componentIn(stored ?? {}, componentId) ?? {};
+        const font = textOf(component, 'font');
+        const fontColour = textOf(component, 'fontColor');
+        return {
+          ...(font === '' ? {} : { font }),
+          ...(fontColour === '' ? {} : { fontColour }),
+        };
       },
     });
     if (edit === undefined) {
@@ -1917,6 +2032,7 @@ function ViewEditor({
       at,
       relationships,
       copy,
+      defaults: appearance,
     });
     if (plan === undefined) {
       return;
@@ -2121,6 +2237,112 @@ function ViewEditor({
   useEffect(() => {
     diagram.current?.setMode(modeOf(tool));
   }, [tool]);
+
+  /**
+   * The Format Painter (FormatPainterTool): with the tool in hand, a click on an object or a
+   * connection takes its format when the painter is empty, and paints it on the component
+   * otherwise, as one "Format Painter" with the formats that core's `paintedFormats` gives; a
+   * junction and an image object take part in neither. A double click on the background clears
+   * the painter. The clicks do not reach the engine, so they select nothing.
+   */
+  const paintAt = useRef<(client: Point) => void>(() => undefined);
+  paintAt.current = (client) => {
+    const target = diagram.current?.targetAt(client);
+    const component =
+      target === undefined ? undefined : componentIn(latest.current.view ?? {}, target.id);
+    if (target === undefined || component === undefined) {
+      return;
+    }
+    const conceptId =
+      textOf(component, 'archimateElement') || textOf(component, 'archimateRelationship');
+    const kind = componentKindOf(
+      component,
+      conceptId === '' ? undefined : latest.current.concepts.get(conceptId)?.type,
+    );
+    if (!isPaintable(kind)) {
+      return;
+    }
+    const source = painterSource();
+    if (source === undefined) {
+      setPainterSource(painterSourceOf(modelId, component, kind));
+      return;
+    }
+    const formats = paintedFormats(
+      source,
+      { component, kind },
+      {
+        defaultFillColour: (each) => defaultFillColour(colourClassOf(each)),
+        copyImage: source.modelId === modelId,
+      },
+    );
+    if (Object.keys(formats).length > 0) {
+      void runEdit(t('editing.labels.formatPainter'), {
+        type: 'setFormat',
+        target: { kind: 'component', id: target.id },
+        formats: formats as Extract<Operation, { type: 'setFormat' }>['formats'],
+        expected: versionOf(target.id),
+      });
+    }
+  };
+  useEffect(() => {
+    const element = host.current;
+    if (element === null || tool.kind !== 'formatPainter') {
+      return undefined;
+    }
+    let pressed = false;
+    const swallow = (event: Event) => {
+      event.stopImmediatePropagation();
+      event.stopPropagation();
+    };
+    const down = (event: PointerEvent) => {
+      if (event.button === 0) {
+        swallow(event);
+        pressed = true;
+        element.focus({ preventScroll: true });
+      }
+    };
+    const up = (event: PointerEvent) => {
+      if (event.button === 0 && pressed) {
+        swallow(event);
+        pressed = false;
+        paintAt.current({ x: event.clientX, y: event.clientY });
+      }
+    };
+    const twice = (event: MouseEvent) => {
+      if (event.button === 0) {
+        swallow(event);
+        if (diagram.current?.targetAt({ x: event.clientX, y: event.clientY }) === undefined) {
+          setPainterSource(undefined);
+        }
+      }
+    };
+    element.addEventListener('pointerdown', down, true);
+    element.addEventListener('pointerup', up, true);
+    element.addEventListener('dblclick', twice, true);
+    return () => {
+      element.removeEventListener('pointerdown', down, true);
+      element.removeEventListener('pointerup', up, true);
+      element.removeEventListener('dblclick', twice, true);
+    };
+  }, [tool]);
+  // The cursor of the Format Painter, in the colour of what it holds (FormatPainterInfo).
+  const painter = usePainterSource();
+  const [painterCursorStyle, setPainterCursorStyle] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (tool.kind !== 'formatPainter') {
+      setPainterCursorStyle(undefined);
+      return undefined;
+    }
+    let live = true;
+    void painterCursor(painter?.colour).then((cursor) => {
+      if (live) {
+        setPainterCursorStyle(cursor);
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [tool, painter]);
   useEffect(() => {
     diagram.current?.setGrid(grid);
     storeGrid(grid);
@@ -2281,6 +2503,7 @@ function ViewEditor({
       grid,
       invertible: invertibleRelationships().length > 0,
       router: diagram.current?.scene().router === 'manhattan' ? 'manhattan' : 'manual',
+      aspectRatio: aspectRatioChanges().length > 0,
     });
     setMenuAt(at);
   };
@@ -2355,6 +2578,9 @@ function ViewEditor({
         break;
       case 'defaultSize':
         applyDefaultSize();
+        break;
+      case 'resetAspectRatio':
+        setBoundsOf(t('views.menu.resetAspectRatio'), aspectRatioChanges());
         break;
       case 'rename': {
         // Once the menu has closed and given the focus back, so that the editor keeps it.
@@ -2513,6 +2739,7 @@ function ViewEditor({
         <div
           ref={host}
           className={styles.canvas}
+          style={painterCursorStyle === undefined ? undefined : { cursor: painterCursorStyle }}
           role="img"
           aria-label={viewSelection?.label ?? t('views.loading')}
           data-view={viewId}

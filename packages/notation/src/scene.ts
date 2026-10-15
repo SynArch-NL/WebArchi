@@ -6,11 +6,16 @@
 //   com.archimatetool.editor/…/model/DiagramModelUtils.java      shouldBeHiddenConnection, with
 //     Archi's default preferences (nested connections on, all eleven relationship types hidden)
 //   com.archimatetool.editor/…/diagram/figures/AbstractContainerFigure.java   getDefaultSize
+//   com.archimatetool.editor/…/diagram/figures/AbstractDiagramModelObjectFigure.java
+//     getDefaultSize: an object whose image fills it is as large as the image
 //   com.archimatetool.editor/…/diagram/figures/IconicDelegate.java   getImagePath: an element's
 //     object shows the image of its specialization unless its image source is its own
 //   com.archimatetool.editor/…/diagram/figures/diagram/DiagramImageFigure.java   getDefaultSize
 //   com.archimatetool.model/…/impl/DiagramModelReference.java   getName: a view reference has
 //     the name of the view it refers to
+//   com.archimatetool.editor/…/diagram/figures/diagram/LegendGraphics.java   isValid and update:
+//     a legend lists the concepts of every ArchiMate component of its view, in an ArchiMate view
+//     only (`legend.ts`)
 //
 // Rebuilt from the behaviour of draw2d and GEF (EPL-2.0), without their code:
 //   - a width or height of -1 takes the preferred size of the figure (draw2d's XYLayout);
@@ -31,9 +36,11 @@
 
 import {
   DEFAULT_ARM_SETTINGS,
+  LEGEND_FEATURE,
   getViewpoint,
   hidesNestedConnection,
   isAllowedConcept,
+  parseLegendOptions,
   type ArmSettings,
   type ConceptType,
 } from '@webarchi/core';
@@ -46,10 +53,20 @@ import {
   type Anchor,
 } from './anchors.ts';
 import { defaultLineColour } from './colours.ts';
-import { IMAGE_POSITION_TOP_RIGHT, ghost, type FigureImage } from './figure-parts.ts';
-import { layoutConnectionLabel, type ConnectionLabel } from './connection-labels.ts';
+import {
+  IMAGE_POSITION_FILL,
+  IMAGE_POSITION_TOP_RIGHT,
+  ghost,
+  type FigureImage,
+} from './figure-parts.ts';
+import {
+  layoutConnectionLabel,
+  type ConnectionEnds,
+  type ConnectionLabel,
+} from './connection-labels.ts';
 import { connectionStyle, lineConnectionStyle, type ConnectionStyle } from './connections.ts';
 import { connectionLine } from './curves.ts';
+import { legendEntries, legendSize, type FigureLegend, type LegendConcept } from './legend.ts';
 import { manhattanPoints } from './manhattan.ts';
 import {
   defaultSize,
@@ -140,6 +157,8 @@ export interface SceneConcept {
   readonly accessType?: string;
   readonly directed?: boolean;
   readonly junctionType?: string;
+  /** Its primary specialization, which a legend lists instead of its class. */
+  readonly specialization?: { readonly id: string; readonly name: string };
   /** The image of its primary specialization: a path in the model's images. */
   readonly specializationImage?: string;
 }
@@ -171,6 +190,11 @@ export interface SceneResources {
   readonly labels?: ReadonlyMap<string, string>;
   /** The model's ARM settings, which decide the nested connections that are hidden; Archi's defaults without them. */
   readonly arm?: ArmSettings;
+  /**
+   * The model's default fill colours by class (its appearance defaults), which a legend with the
+   * colour scheme User shows; Archi's colours for a class without one.
+   */
+  readonly fillColours?: Readonly<Record<string, string>>;
 }
 
 /** What the objects of a scene are built from. */
@@ -181,6 +205,9 @@ interface ObjectContext {
   readonly labels: ReadonlyMap<string, string>;
   readonly measure: TextMeasure;
   readonly allowed: (type: string) => boolean;
+  /** The concepts that a legend lists, computed once; none outside an ArchiMate view. */
+  readonly legendConcepts: () => readonly LegendConcept[] | undefined;
+  readonly fillColours: Readonly<Record<string, string>>;
 }
 
 export interface SceneObject {
@@ -216,6 +243,11 @@ export interface SceneConnection {
   readonly line: readonly Point[];
   /** The label, laid out; it is placed along the route when drawn. */
   readonly label?: ConnectionLabel;
+  /**
+   * The bounds of the figures at its ends when it was routed (an object's, or the box of a
+   * connection's route), where a label at an end finds its side.
+   */
+  readonly ends?: ConnectionEnds;
   readonly style: ConnectionStyle;
   readonly lineColour: string;
   readonly lineWidth: number;
@@ -267,50 +299,173 @@ export function imagePathOf(node: ViewNode, concept: SceneConcept | undefined): 
   return node.imagePath === undefined || node.imagePath === '' ? undefined : node.imagePath;
 }
 
-/** The paths of the images that the objects of a view show, each once, to load them. */
+/**
+ * The paths of the images that the objects of a view show, each once, to load them; with a
+ * legend, also the images of the specializations that it may list.
+ */
 export function viewImagePaths(
   view: ViewInput,
   concepts: ReadonlyMap<string, SceneConcept>,
 ): string[] {
   const paths = new Set<string>();
-  const visit = (nodes: readonly ViewNode[] | undefined) => {
+  const visit = (nodes: readonly ViewNode[] | undefined): boolean => {
+    let legend = false;
     for (const node of nodes ?? []) {
-      const path = imagePathOf(node, conceptOf(node.archimateElement, concepts));
+      const path = isLegend(node)
+        ? undefined
+        : imagePathOf(node, conceptOf(node.archimateElement, concepts));
       if (path !== undefined) {
         paths.add(path);
       }
+      legend = visit(node.children) || isLegend(node) || legend;
+    }
+    return legend;
+  };
+  if (visit(view.children) && isArchimateView(view)) {
+    for (const concept of viewConcepts(view, concepts)) {
+      if (concept.specializationImage !== undefined) {
+        paths.add(concept.specializationImage);
+      }
+    }
+  }
+  return [...paths];
+}
+
+const isLegend = (node: ViewNode) =>
+  node.eClass === 'DiagramModelNote' &&
+  node.features?.some((feature) => feature.name === LEGEND_FEATURE) === true;
+
+const isArchimateView = (view: ViewInput) =>
+  view.eClass === undefined || view.eClass === 'ArchimateDiagramModel';
+
+/**
+ * The concepts of every ArchiMate object and connection of a view, nested or not, in the order of
+ * the view; a concept as often as it shows.
+ */
+function viewConcepts(
+  view: ViewInput,
+  concepts: ReadonlyMap<string, SceneConcept>,
+): SceneConcept[] {
+  const found: SceneConcept[] = [];
+  const add = (id: string | undefined) => {
+    const concept = conceptOf(id, concepts);
+    if (concept !== undefined) {
+      found.push(concept);
+    }
+  };
+  const connections = (list: readonly ViewConnection[] | undefined) => {
+    for (const connection of list ?? []) {
+      add(connection.archimateRelationship);
+      connections(connection.sourceConnections);
+    }
+  };
+  const visit = (nodes: readonly ViewNode[] | undefined) => {
+    for (const node of nodes ?? []) {
+      add(node.archimateElement);
+      connections(node.sourceConnections);
       visit(node.children);
     }
   };
   visit(view.children);
-  return [...paths];
+  return found;
 }
 
-/** The size of a container that grows to its children: 10 beyond the furthest child. */
-function sizeOf(node: ViewNode, context: ObjectContext): { width: number; height: number } {
+/** The legend that a note shows, if it is one in an ArchiMate view. */
+function legendOf(node: ViewNode, context: ObjectContext): FigureLegend | undefined {
+  if (node.eClass !== 'DiagramModelNote') {
+    return undefined;
+  }
+  const value = node.features?.find((feature) => feature.name === LEGEND_FEATURE)?.value;
+  const concepts = value === undefined ? undefined : context.legendConcepts();
+  if (concepts === undefined) {
+    return undefined;
+  }
+  const options = parseLegendOptions(value);
+  return {
+    entries: legendEntries(concepts, options, (type) => context.fillColours[type]),
+    options,
+    images: context.images,
+  };
+}
+
+/** What the default size of a figure depends on. */
+export type DefaultSizeInput = Pick<
+  FigureInput,
+  'objectClass' | 'elementClass' | 'figureType' | 'image' | 'legend' | 'style'
+>;
+
+/**
+ * The default size of a figure (`getDefaultSize` of Archi's figures), which a width or height of
+ * -1 and Default Size take:
+ * - a legend: the size that its entries need, or 210 by 320 without any (`LegendFigure`);
+ * - an image object with its image: the image's size (`DiagramImageFigure`);
+ * - an object whose image fills it, unless it holds children: the image's size
+ *   (`AbstractDiagramModelObjectFigure`);
+ * - an object that holds children: its class's default size grown to 10 beyond its furthest
+ *   child (`AbstractContainerFigure`);
+ * - otherwise its class's default size (`defaultSize`, the UI providers').
+ * `children` are the bounds of its children, relative to it.
+ */
+export function figureDefaultSize(
+  drawing: DefaultSizeInput,
+  children: readonly Bounds[],
+  measure: TextMeasure,
+): { width: number; height: number } {
+  if (drawing.legend !== undefined) {
+    return legendSize(drawing.legend, drawing.style.font, measure);
+  }
+  const { image } = drawing;
+  if (
+    image !== undefined &&
+    (drawing.objectClass === 'DiagramModelImage' ||
+      (image.position === IMAGE_POSITION_FILL && children.length === 0))
+  ) {
+    return { width: image.width, height: image.height };
+  }
+  let size = defaultSize(drawing.objectClass, drawing.elementClass, drawing.figureType);
+  for (const child of children) {
+    size = {
+      width: Math.max(size.width, child.x + child.width + 10),
+      height: Math.max(size.height, child.y + child.height + 10),
+    };
+  }
+  return size;
+}
+
+/** The default size of an object of a scene (`figureDefaultSize`), for Default Size. */
+export function objectDefaultSize(
+  scene: Scene,
+  object: SceneObject,
+): { width: number; height: number } {
+  const children = scene.objects
+    .filter((child) => child.parentId === object.id)
+    .map((child) => ({
+      ...child.bounds,
+      x: child.bounds.x - object.bounds.x,
+      y: child.bounds.y - object.bounds.y,
+    }));
+  return figureDefaultSize(object.drawing, children, scene.measure);
+}
+
+/** The size of an object: its bounds, or its figure's default size for a width or height of -1. */
+function sizeOf(
+  node: ViewNode,
+  context: ObjectContext,
+  drawing: DefaultSizeInput = drawingOf(node, context),
+): { width: number; height: number } {
   const bounds = node.bounds ?? { x: 0, y: 0, width: -1, height: -1 };
   if (bounds.width >= 0 && bounds.height >= 0) {
     return { width: bounds.width, height: bounds.height };
   }
-  const elementClass = conceptOf(node.archimateElement, context.concepts)?.type;
-  // An image object is as large as its image (DiagramImageFigure.getDefaultSize).
-  const image =
-    node.eClass === 'DiagramModelImage' && node.imagePath !== undefined
-      ? context.images.get(node.imagePath)
-      : undefined;
-  let preferred =
-    image === undefined
-      ? defaultSize(node.eClass, elementClass, node.type ?? 0)
-      : { width: image.width, height: image.height };
-  for (const child of node.children ?? []) {
-    const size = sizeOf(child, context);
-    const x = child.bounds?.x ?? 0;
-    const y = child.bounds?.y ?? 0;
-    preferred = {
-      width: Math.max(preferred.width, x + size.width + 10),
-      height: Math.max(preferred.height, y + size.height + 10),
-    };
-  }
+  const preferred = figureDefaultSize(
+    drawing,
+    (node.children ?? []).map((child) => ({
+      x: child.bounds?.x ?? 0,
+      y: child.bounds?.y ?? 0,
+      ...sizeOf(child, context),
+    })),
+    context.measure,
+  );
   return {
     width: bounds.width >= 0 ? bounds.width : preferred.width,
     height: bounds.height >= 0 ? bounds.height : preferred.height,
@@ -321,32 +476,26 @@ function conceptOf(id: string | undefined, concepts: ReadonlyMap<string, SceneCo
   return id === undefined || id === '' ? undefined : concepts.get(id);
 }
 
-function sceneObject(
-  node: ViewNode,
-  parent: SceneObject | undefined,
-  context: ObjectContext,
-): SceneObject {
-  const { concepts, measure, allowed } = context;
-  const concept = conceptOf(node.archimateElement, concepts);
-  const size = sizeOf(node, context);
-  const bounds = {
-    x: (node.bounds?.x ?? 0) + (parent?.bounds.x ?? 0),
-    y: (node.bounds?.y ?? 0) + (parent?.bounds.y ?? 0),
-    ...size,
-  };
-  const path = imagePathOf(node, concept);
+/** What the figure of an object is drawn from, apart from its bounds. */
+function drawingOf(node: ViewNode, context: ObjectContext): Omit<FigureInput, 'bounds'> {
+  const concept = conceptOf(node.archimateElement, context.concepts);
+  // A legend shows no image (`LegendFigure`, whose `displayImage` is off).
+  const legend = legendOf(node, context);
+  const path = legend === undefined ? imagePathOf(node, concept) : undefined;
   const loaded = path === undefined ? undefined : context.images.get(path);
   const image: FigureImage | undefined =
     loaded === undefined
       ? undefined
       : { ...loaded, position: node.imagePosition ?? IMAGE_POSITION_TOP_RIGHT };
   const own = resolveStyle(node, concept?.type, image !== undefined);
-  const style = concept === undefined || allowed(concept.type) ? own : ghost(own);
+  const style = concept === undefined || context.allowed(concept.type) ? own : ghost(own);
   const referenced =
     node.referencedModel === undefined ? undefined : context.views.get(node.referencedModel);
   // The name of an element's object is the name of its element; a view reference shows the name
-  // of its view; a label expression replaces either.
+  // of its view; a label expression replaces either. A legend shows no text: its text is its name,
+  // as its properties show it.
   const text =
+    (legend === undefined ? undefined : (node.name ?? '')) ??
     context.labels.get(node.id) ??
     (node.eClass === 'DiagramModelNote'
       ? (node.content ?? '')
@@ -355,7 +504,7 @@ function sceneObject(
         : node.eClass === 'DiagramModelReference'
           ? (referenced?.name ?? '')
           : (node.name ?? ''));
-  const drawing: Omit<FigureInput, 'bounds'> = {
+  return {
     objectClass: node.eClass,
     ...(concept === undefined ? {} : { elementClass: concept.type }),
     figureType: node.type ?? 0,
@@ -368,7 +517,24 @@ function sceneObject(
     ...(node.borderColor === undefined || node.borderColor === ''
       ? {}
       : { borderColour: node.borderColor }),
+    ...(legend === undefined ? {} : { legend }),
   };
+}
+
+function sceneObject(
+  node: ViewNode,
+  parent: SceneObject | undefined,
+  context: ObjectContext,
+): SceneObject {
+  const { measure } = context;
+  const drawing = drawingOf(node, context);
+  const size = sizeOf(node, context, drawing);
+  const bounds = {
+    x: (node.bounds?.x ?? 0) + (parent?.bounds.x ?? 0),
+    y: (node.bounds?.y ?? 0) + (parent?.bounds.y ?? 0),
+    ...size,
+  };
+  const { style, text } = drawing;
   const figure = drawFigure({ ...drawing, bounds: { x: 0, y: 0, ...size } }, measure);
   return {
     id: node.id,
@@ -380,9 +546,9 @@ function sceneObject(
     label: figure.label === undefined ? [] : layoutLabel(text, figure.label, style.font, measure),
     style,
     text,
-    ...(concept === undefined || node.archimateElement === undefined
+    ...(drawing.elementClass === undefined || node.archimateElement === undefined
       ? {}
-      : { elementId: node.archimateElement, elementClass: concept.type }),
+      : { elementId: node.archimateElement, elementClass: drawing.elementClass }),
   };
 }
 
@@ -657,11 +823,21 @@ export function routeConnections(
     }
     pending = waiting;
   }
-  return connections.map((connection) =>
-    wanted !== undefined && !wanted.has(connection.id)
-      ? connection
-      : { ...connection, points: routed.get(connection.id) ?? [] },
-  );
+  return connections.map((connection) => {
+    if (wanted !== undefined && !wanted.has(connection.id)) {
+      return connection;
+    }
+    const source = remoteBounds(connection.sourceId);
+    const target = remoteBounds(connection.targetId);
+    return {
+      ...connection,
+      points: routed.get(connection.id) ?? [],
+      ends: {
+        ...(source === undefined ? {} : { source }),
+        ...(target === undefined ? {} : { target }),
+      },
+    };
+  });
 }
 
 /**
@@ -922,6 +1098,7 @@ export function buildScene(
       : undefined;
   const allowed = (type: string) =>
     viewpoint === undefined || isAllowedConcept(viewpoint, type as ConceptType);
+  let legendConcepts: readonly LegendConcept[] | undefined;
   const context: ObjectContext = {
     concepts,
     images: resources.images ?? new Map(),
@@ -929,6 +1106,14 @@ export function buildScene(
     labels: resources.labels ?? new Map(),
     measure,
     allowed,
+    legendConcepts: () => {
+      if (!isArchimateView(view)) {
+        return undefined;
+      }
+      legendConcepts ??= viewConcepts(view, concepts);
+      return legendConcepts;
+    },
+    fillColours: resources.fillColours ?? {},
   };
   const visit = (nodes: readonly ViewNode[] | undefined, parent: SceneObject | undefined) => {
     for (const node of nodes ?? []) {

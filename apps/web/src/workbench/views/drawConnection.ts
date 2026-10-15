@@ -10,11 +10,14 @@
 
 import type { Operation } from '@webarchi/app-api-client';
 import {
+  DEFAULT_APPEARANCE_DEFAULTS,
   PLAIN_CONNECTION,
   circularConnectionBendpoints,
   connectionEndOf,
   isValidConnection,
   isValidConnectionSource,
+  newComponent,
+  type AppearanceDefaults,
   type ConceptRef,
   type ConceptType,
   type ConnectionEnd,
@@ -89,7 +92,12 @@ export interface DrawnConnection {
  * The operation of a drawn connection: an addComponents of the connection in its source, after a
  * createRelationship of a new relationship, as one compound.
  */
-export function drawnConnectionOperation(scene: Scene, drawn: DrawnConnection): Operation {
+export function drawnConnectionOperation(
+  scene: Scene,
+  drawn: DrawnConnection,
+  /** The model's appearance defaults: the line colour of a new connection. */
+  defaults: AppearanceDefaults = DEFAULT_APPEARANCE_DEFAULTS,
+): Operation {
   const bendpoints =
     drawn.sourceId === drawn.targetId && drawn.loop !== undefined
       ? circularConnectionBendpoints(drawn.loop.width, drawn.loop.height).map((bendpoint) => ({
@@ -97,22 +105,28 @@ export function drawnConnectionOperation(scene: Scene, drawn: DrawnConnection): 
           ...bendpoint,
         }))
       : [];
+  // The connection as Archi's factory makes it (createDiagramModelArchimateConnection).
+  const eClass =
+    drawn.type === PLAIN_CONNECTION ? PLAIN_CONNECTION : 'DiagramModelArchimateConnection';
   const add: Operation = {
     type: 'addComponents',
     components: [
       {
         container: { kind: 'component', id: drawn.sourceId },
-        object: {
-          eClass:
-            drawn.type === PLAIN_CONNECTION ? PLAIN_CONNECTION : 'DiagramModelArchimateConnection',
-          id: drawn.id,
-          ...(drawn.relationship === undefined
-            ? {}
-            : { archimateRelationship: drawn.relationship.id }),
-          source: drawn.sourceId,
-          target: drawn.targetId,
-          ...(bendpoints.length === 0 ? {} : { bendpoints }),
-        },
+        object: newComponent(
+          {
+            eClass,
+            id: drawn.id,
+            ...(drawn.relationship === undefined
+              ? {}
+              : { archimateRelationship: drawn.relationship.id }),
+            source: drawn.sourceId,
+            target: drawn.targetId,
+            ...(bendpoints.length === 0 ? {} : { bendpoints }),
+          },
+          eClass === PLAIN_CONNECTION ? { eClass } : { eClass, conceptType: drawn.type },
+          defaults,
+        ),
       },
     ],
   };

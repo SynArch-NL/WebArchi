@@ -407,3 +407,53 @@ Median 3.32%, largest 12.63% (the sketch view, outside the tolerance).
 | --- | --- | --- | ---: |
 | fan-router | Fans (`id-view-fans`) | 0, 0 | 4.70% |
 | fan-router | Fans under Manhattan (`id-view-fans-manhattan`) | 0, 0 | 1.58% |
+
+### Iteration 13, workset 11, formatting (2026-10-15)
+
+Iteration 13 makes the formats editable, draws legends, and places a connection's label at an end as Archi does. A fourth reference model, the formatting model (`packages/notation/test/fixtures/formatting/formatting.archimate`), is formatted through WebArchi's own operations (`pnpm make:formatting-model`: the setFormat and setLabelExpression that the properties panel sends) and drawn by the same Archi 5.5; its four views joined the comparison. The first comparison showed two differences in its Connections view: a label at the source or target of a connection sat on the other side of the line (fixed in workset 11, `placeConnectionLabel`), and a label offset (`textRelativePosition`), which Archi 5.5 does not have yet and draws in the middle; the model leaves the offset out, which the unit tests check against the source of Archi 5.10.
+
+The Appearance view of the kitchen sink went from 6.20% to 8.66%: its legend, which Archi 5.5 draws as an empty note, is now drawn with its entries. The other 33 views of the earlier models are unchanged to the hundredth.
+
+Median 3.80%, largest 12.63% (the sketch view, outside the tolerance).
+
+| Model | View | Shift | Differing share |
+| --- | --- | --- | ---: |
+| --- | --- | --- | --- |
+| archisurance | Goal and Principle View (`16fe3cf9`) | 0, 0 | 2.58% |
+| archisurance | Archimate View (`3641`) | 0, 0 | 1.95% |
+| archisurance | Organisation Structure View (`3698`) | 0, 0 | 2.10% |
+| archisurance | Business Function View (`3722`) | 0, 0 | 3.76% |
+| archisurance | Business Process View (`3761`) | 0, 0 | 4.88% |
+| archisurance | Information Structure View (`3821`) | 0, 0 | 8.42% |
+| archisurance | Application Behaviour View (`3865`) | 0, 0 | 3.84% |
+| archisurance | Technical Infrastructure View (`3893`) | 0, 0 | 1.93% |
+| archisurance | Application Structure View (`3944`) | 0, 0 | 4.13% |
+| archisurance | Organisation Tree View (`3965`) | 0, 0 | 9.06% |
+| archisurance | Business Product View (`3999`) | 0, 0 | 2.90% |
+| archisurance | Service Realisation View (`4025`) | 0, 0 | 5.07% |
+| archisurance | Layered View (`4056`) | 0, 0 | 2.51% |
+| archisurance | Actor Cooperation view (`4165`) | 0, 0 | 4.74% |
+| archisurance | Business Cooperation View (`4224`) | 0, 0 | 3.95% |
+| archisurance | Application Cooperation View (`4279`) | 0, 0 | 2.57% |
+| archisurance | Implementation and Installation View (`4318`) | 0, 0 | 6.33% |
+| kitchen-sink | Appearance (`id-view-appearance`) | 0, 0 | 8.66% |
+| kitchen-sink | Elements: application (`id-view-application`) | 0, 0 | 2.67% |
+| kitchen-sink | Elements: business (`id-view-business`) | 0, 0 | 2.74% |
+| kitchen-sink | Connection appearance (`id-view-connections`) | 0, 0 | 9.47% |
+| kitchen-sink | Elements: connector (`id-view-connector`) | 0, 0 | 0.28% |
+| kitchen-sink | Elements: implementationMigration (`id-view-implementation-migration`) | 0, 0 | 1.62% |
+| kitchen-sink | Manhattan routing (`id-view-manhattan`) | 0, 0 | 5.69% |
+| kitchen-sink | Elements: motivation (`id-view-motivation`) | 0, 0 | 1.77% |
+| kitchen-sink | Elements: other (`id-view-other`) | 0, 0 | 0.70% |
+| kitchen-sink | Elements: physical (`id-view-physical`) | 0, 0 | 1.44% |
+| kitchen-sink | Relationships (`id-view-relationships`) | 2, 0 | 7.74% |
+| kitchen-sink | Sketch (`id-view-sketch`) | 0, 0 | 12.63% |
+| kitchen-sink | Elements: strategy (`id-view-strategy`) | 0, 0 | 1.30% |
+| kitchen-sink | Elements: technology (`id-view-technology`) | 0, 0 | 3.01% |
+| kitchen-sink | Viewpoint: Application Cooperation (`id-view-viewpoint`) | 0, 0 | 3.63% |
+| fan-router | Fans under Manhattan (`id-view-fans-manhattan`) | 0, 0 | 1.58% |
+| fan-router | Fans (`id-view-fans`) | 0, 0 | 4.70% |
+| formatting | Connections (`id-view-connections`) | 0, 0 | 7.97% |
+| formatting | Figures (`id-view-figures`) | 0, 0 | 6.09% |
+| formatting | Labels (`id-view-labels`) | 0, 0 | 5.20% |
+| formatting | Objects (`id-view-objects`) | 0, 0 | 4.36% |

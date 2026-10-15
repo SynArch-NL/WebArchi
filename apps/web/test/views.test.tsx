@@ -162,14 +162,27 @@ describe('views in the editor area', { timeout: 30_000 }, () => {
     ]);
     openPropertyTab('appearance');
     const value = (label: string) => screen.getByLabelText<HTMLInputElement>(label).value;
-    expect(value('Line Width:')).toBe('Normal');
-    expect(value('Line Colour:')).toBe('Derived from fill colour');
-    expect(value('Text Position:')).toBe('Top');
+    const pressed = (group: string) =>
+      within(screen.getByRole('group', { name: group }))
+        .getAllByRole('button')
+        .find((button) => button.getAttribute('aria-pressed') === 'true')?.textContent;
+    // The Appearance tab is editable (iteration 13): its controls show the object's formats.
+    expect(value('Line Width')).toBe('1');
+    expect(screen.getByLabelText('Choose Line Colour')).toHaveProperty('disabled', true);
+    expect(pressed('Text Position')).toBe('Top');
+    // The Figure and Image tabs are editable (iteration 13): the chosen figure, and the image's
+    // source and Show Icon as choices.
     openPropertyTab('figure');
-    expect(value('Figure Type:')).toBe('The box with an icon');
+    expect(
+      within(screen.getByRole('radiogroup', { name: 'Figure Type' }))
+        .getByRole('radio', { name: 'The box with an icon' })
+        .getAttribute('aria-checked'),
+    ).toBe('true');
     openPropertyTab('image');
-    expect(value('Image:')).toBe('(none)');
-    expect(value('Show Icon:')).toBe('If no image defined');
+    const choice = (name: string) =>
+      screen.getByRole<HTMLSelectElement>('combobox', { name }).value;
+    expect(choice('Image')).toBe('0');
+    expect(choice('Show Icon')).toBe('0');
   });
 
   it('shows a group with its own name, properties, appearance, and label', async () => {
@@ -183,8 +196,12 @@ describe('views in the editor area', { timeout: 30_000 }, () => {
     openPropertyTab('main');
     expect(value('Name:')).toBe('External Business Services');
     openPropertyTab('appearance');
-    expect(value('Border:')).toBe('Tabbed');
-    expect(value('Text Alignment:')).toBe('Left');
+    expect(value('Border')).toBe('0');
+    expect(
+      within(screen.getByRole('group', { name: 'Text Alignment' }))
+        .getByRole('button', { name: 'Left' })
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
     // The tree has no row for a group: it keeps its selection.
     expect(row('Layered View').getAttribute('aria-selected')).toBe('true');
   });
@@ -560,9 +577,13 @@ describe('the selection and the menu of a view', { timeout: 30_000 }, () => {
       'Connection Router▸',
       'PropertiesAlt+Enter',
     ]);
-    await waitFor(() => {
-      expect(heading()).toBe('Layered View');
-    });
+    // The properties of the view replace those of Client, slower under the load of the full check.
+    await waitFor(
+      () => {
+        expect(heading()).toBe('Layered View');
+      },
+      { timeout: 5000 },
+    );
   });
 
   it('keeps the engine with its viewport and selection when the view is read again after an edit', async () => {
@@ -918,7 +939,11 @@ describe('the palette of a view', { timeout: 30_000 }, () => {
       within(view)
         .getAllByRole('button')
         .map((b) => b.getAttribute('aria-label')),
-    ).toEqual(['Note', 'Group', 'Connection']);
+    ).toEqual(['Note', 'Group', 'Legend', 'Connection']);
+    // Each with Archi's description (ArchimateDiagramEditorPalette).
+    expect(within(view).getByRole('button', { name: 'Legend' }).getAttribute('title')).toBe(
+      'Legend\nA Legend',
+    );
     const business = within(palette()).getByRole('group', { name: 'Business' });
     expect(within(business).getAllByRole('button')[0]?.getAttribute('aria-label')).toBe(
       'Business Actor',
@@ -1021,6 +1046,117 @@ describe('the palette of a view', { timeout: 30_000 }, () => {
     expect(
       within(palette()).getByRole('button', { name: 'Select' }).getAttribute('aria-pressed'),
     ).toBe('true');
+  });
+
+  it('gives a new object the model’s figure, colours, and size, and a note its left alignment', async () => {
+    window.localStorage.setItem(
+      GRID_KEY,
+      JSON.stringify({ size: 12, snap: false, visible: false, guides: false }),
+    );
+    // The model's appearance defaults: Business Function as its own figure, in a colour of its own.
+    server.use(
+      http.get('*/api/models/:modelId', () =>
+        HttpResponse.json({
+          ...fixtures.model,
+          appearance: {
+            ...fixtures.model.appearance,
+            fillColours: { BusinessFunction: '#abcdef' },
+            figures: { BusinessFunction: 1 },
+          },
+        }),
+      ),
+    );
+    await openLayeredView();
+    const sent = operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [],
+      inverse: body.operation,
+    }));
+    fireEvent.click(within(palette()).getByRole('button', { name: 'Business Function' }));
+    clickBackground(1500, 1500);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    // Figure 1 of a function is a square of 55 (AbstractArchimateElementUIProvider).
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'compound',
+      operations: [
+        { type: 'createElement', elementType: 'BusinessFunction' },
+        {
+          type: 'addComponents',
+          components: [
+            {
+              object: {
+                type: 1,
+                fillColor: '#abcdef',
+                bounds: { x: 1500, y: 1500, width: 55, height: 55 },
+              },
+            },
+          ],
+        },
+      ],
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Undo Create Element' })).toBeTruthy();
+    });
+    fireEvent.click(within(palette()).getByRole('button', { name: 'Note' }));
+    clickBackground(1700, 1500);
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    expect(sent[1]?.operation).toMatchObject({
+      type: 'addComponents',
+      components: [{ object: { eClass: 'DiagramModelNote', textAlignment: 1 } }],
+    });
+  });
+
+  it('creates a legend named Legend with the default options, 210 by 320', async () => {
+    window.localStorage.setItem(
+      GRID_KEY,
+      JSON.stringify({ size: 12, snap: false, visible: false, guides: false }),
+    );
+    await openLayeredView();
+    const sent = operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [],
+      inverse: body.operation,
+    }));
+    fireEvent.click(within(palette()).getByRole('button', { name: 'Legend' }));
+    clickBackground(1500, 1500);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    // ArchimateDiagramModelFactory and NoteUIProvider.getDefaultSize.
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'addComponents',
+      components: [
+        {
+          container: { kind: 'view', id: LAYERED },
+          object: {
+            eClass: 'DiagramModelNote',
+            name: 'Legend',
+            textAlignment: 1,
+            features: [
+              {
+                eClass: 'Feature',
+                name: 'legend',
+                value: 'display=15,rows=15,offset=0,color=1,sort=1',
+              },
+            ],
+            bounds: { x: 1500, y: 1500, width: 210, height: 320 },
+          },
+        },
+      ],
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Undo Create Element' })).toBeTruthy();
+    });
   });
 
   it('creates an element as a compound of createElement in the folder of its class and addComponents, drawn to size, with the tool kept by Shift', async () => {

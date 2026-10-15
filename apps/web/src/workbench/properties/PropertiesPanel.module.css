@@ -407,3 +407,231 @@
 .armTypes:disabled {
   color: var(--color-muted);
 }
+
+/* The swatch of a colour chooser: the browser's colour picker, drawn as a small square. */
+.swatchInput {
+  flex: none;
+  width: 22px;
+  height: 18px;
+  border: 1px solid var(--color-border);
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+/* A derived or absent colour has a blank swatch, as Archi's ColorChooser shows it. */
+.swatchInput[data-blank='true'] {
+  opacity: 0;
+}
+
+.swatchInput:disabled {
+  cursor: default;
+}
+
+.colourText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The drop-down arrow of a chooser, which opens its menu. */
+.menuButton {
+  flex: none;
+  border: 1px solid var(--color-border);
+  border-radius: 3px;
+  padding: 0 6px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.fontButton {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 3px;
+  padding: 2px 6px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* Toggle buttons side by side, as TextAlignmentSection's. */
+.toggles {
+  display: inline-flex;
+  border: 1px solid var(--color-border);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.toggle {
+  border: none;
+  border-right: 1px solid var(--color-border);
+  padding: 2px 8px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.toggle:last-child {
+  border-right: none;
+}
+
+.toggle[aria-pressed='true'] {
+  background: var(--color-hover);
+  font-weight: 600;
+}
+
+/* The preview of a label expression: the label as the view or tree would show it. */
+.preview {
+  display: block;
+  box-sizing: border-box;
+  min-height: 2em;
+  border: 1px dashed var(--color-border);
+  border-radius: 3px;
+  padding: 3px 6px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* The two figures of the Figure tab side by side, the chosen one outlined in blue as in Archi. */
+.figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.figure {
+  border: 2px solid transparent;
+  padding: 2px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.figure[aria-checked='true'] {
+  border-color: #0000ff;
+}
+
+.figure img {
+  display: block;
+}
+
+/* The preview of an object's image (IconSection: 100 × 100, the image scaled and centred). */
+.imagePreview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100px;
+  height: 100px;
+  border: 1px solid var(--color-border);
+  background: #fff;
+}
+
+.imagePreview img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+/* Two check boxes side by side, as the Legend tab's Elements and Relationships. */
+.checks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* The model's appearance defaults: the colours tree with its buttons, and the figure choices. */
+.defaults {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.defaultsBody {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.colourTree,
+.colourTree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.colourTree {
+  flex: 1;
+  border: 1px solid var(--color-border);
+  border-radius: 3px;
+  padding: 4px;
+  max-height: 320px;
+  overflow: auto;
+}
+
+.colourTree ul {
+  padding-left: 16px;
+}
+
+.colourItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  border-radius: 2px;
+  padding: 1px 4px;
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.colourItem[aria-selected='true'] {
+  background: var(--color-hover);
+}
+
+.colourSwatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--color-text);
+}
+
+.defaultsButtons {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hiddenPicker {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.figureChoices {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}

@@ -18,6 +18,25 @@ import { join } from 'node:path';
  */
 export const TOOL_ICONS = [
   { name: 'MagicConnector', imageInterface: 'IArchiImages', constant: 'ICON_MAGIC_CONNECTION' },
+  // The Legend of the View group, and of a note that is a legend (NoteUIProvider.getImage).
+  { name: 'DiagramModelLegend', imageInterface: 'IArchiImages', constant: 'ICON_LEGEND' },
+  // The Format Painter, primed and empty, and its cursors (FormatPainterToolEntry, FormatPainterInfo).
+  { name: 'FormatPainter', imageInterface: 'IArchiImages', constant: 'ICON_FORMAT_PAINTER' },
+  {
+    name: 'FormatPainterEmpty',
+    imageInterface: 'IArchiImages',
+    constant: 'ICON_FORMAT_PAINTER_GREY',
+  },
+  {
+    name: 'FormatPainterCursor',
+    imageInterface: 'IArchiImages',
+    constant: 'CURSOR_FORMAT_PAINTER',
+  },
+  {
+    name: 'FormatPainterEmptyCursor',
+    imageInterface: 'IArchiImages',
+    constant: 'CURSOR_FORMAT_PAINTER_GREY',
+  },
 ];
 
 /** The plugins with UI providers: their image interface, providers, and where their icons go. */
