@@ -994,6 +994,323 @@ export async function operationsSmoke({
   );
 
   await step(
+    'app-api draws connections: a new relationship with its connection, plain and circular connections, bendpoints, and Manhattan routing, and undoes it all',
+    async () => {
+      // The "Goal and Principle View" of Archisurance, with two of its goals.
+      const viewId = '16fe3cf9';
+      const goal = { object: '859942c2', element: 'f5674126' };
+      const secondGoal = { object: 'da42643d', element: '3938617c' };
+      const view = () => readJson(`${base}/views/${viewId}`);
+      const start = await view();
+      const timings = [];
+      const inverses = [];
+      const apply = async (operation) => {
+        const { response, json, durationMs } = await operate(operation);
+        assert(
+          response.status === 200,
+          `${operation.type} answered HTTP ${response.status}: ${json.code ?? ''}`,
+        );
+        timings.push(`${operation.type} ${Math.round(durationMs)} ms`);
+        inverses.unshift(json.inverse);
+        return json;
+      };
+      const versionOf = async (id) => (await view()).versions[id];
+      // A new relationship with its connection, as the palette's relationship tools create them.
+      await apply({
+        type: 'compound',
+        operations: [
+          {
+            type: 'createRelationship',
+            relationshipType: 'AssociationRelationship',
+            source: goal.element,
+            target: secondGoal.element,
+            id: 'smoke-relationship',
+          },
+          {
+            type: 'addComponents',
+            components: [
+              {
+                container: { kind: 'component', id: goal.object },
+                object: {
+                  eClass: 'DiagramModelArchimateConnection',
+                  id: 'smoke-connection',
+                  archimateRelationship: 'smoke-relationship',
+                  source: goal.object,
+                  target: secondGoal.object,
+                },
+              },
+            ],
+          },
+        ],
+      });
+      // A note with a plain connection to the second goal, after the connection that ends there,
+      // and a circular one with the three bendpoints of a new one (185 × 80: 111 and 60).
+      await apply({
+        type: 'addComponents',
+        components: [
+          {
+            container: { kind: 'view', id: viewId },
+            object: {
+              eClass: 'DiagramModelNote',
+              id: 'smoke-note',
+              content: 'Smoke',
+              bounds: { x: 700, y: 20, width: 185, height: 80 },
+            },
+          },
+          {
+            container: { kind: 'component', id: 'smoke-note' },
+            object: {
+              eClass: 'DiagramModelConnection',
+              id: 'smoke-plain',
+              source: 'smoke-note',
+              target: secondGoal.object,
+            },
+          },
+          {
+            container: { kind: 'component', id: 'smoke-note' },
+            object: {
+              eClass: 'DiagramModelConnection',
+              id: 'smoke-loop',
+              source: 'smoke-note',
+              target: 'smoke-note',
+              bendpoints: [
+                [0, 60],
+                [111, 60],
+                [111, 0],
+              ].map(([x, y]) => ({
+                eClass: 'DiagramModelBendpoint',
+                startX: x,
+                startY: y,
+                endX: x,
+                endY: y,
+              })),
+            },
+          },
+        ],
+      });
+      const drawn = await view();
+      const targetOf = drawn.view.children.find((child) => child.id === secondGoal.object);
+      const groupOf = drawn.view.children.find((child) =>
+        child.children?.some((nested) => nested.id === secondGoal.object),
+      );
+      const shown = targetOf ?? groupOf?.children.find((child) => child.id === secondGoal.object);
+      assert(
+        JSON.stringify(shown?.targetConnections) ===
+          JSON.stringify(['smoke-connection', 'smoke-plain']),
+        `the connections that end at the second goal are ${JSON.stringify(shown?.targetConnections)}`,
+      );
+      const { response: refused, json: refusal } = await operate({
+        type: 'addComponents',
+        components: [
+          {
+            container: { kind: 'component', id: goal.object },
+            object: {
+              eClass: 'DiagramModelConnection',
+              id: 'smoke-refused',
+              source: goal.object,
+              target: secondGoal.object,
+            },
+          },
+        ],
+      });
+      assert(
+        refused.status === 400 && refusal.code === 'InvalidConnection',
+        `a plain connection between two goals answered HTTP ${refused.status}: ${refusal.code ?? ''}`,
+      );
+      await apply({
+        type: 'setBendpoints',
+        changes: [
+          {
+            target: { kind: 'component', id: 'smoke-connection' },
+            expected: await versionOf('smoke-connection'),
+            bendpoints: [{ startX: 40, startY: -30, endX: -60, endY: 20 }],
+          },
+        ],
+      });
+      const { response: stale } = await operate({
+        type: 'setBendpoints',
+        changes: [
+          {
+            target: { kind: 'component', id: 'smoke-connection' },
+            expected: drawn.versions['smoke-connection'],
+            bendpoints: [],
+          },
+        ],
+      });
+      assert(stale.status === 409, `a stale bendpoint edit answered HTTP ${stale.status}`);
+      await apply({
+        type: 'setConnectionRouter',
+        target: { kind: 'view', id: viewId },
+        connectionRouterType: 2,
+        expected: (await view()).version,
+      });
+      assert((await view()).view.connectionRouterType === 2, 'the view is not routed Manhattan');
+      for (const inverse of inverses) {
+        const { response, json } = await operate(inverse);
+        assert(
+          response.status === 200,
+          `the inverse ${inverse.type} answered HTTP ${response.status}: ${json.code ?? ''}`,
+        );
+      }
+      const end = await view();
+      assert(
+        end.version === start.version && JSON.stringify(end.view) === JSON.stringify(start.view),
+        'the inverses did not bring the view back to what it was',
+      );
+      return timings.join(', ');
+    },
+  );
+
+  await step(
+    'app-api reconnects a connection across views, turns a relationship round, sets the ARM settings, and undoes it all',
+    async () => {
+      // The "Goal and Principle View" of Archisurance, with three of its goals, and a new view
+      // that shows the first two only.
+      const viewId = '16fe3cf9';
+      const goal = { object: '859942c2', element: 'f5674126' };
+      const secondGoal = { object: 'da42643d', element: '3938617c' };
+      const thirdGoal = { object: '84fa8477' };
+      const view = (id = viewId) => readJson(`${base}/views/${id}`);
+      const start = await view();
+      const startModel = await readJson(base);
+      const tree = await readJson(`${base}/tree`);
+      const viewsFolder = tree.items.find((item) => item.folderType === 'diagrams')?.id;
+      const timings = [];
+      const inverses = [];
+      const apply = async (operation) => {
+        const { response, json, durationMs } = await operate(operation);
+        assert(
+          response.status === 200,
+          `${operation.type} answered HTTP ${response.status}: ${json.code ?? ''}`,
+        );
+        timings.push(`${operation.type} ${Math.round(durationMs)} ms`);
+        inverses.unshift(json.inverse);
+        return json;
+      };
+      await apply({
+        type: 'compound',
+        operations: [
+          {
+            type: 'createRelationship',
+            relationshipType: 'AssociationRelationship',
+            source: goal.element,
+            target: secondGoal.element,
+            id: 'smoke-r',
+          },
+          {
+            type: 'addComponents',
+            components: [
+              {
+                container: { kind: 'component', id: goal.object },
+                object: {
+                  eClass: 'DiagramModelArchimateConnection',
+                  id: 'smoke-r-here',
+                  archimateRelationship: 'smoke-r',
+                  source: goal.object,
+                  target: secondGoal.object,
+                },
+              },
+            ],
+          },
+          {
+            type: 'createView',
+            folder: viewsFolder,
+            viewType: 'ArchimateDiagramModel',
+            id: 'smoke-other-view',
+          },
+          {
+            type: 'addComponents',
+            components: [
+              ['smoke-goal', goal.element, 20],
+              ['smoke-second', secondGoal.element, 220],
+            ]
+              .map(([id, element, x]) => ({
+                container: { kind: 'view', id: 'smoke-other-view' },
+                object: {
+                  eClass: 'DiagramModelArchimateObject',
+                  id,
+                  archimateElement: element,
+                  bounds: { x, y: 20, width: 120, height: 55 },
+                },
+              }))
+              .concat([
+                {
+                  container: { kind: 'component', id: 'smoke-goal' },
+                  object: {
+                    eClass: 'DiagramModelArchimateConnection',
+                    id: 'smoke-r-there',
+                    archimateRelationship: 'smoke-r',
+                    source: 'smoke-goal',
+                    target: 'smoke-second',
+                  },
+                },
+              ]),
+          },
+        ],
+      });
+      const reconnect = {
+        type: 'reconnect',
+        target: { kind: 'component', id: 'smoke-r-here' },
+        expected: (await view()).versions['smoke-r-here'],
+        end: 'target',
+        component: thirdGoal.object,
+      };
+      const { json: dryRun } = await operate(reconnect, true);
+      assert(
+        JSON.stringify(dryRun.affectedViews) === JSON.stringify(['smoke-other-view']),
+        `the dry run of the reconnect names ${JSON.stringify(dryRun.affectedViews)}`,
+      );
+      await apply(reconnect);
+      const other = await view('smoke-other-view');
+      assert(
+        !JSON.stringify(other.view).includes('smoke-r-there'),
+        'the connection stays in the view that does not show the new end',
+      );
+      await apply({
+        type: 'invertRelationships',
+        targets: [
+          {
+            target: { kind: 'concept', id: 'smoke-r' },
+            expected: (await readJson(`${base}/concepts/smoke-r`)).version,
+          },
+        ],
+      });
+      const inverted = await readJson(`${base}/concepts/smoke-r`);
+      assert(
+        inverted.source?.id !== goal.element && inverted.target?.id === goal.element,
+        'the relationship is not turned round',
+      );
+      const model = await readJson(base);
+      await apply({
+        type: 'setArmSettings',
+        settings: { ...model.arm, hiddenRelationsTypes: ['CompositionRelationship'] },
+        expected: model.version,
+      });
+      assert(
+        JSON.stringify((await readJson(base)).arm.hiddenRelationsTypes) ===
+          JSON.stringify(['CompositionRelationship']),
+        'the model does not answer its new ARM settings',
+      );
+      for (const inverse of inverses) {
+        const { response, json } = await operate(inverse);
+        assert(
+          response.status === 200,
+          `the inverse ${inverse.type} answered HTTP ${response.status}: ${json.code ?? ''}`,
+        );
+      }
+      const end = await view();
+      const endModel = await readJson(base);
+      assert(
+        end.version === start.version &&
+          JSON.stringify(end.view) === JSON.stringify(start.view) &&
+          JSON.stringify(endModel.arm) === JSON.stringify(startModel.arm),
+        'the inverses did not bring the view and the model back to what they were',
+      );
+      return timings.join(', ');
+    },
+  );
+
+  await step(
     'the other operations and their inverses, with a valid export of the model between them',
     async () => {
       const tree = await readJson(`${base}/tree`);

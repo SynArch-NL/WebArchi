@@ -98,7 +98,7 @@ The budgets leave room for slower CI runners. They catch costs that grow faster 
 | `webarchi-preview` | 5273 | 3200 | 3010 | 5442 |
 | `webarchi-smoke` | 5274 | 3201 | 3011 | 5443 |
 
-All ports listen on `127.0.0.1` only.
+All ports listen on `127.0.0.1` only, except the web of `webarchi-preview`: it listens on all interfaces, so the preview is reachable on the local network at `http://<machine-ip>:5273` (development agreements §10).
 
 Each stack consists of six services:
 
@@ -273,13 +273,22 @@ Per model, one operation at a time, each followed by its inverse (ten times on A
 
 The results are written to `test-results/measurements/mutations.json`. The report of iteration 9 is [measurements/iteration09-mutations.md](measurements/iteration09-mutations.md).
 
+`tests/integration/measure-restore.mjs` (`pnpm measure:restore`) measures the restore of a large delete on its own: the delete of Archisurance's element with the most relationships and its restore, thirty times one after the other (`WEBARCHI_RESTORE_TIMES`).
+- It gives the duration, the HealthyData time, and the calls of each, and keeps every single duration in `test-results/measurements/restore.json` (`restore-<label>.json` with `WEBARCHI_RESTORE_LABEL`).
+- With `WEBARCHI_RESTORE_LARGE=1` it also takes the large model.
+- Durations drift with the state of the machine, so a comparison between two builds alternates them on clean smoke stacks, as [measurements/iteration12-restore.md](measurements/iteration12-restore.md) does:
+
+```bash
+pnpm stack:test:down && pnpm stack:test:up && pnpm measure:restore
+```
+
 ## Diagram engine measurements
 
 The diagram engines of iteration 6 (ADR-0012) were measured on the spike page of the web app, with `pnpm measure:engines`. The page and the script left in iteration 7, when the workbench began to show views; their report stays in [measurements/iteration06-engines.md](measurements/iteration06-engines.md). Iteration 8 measures opening views in the workbench, for its budget of a view with 500 objects.
 
 ## Component tests of the web app
 
-The component tests of the web app (`apps/web/test/*.test.tsx`) render screens with React Testing Library in happy-dom (`// @vitest-environment happy-dom`). `test/render.tsx` gives each screen i18n and a fresh TanStack Query client. MSW (`msw/node`) answers the app-api with the handlers of `test/mocks/handlers.ts`, and any request without a handler fails the test (`onUnhandledFrame: 'error'`). The handlers answer from `test/fixtures/archisurance.ts`: real answers of the app-api for the demo model, recorded by `node scripts/record-web-fixtures.mjs` from the smoke stack (3201) and typed by `@webarchi/app-api-client`, so that a contract change the fixtures no longer fit fails the typecheck. The fixtures are frozen: record them again only deliberately, after a contract change, and review the diff. The same script records the answers of operations (`test/fixtures/operations.ts`: a rename and its undo, a conflict, a refusal, the dry run of a delete, and the versions of a selection) on a copy of Archisurance that it imports for them and deletes afterwards, never on the demo model; the copy has the demo model's Archi IDs and versions of its own. The edits of a test answer from them through `server.use`. `test/commandStack.test.ts` runs random sequences of edits, undos, redos, and changes by someone else against a store with a version per key (fast-check). A test that needs another answer (an empty list, an error, an import) overrides one handler with `server.use`. After each test, the reads still under way are cancelled, so that none reaches the network once the server has closed. A test that renders the model tree stubs `offsetHeight`, because happy-dom lays nothing out and the tree is virtualised. The sanitising of Markdown is tested in jsdom (`// @vitest-environment jsdom`), because DOMPurify sanitises wrongly in happy-dom.
+The component tests of the web app (`apps/web/test/*.test.tsx`) render screens with React Testing Library in happy-dom (`// @vitest-environment happy-dom`). `test/render.tsx` gives each screen i18n and a fresh TanStack Query client. MSW (`msw/node`) answers the app-api with the handlers of `test/mocks/handlers.ts`, and any request without a handler fails the test (`onUnhandledFrame: 'error'`). The handlers answer from `test/fixtures/archisurance.ts`: real answers of the app-api for the demo model, recorded by `node scripts/record-web-fixtures.mjs` from the smoke stack (3201) and typed by `@webarchi/app-api-client`, so that a contract change the fixtures no longer fit fails the typecheck. The fixtures are frozen: record them again only deliberately, after a contract change, and review the diff. The same script records the answers of operations (`test/fixtures/operations.ts`: a rename and its undo, a conflict, a refusal, the dry run of a delete, and the versions of a selection) on a copy of Archisurance that it imports for them and deletes afterwards, never on the demo model; the copy has the demo model's Archi IDs and versions of its own. The edits of a test answer from them through `server.use`. It also records the installed metamodel (`test/fixtures/metamodel.ts`), whose relationship rules a view applies while a connection is drawn. `test/commandStack.test.ts` runs random sequences of edits, undos, redos, and changes by someone else against a store with a version per key (fast-check). A test that needs another answer (an empty list, an error, an import) overrides one handler with `server.use`. After each test, the reads still under way are cancelled, so that none reaches the network once the server has closed. A test that renders the model tree stubs `offsetHeight`, because happy-dom lays nothing out and the tree is virtualised. The sanitising of Markdown is tested in jsdom (`// @vitest-environment jsdom`), because DOMPurify sanitises wrongly in happy-dom.
 
 ## Local development
 
@@ -323,8 +332,11 @@ The GUI tests in `tests/gui` (the workspace package `@webarchi/gui-tests`) drive
 - the search: text, a type filter, regular expressions and their refusal, and closing it;
 - the properties: the model's purpose, the tab kept across selections, the analysis, and a relation shown in the tree;
 - editing (`editing.spec.ts`): rename in the tree and the Main tab, create from New ▸, move by dragging and by Cut and Paste, delete with its impact and duplicate, the Main tab, and the Properties tab, each with its undo and redo;
-- the acceptance of iteration 10 (`acceptance.spec.ts`): one flow that creates, renames, moves, undoes and redoes the move, deletes, and undoes the whole history; and two browser sessions on the same concept, where the later edit meets the conflict and reads again, and an undo that meets the other session's change leaves the undo history;
+- the acceptance (`acceptance.spec.ts`) of iteration 10: one flow that creates, renames, moves, undoes and redoes the move, deletes, and undoes the whole history; and two browser sessions on the same concept, where the later edit meets the conflict and reads again, and an undo that meets the other session's change leaves the undo history; of iteration 11, one flow that edits a view and two sessions that move the same object; and of iteration 12, one flow that draws a connection, bends it, reconnects it, turns it round, adds one with the Magic Connector, switches the router, and nests with ARM, each undone in turn with the export checked by Archi's checker, and two sessions that bend the same connection;
 - views: opening, selecting, panning that keeps the selection and a click on the background, "Link to Editor", "Used in Views", the outline, the viewpoint grey in the tree, and the export as SVG and PNG;
+- editing views (`diagram-editing.spec.ts`, iteration 11): moving, resizing, nesting, creating from the palette, and dropping from the tree;
+- connections (`connections.spec.ts`, iteration 12): a relationship tool by click and click or a drag, the tool kept with Shift, a connection from an object to itself, Archi's question about an existing relationship of the type, the Connection tool from a group, the "not allowed" pointer where the rules refuse, the Magic Connector to a figure and to empty space, creating, moving, and deleting bendpoints, a reconnect with the warning for other views, Invert Connection Direction, and the router of a view in its menu and its properties with a fan of two connections;
+- ARM (`arm.spec.ts`, iteration 12): the dialog after a move, a new element of the palette, and a drop of several elements from the tree into an element, the Ctrl copy of a choice, and the model's ARM settings that stop the offer;
 - the visual check above.
 
 Before the tests, a global setup checks that the web answers and that the demo model is stored. The tests import models, as the smoke suite does, so they run against the smoke stack only. A test that edits works on a copy of Archisurance that it imports, never on the demo model; every model that a test imports or creates is deleted again afterwards, so that runs do not pile up models on the stack.
@@ -337,7 +349,7 @@ Playwright's Chromium is installed once with `pnpm --filter @webarchi/gui-tests 
 
 ## Pixel comparison with Archi
 
-`pnpm compare:archi` (`tests/gui/compare/archi-images.spec.ts`) compares every view of Archisurance and the kitchen sink, as the workbench exports it as PNG, with the image that Archi 5.5 drew of it (`tests/gui/fixtures/archi-5.5/`, made with Archi's command line; see its README). It opens each view by its link (`#/models/<model>/views/<view>`), imports the kitchen sink into the smoke stack when it is missing, and writes `test-results/archi-images/report.md` with the share of the drawing that differs per view, and an image of the differences per view.
+`pnpm compare:archi` (`tests/gui/compare/archi-images.spec.ts`) compares every view of Archisurance, the kitchen sink, and the fan router's model (`packages/notation/test/fixtures/fan-router.archimate`: straight connections between the same ends), as the workbench exports it as PNG, with the image that Archi 5.5 drew of it (`tests/gui/fixtures/archi-5.5/`, made with Archi's command line; see its README). It opens each view by its link (`#/models/<model>/views/<view>`), imports the kitchen sink and the fan router's model into the smoke stack when they are missing, and writes `test-results/archi-images/report.md` with the share of the drawing that differs per view, and an image of the differences per view.
 
 ```bash
 pnpm stack:test:up && pnpm compare:archi

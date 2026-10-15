@@ -2,21 +2,27 @@
 // (archi-master/com.archimatetool.editor/src/com/archimatetool/editor/diagram/
 // ArchimateDiagramEditorPalette.java, AbstractPaletteRoot.java, PaletteKeyHandler.java):
 // - the tools: the selection tool and the marquee tool;
-// - Relations: the Magic Connector and the relationships (iteration 12), and the Junction;
-// - View: Note, Group, the Legend (with the legends), and the Connection (iteration 12);
-// - Specializations: the model's specializations of the elements the viewpoint allows;
+// - Relations: the Magic Connector, the relationships in Archi's order that the viewpoint allows,
+//   and the Junction;
+// - View: Note, Group, the Legend (with the legends), and the Connection, a plain connection;
+// - Specializations: the model's specializations, of the elements the viewpoint allows and then of
+//   the relationships, each by name (ArchimateModelUtils.sortProfiles);
 // - the layers in Archi's order: Other, Strategy, Business, Application, Technology, Physical,
 //   Motivation, and Implementation and Migration, each limited to the view's viewpoint
 //   (VIEWPOINTS_HIDE_PALETTE_ELEMENTS, on by default), a group left out when it is empty.
-// A tool chosen stays until an object is placed; with Shift, or a double click, it stays on
-// (Archi's help view_palette_creation_tools).
+// A tool chosen stays until an object or a connection is placed; with Shift, or a double click,
+// it stays on (Archi's help view_palette_creation_tools; PROPERTY_UNLOAD_WHEN_FINISHED).
 
 import {
   defaultName,
   ELEMENT_CATEGORIES,
   getViewpoint,
   isAllowedConcept,
+  isRelationshipType,
+  PLAIN_CONNECTION,
+  RELATIONSHIP_TYPES,
   type ConceptType,
+  type ConnectionType,
   type ElementCategoryId,
 } from '@webarchi/core';
 import type { TFunction } from 'i18next';
@@ -35,6 +41,16 @@ export type PaletteTool =
       readonly kind: 'element';
       readonly elementType: string;
       readonly profile?: { readonly id: string; readonly name: string };
+    }
+  | {
+      /** The Magic Connector (MagicConnectionCreationTool). */
+      readonly kind: 'magic';
+    }
+  | {
+      /** A relationship of a type, or a plain connection (ExtConnectionCreationToolEntry). */
+      readonly kind: 'connection';
+      readonly connectionType: ConnectionType;
+      readonly profile?: { readonly id: string; readonly name: string };
     };
 
 export const SELECT_TOOL: PaletteTool = { kind: 'select' };
@@ -44,11 +60,14 @@ export function toolKey(tool: PaletteTool): string {
   switch (tool.kind) {
     case 'select':
     case 'marquee':
+    case 'magic':
       return tool.kind;
     case 'object':
       return `object:${tool.eClass}`;
     case 'element':
       return `element:${tool.elementType}${tool.profile === undefined ? '' : `:${tool.profile.id}`}`;
+    case 'connection':
+      return `connection:${tool.connectionType}${tool.profile === undefined ? '' : `:${tool.profile.id}`}`;
   }
 }
 
@@ -92,6 +111,10 @@ const CLASSES: ReadonlyMap<ElementCategoryId, readonly string[]> = new Map(
   ELEMENT_CATEGORIES.map((category) => [category.id, category.elementTypes]),
 );
 
+/** Specializations by name, as ArchimateModelUtils.sortProfiles sorts them with a Collator. */
+const byName = (profiles: readonly MenuProfile[]): MenuProfile[] =>
+  [...profiles].sort((a, b) => a.name.localeCompare(b.name));
+
 /** The groups of the palette for a view with the viewpoint, and the model's specializations. */
 export function paletteGroups(
   viewpoint: string | undefined,
@@ -117,7 +140,20 @@ export function paletteGroups(
     {
       id: 'relations',
       label: t('views.palette.relations'),
-      entries: (CLASSES.get('connector') ?? []).filter(allowed).map(element),
+      entries: [
+        // Not hidden by the viewpoint: its menus are.
+        {
+          tool: { kind: 'magic' },
+          label: t('views.palette.magicConnector'),
+          icon: 'MagicConnector',
+        },
+        ...RELATIONSHIP_TYPES.filter(allowed).map((connectionType): PaletteEntry => ({
+          tool: { kind: 'connection', connectionType },
+          label: defaultName(connectionType),
+          icon: connectionType,
+        })),
+        ...(CLASSES.get('connector') ?? []).filter(allowed).map(element),
+      ],
     },
     {
       id: 'view',
@@ -133,18 +169,24 @@ export function paletteGroups(
           label: defaultName('DiagramModelGroup'),
           icon: 'DiagramModelGroup',
         },
+        {
+          tool: { kind: 'connection', connectionType: PLAIN_CONNECTION },
+          label: defaultName(PLAIN_CONNECTION),
+          icon: PLAIN_CONNECTION,
+        },
       ],
     },
     {
       id: 'specializations',
       label: t('views.palette.specializations'),
-      entries: profiles
-        .filter(
-          (profile) =>
-            LAYERS.some((layer) => (CLASSES.get(layer) ?? []).includes(profile.conceptType)) &&
-            allowed(profile.conceptType),
-        )
-        .map((profile) => ({
+      entries: [
+        ...byName(
+          profiles.filter(
+            (profile) =>
+              LAYERS.some((layer) => (CLASSES.get(layer) ?? []).includes(profile.conceptType)) &&
+              allowed(profile.conceptType),
+          ),
+        ).map((profile): PaletteEntry => ({
           tool: {
             kind: 'element',
             elementType: profile.conceptType,
@@ -153,6 +195,19 @@ export function paletteGroups(
           label: profile.name,
           icon: profile.conceptType,
         })),
+        // Archi does not hide the specializations of relationships by the viewpoint.
+        ...byName(profiles.filter((profile) => isRelationshipType(profile.conceptType))).map(
+          (profile): PaletteEntry => ({
+            tool: {
+              kind: 'connection',
+              connectionType: profile.conceptType as ConnectionType,
+              profile: { id: profile.id, name: profile.name },
+            },
+            label: profile.name,
+            icon: profile.conceptType,
+          }),
+        ),
+      ],
     },
     ...LAYERS.map((layer) => ({
       id: layer,

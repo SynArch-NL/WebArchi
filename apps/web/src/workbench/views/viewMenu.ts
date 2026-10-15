@@ -1,9 +1,10 @@
 // The context menu of a view for its selection, in the order and with the groups of Archi's
 // diagram editor (archi-master/com.archimatetool.editor/src/com/archimatetool/editor/diagram/
 // AbstractDiagramEditorContextMenuProvider and ArchimateDiagramEditorContextMenuProvider):
-// Undo and Redo; Cut, Copy, Paste, Delete (from the view), Delete from View (keep children), and
-// Delete from Model; Rename, Select in Model Tree, and Select Objects of Same Type; Order ▸;
-// Position ▸; Properties. Every item is present with its key; the ones whose edit a later workset
+// Undo and Redo; Cut, Copy, Paste, Delete (from the view), Delete from Model, Delete from View
+// (keep children), and Delete Bendpoints, each of the last three only when it applies; Invert
+// Connection Direction when it applies, Rename, Select in Model Tree, and Select Objects of Same
+// Type; Order ▸; Position ▸; Connection Router ▸ (Manual, Manhattan); Properties. Every item is present with its key; the ones whose edit a later workset
 // of iteration 11 brings, or a later iteration (Cut, Copy, Paste, Select Objects of Same Type), are
 // disabled until then.
 
@@ -22,6 +23,8 @@ export type ViewActionId =
   | 'delete'
   | 'deleteKeepChildren'
   | 'deleteFromModel'
+  | 'deleteBendpoints'
+  | 'invertConnection'
   | 'rename'
   | 'selectInTree'
   | 'selectSameType'
@@ -42,6 +45,8 @@ export type ViewActionId =
   | 'snapToGrid'
   | 'gridVisible'
   | 'snapToGuides'
+  | 'routerManual'
+  | 'routerManhattan'
   | 'properties';
 
 /** The selection of the view, as far as the menu's enablement needs it. */
@@ -54,6 +59,8 @@ export interface ViewMenuState {
     readonly concept: boolean;
     /** Whether it is an object with objects nested in it. */
     readonly container: boolean;
+    /** Whether it is a connection with bendpoints (DeleteBendpointsAction). */
+    readonly bendpoints?: boolean;
     /** Whether it is the first or the last among the children of its container (an object). */
     readonly first?: boolean;
     readonly last?: boolean;
@@ -63,6 +70,13 @@ export interface ViewMenuState {
   readonly redo: string | undefined;
   /** The grid and snapping, for the toggles of Position ▸ (Archi's ToggleGrid* actions). */
   readonly grid: GridSettings;
+  /**
+   * Whether a selected connection's relationship may be turned round (InvertConnectionAction,
+   * shown only then, before Rename).
+   */
+  readonly invertible?: boolean;
+  /** The router of the view's connections (ConnectionRouterAction); Manual when not given. */
+  readonly router?: 'manual' | 'manhattan';
 }
 
 /**
@@ -75,6 +89,8 @@ const AVAILABLE: ReadonlySet<ViewActionId> = new Set<ViewActionId>([
   'delete',
   'deleteKeepChildren',
   'deleteFromModel',
+  'deleteBendpoints',
+  'invertConnection',
   'rename',
   'selectInTree',
   'bringToFront',
@@ -94,6 +110,8 @@ const AVAILABLE: ReadonlySet<ViewActionId> = new Set<ViewActionId>([
   'snapToGrid',
   'gridVisible',
   'snapToGuides',
+  'routerManual',
+  'routerManhattan',
   'properties',
 ]);
 
@@ -150,16 +168,24 @@ export function viewMenu(state: ViewMenuState, t: TFunction): MenuEntry[] {
     ],
     [
       action('delete', t('views.menu.delete'), { keys: 'Delete', enabled: any }),
+      // DeleteFromModelAction applies when a selected component shows a concept; Archi inserts it
+      // after Delete once DeleteContainerAction is there, so it comes first.
+      ...(concepts
+        ? [action('deleteFromModel', t('views.menu.deleteFromModel'), { keys: 'Shift+Delete' })]
+        : []),
       // DeleteContainerAction applies to a selected container with children.
       ...(objects.some((item) => item.container)
         ? [action('deleteKeepChildren', t('views.menu.deleteKeepChildren'))]
         : []),
-      // DeleteFromModelAction applies when a selected component shows a concept.
-      ...(concepts
-        ? [action('deleteFromModel', t('views.menu.deleteFromModel'), { keys: 'Shift+Delete' })]
+      // DeleteBendpointsAction applies to a selected connection with bendpoints.
+      ...(selected.some((item) => item.bendpoints === true)
+        ? [action('deleteBendpoints', t('views.menu.deleteBendpoints'))]
         : []),
     ],
     [
+      ...(state.invertible === true
+        ? [action('invertConnection', t('views.menu.invertConnection'))]
+        : []),
       action('rename', t('views.menu.rename'), { keys: 'F2', enabled: selected.length === 1 }),
       ...(concepts
         ? [
@@ -223,6 +249,31 @@ export function viewMenu(state: ViewMenuState, t: TFunction): MenuEntry[] {
           action('matchSize', t('views.menu.matchSize'), { enabled: several }),
           { kind: 'separator' },
           action('defaultSize', t('views.menu.defaultSize'), { keys: 'Ctrl+/', enabled: some }),
+        ],
+      },
+    ],
+    // Connection Router ▸, there also without a selection (GROUP_CONNECTIONS): the router of the
+    // view as radio items; Archi no longer offers the shortest path router.
+    [
+      {
+        kind: 'submenu',
+        id: 'connectionRouter',
+        label: t('views.menu.connectionRouter'),
+        entries: [
+          {
+            kind: 'action',
+            id: 'routerManual',
+            label: t('views.menu.routerManual'),
+            radio: true,
+            checked: state.router !== 'manhattan',
+          },
+          {
+            kind: 'action',
+            id: 'routerManhattan',
+            label: t('views.menu.routerManhattan'),
+            radio: true,
+            checked: state.router === 'manhattan',
+          },
         ],
       },
     ],

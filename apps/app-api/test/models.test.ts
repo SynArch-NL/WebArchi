@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { isZip, loadArchimateFile, serializeArchimateXml } from '@webarchi/archimate-io';
 import {
   ARCHI_MODEL_VERSION,
+  DEFAULT_ARM_SETTINGS,
   compareModels,
   createModel,
   createObject,
@@ -343,6 +344,8 @@ describe('stored models', () => {
       properties: model.properties.map(({ key, value }) => ({ key, value })),
       metadata: [],
       profiles: [],
+      // A model without ARM settings of its own has Archi's defaults.
+      arm: DEFAULT_ARM_SETTINGS,
     });
   });
 

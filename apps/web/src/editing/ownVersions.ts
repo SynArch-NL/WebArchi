@@ -11,7 +11,8 @@
 // property addressed by its place is not moved on over an own edit that added, removed, or moved
 // properties, as the place may name another property now; a whole list of properties built from
 // the read is not moved on over any own edit of the properties, as it would put back what that
-// edit changed. Such an edit keeps the version it was built on and meets the conflict, after
+// edit changed; nor are a model's ARM settings, all of them built from the read, over an own edit
+// of them. Such an edit keeps the version it was built on and meets the conflict, after
 // which the panel reads the object again.
 //
 // An undo or redo expects exactly the version its command produced, and returns an object to an
@@ -32,7 +33,7 @@ export interface Expectation {
 type Single = Extract<Operation, { type: 'compound' }>['operations'][number];
 
 /** What an own edit changed of an object, as far as later edits depend on it. */
-type Change = 'fields' | 'propertyValues' | 'propertyList' | 'other';
+type Change = 'fields' | 'propertyValues' | 'propertyList' | 'armSettings' | 'other';
 
 /** What an operation of a type changes of its object. */
 function changeOf(type: Single['type']): Change {
@@ -58,7 +59,11 @@ function changeOf(type: Single['type']): Change {
     case 'setBounds':
     case 'reparentComponents':
     case 'reorderComponents':
+    case 'setBendpoints':
+    case 'setConnectionRouter':
       return 'fields';
+    case 'setArmSettings':
+      return 'armSettings';
     default:
       return 'other';
   }
@@ -76,6 +81,8 @@ function independentOf(operation: Single, changes: ReadonlySet<Change>): boolean
       return operation.index === undefined || !changes.has('propertyList');
     case 'setProperties':
       return !changes.has('propertyList') && !changes.has('propertyValues');
+    case 'setArmSettings':
+      return !changes.has('armSettings');
     default:
       return true;
   }
@@ -104,6 +111,7 @@ export function expectations(operation: Operation): Expectation[] {
       }));
     case 'setBounds':
     case 'reorderComponents':
+    case 'setBendpoints':
       return operation.changes.map(({ target, expected }) => ({
         target,
         expected,
@@ -115,7 +123,20 @@ export function expectations(operation: Operation): Expectation[] {
         expected,
         type: operation.type,
       }));
+    case 'invertRelationships':
+      return operation.targets.map(({ target, expected }) => ({
+        target,
+        expected,
+        type: operation.type,
+      }));
+    case 'setConnectionEnds':
+      return [...operation.relationships, ...operation.connections].map(({ target, expected }) => ({
+        target,
+        expected,
+        type: operation.type,
+      }));
     case 'setPurpose':
+    case 'setArmSettings':
       return [{ target: { kind: 'model' }, expected: operation.expected, type: operation.type }];
     default:
       return 'expected' in operation && 'target' in operation
@@ -151,6 +172,7 @@ function replaced(
       };
     case 'setBounds':
     case 'reorderComponents':
+    case 'setBendpoints':
       return {
         ...operation,
         changes: operation.changes.map((each) => ({
@@ -163,7 +185,25 @@ function replaced(
         ...operation,
         moves: operation.moves.map((each) => ({ ...each, expected: replace(each, operation) })),
       };
+    case 'invertRelationships':
+      return {
+        ...operation,
+        targets: operation.targets.map((each) => ({ ...each, expected: replace(each, operation) })),
+      };
+    case 'setConnectionEnds':
+      return {
+        ...operation,
+        relationships: operation.relationships.map((each) => ({
+          ...each,
+          expected: replace(each, operation),
+        })),
+        connections: operation.connections.map((each) => ({
+          ...each,
+          expected: replace(each, operation),
+        })),
+      };
     case 'setPurpose':
+    case 'setArmSettings':
       return {
         ...operation,
         expected: replace({ target: { kind: 'model' }, expected: operation.expected }, operation),

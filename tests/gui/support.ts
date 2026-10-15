@@ -81,6 +81,25 @@ export async function importArchisurance(request: APIRequestContext): Promise<st
   return ((await response.json()) as { id: string }).id;
 }
 
+/**
+ * Exports an edited model and imports the export once more: the app-api accepts it only when
+ * Archi's model checker does. The copy is deleted again.
+ */
+export async function exportPassesTheChecker(
+  request: APIRequestContext,
+  modelId: string,
+): Promise<void> {
+  const exported = await request.get(`/api/models/${modelId}/export`);
+  expect(exported.status()).toBe(200);
+  const imported = await request.post('/api/models/import?fileName=Edited.archimate', {
+    headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
+    data: await exported.body(),
+    timeout: 60_000,
+  });
+  expect(imported.status()).toBe(201);
+  await deleteModel(request, ((await imported.json()) as { id: string }).id);
+}
+
 /** Deletes a model that a test stored. */
 export async function deleteModel(request: APIRequestContext, modelId: string): Promise<void> {
   const response = await request.delete(`/api/models/${encodeURIComponent(modelId)}`, {

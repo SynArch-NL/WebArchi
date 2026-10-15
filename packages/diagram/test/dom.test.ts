@@ -20,6 +20,7 @@ import {
   NUDGE_REST_MS,
   mountDiagram,
   reparentObjects,
+  type ConnectionDrawn,
   type Creation,
   type Diagram,
   type DiagramTarget,
@@ -88,11 +89,20 @@ afterEach(() => {
   mounted = undefined;
 });
 
-function mount(initial: Scene, changes: Scene[] = []) {
+function mount(
+  initial: Scene,
+  changes: Scene[] = [],
+  connected: (ConnectionDrawn | undefined)[] = [],
+) {
   const host = document.createElement('div');
   document.body.append(host);
   mounted = mountDiagram(host, initial, {
-    rules: () => ['AssociationRelationship'],
+    // Connections start at the service and end at the first connection or the second role.
+    connectRules: {
+      canStart: (id) => id === 's',
+      canConnect: (_source, target) => target === 'c1' || target === 'r2',
+    },
+    onConnect: (connection) => connected.push(connection),
     onChange: (changed) => changes.push(changed),
     grid: { size: 12, snap: false, visible: false, guides: false },
   });
@@ -101,6 +111,10 @@ function mount(initial: Scene, changes: Scene[] = []) {
     [...(layer?.children ?? [])].map((node) => node.getAttribute('data-id'));
   return { diagram: mounted, objects, connections, feedback, ids };
 }
+
+/** The ends of a drawn connection, without where it ended. */
+const endsOf = (drawn: ConnectionDrawn | undefined) =>
+  drawn === undefined ? undefined : { sourceId: drawn.sourceId, targetId: drawn.targetId };
 
 function fire(target: Element, type: string, x: number, y: number) {
   target.dispatchEvent(
@@ -170,22 +184,134 @@ describe('the DOM of the own engine', () => {
     expect(changes[0]?.objects[0]?.bounds).toEqual(at(20, 11, 300, 200));
   });
 
-  it('draws a relationship to a relationship, with feedback on the way', () => {
+  it('draws a connection to a connection by a drag, with feedback on the way', () => {
     const changes: Scene[] = [];
-    const { diagram, connections, feedback, ids } = mount(scene, changes);
+    const connected: (ConnectionDrawn | undefined)[] = [];
+    const { diagram, connections, feedback, ids } = mount(scene, changes, connected);
     diagram.setMode('connect');
     // From the service to the middle of c1, which runs at y 67 from x 300 to 500.
     fire(diagram.svg, 'pointerdown', 560, 320);
     fire(diagram.svg, 'pointermove', 400, 67);
-    expect(feedback?.textContent).toBe('AssociationRelationship');
+    expect(feedback?.querySelector('[data-connect-line]')).not.toBeNull();
+    expect(
+      feedback?.querySelector('[data-connect-target]')?.getAttribute('data-connect-target'),
+    ).toBe('c1');
+    expect(diagram.svg.style.cursor).toBe('crosshair');
     fire(diagram.svg, 'pointerup', 400, 67);
     expect(feedback?.children).toHaveLength(0);
-    expect(ids(connections)).toEqual(['c1', 'c2', 'new-1']);
-    expect(changes.at(-1)?.connections.at(-1)).toMatchObject({
-      sourceId: 's',
-      targetId: 'c1',
-      relationshipClass: 'AssociationRelationship',
+    expect(connected).toEqual([
+      {
+        sourceId: 's',
+        targetId: 'c1',
+        at: { x: 400, y: 67 },
+        client: { x: 400, y: 67 },
+        toggle: false,
+      },
+    ]);
+    // The owner adds the connection; the scene stays as it was.
+    expect(ids(connections)).toEqual(['c1', 'c2']);
+    expect(changes).toHaveLength(0);
+  });
+
+  it('draws a connection by a click and a click, and ends without one elsewhere', () => {
+    const connected: (ConnectionDrawn | undefined)[] = [];
+    const { diagram, feedback } = mount(scene, [], connected);
+    diagram.setMode('connect');
+    fire(diagram.svg, 'pointerdown', 560, 320);
+    fire(diagram.svg, 'pointerup', 560, 320);
+    fire(diagram.svg, 'pointermove', 560, 60);
+    expect(
+      feedback?.querySelector('[data-connect-target]')?.getAttribute('data-connect-target'),
+    ).toBe('r2');
+    fire(diagram.svg, 'pointerdown', 560, 60);
+    fire(diagram.svg, 'pointerup', 560, 60);
+    expect(connected.map(endsOf)).toEqual([{ sourceId: 's', targetId: 'r2' }]);
+    // Where it may not end: no highlight, the pointer "not allowed", and no connection.
+    fire(diagram.svg, 'pointerdown', 560, 320);
+    fire(diagram.svg, 'pointerup', 560, 320);
+    fire(diagram.svg, 'pointermove', 200, 150);
+    expect(feedback?.querySelector('[data-connect-target]')).toBeNull();
+    expect(diagram.svg.style.cursor).toBe('not-allowed');
+    fire(diagram.svg, 'pointerdown', 200, 150);
+    expect(connected.map(endsOf)).toEqual([{ sourceId: 's', targetId: 'r2' }, undefined]);
+    expect(feedback?.children).toHaveLength(0);
+  });
+
+  it('goes on drawing over a scene from outside, and ends without a connection once its source is gone', () => {
+    const connected: (ConnectionDrawn | undefined)[] = [];
+    const { diagram } = mount(scene, [], connected);
+    diagram.setMode('connect');
+    fire(diagram.svg, 'pointerdown', 560, 320);
+    fire(diagram.svg, 'pointerup', 560, 320);
+    // A read of the view lands between the two clicks.
+    diagram.update(moveObject(scene, 'a', 0, 10));
+    expect(connected).toEqual([]);
+    fire(diagram.svg, 'pointerdown', 560, 60);
+    fire(diagram.svg, 'pointerup', 560, 60);
+    expect(connected.map(endsOf)).toEqual([{ sourceId: 's', targetId: 'r2' }]);
+    // A read without the source ends the drawing.
+    fire(diagram.svg, 'pointerdown', 560, 320);
+    fire(diagram.svg, 'pointerup', 560, 320);
+    diagram.update({ ...scene, objects: scene.objects.filter((each) => each.id !== 's') });
+    expect(connected.map(endsOf)).toEqual([{ sourceId: 's', targetId: 'r2' }, undefined]);
+  });
+
+  it('ends anywhere for a tool that may, as the Magic Connector does, with Ctrl reported', () => {
+    const connected: (ConnectionDrawn | undefined)[] = [];
+    const host = document.createElement('div');
+    document.body.append(host);
+    mounted = mountDiagram(host, scene, {
+      connectRules: {
+        canStart: (id) => id === 's',
+        canConnect: (_source, target) => target === 'r2',
+        endsAnywhere: true,
+      },
+      onConnect: (connection) => connected.push(connection),
+      onChange: () => undefined,
     });
+    mounted.setMode('connect');
+    fire(mounted.svg, 'pointerdown', 560, 320);
+    fire(mounted.svg, 'pointerup', 560, 320);
+    // On the background: no target, but a connection that ends there, without a highlight.
+    fire(mounted.svg, 'pointermove', 450, 500);
+    expect(mounted.svg.style.cursor).toBe('crosshair');
+    mounted.svg.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        bubbles: true,
+        cancelable: true,
+        pointerId: 1,
+        button: 0,
+        clientX: 450,
+        clientY: 500,
+        ctrlKey: true,
+      }),
+    );
+    expect(connected).toEqual([
+      { sourceId: 's', at: { x: 450, y: 500 }, client: { x: 450, y: 500 }, toggle: true },
+    ]);
+    // On the actor, which the rules do not take: as on empty space.
+    fire(mounted.svg, 'pointerdown', 560, 320);
+    fire(mounted.svg, 'pointerup', 560, 320);
+    fire(mounted.svg, 'pointerdown', 200, 150);
+    expect(connected.at(-1)).toEqual({
+      sourceId: 's',
+      at: { x: 200, y: 150 },
+      client: { x: 200, y: 150 },
+      toggle: false,
+    });
+  });
+
+  it('starts no connection where the rules do not let it', () => {
+    const connected: (ConnectionDrawn | undefined)[] = [];
+    const { diagram, feedback } = mount(scene, [], connected);
+    diagram.setMode('connect');
+    fire(diagram.svg, 'pointermove', 200, 150);
+    expect(diagram.svg.style.cursor).toBe('not-allowed');
+    fire(diagram.svg, 'pointerdown', 200, 150);
+    fire(diagram.svg, 'pointermove', 560, 60);
+    fire(diagram.svg, 'pointerup', 560, 60);
+    expect(feedback?.children).toHaveLength(0);
+    expect(connected).toEqual([]);
   });
 
   it('puts a dragged object back when the browser cancels the pointer', () => {
@@ -200,7 +326,7 @@ describe('the DOM of the own engine', () => {
     expect(changes).toHaveLength(0);
   });
 
-  it('adds no relationship when the browser cancels the pointer', () => {
+  it('adds no connection when the browser cancels the pointer', () => {
     const changes: Scene[] = [];
     const { diagram, connections, feedback, ids } = mount(scene, changes);
     diagram.setMode('connect');
@@ -1060,5 +1186,154 @@ describe('a scene from outside during a gesture', () => {
     diagram.update(without);
     expect(shown).toEqual([without]);
     expect(diagram.selection().ids).toEqual(['s']);
+  });
+});
+
+describe('moving an end of a selected connection, in the DOM', () => {
+  interface Reconnected {
+    connectionId: string;
+    end: 'source' | 'target';
+    componentId: string;
+  }
+
+  /** The diagram with reconnects allowed to the actor's role only. */
+  function mountReconnect(reconnected: Reconnected[], changes: Scene[] = []) {
+    const host = document.createElement('div');
+    document.body.append(host);
+    mounted = mountDiagram(host, scene, {
+      canReconnect: (_connection, _end, componentId) => componentId === 'r',
+      onReconnect: (moved) => reconnected.push({ ...moved }),
+      onChange: (changed) => changes.push(changed),
+      grid: { size: 12, snap: false, visible: false, guides: false },
+    });
+    return mounted;
+  }
+
+  const targetOf = (id: string) => {
+    const point = scene.connections.find((each) => each.id === id)?.points.at(-1);
+    if (point === undefined) {
+      throw new Error(`${id} has no route`);
+    }
+    return point;
+  };
+
+  it('moves the target of a connection to a component the rules allow, with feedback on the way', () => {
+    const reconnected: Reconnected[] = [];
+    const changes: Scene[] = [];
+    const diagram = mountReconnect(reconnected, changes);
+    diagram.select(['c2']);
+    const end = targetOf('c2');
+    fire(diagram.svg, 'pointerdown', end.x, end.y);
+    // Over the actor's role (20 + 60, 40 + 27).
+    fire(diagram.svg, 'pointermove', 80, 67);
+    const feedback = diagram.svg.firstElementChild?.children[2];
+    expect(feedback?.querySelector('[data-connect-line]')).not.toBeNull();
+    expect(
+      feedback?.querySelector('[data-connect-target]')?.getAttribute('data-connect-target'),
+    ).toBe('r');
+    expect(diagram.svg.style.cursor).toBe('crosshair');
+    fire(diagram.svg, 'pointerup', 80, 67);
+    expect(reconnected).toEqual([{ connectionId: 'c2', end: 'target', componentId: 'r' }]);
+    // The scene itself waits for the edit.
+    expect(changes).toHaveLength(0);
+    expect(feedback?.querySelector('[data-connect-line]')).toBeNull();
+    expect(diagram.svg.style.cursor).toBe('');
+  });
+
+  it('moves nothing where the rules forbid it, for a click, or for a connection not selected', () => {
+    const reconnected: Reconnected[] = [];
+    const diagram = mountReconnect(reconnected);
+    diagram.select(['c2']);
+    const end = targetOf('c2');
+    // Over the actor, which the rules forbid.
+    fire(diagram.svg, 'pointerdown', end.x, end.y);
+    fire(diagram.svg, 'pointermove', 250, 150);
+    expect(diagram.svg.style.cursor).toBe('not-allowed');
+    fire(diagram.svg, 'pointerup', 250, 150);
+    // A click on the handle.
+    fire(diagram.svg, 'pointerdown', end.x, end.y);
+    fire(diagram.svg, 'pointerup', end.x, end.y);
+    // The end of a connection that is not selected.
+    diagram.select(['c1']);
+    fire(diagram.svg, 'pointerdown', end.x, end.y);
+    fire(diagram.svg, 'pointermove', 80, 67);
+    fire(diagram.svg, 'pointerup', 80, 67);
+    expect(reconnected).toEqual([]);
+  });
+
+  it('goes on over a scene from outside, and ends without a change once its connection is gone', () => {
+    const reconnected: Reconnected[] = [];
+    const diagram = mountReconnect(reconnected);
+    diagram.select(['c2']);
+    const end = targetOf('c2');
+    fire(diagram.svg, 'pointerdown', end.x, end.y);
+    fire(diagram.svg, 'pointermove', 80, 67);
+    // A read of the view, with the service moved, lands during the drag.
+    diagram.update(moveObject(scene, 's', 0, 10));
+    fire(diagram.svg, 'pointermove', 82, 67);
+    fire(diagram.svg, 'pointerup', 82, 67);
+    expect(reconnected).toEqual([{ connectionId: 'c2', end: 'target', componentId: 'r' }]);
+    // Once its connection is gone, the drag ends without a change.
+    diagram.select(['c1']);
+    const other = scene.connections.find((each) => each.id === 'c1')?.points.at(-1);
+    if (other === undefined) {
+      throw new Error('c1 has no route');
+    }
+    fire(diagram.svg, 'pointerdown', other.x, other.y);
+    fire(diagram.svg, 'pointermove', 80, 67);
+    diagram.update({ ...scene, connections: scene.connections.filter((each) => each.id !== 'c1') });
+    fire(diagram.svg, 'pointerup', 80, 67);
+    expect(reconnected).toHaveLength(1);
+    expect(diagram.svg.style.cursor).toBe('');
+  });
+});
+
+describe('the bendpoints of a selected connection, in the DOM', () => {
+  it('adds a bendpoint by dragging the middle of a segment, and lets it go in line again', () => {
+    const changes: Scene[] = [];
+    const { diagram } = mount(scene, changes);
+    diagram.select(['c2']);
+    const c2 = scene.connections.find((each) => each.id === 'c2');
+    const [start, end] = c2?.points ?? [];
+    if (start === undefined || end === undefined) {
+      throw new Error('c2 has no route');
+    }
+    const handles = diagram.svg.querySelectorAll('[data-bendpoint="create"]');
+    expect(handles).toHaveLength(1);
+    // Its middle, dragged 80 to the right.
+    const middle = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
+    fire(diagram.svg, 'pointerdown', middle.x, middle.y);
+    fire(diagram.svg, 'pointermove', middle.x + 80, middle.y);
+    fire(diagram.svg, 'pointerup', middle.x + 80, middle.y);
+    const added = changes.at(-1)?.connections.find((each) => each.id === 'c2');
+    expect(added?.bendpoints).toHaveLength(1);
+    expect(added?.points).toHaveLength(3);
+    expect(added?.points[1]).toEqual({ x: Math.round(middle.x + 80), y: Math.round(middle.y) });
+    // The new bendpoint has a move handle; dragged back into line, it goes.
+    expect(diagram.svg.querySelectorAll('[data-bendpoint="move"]')).toHaveLength(1);
+    // Its neighbours are the ends of the bent route.
+    const [before, bendpoint, after] = added?.points ?? [];
+    if (before === undefined || bendpoint === undefined || after === undefined) {
+      throw new Error('c2 has no bent route');
+    }
+    const inLine = { x: (before.x + after.x) / 2 + 2, y: (before.y + after.y) / 2 + 1 };
+    fire(diagram.svg, 'pointerdown', bendpoint.x, bendpoint.y);
+    fire(diagram.svg, 'pointermove', inLine.x, inLine.y);
+    fire(diagram.svg, 'pointerup', inLine.x, inLine.y);
+    expect(changes.at(-1)?.connections.find((each) => each.id === 'c2')?.bendpoints).toEqual([]);
+  });
+
+  it('adds nothing for a click on a handle, and draws ends only for a connection of a read-only view', () => {
+    const changes: Scene[] = [];
+    const { diagram } = mount(scene, changes);
+    diagram.select(['c2']);
+    const middle = diagram.svg.querySelector('[data-bendpoint="create"]');
+    const x = Number(middle?.getAttribute('cx'));
+    const y = Number(middle?.getAttribute('cy'));
+    fire(diagram.svg, 'pointerdown', x, y);
+    fire(diagram.svg, 'pointerup', x, y);
+    expect(changes).toHaveLength(0);
+    // Two ends with square handles.
+    expect(diagram.svg.querySelectorAll('[data-handle]')).toHaveLength(2);
   });
 });

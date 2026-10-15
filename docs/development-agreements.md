@@ -241,7 +241,8 @@ Further:
 | `webarchi-preview` | 5273 | 3200 | 3010 | 5442 | `infra/docker/docker-compose.preview.yml` |
 | `webarchi-smoke` | 5274 | 3201 | 3011 | 5443 | `infra/docker/docker-compose.test.yml` |
 
-- The ports differ from the HealthyData defaults (3000, 5432), so the stacks can run alongside other local Docker environments. They only listen on `127.0.0.1`.
+- The ports differ from the HealthyData defaults (3000, 5432), so the stacks can run alongside other local Docker environments. They only listen on `127.0.0.1`, with one exception.
+- **The preview web on the local network:** the web of `webarchi-preview` listens on all interfaces, so the preview is reachable from other devices on the local network at `http://<machine-ip>:5273`. The user decided this on 2026-10-15, knowing the risk: the local network is a sufficiently safe environment for the preview. The preview has no sign-in, so anyone on that network can read and change its models. Its app-api, HealthyData, and PostgreSQL stay on `127.0.0.1`; the browser reaches the app-api only through the web's `/api` proxy. The smoke stack stays on `127.0.0.1` entirely. Whether other devices get through also depends on the host's firewall, which the user manages.
 - **Local development servers** (`pnpm dev`: app-api 3202, web 5272) use the HealthyData of the smoke stack, never the one of the preview: development may write test data.
 - **Own HealthyData and PostgreSQL per stack.** Never share a HealthyData database with another application: SHACL validates the entire graph, so shapes of other applications would apply to WebArchi writes (and vice versa), and the triple limit would be shared.
 - **Preview:** manual review and demos, with persistent data. `stack:preview:update` keeps the data; `destroy` and `reset` are only used on explicit request.

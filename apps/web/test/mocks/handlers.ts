@@ -4,6 +4,7 @@
 import { http, HttpResponse } from 'msw';
 
 import * as fixtures from '../fixtures/archisurance.ts';
+import { metamodel } from '../fixtures/metamodel.ts';
 
 const notFound = (code: string, message: string) =>
   HttpResponse.json({ statusCode: 404, error: 'Not Found', message, code }, { status: 404 });
@@ -29,6 +30,7 @@ export const handlers = [
       dependencies: { healthyData: { status: 'up', durationMs: 3 } },
     }),
   ),
+  http.get('*/api/metamodel', () => HttpResponse.json(metamodel)),
   http.get('*/api/models', () => HttpResponse.json(fixtures.models)),
   http.get<ModelParams>(
     '*/api/models/:modelId',

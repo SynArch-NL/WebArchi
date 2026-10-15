@@ -370,3 +370,40 @@
 .spacer {
   flex: 1;
 }
+
+/* The ARM settings of a model (ConnectionsARMPreferencePage). */
+.arm {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.armTitle {
+  margin: 0 0 4px;
+  color: var(--color-muted);
+}
+
+.armFlag,
+.armType {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.armTypes {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 6px 0 0;
+  padding: 4px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 3px;
+}
+
+.armTypes legend {
+  padding: 0 4px;
+}
+
+.armTypes:disabled {
+  color: var(--color-muted);
+}

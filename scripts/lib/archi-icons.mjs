@@ -12,6 +12,14 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
+/**
+ * The icons of palette tools that are no class (ArchimateDiagramEditorPalette): their name in the
+ * icons module and their constant in Archi's image interface.
+ */
+export const TOOL_ICONS = [
+  { name: 'MagicConnector', imageInterface: 'IArchiImages', constant: 'ICON_MAGIC_CONNECTION' },
+];
+
 /** The plugins with UI providers: their image interface, providers, and where their icons go. */
 export const ICON_PLUGINS = [
   {
@@ -162,6 +170,21 @@ export function readClassIcons(archiDir) {
         hidpiSource: existsSync(join(archiDir, hidpi)) ? hidpi : undefined,
       });
     }
+  }
+  for (const tool of TOOL_ICONS) {
+    const images = interfaces.get(tool.imageInterface);
+    const path = images?.constants.get(tool.constant);
+    if (images === undefined || path === undefined || !path.startsWith('img/')) {
+      throw new Error(`The tool ${tool.name} has no image ${tool.constant}`);
+    }
+    const source = `${images.plugin.plugin}/${path}`;
+    const hidpi = source.replace(/.png$/, '@2x.png');
+    icons.set(tool.name, {
+      className: tool.name,
+      file: `${images.plugin.target}${path.slice('img/'.length)}`,
+      source,
+      hidpiSource: existsSync(join(archiDir, hidpi)) ? hidpi : undefined,
+    });
   }
   return [...icons.values()].sort((a, b) => (a.className < b.className ? -1 : 1));
 }

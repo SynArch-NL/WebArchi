@@ -19,13 +19,24 @@
 //   - the bendpoints of a connection on a connection follow the reference point of that
 //     connection's anchor, its middle (draw2d's RelativeBendpoint);
 //   - the bounds of a connection as the remote figure of an orthogonal anchor: the box around its
-//     points.
+//     points;
+//   - the fan of straight connections between the same two ends (draw2d's FanRouter behind its
+//     BendpointConnectionRouter, as Archi's AbstractDiagramPart sets them), in the order in which
+//     GEF adds the connections' figures (AbstractGraphicalEditPart.refresh); checked against
+//     Archi's images of test/fixtures/fan-router.archimate.
 //
 // The figures are drawn at (0, 0); an engine places each at its bounds, so that moving an object
 // changes only its position. Every position is in integers, as in Archi, so that the drawing is
 // the same as drawing at the bounds themselves.
 
-import { getViewpoint, isAllowedConcept, type ConceptType } from '@webarchi/core';
+import {
+  DEFAULT_ARM_SETTINGS,
+  getViewpoint,
+  hidesNestedConnection,
+  isAllowedConcept,
+  type ArmSettings,
+  type ConceptType,
+} from '@webarchi/core';
 
 import {
   connectionPoints,
@@ -83,6 +94,8 @@ export interface ViewNode extends StyledObject {
   readonly borderColor?: string;
   /** The view that a view reference refers to. */
   readonly referencedModel?: string;
+  /** The IDs of the connections that end on it, in their order. */
+  readonly targetConnections?: readonly string[];
 }
 
 /** A connection of a view, as the core model holds it. */
@@ -104,6 +117,8 @@ export interface ViewConnection {
   readonly textPosition?: number;
   readonly textAlignment?: number;
   readonly sourceConnections?: readonly ViewConnection[];
+  /** The IDs of the connections that end on it, in their order. */
+  readonly targetConnections?: readonly string[];
   readonly features?: readonly { readonly name: string; readonly value: string }[];
 }
 
@@ -154,6 +169,8 @@ export interface SceneResources {
    * the name or content that the component shows otherwise.
    */
   readonly labels?: ReadonlyMap<string, string>;
+  /** The model's ARM settings, which decide the nested connections that are hidden; Archi's defaults without them. */
+  readonly arm?: ArmSettings;
 }
 
 /** What the objects of a scene are built from. */
@@ -205,6 +222,11 @@ export interface SceneConnection {
   readonly text: string;
   /** Hidden as Archi hides a connection between an object and the object it is nested in. */
   readonly hidden: boolean;
+  /**
+   * Its place among the connections that Archi's editor adds to its connection layer
+   * (`connectionLayerOrder`), which orders a fan; a connection without one comes after them.
+   */
+  readonly layerOrder?: number;
 }
 
 export interface Scene {
@@ -219,6 +241,8 @@ export interface Scene {
   readonly placeholders: number;
   /** How the scene measures text, to draw a figure again at another size. */
   readonly measure: TextMeasure;
+  /** The ARM settings that decide which nested connections are hidden; Archi's defaults without them. */
+  readonly arm?: ArmSettings;
 }
 
 const ACCESS_TYPES: Readonly<Record<string, number>> = {
@@ -451,11 +475,80 @@ function boxAround(points: readonly Point[]): Bounds | undefined {
   return { x, y, width: Math.max(...xs) - x + 1, height: Math.max(...ys) - y + 1 };
 }
 
+/** The distance between the connections of a fan (draw2d's FanRouter, its separation). */
+export const FAN_SEPARATION = 10;
+
+/** The two ends of a connection in either direction, which a fan shares. */
+const fanKey = (connection: SceneConnection) =>
+  connection.sourceId < connection.targetId
+    ? `${connection.sourceId} ${connection.targetId}`
+    : `${connection.targetId} ${connection.sourceId}`;
+
+/**
+ * The places of the connections in their fans (draw2d's AutomaticRouter): the visible connections
+ * without bendpoints between the same two components, in either direction, from 1 in the order of
+ * Archi's connection layer. An object's anchors are equal for all its connections, a junction's
+ * too, and so are a connection's; a connection from a component to itself has no fan.
+ */
+function fanPlaces(connections: readonly SceneConnection[]): Map<string, number> {
+  const fans = new Map<
+    string,
+    { readonly id: string; readonly order: number; readonly at: number }[]
+  >();
+  connections.forEach((connection, at) => {
+    if (
+      connection.hidden ||
+      connection.bendpoints.length > 0 ||
+      connection.sourceId === connection.targetId
+    ) {
+      return;
+    }
+    const key = fanKey(connection);
+    const fan = fans.get(key) ?? [];
+    fan.push({ id: connection.id, order: connection.layerOrder ?? Number.MAX_SAFE_INTEGER, at });
+    fans.set(key, fan);
+  });
+  const places = new Map<string, number>();
+  for (const fan of fans.values()) {
+    fan
+      .sort((one, other) => one.order - other.order || one.at - other.at)
+      .forEach((member, index) => places.set(member.id, index + 1));
+  }
+  return places;
+}
+
+/**
+ * The bend of a straight connection at its place in a fan (draw2d's FanRouter, rebuilt from the
+ * behaviour that Archi's images show): none for the first; the others alternately to one side and
+ * the other of the middle, one separation further every two. The sides are those of the
+ * connection seen running east or south, whichever way it runs: the even places go to its left
+ * (up for a line to the east, right for a line to the south), the odd ones to its right. As in
+ * draw2d, the middle and the bend are whole numbers, cut toward zero.
+ */
+export function fanBend(start: Point, end: Point, place: number): Point | undefined {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  if (dx === 0 && dy === 0) {
+    return undefined;
+  }
+  const middle = { x: Math.trunc((start.x + end.x) / 2), y: Math.trunc((start.y + end.y) / 2) };
+  const eastOrSouth = Math.abs(dx) > Math.abs(dy) ? dx > 0 : dy > 0;
+  const ray = eastOrSouth ? { x: dx, y: dy } : { x: -dx, y: -dy };
+  const length = Math.hypot(ray.x, ray.y);
+  const step = Math.floor(place / 2) * (place % 2 === 0 ? 1 : -1) * FAN_SEPARATION;
+  const bend = {
+    x: Math.trunc(middle.x + (step * ray.y) / length),
+    y: Math.trunc(middle.y - (step * ray.x) / length),
+  };
+  return bend.x === middle.x && bend.y === middle.y ? undefined : bend;
+}
+
 /**
  * The routes of the connections: each end on its object or on the middle of its connection, the
- * bendpoints between them. A connection on a connection is routed after that connection. With
- * `only`, just those connections are routed; the others keep their route and stay the same
- * objects.
+ * bendpoints between them. A connection on a connection is routed after that connection. Along
+ * the bendpoints, straight connections between the same two ends fan out (`fanBend`); Manhattan
+ * has no fan. With `only`, just those connections are routed, with the others of their fans and
+ * what is attached to them; the others keep their route and stay the same objects.
  */
 export function routeConnections(
   objects: readonly SceneObject[],
@@ -465,9 +558,19 @@ export function routeConnections(
 ): SceneConnection[] {
   const objectsById = new Map(objects.map((object) => [object.id, object]));
   const routed = new Map<string, readonly Point[]>();
-  if (only !== undefined) {
+  const wanted = only === undefined ? undefined : withFans(connections, only);
+  // With `only`, the fans of the connections to route are all among them.
+  const places =
+    router === 'bendpoint'
+      ? fanPlaces(
+          wanted === undefined
+            ? connections
+            : connections.filter((connection) => wanted.has(connection.id)),
+        )
+      : new Map<string, number>();
+  if (wanted !== undefined) {
     for (const connection of connections) {
-      if (!only.has(connection.id)) {
+      if (!wanted.has(connection.id)) {
         routed.set(connection.id, connection.points);
       }
     }
@@ -520,13 +623,21 @@ export function routeConnections(
       }
     }
     const bendpoints = bendpointsBetween(from, to, connection.bendpoints);
-    routed.set(connection.id, connectionPoints(source, target, bendpoints));
+    const points = connectionPoints(source, target, bendpoints);
+    const place = places.get(connection.id);
+    const [start, end] = points;
+    if (place !== undefined && points.length === 2 && start !== undefined && end !== undefined) {
+      const bend = fanBend(start, end, place);
+      routed.set(connection.id, bend === undefined ? points : [start, bend, end]);
+      return;
+    }
+    routed.set(connection.id, points);
   };
 
   let pending =
-    only === undefined
+    wanted === undefined
       ? [...connections]
-      : connections.filter((connection) => only.has(connection.id));
+      : connections.filter((connection) => wanted.has(connection.id));
   while (pending.length > 0) {
     const waiting = pending.filter(
       (connection) => !(ready(connection.sourceId) && ready(connection.targetId)),
@@ -547,10 +658,121 @@ export function routeConnections(
     pending = waiting;
   }
   return connections.map((connection) =>
-    only !== undefined && !only.has(connection.id)
+    wanted !== undefined && !wanted.has(connection.id)
       ? connection
       : { ...connection, points: routed.get(connection.id) ?? [] },
   );
+}
+
+/**
+ * The connections to route with some: the others of their fans, whose places may change with
+ * them, and what is attached to any of those.
+ */
+function withFans(
+  connections: readonly SceneConnection[],
+  only: ReadonlySet<string>,
+): ReadonlySet<string> {
+  const keys = new Set(
+    connections
+      .filter((connection) => only.has(connection.id))
+      .map((connection) => fanKey(connection)),
+  );
+  const wanted = new Set(only);
+  for (const connection of connections) {
+    if (keys.has(fanKey(connection))) {
+      wanted.add(connection.id);
+    }
+  }
+  let size = 0;
+  while (wanted.size !== size) {
+    size = wanted.size;
+    for (const connection of connections) {
+      if (wanted.has(connection.sourceId) || wanted.has(connection.targetId)) {
+        wanted.add(connection.id);
+      }
+    }
+  }
+  return wanted;
+}
+
+/**
+ * The order in which Archi's diagram editor adds the figures of a view's connections to its
+ * connection layer, which orders a fan (GEF's AbstractGraphicalEditPart.refresh, rebuilt from its
+ * behaviour): every object after its children, with its source connections and then its target
+ * connections, each in their own order; a connection, once both its ends are there, adds the
+ * connections attached to it in the same way. Without `targetConnections`, the connections that
+ * end on a component come in the order of the view.
+ */
+export function connectionLayerOrder(view: ViewInput): Map<string, number> {
+  const sources = new Map<string, readonly string[]>();
+  const targets = new Map<string, string[]>();
+  const listed = new Map<string, readonly string[]>();
+  const collect = (owner: string, list: readonly ViewConnection[] | undefined) => {
+    sources.set(
+      owner,
+      (list ?? []).map((connection) => connection.id),
+    );
+    for (const connection of list ?? []) {
+      if (connection.target !== undefined) {
+        const ending = targets.get(connection.target);
+        if (ending === undefined) {
+          targets.set(connection.target, [connection.id]);
+        } else {
+          ending.push(connection.id);
+        }
+      }
+      if (connection.targetConnections !== undefined) {
+        listed.set(connection.id, connection.targetConnections);
+      }
+      collect(connection.id, connection.sourceConnections);
+    }
+  };
+  const read = (nodes: readonly ViewNode[] | undefined) => {
+    for (const node of nodes ?? []) {
+      if (node.targetConnections !== undefined) {
+        listed.set(node.id, node.targetConnections);
+      }
+      collect(node.id, node.sourceConnections);
+      read(node.children);
+    }
+  };
+  read(view.children);
+  /** The connections that end on a component: as it lists them, then any it does not list. */
+  const targetsOf = (id: string) => {
+    const ending = targets.get(id) ?? [];
+    const endingHere = new Set(ending);
+    const own = new Set((listed.get(id) ?? []).filter((each) => endingHere.has(each)));
+    return [...own, ...ending.filter((each) => !own.has(each))];
+  };
+
+  const order = new Map<string, number>();
+  const ends = new Map<string, number>();
+  const refresh = (id: string) => {
+    for (const each of sources.get(id) ?? []) {
+      attach(each);
+    }
+    for (const each of targetsOf(id)) {
+      attach(each);
+    }
+  };
+  const attach = (id: string) => {
+    if (!order.has(id)) {
+      order.set(id, order.size);
+    }
+    const count = (ends.get(id) ?? 0) + 1;
+    ends.set(id, count);
+    if (count === 2) {
+      refresh(id);
+    }
+  };
+  const visit = (nodes: readonly ViewNode[] | undefined) => {
+    for (const node of nodes ?? []) {
+      visit(node.children);
+      refresh(node.id);
+    }
+  };
+  visit(view.children);
+  return order;
 }
 
 /**
@@ -579,10 +801,17 @@ export function drawnLines(connections: readonly SceneConnection[]): SceneConnec
   });
 }
 
-/** Whether Archi hides a connection because one end is nested in the other (`shouldBeHiddenConnection`). */
+/**
+ * The connections that Archi hides because one end is nested in the other
+ * (`DiagramModelUtils.shouldBeHiddenConnection`): between an object and its direct parent, a plain
+ * connection always and a relationship's when the ARM settings hide its type, nothing when they do
+ * not use nested connections; and a connection whose source, or else its target, is a hidden
+ * connection.
+ */
 export function hiddenConnections(
   objects: readonly SceneObject[],
   connections: readonly SceneConnection[],
+  arm: ArmSettings = DEFAULT_ARM_SETTINGS,
 ): Set<string> {
   const parents = new Map(objects.map((object) => [object.id, object.parentId]));
   const byId = new Map(connections.map((connection) => [connection.id, connection]));
@@ -601,11 +830,10 @@ export function hiddenConnections(
       parents.has(sourceId) &&
       parents.has(targetId) &&
       (parents.get(targetId) === sourceId || parents.get(sourceId) === targetId);
-    // An ArchiMate connection is hidden for every relationship type, a plain one always.
     const source = byId.get(sourceId);
     const target = byId.get(targetId);
     const result =
-      nested ||
+      (nested && hidesNestedConnection(arm, connection.relationshipClass)) ||
       (source !== undefined && isHidden(source)) ||
       (source === undefined && target !== undefined && isHidden(target));
     if (result) {
@@ -717,10 +945,21 @@ export function buildScene(
     }
   };
   visit(view.children, undefined);
-  const unrouted = viewConnections.map(([connection, owner]) =>
-    sceneConnection(connection, owner, concepts, hideJunctionArrows, measure, context.labels),
-  );
-  const hidden = hiddenConnections(objects, unrouted);
+  const layer = connectionLayerOrder(view);
+  const unrouted = viewConnections.map(([connection, owner]) => {
+    const unroutedConnection = sceneConnection(
+      connection,
+      owner,
+      concepts,
+      hideJunctionArrows,
+      measure,
+      context.labels,
+    );
+    const layerOrder = layer.get(connection.id);
+    return layerOrder === undefined ? unroutedConnection : { ...unroutedConnection, layerOrder };
+  });
+  const arm = resources.arm ?? DEFAULT_ARM_SETTINGS;
+  const hidden = hiddenConnections(objects, unrouted, arm);
   const ghosted = ghostedConnections(objects, unrouted, allowed);
   const router = routerOf(view);
   const connections = drawnLines(
@@ -749,6 +988,7 @@ export function buildScene(
     connections,
     placeholders: objects.filter((object) => object.figure.fidelity === 'placeholder').length,
     measure,
+    arm,
   };
 }
 
@@ -828,7 +1068,9 @@ export function addConnection(
   connection: Omit<SceneConnection, 'points' | 'line' | 'hidden'>,
 ): Scene {
   const added = { ...connection, points: [], line: [], hidden: false };
-  const hidden = hiddenConnections(scene.objects, [...scene.connections, added]).has(connection.id);
+  const hidden = hiddenConnections(scene.objects, [...scene.connections, added], scene.arm).has(
+    connection.id,
+  );
   const connections = [...scene.connections, { ...added, hidden }];
   return {
     ...scene,
@@ -855,4 +1097,66 @@ export function sceneExtent(scene: Scene): Bounds {
   const right = Math.max(...boxes.map((box) => box.x + box.width));
   const bottom = Math.max(...boxes.map((box) => box.y + box.height));
   return { x, y, width: right - x, height: bottom - y };
+}
+
+/**
+ * The reference points of a connection's ends, from which its bendpoints are offsets: the centre
+ * of an object, or the middle of a connection (draw2d's RelativeBendpoint with Archi's anchors).
+ */
+export function endReferences(
+  scene: Scene,
+  connection: SceneConnection,
+): { readonly from: Point; readonly to: Point } | undefined {
+  const reference = (id: string): Point | undefined => {
+    const object = scene.objects.find((each) => each.id === id);
+    if (object !== undefined) {
+      return centre(object.bounds);
+    }
+    const points = scene.connections.find((each) => each.id === id)?.points ?? [];
+    return points.length === 0 ? undefined : lineAnchor(points).reference;
+  };
+  const from = reference(connection.sourceId);
+  const to = reference(connection.targetId);
+  return from === undefined || to === undefined ? undefined : { from, to };
+}
+
+/**
+ * The bendpoint at a point of the model, as offsets from the reference points of the ends, in
+ * whole units (ManualBendpointEditPolicy: `d1 = p - srcRef`, `d2 = p - tgtRef`).
+ */
+export function bendpointFrom(from: Point, to: Point, at: Point): Bendpoint {
+  const x = Math.round(at.x);
+  const y = Math.round(at.y);
+  return { startX: x - from.x, startY: y - from.y, endX: x - to.x, endY: y - to.y };
+}
+
+/**
+ * The scene with other bendpoints of a connection: it is routed again, and so are the connections
+ * attached to it, whose ends follow its middle.
+ */
+export function withBendpoints(
+  scene: Scene,
+  connectionId: string,
+  bendpoints: readonly Bendpoint[],
+): Scene {
+  const affected = new Set([connectionId]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const connection of scene.connections) {
+      if (
+        !affected.has(connection.id) &&
+        (affected.has(connection.sourceId) || affected.has(connection.targetId))
+      ) {
+        affected.add(connection.id);
+        grew = true;
+      }
+    }
+  }
+  const connections = scene.connections.map((connection) =>
+    connection.id === connectionId ? { ...connection, bendpoints } : connection,
+  );
+  return {
+    ...scene,
+    connections: drawnLines(routeConnections(scene.objects, connections, affected, scene.router)),
+  };
 }

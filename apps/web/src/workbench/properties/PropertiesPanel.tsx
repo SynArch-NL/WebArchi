@@ -1,11 +1,13 @@
 // The Properties panel, rebuilt after Archi's tabbed property sheet: a title with the icon and
 // text of the selection (PropertiesLabelProvider), and the tabs Main, Properties, and Analysis of
 // the editor's plugin.xml with the sections that apply to the selection (their `Filter`s):
-// - the model: name, file, and purpose (ArchimateModelSection); its properties;
+// - the model: name, file, and purpose (ArchimateModelSection); its properties; its ARM settings
+//   (ArmSettingsTab.tsx, Archi's preference page Connections ▸ ARM, kept per model);
 // - a folder: name and documentation (FolderSection); its properties;
 // - a concept: name, documentation, specialization, and what its type adds (access type,
 //   directed, strength, junction type); its properties; "Model Relations" and "Used in Views";
-// - a view: name, documentation, and an ArchiMate view's viewpoint; its properties;
+// - a view: name, documentation, and an ArchiMate view's viewpoint; its properties; its
+//   connection router in the Appearance tab (DiagramModelConnectionSection);
 // - a diagram component selected in a view: the tabs Appearance, Label, Figure, and Image of its
 //   own (componentSections.tsx), beside those of its concept, or with its own Main and Properties
 //   when it has no concept (iteration 8).
@@ -34,6 +36,7 @@ import {
 } from '../../api/queries.ts';
 import { ClassIcon } from '../../icons.tsx';
 import { useWorkbench, type Selected, type SelectedComponent } from '../WorkbenchContext.tsx';
+import { ArmSettingsTab } from './ArmSettingsTab.tsx';
 import { componentTabs, findComponent } from './componentSections.tsx';
 import styles from './PropertiesPanel.module.css';
 import { keepsName, useEditSelection, useRenameSelection } from './edits.ts';
@@ -49,7 +52,16 @@ import {
 } from './sections.tsx';
 
 /** The tabs in the order of Archi's property sheet. */
-const TABS = ['main', 'properties', 'analysis', 'appearance', 'label', 'figure', 'image'] as const;
+const TABS = [
+  'main',
+  'properties',
+  'analysis',
+  'appearance',
+  'label',
+  'figure',
+  'image',
+  'arm',
+] as const;
 
 type Tab = (typeof TABS)[number];
 
@@ -317,6 +329,7 @@ function useModelSheet(): SheetResult {
           </>
         ),
         properties: <PropertiesTab />,
+        arm: <ArmSettingsTab settings={data.arm} version={data.version} />,
       },
     };
   });
@@ -429,9 +442,43 @@ function useViewSheet(viewId: string): SheetResult {
           </>
         ),
         properties: <PropertiesTab />,
+        appearance: <ConnectionRouterField value={view.connectionRouterType} version={version} />,
       },
     };
   });
+}
+
+/**
+ * The router of a view's connections (DiagramModelConnectionSection: "Connection Router:"):
+ * Manual or Manhattan, for every selected view. The shortest path router that Archi no longer
+ * offers shows as Manual.
+ */
+function ConnectionRouterField({ value, version }: { value: unknown; version: string }) {
+  const { t } = useTranslation();
+  const edit = useEditSelection();
+  return (
+    <SelectField
+      label={t('properties.connectionRouter')}
+      value={value === 2 ? '2' : '0'}
+      options={[
+        { value: '0', label: t('views.menu.routerManual') },
+        { value: '2', label: t('views.menu.routerManhattan') },
+      ]}
+      onChange={(chosen) => {
+        const connectionRouterType = chosen === '2' ? 2 : 0;
+        edit(t('editing.labels.setConnectionRouter'), version, ({ target, expected }) =>
+          target.kind === 'view'
+            ? {
+                type: 'setConnectionRouter',
+                target: { kind: 'view', id: target.id },
+                connectionRouterType,
+                expected,
+              }
+            : undefined,
+        );
+      }}
+    />
+  );
 }
 
 /**

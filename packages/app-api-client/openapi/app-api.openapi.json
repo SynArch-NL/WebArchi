@@ -1799,6 +1799,103 @@
                 "schema": {
                   "description": "A stored model with its properties.",
                   "properties": {
+                    "arm": {
+                      "description": "The model's ARM settings (Automatic Relationship Management; Archi's preferences Connections ▸ ARM): whether nested objects stand for their relationships, when a nesting offers a new relationship, the types it offers from the parent to the child and the other way round, and the types whose connections a nesting hides. Archi keeps them per workspace; WebArchi per model, as features of the model, with Archi’s defaults.",
+                      "properties": {
+                        "createRelationWhenAddingModelTreeElement": {
+                          "description": "Offer to create a new relationship when an element from the model tree is nested.",
+                          "type": "boolean"
+                        },
+                        "createRelationWhenAddingNewElement": {
+                          "description": "Offer to create a new relationship when a new element of the palette is nested.",
+                          "type": "boolean"
+                        },
+                        "createRelationWhenMovingElement": {
+                          "description": "Offer to create a new relationship when an element moves into another.",
+                          "type": "boolean"
+                        },
+                        "hiddenRelationsTypes": {
+                          "description": "Relationship types, in the order of ARM.",
+                          "items": {
+                            "enum": [
+                              "CompositionRelationship",
+                              "AggregationRelationship",
+                              "AssignmentRelationship",
+                              "RealizationRelationship",
+                              "ServingRelationship",
+                              "AccessRelationship",
+                              "InfluenceRelationship",
+                              "TriggeringRelationship",
+                              "FlowRelationship",
+                              "SpecializationRelationship",
+                              "AssociationRelationship"
+                            ],
+                            "type": "string"
+                          },
+                          "maxItems": 11,
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "newRelationsTypes": {
+                          "description": "Relationship types, in the order of ARM.",
+                          "items": {
+                            "enum": [
+                              "CompositionRelationship",
+                              "AggregationRelationship",
+                              "AssignmentRelationship",
+                              "RealizationRelationship",
+                              "ServingRelationship",
+                              "AccessRelationship",
+                              "InfluenceRelationship",
+                              "TriggeringRelationship",
+                              "FlowRelationship",
+                              "SpecializationRelationship",
+                              "AssociationRelationship"
+                            ],
+                            "type": "string"
+                          },
+                          "maxItems": 11,
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "newReverseRelationsTypes": {
+                          "description": "Relationship types, in the order of ARM.",
+                          "items": {
+                            "enum": [
+                              "CompositionRelationship",
+                              "AggregationRelationship",
+                              "AssignmentRelationship",
+                              "RealizationRelationship",
+                              "ServingRelationship",
+                              "AccessRelationship",
+                              "InfluenceRelationship",
+                              "TriggeringRelationship",
+                              "FlowRelationship",
+                              "SpecializationRelationship",
+                              "AssociationRelationship"
+                            ],
+                            "type": "string"
+                          },
+                          "maxItems": 11,
+                          "type": "array",
+                          "uniqueItems": true
+                        },
+                        "useNestedConnections": {
+                          "description": "Enable implicit connections in views for nested elements.",
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "useNestedConnections",
+                        "createRelationWhenAddingNewElement",
+                        "createRelationWhenAddingModelTreeElement",
+                        "createRelationWhenMovingElement",
+                        "newRelationsTypes",
+                        "newReverseRelationsTypes",
+                        "hiddenRelationsTypes"
+                      ],
+                      "type": "object"
+                    },
                     "id": { "type": "string" },
                     "importedAt": { "format": "date-time", "type": "string" },
                     "iri": { "type": "string" },
@@ -1872,6 +1969,7 @@
                     "properties",
                     "metadata",
                     "profiles",
+                    "arm",
                     "version"
                   ],
                   "type": "object"
@@ -3168,6 +3266,12 @@
                                 "description": "The name; none without it, as Archi gives a new relationship.",
                                 "type": "string"
                               },
+                              "profile": {
+                                "description": "The Archi ID of a profile of the model that specializes exactly the class, which the new relationship gets as its specialization (the relationship tools of the palette's Specializations); 400 NotApplicable when it specializes another class.",
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "type": "string"
+                              },
                               "relationshipType": {
                                 "description": "The class of the relationship, such as ServingRelationship.",
                                 "type": "string"
@@ -4012,6 +4116,404 @@
                             },
                             "required": ["type", "changes"],
                             "type": "object"
+                          },
+                          {
+                            "description": "Sets the bendpoints of connections in one edit (Archi: CreateBendpointCommand \"Create Bendpoint\", MoveBendpointCommand \"Move Bendpoint\", DeleteBendpointCommand \"Delete Bendpoint\", and DeleteBendpointsAction \"Delete Bendpoints\"). A diagram object has no bendpoints (400 NotApplicable). The inverse sets the bendpoints back.",
+                            "properties": {
+                              "changes": {
+                                "description": "The connections with their new bendpoints, in any order.",
+                                "items": {
+                                  "properties": {
+                                    "bendpoints": {
+                                      "description": "All its bendpoints, in their order from the source; none removes them.",
+                                      "items": {
+                                        "description": "A bendpoint as Archi stores it: its offsets from the reference points of the connection's source and target (the centre of an object, the middle of a connection).",
+                                        "properties": {
+                                          "endX": { "type": "integer" },
+                                          "endY": { "type": "integer" },
+                                          "startX": { "type": "integer" },
+                                          "startY": { "type": "integer" }
+                                        },
+                                        "required": ["startX", "startY", "endX", "endY"],
+                                        "type": "object"
+                                      },
+                                      "maxItems": 1000,
+                                      "type": "array"
+                                    },
+                                    "expected": {
+                                      "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                      "type": "string"
+                                    },
+                                    "target": {
+                                      "description": "A connection of a view, by its Archi ID.",
+                                      "properties": {
+                                        "id": {
+                                          "description": "An Archi ID, unique within its model.",
+                                          "maxLength": 200,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": { "enum": ["component"], "type": "string" }
+                                      },
+                                      "required": ["kind", "id"],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": ["target", "expected", "bendpoints"],
+                                  "type": "object"
+                                },
+                                "minItems": 1,
+                                "type": "array"
+                              },
+                              "type": { "enum": ["setBendpoints"], "type": "string" }
+                            },
+                            "required": ["type", "changes"],
+                            "type": "object"
+                          },
+                          {
+                            "description": "Changes the connection router of a view (Archi: ConnectionRouterAction and ConnectionRouterTypeCommand, \"Connection Router\"). The bendpoints stay stored under Manhattan, which does not draw them. The inverse sets the router back.",
+                            "properties": {
+                              "connectionRouterType": {
+                                "anyOf": [
+                                  { "enum": [0], "type": "number" },
+                                  { "enum": [1], "type": "number" },
+                                  { "enum": [2], "type": "number" }
+                                ],
+                                "description": "The router of the view's connections: 0 along their bendpoints (Archi's Manual), 2 Manhattan. 1 is the shortest path router that Archi no longer offers and draws as Manual; it is accepted so that an undo can restore a view that has it."
+                              },
+                              "expected": {
+                                "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                "type": "string"
+                              },
+                              "target": {
+                                "description": "A view.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": { "enum": ["view"], "type": "string" }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              },
+                              "type": { "enum": ["setConnectionRouter"], "type": "string" }
+                            },
+                            "required": ["type", "target", "connectionRouterType", "expected"],
+                            "type": "object"
+                          },
+                          {
+                            "description": "Moves an end of a connection to another component of its view (Archi: ReconnectDiagramConnectionCommand, \"Change Source Connection\" and \"Change Target Connection\", with the propagation of ArchimateDiagramConnectionPolicy). A plain connection keeps a note, a group, or a view reference at an end (400 InvalidConnection). A relationship's connection moves the relationship's end in the model when the new component shows another concept, under the relationship rules (400 InvalidRelationship); then the relationship's other connections in this view move too, and in every other view a connection moves to the first object of the new concept, or is deleted with what is attached to it when the view has none. The answer names those other views in affectedViews, which a dry run gives before the change. A connection from an object to itself without bendpoints gets the three of a new circular connection. The inverse puts every end back exactly and restores what was deleted.",
+                            "properties": {
+                              "component": {
+                                "description": "The object or connection of the same view that becomes that end, by its Archi ID.",
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "end": {
+                                "anyOf": [
+                                  { "enum": ["source"], "type": "string" },
+                                  { "enum": ["target"], "type": "string" }
+                                ]
+                              },
+                              "expected": {
+                                "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                "type": "string"
+                              },
+                              "target": {
+                                "description": "A connection of a view, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": { "enum": ["component"], "type": "string" }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              },
+                              "type": { "enum": ["reconnect"], "type": "string" }
+                            },
+                            "required": ["type", "target", "expected", "end", "component"],
+                            "type": "object"
+                          },
+                          {
+                            "description": "Turns relationships round (Archi: InvertConnectionAction and InvertConnectionCommand, \"Invert Connection Direction\"): source and target swap in the model and in every connection of every view, whose bendpoints go in reverse order with their offsets swapped, so that the line stays where it was. Only a relationship that the rules allow the other way round (400 InvalidRelationship). The inverse sets the ends back exactly.",
+                            "properties": {
+                              "targets": {
+                                "description": "The relationships to turn round, with their versions as read.",
+                                "items": {
+                                  "properties": {
+                                    "expected": {
+                                      "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                      "type": "string"
+                                    },
+                                    "target": {
+                                      "description": "A relationship, by its Archi ID.",
+                                      "properties": {
+                                        "id": {
+                                          "description": "An Archi ID, unique within its model.",
+                                          "maxLength": 200,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": { "enum": ["concept"], "type": "string" }
+                                      },
+                                      "required": ["kind", "id"],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": ["target", "expected"],
+                                  "type": "object"
+                                },
+                                "minItems": 1,
+                                "type": "array"
+                              },
+                              "type": { "enum": ["invertRelationships"], "type": "string" }
+                            },
+                            "required": ["type", "targets"],
+                            "type": "object"
+                          },
+                          {
+                            "description": "Sets the ends of connections and relationships exactly, with the places and bendpoints of the connections: the inverse of reconnect and invertRelationships. The ends of every relationship's connection show the relationship's ends (400 InvalidRelationship); a plain connection keeps a note, a group, or a view reference at an end (400 InvalidConnection); a relationship takes new ends only under the relationship rules, and is never an end of itself (400 InvalidRelationship). The inverse sets the ends back.",
+                            "properties": {
+                              "connections": {
+                                "description": "The connections with their new ends.",
+                                "items": {
+                                  "properties": {
+                                    "bendpoints": {
+                                      "items": {
+                                        "description": "A bendpoint as Archi stores it: its offsets from the reference points of the connection's source and target (the centre of an object, the middle of a connection).",
+                                        "properties": {
+                                          "endX": { "type": "integer" },
+                                          "endY": { "type": "integer" },
+                                          "startX": { "type": "integer" },
+                                          "startY": { "type": "integer" }
+                                        },
+                                        "required": ["startX", "startY", "endX", "endY"],
+                                        "type": "object"
+                                      },
+                                      "maxItems": 1000,
+                                      "type": "array"
+                                    },
+                                    "ends": {
+                                      "description": "The components at its ends, in its view, by Archi ID.",
+                                      "properties": {
+                                        "source": {
+                                          "description": "An Archi ID, unique within its model.",
+                                          "maxLength": 200,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "target": {
+                                          "description": "An Archi ID, unique within its model.",
+                                          "maxLength": 200,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": ["source", "target"],
+                                      "type": "object"
+                                    },
+                                    "expected": {
+                                      "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                      "type": "string"
+                                    },
+                                    "position": {
+                                      "description": "Its place among the connections of its source; kept when the source stays, and after the last one without it, or when another connection has it.",
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "target": {
+                                      "description": "A connection of a view, by its Archi ID.",
+                                      "properties": {
+                                        "id": {
+                                          "description": "An Archi ID, unique within its model.",
+                                          "maxLength": 200,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": { "enum": ["component"], "type": "string" }
+                                      },
+                                      "required": ["kind", "id"],
+                                      "type": "object"
+                                    },
+                                    "targetPosition": {
+                                      "description": "Its place among the connections that end at its target, as for position.",
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    }
+                                  },
+                                  "required": ["target", "expected", "ends", "bendpoints"],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "relationships": {
+                                "description": "The relationships whose ends change. Every connection of a changed relationship is among the connections (400 InvalidRelationship).",
+                                "items": {
+                                  "properties": {
+                                    "ends": {
+                                      "description": "The concepts at its ends, by Archi ID.",
+                                      "properties": {
+                                        "source": {
+                                          "description": "An Archi ID, unique within its model.",
+                                          "maxLength": 200,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "target": {
+                                          "description": "An Archi ID, unique within its model.",
+                                          "maxLength": 200,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": ["source", "target"],
+                                      "type": "object"
+                                    },
+                                    "expected": {
+                                      "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                      "type": "string"
+                                    },
+                                    "target": {
+                                      "description": "A relationship, by its Archi ID.",
+                                      "properties": {
+                                        "id": {
+                                          "description": "An Archi ID, unique within its model.",
+                                          "maxLength": 200,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": { "enum": ["concept"], "type": "string" }
+                                      },
+                                      "required": ["kind", "id"],
+                                      "type": "object"
+                                    }
+                                  },
+                                  "required": ["target", "expected", "ends"],
+                                  "type": "object"
+                                },
+                                "type": "array"
+                              },
+                              "type": { "enum": ["setConnectionEnds"], "type": "string" }
+                            },
+                            "required": ["type", "relationships", "connections"],
+                            "type": "object"
+                          },
+                          {
+                            "description": "Changes the model's ARM settings (Archi: the preference page Connections ▸ ARM), which decide the nested connections that every view hides and what a nesting offers. They are stored as features of the model; a setting at its default is not stored. The inverse sets the settings back.",
+                            "properties": {
+                              "expected": {
+                                "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                "type": "string"
+                              },
+                              "settings": {
+                                "description": "The model's ARM settings (Automatic Relationship Management; Archi's preferences Connections ▸ ARM): whether nested objects stand for their relationships, when a nesting offers a new relationship, the types it offers from the parent to the child and the other way round, and the types whose connections a nesting hides. Archi keeps them per workspace; WebArchi per model, as features of the model, with Archi’s defaults.",
+                                "properties": {
+                                  "createRelationWhenAddingModelTreeElement": {
+                                    "description": "Offer to create a new relationship when an element from the model tree is nested.",
+                                    "type": "boolean"
+                                  },
+                                  "createRelationWhenAddingNewElement": {
+                                    "description": "Offer to create a new relationship when a new element of the palette is nested.",
+                                    "type": "boolean"
+                                  },
+                                  "createRelationWhenMovingElement": {
+                                    "description": "Offer to create a new relationship when an element moves into another.",
+                                    "type": "boolean"
+                                  },
+                                  "hiddenRelationsTypes": {
+                                    "description": "Relationship types, in the order of ARM.",
+                                    "items": {
+                                      "enum": [
+                                        "CompositionRelationship",
+                                        "AggregationRelationship",
+                                        "AssignmentRelationship",
+                                        "RealizationRelationship",
+                                        "ServingRelationship",
+                                        "AccessRelationship",
+                                        "InfluenceRelationship",
+                                        "TriggeringRelationship",
+                                        "FlowRelationship",
+                                        "SpecializationRelationship",
+                                        "AssociationRelationship"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "maxItems": 11,
+                                    "type": "array",
+                                    "uniqueItems": true
+                                  },
+                                  "newRelationsTypes": {
+                                    "description": "Relationship types, in the order of ARM.",
+                                    "items": {
+                                      "enum": [
+                                        "CompositionRelationship",
+                                        "AggregationRelationship",
+                                        "AssignmentRelationship",
+                                        "RealizationRelationship",
+                                        "ServingRelationship",
+                                        "AccessRelationship",
+                                        "InfluenceRelationship",
+                                        "TriggeringRelationship",
+                                        "FlowRelationship",
+                                        "SpecializationRelationship",
+                                        "AssociationRelationship"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "maxItems": 11,
+                                    "type": "array",
+                                    "uniqueItems": true
+                                  },
+                                  "newReverseRelationsTypes": {
+                                    "description": "Relationship types, in the order of ARM.",
+                                    "items": {
+                                      "enum": [
+                                        "CompositionRelationship",
+                                        "AggregationRelationship",
+                                        "AssignmentRelationship",
+                                        "RealizationRelationship",
+                                        "ServingRelationship",
+                                        "AccessRelationship",
+                                        "InfluenceRelationship",
+                                        "TriggeringRelationship",
+                                        "FlowRelationship",
+                                        "SpecializationRelationship",
+                                        "AssociationRelationship"
+                                      ],
+                                      "type": "string"
+                                    },
+                                    "maxItems": 11,
+                                    "type": "array",
+                                    "uniqueItems": true
+                                  },
+                                  "useNestedConnections": {
+                                    "description": "Enable implicit connections in views for nested elements.",
+                                    "type": "boolean"
+                                  }
+                                },
+                                "required": [
+                                  "useNestedConnections",
+                                  "createRelationWhenAddingNewElement",
+                                  "createRelationWhenAddingModelTreeElement",
+                                  "createRelationWhenMovingElement",
+                                  "newRelationsTypes",
+                                  "newReverseRelationsTypes",
+                                  "hiddenRelationsTypes"
+                                ],
+                                "type": "object"
+                              },
+                              "type": { "enum": ["setArmSettings"], "type": "string" }
+                            },
+                            "required": ["type", "settings", "expected"],
+                            "type": "object"
                           }
                         ],
                         "description": "One edit of a model."
@@ -4397,6 +4899,12 @@
                                     },
                                     "name": {
                                       "description": "The name; none without it, as Archi gives a new relationship.",
+                                      "type": "string"
+                                    },
+                                    "profile": {
+                                      "description": "The Archi ID of a profile of the model that specializes exactly the class, which the new relationship gets as its specialization (the relationship tools of the palette's Specializations); 400 NotApplicable when it specializes another class.",
+                                      "maxLength": 200,
+                                      "minLength": 1,
                                       "type": "string"
                                     },
                                     "relationshipType": {
@@ -5243,6 +5751,409 @@
                                   },
                                   "required": ["type", "changes"],
                                   "type": "object"
+                                },
+                                {
+                                  "description": "Sets the bendpoints of connections in one edit (Archi: CreateBendpointCommand \"Create Bendpoint\", MoveBendpointCommand \"Move Bendpoint\", DeleteBendpointCommand \"Delete Bendpoint\", and DeleteBendpointsAction \"Delete Bendpoints\"). A diagram object has no bendpoints (400 NotApplicable). The inverse sets the bendpoints back.",
+                                  "properties": {
+                                    "changes": {
+                                      "description": "The connections with their new bendpoints, in any order.",
+                                      "items": {
+                                        "properties": {
+                                          "bendpoints": {
+                                            "description": "All its bendpoints, in their order from the source; none removes them.",
+                                            "items": {
+                                              "description": "A bendpoint as Archi stores it: its offsets from the reference points of the connection's source and target (the centre of an object, the middle of a connection).",
+                                              "properties": {
+                                                "endX": { "type": "integer" },
+                                                "endY": { "type": "integer" },
+                                                "startX": { "type": "integer" },
+                                                "startY": { "type": "integer" }
+                                              },
+                                              "required": ["startX", "startY", "endX", "endY"],
+                                              "type": "object"
+                                            },
+                                            "maxItems": 1000,
+                                            "type": "array"
+                                          },
+                                          "expected": {
+                                            "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                            "type": "string"
+                                          },
+                                          "target": {
+                                            "description": "A connection of a view, by its Archi ID.",
+                                            "properties": {
+                                              "id": {
+                                                "description": "An Archi ID, unique within its model.",
+                                                "maxLength": 200,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              },
+                                              "kind": { "enum": ["component"], "type": "string" }
+                                            },
+                                            "required": ["kind", "id"],
+                                            "type": "object"
+                                          }
+                                        },
+                                        "required": ["target", "expected", "bendpoints"],
+                                        "type": "object"
+                                      },
+                                      "minItems": 1,
+                                      "type": "array"
+                                    },
+                                    "type": { "enum": ["setBendpoints"], "type": "string" }
+                                  },
+                                  "required": ["type", "changes"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "Changes the connection router of a view (Archi: ConnectionRouterAction and ConnectionRouterTypeCommand, \"Connection Router\"). The bendpoints stay stored under Manhattan, which does not draw them. The inverse sets the router back.",
+                                  "properties": {
+                                    "connectionRouterType": {
+                                      "anyOf": [
+                                        { "enum": [0], "type": "number" },
+                                        { "enum": [1], "type": "number" },
+                                        { "enum": [2], "type": "number" }
+                                      ],
+                                      "description": "The router of the view's connections: 0 along their bendpoints (Archi's Manual), 2 Manhattan. 1 is the shortest path router that Archi no longer offers and draws as Manual; it is accepted so that an undo can restore a view that has it."
+                                    },
+                                    "expected": {
+                                      "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                      "type": "string"
+                                    },
+                                    "target": {
+                                      "description": "A view.",
+                                      "properties": {
+                                        "id": {
+                                          "description": "An Archi ID, unique within its model.",
+                                          "maxLength": 200,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": { "enum": ["view"], "type": "string" }
+                                      },
+                                      "required": ["kind", "id"],
+                                      "type": "object"
+                                    },
+                                    "type": { "enum": ["setConnectionRouter"], "type": "string" }
+                                  },
+                                  "required": [
+                                    "type",
+                                    "target",
+                                    "connectionRouterType",
+                                    "expected"
+                                  ],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "Moves an end of a connection to another component of its view (Archi: ReconnectDiagramConnectionCommand, \"Change Source Connection\" and \"Change Target Connection\", with the propagation of ArchimateDiagramConnectionPolicy). A plain connection keeps a note, a group, or a view reference at an end (400 InvalidConnection). A relationship's connection moves the relationship's end in the model when the new component shows another concept, under the relationship rules (400 InvalidRelationship); then the relationship's other connections in this view move too, and in every other view a connection moves to the first object of the new concept, or is deleted with what is attached to it when the view has none. The answer names those other views in affectedViews, which a dry run gives before the change. A connection from an object to itself without bendpoints gets the three of a new circular connection. The inverse puts every end back exactly and restores what was deleted.",
+                                  "properties": {
+                                    "component": {
+                                      "description": "The object or connection of the same view that becomes that end, by its Archi ID.",
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "end": {
+                                      "anyOf": [
+                                        { "enum": ["source"], "type": "string" },
+                                        { "enum": ["target"], "type": "string" }
+                                      ]
+                                    },
+                                    "expected": {
+                                      "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                      "type": "string"
+                                    },
+                                    "target": {
+                                      "description": "A connection of a view, by its Archi ID.",
+                                      "properties": {
+                                        "id": {
+                                          "description": "An Archi ID, unique within its model.",
+                                          "maxLength": 200,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": { "enum": ["component"], "type": "string" }
+                                      },
+                                      "required": ["kind", "id"],
+                                      "type": "object"
+                                    },
+                                    "type": { "enum": ["reconnect"], "type": "string" }
+                                  },
+                                  "required": ["type", "target", "expected", "end", "component"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "Turns relationships round (Archi: InvertConnectionAction and InvertConnectionCommand, \"Invert Connection Direction\"): source and target swap in the model and in every connection of every view, whose bendpoints go in reverse order with their offsets swapped, so that the line stays where it was. Only a relationship that the rules allow the other way round (400 InvalidRelationship). The inverse sets the ends back exactly.",
+                                  "properties": {
+                                    "targets": {
+                                      "description": "The relationships to turn round, with their versions as read.",
+                                      "items": {
+                                        "properties": {
+                                          "expected": {
+                                            "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                            "type": "string"
+                                          },
+                                          "target": {
+                                            "description": "A relationship, by its Archi ID.",
+                                            "properties": {
+                                              "id": {
+                                                "description": "An Archi ID, unique within its model.",
+                                                "maxLength": 200,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              },
+                                              "kind": { "enum": ["concept"], "type": "string" }
+                                            },
+                                            "required": ["kind", "id"],
+                                            "type": "object"
+                                          }
+                                        },
+                                        "required": ["target", "expected"],
+                                        "type": "object"
+                                      },
+                                      "minItems": 1,
+                                      "type": "array"
+                                    },
+                                    "type": { "enum": ["invertRelationships"], "type": "string" }
+                                  },
+                                  "required": ["type", "targets"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "Sets the ends of connections and relationships exactly, with the places and bendpoints of the connections: the inverse of reconnect and invertRelationships. The ends of every relationship's connection show the relationship's ends (400 InvalidRelationship); a plain connection keeps a note, a group, or a view reference at an end (400 InvalidConnection); a relationship takes new ends only under the relationship rules, and is never an end of itself (400 InvalidRelationship). The inverse sets the ends back.",
+                                  "properties": {
+                                    "connections": {
+                                      "description": "The connections with their new ends.",
+                                      "items": {
+                                        "properties": {
+                                          "bendpoints": {
+                                            "items": {
+                                              "description": "A bendpoint as Archi stores it: its offsets from the reference points of the connection's source and target (the centre of an object, the middle of a connection).",
+                                              "properties": {
+                                                "endX": { "type": "integer" },
+                                                "endY": { "type": "integer" },
+                                                "startX": { "type": "integer" },
+                                                "startY": { "type": "integer" }
+                                              },
+                                              "required": ["startX", "startY", "endX", "endY"],
+                                              "type": "object"
+                                            },
+                                            "maxItems": 1000,
+                                            "type": "array"
+                                          },
+                                          "ends": {
+                                            "description": "The components at its ends, in its view, by Archi ID.",
+                                            "properties": {
+                                              "source": {
+                                                "description": "An Archi ID, unique within its model.",
+                                                "maxLength": 200,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              },
+                                              "target": {
+                                                "description": "An Archi ID, unique within its model.",
+                                                "maxLength": 200,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": ["source", "target"],
+                                            "type": "object"
+                                          },
+                                          "expected": {
+                                            "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                            "type": "string"
+                                          },
+                                          "position": {
+                                            "description": "Its place among the connections of its source; kept when the source stays, and after the last one without it, or when another connection has it.",
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          },
+                                          "target": {
+                                            "description": "A connection of a view, by its Archi ID.",
+                                            "properties": {
+                                              "id": {
+                                                "description": "An Archi ID, unique within its model.",
+                                                "maxLength": 200,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              },
+                                              "kind": { "enum": ["component"], "type": "string" }
+                                            },
+                                            "required": ["kind", "id"],
+                                            "type": "object"
+                                          },
+                                          "targetPosition": {
+                                            "description": "Its place among the connections that end at its target, as for position.",
+                                            "minimum": 0,
+                                            "type": "integer"
+                                          }
+                                        },
+                                        "required": ["target", "expected", "ends", "bendpoints"],
+                                        "type": "object"
+                                      },
+                                      "type": "array"
+                                    },
+                                    "relationships": {
+                                      "description": "The relationships whose ends change. Every connection of a changed relationship is among the connections (400 InvalidRelationship).",
+                                      "items": {
+                                        "properties": {
+                                          "ends": {
+                                            "description": "The concepts at its ends, by Archi ID.",
+                                            "properties": {
+                                              "source": {
+                                                "description": "An Archi ID, unique within its model.",
+                                                "maxLength": 200,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              },
+                                              "target": {
+                                                "description": "An Archi ID, unique within its model.",
+                                                "maxLength": 200,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              }
+                                            },
+                                            "required": ["source", "target"],
+                                            "type": "object"
+                                          },
+                                          "expected": {
+                                            "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                            "type": "string"
+                                          },
+                                          "target": {
+                                            "description": "A relationship, by its Archi ID.",
+                                            "properties": {
+                                              "id": {
+                                                "description": "An Archi ID, unique within its model.",
+                                                "maxLength": 200,
+                                                "minLength": 1,
+                                                "type": "string"
+                                              },
+                                              "kind": { "enum": ["concept"], "type": "string" }
+                                            },
+                                            "required": ["kind", "id"],
+                                            "type": "object"
+                                          }
+                                        },
+                                        "required": ["target", "expected", "ends"],
+                                        "type": "object"
+                                      },
+                                      "type": "array"
+                                    },
+                                    "type": { "enum": ["setConnectionEnds"], "type": "string" }
+                                  },
+                                  "required": ["type", "relationships", "connections"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "Changes the model's ARM settings (Archi: the preference page Connections ▸ ARM), which decide the nested connections that every view hides and what a nesting offers. They are stored as features of the model; a setting at its default is not stored. The inverse sets the settings back.",
+                                  "properties": {
+                                    "expected": {
+                                      "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                      "type": "string"
+                                    },
+                                    "settings": {
+                                      "description": "The model's ARM settings (Automatic Relationship Management; Archi's preferences Connections ▸ ARM): whether nested objects stand for their relationships, when a nesting offers a new relationship, the types it offers from the parent to the child and the other way round, and the types whose connections a nesting hides. Archi keeps them per workspace; WebArchi per model, as features of the model, with Archi’s defaults.",
+                                      "properties": {
+                                        "createRelationWhenAddingModelTreeElement": {
+                                          "description": "Offer to create a new relationship when an element from the model tree is nested.",
+                                          "type": "boolean"
+                                        },
+                                        "createRelationWhenAddingNewElement": {
+                                          "description": "Offer to create a new relationship when a new element of the palette is nested.",
+                                          "type": "boolean"
+                                        },
+                                        "createRelationWhenMovingElement": {
+                                          "description": "Offer to create a new relationship when an element moves into another.",
+                                          "type": "boolean"
+                                        },
+                                        "hiddenRelationsTypes": {
+                                          "description": "Relationship types, in the order of ARM.",
+                                          "items": {
+                                            "enum": [
+                                              "CompositionRelationship",
+                                              "AggregationRelationship",
+                                              "AssignmentRelationship",
+                                              "RealizationRelationship",
+                                              "ServingRelationship",
+                                              "AccessRelationship",
+                                              "InfluenceRelationship",
+                                              "TriggeringRelationship",
+                                              "FlowRelationship",
+                                              "SpecializationRelationship",
+                                              "AssociationRelationship"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "maxItems": 11,
+                                          "type": "array",
+                                          "uniqueItems": true
+                                        },
+                                        "newRelationsTypes": {
+                                          "description": "Relationship types, in the order of ARM.",
+                                          "items": {
+                                            "enum": [
+                                              "CompositionRelationship",
+                                              "AggregationRelationship",
+                                              "AssignmentRelationship",
+                                              "RealizationRelationship",
+                                              "ServingRelationship",
+                                              "AccessRelationship",
+                                              "InfluenceRelationship",
+                                              "TriggeringRelationship",
+                                              "FlowRelationship",
+                                              "SpecializationRelationship",
+                                              "AssociationRelationship"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "maxItems": 11,
+                                          "type": "array",
+                                          "uniqueItems": true
+                                        },
+                                        "newReverseRelationsTypes": {
+                                          "description": "Relationship types, in the order of ARM.",
+                                          "items": {
+                                            "enum": [
+                                              "CompositionRelationship",
+                                              "AggregationRelationship",
+                                              "AssignmentRelationship",
+                                              "RealizationRelationship",
+                                              "ServingRelationship",
+                                              "AccessRelationship",
+                                              "InfluenceRelationship",
+                                              "TriggeringRelationship",
+                                              "FlowRelationship",
+                                              "SpecializationRelationship",
+                                              "AssociationRelationship"
+                                            ],
+                                            "type": "string"
+                                          },
+                                          "maxItems": 11,
+                                          "type": "array",
+                                          "uniqueItems": true
+                                        },
+                                        "useNestedConnections": {
+                                          "description": "Enable implicit connections in views for nested elements.",
+                                          "type": "boolean"
+                                        }
+                                      },
+                                      "required": [
+                                        "useNestedConnections",
+                                        "createRelationWhenAddingNewElement",
+                                        "createRelationWhenAddingModelTreeElement",
+                                        "createRelationWhenMovingElement",
+                                        "newRelationsTypes",
+                                        "newReverseRelationsTypes",
+                                        "hiddenRelationsTypes"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "type": { "enum": ["setArmSettings"], "type": "string" }
+                                  },
+                                  "required": ["type", "settings", "expected"],
+                                  "type": "object"
                                 }
                               ],
                               "description": "One edit of a model."
@@ -5274,6 +6185,16 @@
                 "schema": {
                   "description": "What an operation changed, its inverse for an undo, and the last change of the model.",
                   "properties": {
+                    "affectedViews": {
+                      "description": "The other views whose connections a reconnect moves or deletes; Archi warns when there are any.",
+                      "items": {
+                        "description": "An Archi ID, unique within its model.",
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
                     "changed": {
                       "description": "Whether the operation changes anything; an operation that does not is not written.",
                       "type": "boolean"
@@ -5713,6 +6634,12 @@
                                 },
                                 "name": {
                                   "description": "The name; none without it, as Archi gives a new relationship.",
+                                  "type": "string"
+                                },
+                                "profile": {
+                                  "description": "The Archi ID of a profile of the model that specializes exactly the class, which the new relationship gets as its specialization (the relationship tools of the palette's Specializations); 400 NotApplicable when it specializes another class.",
+                                  "maxLength": 200,
+                                  "minLength": 1,
                                   "type": "string"
                                 },
                                 "relationshipType": {
@@ -6559,6 +7486,404 @@
                               },
                               "required": ["type", "changes"],
                               "type": "object"
+                            },
+                            {
+                              "description": "Sets the bendpoints of connections in one edit (Archi: CreateBendpointCommand \"Create Bendpoint\", MoveBendpointCommand \"Move Bendpoint\", DeleteBendpointCommand \"Delete Bendpoint\", and DeleteBendpointsAction \"Delete Bendpoints\"). A diagram object has no bendpoints (400 NotApplicable). The inverse sets the bendpoints back.",
+                              "properties": {
+                                "changes": {
+                                  "description": "The connections with their new bendpoints, in any order.",
+                                  "items": {
+                                    "properties": {
+                                      "bendpoints": {
+                                        "description": "All its bendpoints, in their order from the source; none removes them.",
+                                        "items": {
+                                          "description": "A bendpoint as Archi stores it: its offsets from the reference points of the connection's source and target (the centre of an object, the middle of a connection).",
+                                          "properties": {
+                                            "endX": { "type": "integer" },
+                                            "endY": { "type": "integer" },
+                                            "startX": { "type": "integer" },
+                                            "startY": { "type": "integer" }
+                                          },
+                                          "required": ["startX", "startY", "endX", "endY"],
+                                          "type": "object"
+                                        },
+                                        "maxItems": 1000,
+                                        "type": "array"
+                                      },
+                                      "expected": {
+                                        "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                        "type": "string"
+                                      },
+                                      "target": {
+                                        "description": "A connection of a view, by its Archi ID.",
+                                        "properties": {
+                                          "id": {
+                                            "description": "An Archi ID, unique within its model.",
+                                            "maxLength": 200,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          },
+                                          "kind": { "enum": ["component"], "type": "string" }
+                                        },
+                                        "required": ["kind", "id"],
+                                        "type": "object"
+                                      }
+                                    },
+                                    "required": ["target", "expected", "bendpoints"],
+                                    "type": "object"
+                                  },
+                                  "minItems": 1,
+                                  "type": "array"
+                                },
+                                "type": { "enum": ["setBendpoints"], "type": "string" }
+                              },
+                              "required": ["type", "changes"],
+                              "type": "object"
+                            },
+                            {
+                              "description": "Changes the connection router of a view (Archi: ConnectionRouterAction and ConnectionRouterTypeCommand, \"Connection Router\"). The bendpoints stay stored under Manhattan, which does not draw them. The inverse sets the router back.",
+                              "properties": {
+                                "connectionRouterType": {
+                                  "anyOf": [
+                                    { "enum": [0], "type": "number" },
+                                    { "enum": [1], "type": "number" },
+                                    { "enum": [2], "type": "number" }
+                                  ],
+                                  "description": "The router of the view's connections: 0 along their bendpoints (Archi's Manual), 2 Manhattan. 1 is the shortest path router that Archi no longer offers and draws as Manual; it is accepted so that an undo can restore a view that has it."
+                                },
+                                "expected": {
+                                  "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                  "type": "string"
+                                },
+                                "target": {
+                                  "description": "A view.",
+                                  "properties": {
+                                    "id": {
+                                      "description": "An Archi ID, unique within its model.",
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "kind": { "enum": ["view"], "type": "string" }
+                                  },
+                                  "required": ["kind", "id"],
+                                  "type": "object"
+                                },
+                                "type": { "enum": ["setConnectionRouter"], "type": "string" }
+                              },
+                              "required": ["type", "target", "connectionRouterType", "expected"],
+                              "type": "object"
+                            },
+                            {
+                              "description": "Moves an end of a connection to another component of its view (Archi: ReconnectDiagramConnectionCommand, \"Change Source Connection\" and \"Change Target Connection\", with the propagation of ArchimateDiagramConnectionPolicy). A plain connection keeps a note, a group, or a view reference at an end (400 InvalidConnection). A relationship's connection moves the relationship's end in the model when the new component shows another concept, under the relationship rules (400 InvalidRelationship); then the relationship's other connections in this view move too, and in every other view a connection moves to the first object of the new concept, or is deleted with what is attached to it when the view has none. The answer names those other views in affectedViews, which a dry run gives before the change. A connection from an object to itself without bendpoints gets the three of a new circular connection. The inverse puts every end back exactly and restores what was deleted.",
+                              "properties": {
+                                "component": {
+                                  "description": "The object or connection of the same view that becomes that end, by its Archi ID.",
+                                  "maxLength": 200,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "end": {
+                                  "anyOf": [
+                                    { "enum": ["source"], "type": "string" },
+                                    { "enum": ["target"], "type": "string" }
+                                  ]
+                                },
+                                "expected": {
+                                  "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                  "type": "string"
+                                },
+                                "target": {
+                                  "description": "A connection of a view, by its Archi ID.",
+                                  "properties": {
+                                    "id": {
+                                      "description": "An Archi ID, unique within its model.",
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "kind": { "enum": ["component"], "type": "string" }
+                                  },
+                                  "required": ["kind", "id"],
+                                  "type": "object"
+                                },
+                                "type": { "enum": ["reconnect"], "type": "string" }
+                              },
+                              "required": ["type", "target", "expected", "end", "component"],
+                              "type": "object"
+                            },
+                            {
+                              "description": "Turns relationships round (Archi: InvertConnectionAction and InvertConnectionCommand, \"Invert Connection Direction\"): source and target swap in the model and in every connection of every view, whose bendpoints go in reverse order with their offsets swapped, so that the line stays where it was. Only a relationship that the rules allow the other way round (400 InvalidRelationship). The inverse sets the ends back exactly.",
+                              "properties": {
+                                "targets": {
+                                  "description": "The relationships to turn round, with their versions as read.",
+                                  "items": {
+                                    "properties": {
+                                      "expected": {
+                                        "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                        "type": "string"
+                                      },
+                                      "target": {
+                                        "description": "A relationship, by its Archi ID.",
+                                        "properties": {
+                                          "id": {
+                                            "description": "An Archi ID, unique within its model.",
+                                            "maxLength": 200,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          },
+                                          "kind": { "enum": ["concept"], "type": "string" }
+                                        },
+                                        "required": ["kind", "id"],
+                                        "type": "object"
+                                      }
+                                    },
+                                    "required": ["target", "expected"],
+                                    "type": "object"
+                                  },
+                                  "minItems": 1,
+                                  "type": "array"
+                                },
+                                "type": { "enum": ["invertRelationships"], "type": "string" }
+                              },
+                              "required": ["type", "targets"],
+                              "type": "object"
+                            },
+                            {
+                              "description": "Sets the ends of connections and relationships exactly, with the places and bendpoints of the connections: the inverse of reconnect and invertRelationships. The ends of every relationship's connection show the relationship's ends (400 InvalidRelationship); a plain connection keeps a note, a group, or a view reference at an end (400 InvalidConnection); a relationship takes new ends only under the relationship rules, and is never an end of itself (400 InvalidRelationship). The inverse sets the ends back.",
+                              "properties": {
+                                "connections": {
+                                  "description": "The connections with their new ends.",
+                                  "items": {
+                                    "properties": {
+                                      "bendpoints": {
+                                        "items": {
+                                          "description": "A bendpoint as Archi stores it: its offsets from the reference points of the connection's source and target (the centre of an object, the middle of a connection).",
+                                          "properties": {
+                                            "endX": { "type": "integer" },
+                                            "endY": { "type": "integer" },
+                                            "startX": { "type": "integer" },
+                                            "startY": { "type": "integer" }
+                                          },
+                                          "required": ["startX", "startY", "endX", "endY"],
+                                          "type": "object"
+                                        },
+                                        "maxItems": 1000,
+                                        "type": "array"
+                                      },
+                                      "ends": {
+                                        "description": "The components at its ends, in its view, by Archi ID.",
+                                        "properties": {
+                                          "source": {
+                                            "description": "An Archi ID, unique within its model.",
+                                            "maxLength": 200,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          },
+                                          "target": {
+                                            "description": "An Archi ID, unique within its model.",
+                                            "maxLength": 200,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": ["source", "target"],
+                                        "type": "object"
+                                      },
+                                      "expected": {
+                                        "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                        "type": "string"
+                                      },
+                                      "position": {
+                                        "description": "Its place among the connections of its source; kept when the source stays, and after the last one without it, or when another connection has it.",
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "target": {
+                                        "description": "A connection of a view, by its Archi ID.",
+                                        "properties": {
+                                          "id": {
+                                            "description": "An Archi ID, unique within its model.",
+                                            "maxLength": 200,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          },
+                                          "kind": { "enum": ["component"], "type": "string" }
+                                        },
+                                        "required": ["kind", "id"],
+                                        "type": "object"
+                                      },
+                                      "targetPosition": {
+                                        "description": "Its place among the connections that end at its target, as for position.",
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      }
+                                    },
+                                    "required": ["target", "expected", "ends", "bendpoints"],
+                                    "type": "object"
+                                  },
+                                  "type": "array"
+                                },
+                                "relationships": {
+                                  "description": "The relationships whose ends change. Every connection of a changed relationship is among the connections (400 InvalidRelationship).",
+                                  "items": {
+                                    "properties": {
+                                      "ends": {
+                                        "description": "The concepts at its ends, by Archi ID.",
+                                        "properties": {
+                                          "source": {
+                                            "description": "An Archi ID, unique within its model.",
+                                            "maxLength": 200,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          },
+                                          "target": {
+                                            "description": "An Archi ID, unique within its model.",
+                                            "maxLength": 200,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": ["source", "target"],
+                                        "type": "object"
+                                      },
+                                      "expected": {
+                                        "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                        "type": "string"
+                                      },
+                                      "target": {
+                                        "description": "A relationship, by its Archi ID.",
+                                        "properties": {
+                                          "id": {
+                                            "description": "An Archi ID, unique within its model.",
+                                            "maxLength": 200,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          },
+                                          "kind": { "enum": ["concept"], "type": "string" }
+                                        },
+                                        "required": ["kind", "id"],
+                                        "type": "object"
+                                      }
+                                    },
+                                    "required": ["target", "expected", "ends"],
+                                    "type": "object"
+                                  },
+                                  "type": "array"
+                                },
+                                "type": { "enum": ["setConnectionEnds"], "type": "string" }
+                              },
+                              "required": ["type", "relationships", "connections"],
+                              "type": "object"
+                            },
+                            {
+                              "description": "Changes the model's ARM settings (Archi: the preference page Connections ▸ ARM), which decide the nested connections that every view hides and what a nesting offers. They are stored as features of the model; a setting at its default is not stored. The inverse sets the settings back.",
+                              "properties": {
+                                "expected": {
+                                  "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                  "type": "string"
+                                },
+                                "settings": {
+                                  "description": "The model's ARM settings (Automatic Relationship Management; Archi's preferences Connections ▸ ARM): whether nested objects stand for their relationships, when a nesting offers a new relationship, the types it offers from the parent to the child and the other way round, and the types whose connections a nesting hides. Archi keeps them per workspace; WebArchi per model, as features of the model, with Archi’s defaults.",
+                                  "properties": {
+                                    "createRelationWhenAddingModelTreeElement": {
+                                      "description": "Offer to create a new relationship when an element from the model tree is nested.",
+                                      "type": "boolean"
+                                    },
+                                    "createRelationWhenAddingNewElement": {
+                                      "description": "Offer to create a new relationship when a new element of the palette is nested.",
+                                      "type": "boolean"
+                                    },
+                                    "createRelationWhenMovingElement": {
+                                      "description": "Offer to create a new relationship when an element moves into another.",
+                                      "type": "boolean"
+                                    },
+                                    "hiddenRelationsTypes": {
+                                      "description": "Relationship types, in the order of ARM.",
+                                      "items": {
+                                        "enum": [
+                                          "CompositionRelationship",
+                                          "AggregationRelationship",
+                                          "AssignmentRelationship",
+                                          "RealizationRelationship",
+                                          "ServingRelationship",
+                                          "AccessRelationship",
+                                          "InfluenceRelationship",
+                                          "TriggeringRelationship",
+                                          "FlowRelationship",
+                                          "SpecializationRelationship",
+                                          "AssociationRelationship"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      "maxItems": 11,
+                                      "type": "array",
+                                      "uniqueItems": true
+                                    },
+                                    "newRelationsTypes": {
+                                      "description": "Relationship types, in the order of ARM.",
+                                      "items": {
+                                        "enum": [
+                                          "CompositionRelationship",
+                                          "AggregationRelationship",
+                                          "AssignmentRelationship",
+                                          "RealizationRelationship",
+                                          "ServingRelationship",
+                                          "AccessRelationship",
+                                          "InfluenceRelationship",
+                                          "TriggeringRelationship",
+                                          "FlowRelationship",
+                                          "SpecializationRelationship",
+                                          "AssociationRelationship"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      "maxItems": 11,
+                                      "type": "array",
+                                      "uniqueItems": true
+                                    },
+                                    "newReverseRelationsTypes": {
+                                      "description": "Relationship types, in the order of ARM.",
+                                      "items": {
+                                        "enum": [
+                                          "CompositionRelationship",
+                                          "AggregationRelationship",
+                                          "AssignmentRelationship",
+                                          "RealizationRelationship",
+                                          "ServingRelationship",
+                                          "AccessRelationship",
+                                          "InfluenceRelationship",
+                                          "TriggeringRelationship",
+                                          "FlowRelationship",
+                                          "SpecializationRelationship",
+                                          "AssociationRelationship"
+                                        ],
+                                        "type": "string"
+                                      },
+                                      "maxItems": 11,
+                                      "type": "array",
+                                      "uniqueItems": true
+                                    },
+                                    "useNestedConnections": {
+                                      "description": "Enable implicit connections in views for nested elements.",
+                                      "type": "boolean"
+                                    }
+                                  },
+                                  "required": [
+                                    "useNestedConnections",
+                                    "createRelationWhenAddingNewElement",
+                                    "createRelationWhenAddingModelTreeElement",
+                                    "createRelationWhenMovingElement",
+                                    "newRelationsTypes",
+                                    "newReverseRelationsTypes",
+                                    "hiddenRelationsTypes"
+                                  ],
+                                  "type": "object"
+                                },
+                                "type": { "enum": ["setArmSettings"], "type": "string" }
+                              },
+                              "required": ["type", "settings", "expected"],
+                              "type": "object"
                             }
                           ],
                           "description": "One edit of a model."
@@ -6944,6 +8269,12 @@
                                       },
                                       "name": {
                                         "description": "The name; none without it, as Archi gives a new relationship.",
+                                        "type": "string"
+                                      },
+                                      "profile": {
+                                        "description": "The Archi ID of a profile of the model that specializes exactly the class, which the new relationship gets as its specialization (the relationship tools of the palette's Specializations); 400 NotApplicable when it specializes another class.",
+                                        "maxLength": 200,
+                                        "minLength": 1,
                                         "type": "string"
                                       },
                                       "relationshipType": {
@@ -7789,6 +9120,409 @@
                                       "type": { "enum": ["reorderComponents"], "type": "string" }
                                     },
                                     "required": ["type", "changes"],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "description": "Sets the bendpoints of connections in one edit (Archi: CreateBendpointCommand \"Create Bendpoint\", MoveBendpointCommand \"Move Bendpoint\", DeleteBendpointCommand \"Delete Bendpoint\", and DeleteBendpointsAction \"Delete Bendpoints\"). A diagram object has no bendpoints (400 NotApplicable). The inverse sets the bendpoints back.",
+                                    "properties": {
+                                      "changes": {
+                                        "description": "The connections with their new bendpoints, in any order.",
+                                        "items": {
+                                          "properties": {
+                                            "bendpoints": {
+                                              "description": "All its bendpoints, in their order from the source; none removes them.",
+                                              "items": {
+                                                "description": "A bendpoint as Archi stores it: its offsets from the reference points of the connection's source and target (the centre of an object, the middle of a connection).",
+                                                "properties": {
+                                                  "endX": { "type": "integer" },
+                                                  "endY": { "type": "integer" },
+                                                  "startX": { "type": "integer" },
+                                                  "startY": { "type": "integer" }
+                                                },
+                                                "required": ["startX", "startY", "endX", "endY"],
+                                                "type": "object"
+                                              },
+                                              "maxItems": 1000,
+                                              "type": "array"
+                                            },
+                                            "expected": {
+                                              "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                              "type": "string"
+                                            },
+                                            "target": {
+                                              "description": "A connection of a view, by its Archi ID.",
+                                              "properties": {
+                                                "id": {
+                                                  "description": "An Archi ID, unique within its model.",
+                                                  "maxLength": 200,
+                                                  "minLength": 1,
+                                                  "type": "string"
+                                                },
+                                                "kind": { "enum": ["component"], "type": "string" }
+                                              },
+                                              "required": ["kind", "id"],
+                                              "type": "object"
+                                            }
+                                          },
+                                          "required": ["target", "expected", "bendpoints"],
+                                          "type": "object"
+                                        },
+                                        "minItems": 1,
+                                        "type": "array"
+                                      },
+                                      "type": { "enum": ["setBendpoints"], "type": "string" }
+                                    },
+                                    "required": ["type", "changes"],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "description": "Changes the connection router of a view (Archi: ConnectionRouterAction and ConnectionRouterTypeCommand, \"Connection Router\"). The bendpoints stay stored under Manhattan, which does not draw them. The inverse sets the router back.",
+                                    "properties": {
+                                      "connectionRouterType": {
+                                        "anyOf": [
+                                          { "enum": [0], "type": "number" },
+                                          { "enum": [1], "type": "number" },
+                                          { "enum": [2], "type": "number" }
+                                        ],
+                                        "description": "The router of the view's connections: 0 along their bendpoints (Archi's Manual), 2 Manhattan. 1 is the shortest path router that Archi no longer offers and draws as Manual; it is accepted so that an undo can restore a view that has it."
+                                      },
+                                      "expected": {
+                                        "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                        "type": "string"
+                                      },
+                                      "target": {
+                                        "description": "A view.",
+                                        "properties": {
+                                          "id": {
+                                            "description": "An Archi ID, unique within its model.",
+                                            "maxLength": 200,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          },
+                                          "kind": { "enum": ["view"], "type": "string" }
+                                        },
+                                        "required": ["kind", "id"],
+                                        "type": "object"
+                                      },
+                                      "type": { "enum": ["setConnectionRouter"], "type": "string" }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "target",
+                                      "connectionRouterType",
+                                      "expected"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "description": "Moves an end of a connection to another component of its view (Archi: ReconnectDiagramConnectionCommand, \"Change Source Connection\" and \"Change Target Connection\", with the propagation of ArchimateDiagramConnectionPolicy). A plain connection keeps a note, a group, or a view reference at an end (400 InvalidConnection). A relationship's connection moves the relationship's end in the model when the new component shows another concept, under the relationship rules (400 InvalidRelationship); then the relationship's other connections in this view move too, and in every other view a connection moves to the first object of the new concept, or is deleted with what is attached to it when the view has none. The answer names those other views in affectedViews, which a dry run gives before the change. A connection from an object to itself without bendpoints gets the three of a new circular connection. The inverse puts every end back exactly and restores what was deleted.",
+                                    "properties": {
+                                      "component": {
+                                        "description": "The object or connection of the same view that becomes that end, by its Archi ID.",
+                                        "maxLength": 200,
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "end": {
+                                        "anyOf": [
+                                          { "enum": ["source"], "type": "string" },
+                                          { "enum": ["target"], "type": "string" }
+                                        ]
+                                      },
+                                      "expected": {
+                                        "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                        "type": "string"
+                                      },
+                                      "target": {
+                                        "description": "A connection of a view, by its Archi ID.",
+                                        "properties": {
+                                          "id": {
+                                            "description": "An Archi ID, unique within its model.",
+                                            "maxLength": 200,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          },
+                                          "kind": { "enum": ["component"], "type": "string" }
+                                        },
+                                        "required": ["kind", "id"],
+                                        "type": "object"
+                                      },
+                                      "type": { "enum": ["reconnect"], "type": "string" }
+                                    },
+                                    "required": ["type", "target", "expected", "end", "component"],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "description": "Turns relationships round (Archi: InvertConnectionAction and InvertConnectionCommand, \"Invert Connection Direction\"): source and target swap in the model and in every connection of every view, whose bendpoints go in reverse order with their offsets swapped, so that the line stays where it was. Only a relationship that the rules allow the other way round (400 InvalidRelationship). The inverse sets the ends back exactly.",
+                                    "properties": {
+                                      "targets": {
+                                        "description": "The relationships to turn round, with their versions as read.",
+                                        "items": {
+                                          "properties": {
+                                            "expected": {
+                                              "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                              "type": "string"
+                                            },
+                                            "target": {
+                                              "description": "A relationship, by its Archi ID.",
+                                              "properties": {
+                                                "id": {
+                                                  "description": "An Archi ID, unique within its model.",
+                                                  "maxLength": 200,
+                                                  "minLength": 1,
+                                                  "type": "string"
+                                                },
+                                                "kind": { "enum": ["concept"], "type": "string" }
+                                              },
+                                              "required": ["kind", "id"],
+                                              "type": "object"
+                                            }
+                                          },
+                                          "required": ["target", "expected"],
+                                          "type": "object"
+                                        },
+                                        "minItems": 1,
+                                        "type": "array"
+                                      },
+                                      "type": { "enum": ["invertRelationships"], "type": "string" }
+                                    },
+                                    "required": ["type", "targets"],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "description": "Sets the ends of connections and relationships exactly, with the places and bendpoints of the connections: the inverse of reconnect and invertRelationships. The ends of every relationship's connection show the relationship's ends (400 InvalidRelationship); a plain connection keeps a note, a group, or a view reference at an end (400 InvalidConnection); a relationship takes new ends only under the relationship rules, and is never an end of itself (400 InvalidRelationship). The inverse sets the ends back.",
+                                    "properties": {
+                                      "connections": {
+                                        "description": "The connections with their new ends.",
+                                        "items": {
+                                          "properties": {
+                                            "bendpoints": {
+                                              "items": {
+                                                "description": "A bendpoint as Archi stores it: its offsets from the reference points of the connection's source and target (the centre of an object, the middle of a connection).",
+                                                "properties": {
+                                                  "endX": { "type": "integer" },
+                                                  "endY": { "type": "integer" },
+                                                  "startX": { "type": "integer" },
+                                                  "startY": { "type": "integer" }
+                                                },
+                                                "required": ["startX", "startY", "endX", "endY"],
+                                                "type": "object"
+                                              },
+                                              "maxItems": 1000,
+                                              "type": "array"
+                                            },
+                                            "ends": {
+                                              "description": "The components at its ends, in its view, by Archi ID.",
+                                              "properties": {
+                                                "source": {
+                                                  "description": "An Archi ID, unique within its model.",
+                                                  "maxLength": 200,
+                                                  "minLength": 1,
+                                                  "type": "string"
+                                                },
+                                                "target": {
+                                                  "description": "An Archi ID, unique within its model.",
+                                                  "maxLength": 200,
+                                                  "minLength": 1,
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": ["source", "target"],
+                                              "type": "object"
+                                            },
+                                            "expected": {
+                                              "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                              "type": "string"
+                                            },
+                                            "position": {
+                                              "description": "Its place among the connections of its source; kept when the source stays, and after the last one without it, or when another connection has it.",
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            },
+                                            "target": {
+                                              "description": "A connection of a view, by its Archi ID.",
+                                              "properties": {
+                                                "id": {
+                                                  "description": "An Archi ID, unique within its model.",
+                                                  "maxLength": 200,
+                                                  "minLength": 1,
+                                                  "type": "string"
+                                                },
+                                                "kind": { "enum": ["component"], "type": "string" }
+                                              },
+                                              "required": ["kind", "id"],
+                                              "type": "object"
+                                            },
+                                            "targetPosition": {
+                                              "description": "Its place among the connections that end at its target, as for position.",
+                                              "minimum": 0,
+                                              "type": "integer"
+                                            }
+                                          },
+                                          "required": ["target", "expected", "ends", "bendpoints"],
+                                          "type": "object"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "relationships": {
+                                        "description": "The relationships whose ends change. Every connection of a changed relationship is among the connections (400 InvalidRelationship).",
+                                        "items": {
+                                          "properties": {
+                                            "ends": {
+                                              "description": "The concepts at its ends, by Archi ID.",
+                                              "properties": {
+                                                "source": {
+                                                  "description": "An Archi ID, unique within its model.",
+                                                  "maxLength": 200,
+                                                  "minLength": 1,
+                                                  "type": "string"
+                                                },
+                                                "target": {
+                                                  "description": "An Archi ID, unique within its model.",
+                                                  "maxLength": 200,
+                                                  "minLength": 1,
+                                                  "type": "string"
+                                                }
+                                              },
+                                              "required": ["source", "target"],
+                                              "type": "object"
+                                            },
+                                            "expected": {
+                                              "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                              "type": "string"
+                                            },
+                                            "target": {
+                                              "description": "A relationship, by its Archi ID.",
+                                              "properties": {
+                                                "id": {
+                                                  "description": "An Archi ID, unique within its model.",
+                                                  "maxLength": 200,
+                                                  "minLength": 1,
+                                                  "type": "string"
+                                                },
+                                                "kind": { "enum": ["concept"], "type": "string" }
+                                              },
+                                              "required": ["kind", "id"],
+                                              "type": "object"
+                                            }
+                                          },
+                                          "required": ["target", "expected", "ends"],
+                                          "type": "object"
+                                        },
+                                        "type": "array"
+                                      },
+                                      "type": { "enum": ["setConnectionEnds"], "type": "string" }
+                                    },
+                                    "required": ["type", "relationships", "connections"],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "description": "Changes the model's ARM settings (Archi: the preference page Connections ▸ ARM), which decide the nested connections that every view hides and what a nesting offers. They are stored as features of the model; a setting at its default is not stored. The inverse sets the settings back.",
+                                    "properties": {
+                                      "expected": {
+                                        "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                        "type": "string"
+                                      },
+                                      "settings": {
+                                        "description": "The model's ARM settings (Automatic Relationship Management; Archi's preferences Connections ▸ ARM): whether nested objects stand for their relationships, when a nesting offers a new relationship, the types it offers from the parent to the child and the other way round, and the types whose connections a nesting hides. Archi keeps them per workspace; WebArchi per model, as features of the model, with Archi’s defaults.",
+                                        "properties": {
+                                          "createRelationWhenAddingModelTreeElement": {
+                                            "description": "Offer to create a new relationship when an element from the model tree is nested.",
+                                            "type": "boolean"
+                                          },
+                                          "createRelationWhenAddingNewElement": {
+                                            "description": "Offer to create a new relationship when a new element of the palette is nested.",
+                                            "type": "boolean"
+                                          },
+                                          "createRelationWhenMovingElement": {
+                                            "description": "Offer to create a new relationship when an element moves into another.",
+                                            "type": "boolean"
+                                          },
+                                          "hiddenRelationsTypes": {
+                                            "description": "Relationship types, in the order of ARM.",
+                                            "items": {
+                                              "enum": [
+                                                "CompositionRelationship",
+                                                "AggregationRelationship",
+                                                "AssignmentRelationship",
+                                                "RealizationRelationship",
+                                                "ServingRelationship",
+                                                "AccessRelationship",
+                                                "InfluenceRelationship",
+                                                "TriggeringRelationship",
+                                                "FlowRelationship",
+                                                "SpecializationRelationship",
+                                                "AssociationRelationship"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "maxItems": 11,
+                                            "type": "array",
+                                            "uniqueItems": true
+                                          },
+                                          "newRelationsTypes": {
+                                            "description": "Relationship types, in the order of ARM.",
+                                            "items": {
+                                              "enum": [
+                                                "CompositionRelationship",
+                                                "AggregationRelationship",
+                                                "AssignmentRelationship",
+                                                "RealizationRelationship",
+                                                "ServingRelationship",
+                                                "AccessRelationship",
+                                                "InfluenceRelationship",
+                                                "TriggeringRelationship",
+                                                "FlowRelationship",
+                                                "SpecializationRelationship",
+                                                "AssociationRelationship"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "maxItems": 11,
+                                            "type": "array",
+                                            "uniqueItems": true
+                                          },
+                                          "newReverseRelationsTypes": {
+                                            "description": "Relationship types, in the order of ARM.",
+                                            "items": {
+                                              "enum": [
+                                                "CompositionRelationship",
+                                                "AggregationRelationship",
+                                                "AssignmentRelationship",
+                                                "RealizationRelationship",
+                                                "ServingRelationship",
+                                                "AccessRelationship",
+                                                "InfluenceRelationship",
+                                                "TriggeringRelationship",
+                                                "FlowRelationship",
+                                                "SpecializationRelationship",
+                                                "AssociationRelationship"
+                                              ],
+                                              "type": "string"
+                                            },
+                                            "maxItems": 11,
+                                            "type": "array",
+                                            "uniqueItems": true
+                                          },
+                                          "useNestedConnections": {
+                                            "description": "Enable implicit connections in views for nested elements.",
+                                            "type": "boolean"
+                                          }
+                                        },
+                                        "required": [
+                                          "useNestedConnections",
+                                          "createRelationWhenAddingNewElement",
+                                          "createRelationWhenAddingModelTreeElement",
+                                          "createRelationWhenMovingElement",
+                                          "newRelationsTypes",
+                                          "newReverseRelationsTypes",
+                                          "hiddenRelationsTypes"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "type": { "enum": ["setArmSettings"], "type": "string" }
+                                    },
+                                    "required": ["type", "settings", "expected"],
                                     "type": "object"
                                   }
                                 ],

@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<archimate:model xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:archimate="http://www.archimatetool.com/archimate" name="Fan router" id="id-model-fans" version="5.0.0">
+  <folder name="Strategy" id="id-folder-strategy" type="strategy"/>
+  <folder name="Business" id="id-folder-business" type="business">
+    <element xsi:type="archimate:BusinessActor" name="A" id="e-a"/>
+    <element xsi:type="archimate:BusinessRole" name="B" id="e-b"/>
+    <element xsi:type="archimate:BusinessProcess" name="C" id="e-c"/>
+    <element xsi:type="archimate:BusinessProcess" name="D" id="e-d"/>
+    <element xsi:type="archimate:BusinessProcess" name="E" id="e-e"/>
+    <element xsi:type="archimate:BusinessProcess" name="F" id="e-f"/>
+    <element xsi:type="archimate:BusinessRole" name="G" id="e-g"/>
+    <element xsi:type="archimate:BusinessProcess" name="H" id="e-h"/>
+    <element xsi:type="archimate:BusinessProcess" name="I" id="e-i"/>
+    <element xsi:type="archimate:BusinessActor" name="K" id="e-k"/>
+    <element xsi:type="archimate:BusinessRole" name="X" id="e-x"/>
+    <element xsi:type="archimate:BusinessActor" name="Y" id="e-y"/>
+  </folder>
+  <folder name="Application" id="id-folder-application" type="application"/>
+  <folder name="Technology &amp; Physical" id="id-folder-technology" type="technology"/>
+  <folder name="Motivation" id="id-folder-motivation" type="motivation"/>
+  <folder name="Implementation &amp; Migration" id="id-folder-implementation" type="implementation_migration"/>
+  <folder name="Other" id="id-folder-other" type="other">
+    <element xsi:type="archimate:Junction" name="Junction" id="e-j"/>
+  </folder>
+  <folder name="Relations" id="id-folder-relations" type="relations">
+    <element xsi:type="archimate:AssignmentRelationship" name="1" id="r1" source="e-a" target="e-b"/>
+    <element xsi:type="archimate:ServingRelationship" name="2" id="r2" source="e-a" target="e-b"/>
+    <element xsi:type="archimate:TriggeringRelationship" name="3" id="r3" source="e-a" target="e-b"/>
+    <element xsi:type="archimate:AssociationRelationship" name="4" id="r4" source="e-b" target="e-a"/>
+    <element xsi:type="archimate:TriggeringRelationship" name="5" id="r5" source="e-c" target="e-d"/>
+    <element xsi:type="archimate:FlowRelationship" name="6" id="r6" source="e-c" target="e-d"/>
+    <element xsi:type="archimate:TriggeringRelationship" name="7" id="r7" source="e-e" target="e-f"/>
+    <element xsi:type="archimate:FlowRelationship" name="8" id="r8" source="e-f" target="e-e"/>
+    <element xsi:type="archimate:ServingRelationship" name="9" id="r9" source="e-e" target="e-f"/>
+    <element xsi:type="archimate:AssociationRelationship" name="10" id="r10" source="e-j" target="e-g"/>
+    <element xsi:type="archimate:AssociationRelationship" name="11" id="r11" source="e-j" target="e-g"/>
+    <element xsi:type="archimate:AssociationRelationship" name="12" id="r12" source="e-k" target="r1"/>
+    <element xsi:type="archimate:AssociationRelationship" name="13" id="r13" source="e-k" target="r1"/>
+    <element xsi:type="archimate:TriggeringRelationship" name="14" id="r14" source="e-h" target="e-i"/>
+    <element xsi:type="archimate:FlowRelationship" name="15" id="r15" source="e-h" target="e-i"/>
+    <element xsi:type="archimate:ServingRelationship" name="16" id="r16" source="e-h" target="e-i"/>
+    <element xsi:type="archimate:FlowRelationship" name="17" id="r17" source="e-y" target="e-x"/>
+    <element xsi:type="archimate:TriggeringRelationship" name="18" id="r18" source="e-y" target="e-x"/>
+  </folder>
+  <folder name="Views" id="id-folder-views" type="diagrams">
+    <element xsi:type="archimate:ArchimateDiagramModel" name="Fans" id="id-view-fans">
+      <child xsi:type="archimate:DiagramObject" id="o-a" targetConnections="c4" archimateElement="e-a">
+        <bounds x="24" y="24" width="120" height="55"/>
+        <sourceConnection xsi:type="archimate:Connection" id="c1" targetConnections="c12 c13" source="o-a" target="o-b" archimateRelationship="r1"/>
+        <sourceConnection xsi:type="archimate:Connection" id="c2" source="o-a" target="o-b" archimateRelationship="r2"/>
+        <sourceConnection xsi:type="archimate:Connection" id="c3" source="o-a" target="o-b" archimateRelationship="r3"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="o-b" targetConnections="c1 c2 c3" archimateElement="e-b">
+        <bounds x="384" y="24" width="120" height="55"/>
+        <sourceConnection xsi:type="archimate:Connection" id="c4" source="o-b" target="o-a" archimateRelationship="r4"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="o-k" archimateElement="e-k">
+        <bounds x="204" y="132" width="120" height="55"/>
+        <sourceConnection xsi:type="archimate:Connection" id="c12" source="o-k" target="c1" archimateRelationship="r12"/>
+        <sourceConnection xsi:type="archimate:Connection" id="c13" source="o-k" target="c1" archimateRelationship="r13"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="o-c" archimateElement="e-c">
+        <bounds x="24" y="240" width="120" height="55"/>
+        <sourceConnection xsi:type="archimate:Connection" id="c5" source="o-c" target="o-d" archimateRelationship="r5"/>
+        <sourceConnection xsi:type="archimate:Connection" id="c6" source="o-c" target="o-d" archimateRelationship="r6"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="o-d" targetConnections="c5 c6" archimateElement="e-d">
+        <bounds x="24" y="456" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="o-e" targetConnections="c8" archimateElement="e-e">
+        <bounds x="264" y="240" width="120" height="55"/>
+        <sourceConnection xsi:type="archimate:Connection" id="c7" source="o-e" target="o-f" archimateRelationship="r7"/>
+        <sourceConnection xsi:type="archimate:Connection" id="c9" source="o-e" target="o-f" archimateRelationship="r9"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="o-f" targetConnections="c7 c9" archimateElement="e-f">
+        <bounds x="504" y="420" width="120" height="55"/>
+        <sourceConnection xsi:type="archimate:Connection" id="c8" source="o-f" target="o-e" archimateRelationship="r8"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="o-j" archimateElement="e-j">
+        <bounds x="744" y="60" width="15" height="15"/>
+        <sourceConnection xsi:type="archimate:Connection" id="c10" source="o-j" target="o-g" archimateRelationship="r10"/>
+        <sourceConnection xsi:type="archimate:Connection" id="c11" source="o-j" target="o-g" archimateRelationship="r11"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="o-g" targetConnections="c10 c11 c17 c18" archimateElement="e-g">
+        <bounds x="684" y="240" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="o-h" archimateElement="e-h">
+        <bounds x="264" y="600" width="120" height="55"/>
+        <sourceConnection xsi:type="archimate:Connection" id="c14" source="o-h" target="o-i" archimateRelationship="r14">
+          <bendpoint startX="150" startY="72" endX="-150" endY="72"/>
+        </sourceConnection>
+        <sourceConnection xsi:type="archimate:Connection" id="c15" source="o-h" target="o-i" archimateRelationship="r15"/>
+        <sourceConnection xsi:type="archimate:Connection" id="c16" source="o-h" target="o-i" archimateRelationship="r16"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="o-i" targetConnections="c14 c15 c16" archimateElement="e-i">
+        <bounds x="564" y="600" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:Note" id="o-note">
+        <bounds x="744" y="420" width="185" height="80"/>
+        <sourceConnection name="plain 1" id="c17" source="o-note" target="o-g"/>
+        <sourceConnection name="plain 2" id="c18" source="o-note" target="o-g"/>
+        <content>Two plain connections to G</content>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="o-x" targetConnections="cy2 cy1" archimateElement="e-x">
+        <bounds x="24" y="760" width="120" height="55"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="o-y" archimateElement="e-y">
+        <bounds x="384" y="760" width="120" height="55"/>
+        <sourceConnection xsi:type="archimate:Connection" id="cy1" source="o-y" target="o-x" archimateRelationship="r17"/>
+        <sourceConnection xsi:type="archimate:Connection" id="cy2" source="o-y" target="o-x" archimateRelationship="r18"/>
+      </child>
+    </element>
+    <element xsi:type="archimate:ArchimateDiagramModel" name="Fans under Manhattan" id="id-view-fans-manhattan" connectionRouterType="2">
+      <child xsi:type="archimate:DiagramObject" id="m-a" archimateElement="e-a">
+        <bounds x="24" y="24" width="120" height="55"/>
+        <sourceConnection xsi:type="archimate:Connection" id="m1" source="m-a" target="m-b" archimateRelationship="r1"/>
+        <sourceConnection xsi:type="archimate:Connection" id="m2" source="m-a" target="m-b" archimateRelationship="r2"/>
+        <sourceConnection xsi:type="archimate:Connection" id="m3" source="m-a" target="m-b" archimateRelationship="r3"/>
+      </child>
+      <child xsi:type="archimate:DiagramObject" id="m-b" targetConnections="m1 m2 m3" archimateElement="e-b">
+        <bounds x="384" y="24" width="120" height="55"/>
+      </child>
+    </element>
+  </folder>
+  <purpose>Straight connections between the same ends, which Archi spreads with draw2d's FanRouter in the order in which GEF creates them, and the same under Manhattan, which does not.</purpose>
+</archimate:model>

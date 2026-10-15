@@ -1,25 +1,30 @@
 import { describe, expect, it } from 'vitest';
 
-import { createRelationshipGraph, getValidRelationships, type ConceptRef } from '@webarchi/core';
 import {
   APPROXIMATE_MEASURE,
   buildScene,
+  withBendpoints,
   type SceneConcept,
   type ViewNode,
 } from '@webarchi/notation';
 
 import {
+  bendpointHandleAt,
+  bendpointHandles,
   connectTo,
   connectionAt,
   dragTo,
-  finishConnect,
+  endHandleAt,
   fitViewport,
   objectAt,
   startConnect,
   startDrag,
   toModel,
   toScreen,
-  type RelationshipRules,
+  type ConnectRules,
+  NO_SELECTION,
+  snappedPoint,
+  straightens,
 } from '../src/index.ts';
 
 const at = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
@@ -72,8 +77,11 @@ function defined<T>(value: T | undefined): T {
   return value;
 }
 
-const rules: RelationshipRules = (source: ConceptRef, target: ConceptRef) =>
-  getValidRelationships(createRelationshipGraph([]), source, target);
+// Connections start at the service, and end at the second role or the actor's connection.
+const rules: ConnectRules = {
+  canStart: (id) => id === 's',
+  canConnect: (_source, target) => target === 'r2' || target === 'c1',
+};
 
 describe('what lies under the pointer', () => {
   it('finds the topmost object: a nested object before its parent', () => {
@@ -109,58 +117,42 @@ describe('dragging an object', () => {
   });
 });
 
-describe('drawing a relationship', () => {
-  it('offers the types the relationship rules allow, and adds the first', () => {
-    const connect = startConnect(scene, { x: 560, y: 320 });
-    expect(connect).toMatchObject({
+describe('drawing a connection', () => {
+  it('starts where the rules let it, and follows the pointer to a component', () => {
+    expect(startConnect(scene, { x: 560, y: 320 }, rules)).toMatchObject({
       sourceId: 's',
-      source: { id: 'service', type: 'BusinessService' },
+      from: { x: 560, y: 327 },
     });
-    const over = connectTo(defined(connect), scene, { x: 560, y: 60 }, rules);
-    expect(over.targetId).toBe('r2');
-    expect(over.types).toContain('ServingRelationship');
-    const added = finishConnect(over, scene, 'new-1');
-    expect(added?.connections.at(-1)).toMatchObject({
-      id: 'new-1',
-      sourceId: 's',
-      targetId: 'r2',
-      relationshipClass: over.types[0],
+    // The rules do not start at the actor.
+    expect(startConnect(scene, { x: 200, y: 150 }, rules)).toBeUndefined();
+    // Nothing starts on the background.
+    expect(startConnect(scene, { x: 450, y: 500 }, rules)).toBeUndefined();
+    const connect = defined(startConnect(scene, { x: 560, y: 320 }, rules));
+    const over = connectTo(connect, scene, { x: 560, y: 60 }, rules);
+    expect(over).toMatchObject({ targetId: 'r2', allowed: true });
+    expect(connectTo(connect, scene, { x: 450, y: 500 }, rules)).toMatchObject({
+      allowed: false,
     });
-    expect(added?.connections.at(-1)?.points).toHaveLength(2);
+    expect(connectTo(connect, scene, { x: 450, y: 500 }, rules).targetId).toBeUndefined();
   });
 
-  it('draws a relationship to a relationship, where the rules allow it', () => {
-    const connect = startConnect(scene, { x: 560, y: 320 });
-    const over = connectTo(defined(connect), scene, { x: 400, y: 67 }, rules);
-    expect(over.targetId).toBe('c1');
-    // ArchiMate allows an association from an element to a relationship.
-    expect(over.types).toEqual(['AssociationRelationship']);
-    const added = finishConnect(over, scene, 'new-2');
-    const connection = added?.connections.at(-1);
-    expect(connection).toMatchObject({
+  it('ends on a connection, which lies on top, where the rules allow it', () => {
+    const connect = defined(startConnect(scene, { x: 560, y: 320 }, rules));
+    expect(connectTo(connect, scene, { x: 400, y: 67 }, rules)).toMatchObject({
       targetId: 'c1',
-      relationshipClass: 'AssociationRelationship',
+      allowed: true,
     });
-    // It ends at the middle of c1.
-    expect(connection?.points.at(-1)).toEqual({ x: 400, y: 67 });
+    // An object the rules do not allow.
+    expect(connectTo(connect, scene, { x: 60, y: 60 }, rules)).toMatchObject({
+      targetId: 'r',
+      allowed: false,
+    });
   });
 
-  it('adds nothing where nothing is allowed, or without a target', () => {
-    const connect = startConnect(scene, { x: 560, y: 320 });
-    const nowhere = connectTo(defined(connect), scene, { x: 450, y: 10 }, rules);
-    expect(nowhere).toMatchObject({ types: [] });
-    expect(nowhere.targetId).toBeUndefined();
-    expect(finishConnect(nowhere, scene, 'x')).toBeUndefined();
-    const forbidden = connectTo(defined(connect), scene, { x: 560, y: 320 }, () => []);
-    expect(finishConnect(forbidden, scene, 'x')).toBeUndefined();
+  it('starts at a connection, from its middle', () => {
     expect(
-      finishConnect(
-        connectTo(defined(connect), scene, { x: 560, y: 60 }, rules),
-        scene,
-        'x',
-        'CompositionRelationship',
-      ),
-    ).toBeUndefined();
+      startConnect(scene, { x: 400, y: 67 }, { ...rules, canStart: () => true }),
+    ).toMatchObject({ sourceId: 'c1', from: { x: 400, y: 67 } });
   });
 });
 
@@ -230,5 +222,111 @@ describe('the selection of the engine (GEF and Archi behaviour, rebuilt)', async
       selection(['r2', 'c1']),
     );
     expect(keptSelection(scene, selection(['s', 'r2'], 's'))).toEqual(selection(['s', 'r2'], 's'));
+  });
+});
+
+describe('snapping a bendpoint to the grid (Archi ExtendedConnectionBendpointTrackerTests)', () => {
+  it('setNearestSnapPoint', () => {
+    expect(snappedPoint({ x: 101, y: 139 }, 10)).toEqual({ x: 100, y: 140 });
+    expect(snappedPoint({ x: 101, y: 139 }, 12)).toEqual({ x: 96, y: 144 });
+    expect(snappedPoint({ x: 101, y: 139 }, 21)).toEqual({ x: 105, y: 147 });
+    expect(snappedPoint({ x: 37, y: 56 }, 9)).toEqual({ x: 36, y: 54 });
+  });
+});
+
+describe('the bendpoints of a selected connection (ExtendedBendpointEditPolicy)', () => {
+  // c1 runs from the actor (centre 150, 100) to the second role (centre 560, 67).
+  const bent = withBendpoints(scene, 'c1', [{ startX: 250, startY: 100, endX: -160, endY: 133 }]);
+  const c1 = defined(bent.connections.find((each) => each.id === 'c1'));
+
+  it('has a creation handle in the middle of every segment, a move handle at every bendpoint', () => {
+    const handles = bendpointHandles(bent, c1);
+    expect(handles.map((handle) => [handle.kind, handle.index])).toEqual([
+      ['create', 0],
+      ['move', 0],
+      ['create', 1],
+    ]);
+    expect(handles[1]?.at).toEqual(c1.points[1]);
+    expect(handles[0]?.at).toEqual({
+      x: ((c1.points[0]?.x ?? 0) + (c1.points[1]?.x ?? 0)) / 2,
+      y: ((c1.points[0]?.y ?? 0) + (c1.points[1]?.y ?? 0)) / 2,
+    });
+  });
+
+  it('gives a connection bent in a fan a creation handle on each segment that adds the first bendpoint', () => {
+    const assigned = (id: string) => ({
+      eClass: 'DiagramModelArchimateConnection',
+      id,
+      source: 'a',
+      target: 'r2',
+      archimateRelationship: 'assigned',
+    });
+    const fan = buildScene(
+      {
+        id: 'v',
+        children: [
+          element('a', 'actor', at(0, 0, 120, 55), {
+            sourceConnections: [assigned('f1'), assigned('f2')],
+          }),
+          element('r2', 'role', at(400, 0, 120, 55)),
+        ],
+      },
+      CONCEPTS,
+      APPROXIMATE_MEASURE,
+    );
+    const second = defined(fan.connections.find((each) => each.id === 'f2'));
+    expect(second.points).toHaveLength(3);
+    expect(bendpointHandles(fan, second).map((handle) => [handle.kind, handle.index])).toEqual([
+      ['create', 0],
+      ['create', 0],
+    ]);
+  });
+
+  it('has none under Manhattan, nor on a hidden connection', () => {
+    expect(bendpointHandles({ ...bent, router: 'manhattan' }, c1)).toEqual([]);
+    expect(bendpointHandles(bent, { ...c1, hidden: true })).toEqual([]);
+  });
+
+  it('finds the handle of a selected connection at a point, the move handle first', () => {
+    const selection = { ids: ['c1'], primary: 'c1' };
+    const move = c1.points[1] ?? { x: 0, y: 0 };
+    expect(bendpointHandleAt(bent, selection, move, 3)).toMatchObject({ kind: 'move', index: 0 });
+    expect(bendpointHandleAt(bent, NO_SELECTION, move, 3)).toBeUndefined();
+    expect(bendpointHandleAt(bent, selection, { x: -100, y: -100 }, 3)).toBeUndefined();
+  });
+
+  it('finds the end handle of a selected connection at a point (ConnectionEndpointEditPolicy)', () => {
+    const selection = { ids: ['c1'], primary: 'c1' };
+    const source = c1.points[0] ?? { x: 0, y: 0 };
+    const target = c1.points.at(-1) ?? { x: 0, y: 0 };
+    expect(endHandleAt(bent, selection, { x: source.x + 2, y: source.y - 2 }, 3)).toEqual({
+      connectionId: 'c1',
+      end: 'source',
+      at: source,
+    });
+    expect(endHandleAt(bent, selection, target, 3)).toMatchObject({ end: 'target' });
+    expect(endHandleAt(bent, NO_SELECTION, target, 3)).toBeUndefined();
+    expect(endHandleAt(bent, selection, { x: target.x + 5, y: target.y }, 3)).toBeUndefined();
+    // A hidden connection has no handles.
+    const hidden = {
+      ...bent,
+      connections: bent.connections.map((each) =>
+        each.id === 'c1' ? { ...each, hidden: true } : each,
+      ),
+    };
+    expect(endHandleAt(hidden, selection, target, 3)).toBeUndefined();
+  });
+
+  it('lets a bendpoint go when it lies in line with its neighbours (BendpointEditPolicy)', () => {
+    const before = { x: 0, y: 0 };
+    const after = { x: 100, y: 50 };
+    expect(straightens(before, after, { x: 50, y: 25 }, 7)).toBe(true);
+    expect(straightens(before, after, { x: 50, y: 31 }, 7)).toBe(true);
+    expect(straightens(before, after, { x: 50, y: 40 }, 7)).toBe(false);
+    // Outside the widened box of the neighbours.
+    expect(straightens(before, after, { x: 120, y: 60 }, 7)).toBe(false);
+    // Neighbours in a row: the box alone decides.
+    expect(straightens({ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 50, y: 6 }, 7)).toBe(true);
+    expect(straightens({ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 50, y: 8 }, 7)).toBe(false);
   });
 });

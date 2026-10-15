@@ -2,13 +2,23 @@
 // test (create, rename, move, undo, redo, delete), and the conflict of two browser sessions that
 // edit the same object, for an edit and for an undo; and of iteration 11: the editing flow of a
 // view in one test with the export checked afterwards, and the conflict of two sessions that move
-// the same object. On a copy of Archisurance that the tests
-// import and delete again: never on the demo model.
+// the same object; and of iteration 12: the editing of connections in one test (drawing, a
+// bendpoint, a reconnect, an inversion, the Magic Connector, the router, and ARM) with the export
+// checked afterwards, and the conflict of two sessions that bend the same connection. On a copy
+// of Archisurance that the tests import and delete again: never on the demo model.
 
-import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test';
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Browser,
+  type Page,
+  type Request,
+} from '@playwright/test';
 
 import {
   deleteModel,
+  exportPassesTheChecker,
   importArchisurance,
   openFolders,
   openModel,
@@ -178,22 +188,6 @@ test('two sessions edit the same concept: the later edit and an undo meet the co
   }
 });
 
-/**
- * The export of the copy, imported once more: the app-api runs Archi's model checker on every
- * import, so a second copy means the edited model is one that Archi opens; it is deleted again.
- */
-async function exportPassesTheChecker(request: APIRequestContext): Promise<void> {
-  const exported = await request.get(`/api/models/${modelId}/export`);
-  expect(exported.status()).toBe(200);
-  const imported = await request.post('/api/models/import?fileName=Edited.archimate', {
-    headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
-    data: await exported.body(),
-    timeout: 60_000,
-  });
-  expect(imported.status()).toBe(201);
-  await deleteModel(request, ((await imported.json()) as { id: string }).id);
-}
-
 /** The figures of the Layered View, by their text. */
 const figureIn = (page: Page, text: string) =>
   page
@@ -214,6 +208,9 @@ test('edits a view: adds, moves, nests, resizes, orders, renames, and deletes, w
   page,
   request,
 }) => {
+  // The view is read again after every edit; a read that lands during the next gesture cancels
+  // that gesture (ADR-0008), so each gesture starts once no request is under way for a while.
+  const settled = quietOf(page);
   await openModel(page, modelId);
   // The view first: the tree is virtualised, and the open Actors folder pushes the Views down.
   await treeRow(page, 'Layered View', 3).dblclick();
@@ -225,25 +222,6 @@ test('edits a view: adds, moves, nests, resizes, orders, renames, and deletes, w
     throw new Error('The view has no box');
   }
   const undo = (label: string) => page.getByRole('button', { name: `Undo ${label}` });
-  // The view is read again after every edit; a read that lands during the next gesture cancels
-  // that gesture (ADR-0008), so each gesture starts once no request is under way for a while.
-  // (Playwright's `waitForLoadState('networkidle')` would not do: it answers at once once the
-  // page has loaded.)
-  let underWay = 0;
-  page.on('request', () => {
-    underWay += 1;
-  });
-  const done = () => {
-    underWay -= 1;
-  };
-  page.on('requestfinished', done);
-  page.on('requestfailed', done);
-  const settled = async () => {
-    for (let quiet = 0; quiet < 3;) {
-      await page.waitForTimeout(100);
-      quiet = underWay === 0 ? quiet + 1 : 0;
-    }
-  };
 
   // Add: a new Business Role from the palette, named at once; and Customer from the tree.
   await page
@@ -358,7 +336,7 @@ test('edits a view: adds, moves, nests, resizes, orders, renames, and deletes, w
   await expect(figureIn(page, 'Agent')).toBeVisible();
 
   // The export of what is left imports again: Archi's checker accepts it.
-  await exportPassesTheChecker(request);
+  await exportPassesTheChecker(request, modelId);
 });
 
 test('two sessions move the same object: the later move meets the conflict, and the view is read again', async ({
@@ -401,6 +379,267 @@ test('two sessions move the same object: the later move meets the conflict, and 
     const again = await centreOf(other);
     await drag(other, again, { x: again.x + 36, y: again.y });
     await expect(other.getByRole('button', { name: 'Undo Move/Resize' })).toBeEnabled();
+  } finally {
+    await other.context().close();
+  }
+});
+
+/**
+ * Waits until no request of a page has been under way for a while: the view is read again after
+ * every edit, and a read that lands during the next gesture would cancel that gesture (ADR-0008).
+ * (Playwright's `waitForLoadState('networkidle')` would not do: it answers at once once the page
+ * has loaded.) Made before the page opens anything, so that it sees every request start. The
+ * requests are kept by identity, not counted: a request that started before would otherwise end
+ * below zero, and the page would never be quiet.
+ */
+function quietOf(page: Page): () => Promise<void> {
+  const underWay = new Set<Request>();
+  page.on('request', (started) => {
+    underWay.add(started);
+  });
+  const done = (ended: Request) => {
+    underWay.delete(ended);
+  };
+  page.on('requestfinished', done);
+  page.on('requestfailed', done);
+  return async () => {
+    for (let quiet = 0; quiet < 3;) {
+      await page.waitForTimeout(100);
+      quiet = underWay.size === 0 ? quiet + 1 : 0;
+    }
+  };
+}
+
+/** The middle of what a locator finds, on the page. */
+async function middleOf(locator: ReturnType<Page['locator']>) {
+  const box = await locator.boundingBox();
+  if (box === null) {
+    throw new Error('It has no box');
+  }
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+test('edits the connections of a view: draws, bends, reconnects, inverts, the Magic Connector, the router, and ARM, each undone in turn, and the export passes the checker', async ({
+  page,
+  request,
+}) => {
+  const settled = quietOf(page);
+  await openModel(page, modelId);
+  await treeRow(page, 'Layered View', 3).dblclick();
+  const canvas = page.locator('[data-view="4056"] > svg');
+  await expect(figureIn(page, 'Client')).toBeVisible();
+  const undo = (label: string) => page.getByRole('button', { name: `Undo ${label}` });
+  const tool = (name: string) =>
+    page.getByRole('complementary', { name: 'Palette' }).getByRole('button', { name, exact: true });
+  const handle = (kind: 'create' | 'move') => canvas.locator(`[data-bendpoint="${kind}"]`);
+  const box = await canvas.boundingBox();
+  if (box === null) {
+    throw new Error('The view has no box');
+  }
+  const client = await middleOf(figureIn(page, 'Client'));
+  const archisurance = await middleOf(figureIn(page, 'Archisurance'));
+  const insurer = await middleOf(figureIn(page, 'Insurer'));
+
+  // Draw: an association from Client to Archisurance, selected once made.
+  await tool('Association relation').click();
+  await page.mouse.click(client.x, client.y);
+  await page.mouse.click(archisurance.x, archisurance.y);
+  await expect(undo('Create Connection')).toBeVisible();
+  await expect(handle('create')).toHaveCount(1);
+  await settled();
+
+  // A bendpoint in its middle.
+  const middle = await middleOf(handle('create').first());
+  await drag(page, middle, { x: middle.x, y: middle.y + 60 });
+  await expect(undo('Create Bendpoint')).toBeVisible();
+  await expect(handle('move')).toHaveCount(1);
+  await settled();
+
+  // Its target from Archisurance to Insurer: no other view shows it, so no warning.
+  const ends = await Promise.all(
+    (await canvas.locator('[data-handle]').all()).map((each) => middleOf(each)),
+  );
+  const target = ends.sort(
+    (one, other) =>
+      Math.hypot(one.x - archisurance.x, one.y - archisurance.y) -
+      Math.hypot(other.x - archisurance.x, other.y - archisurance.y),
+  )[0];
+  if (target === undefined) {
+    throw new Error('The connection has no ends');
+  }
+  await drag(page, target, insurer);
+  await expect(undo('Change Target Connection')).toBeVisible();
+  await settled();
+
+  // Turned round, from its bendpoint's menu.
+  const bendpoint = await middleOf(handle('move').first());
+  await page.mouse.click(bendpoint.x, bendpoint.y, { button: 'right' });
+  await page
+    .getByRole('menu', { name: 'View menu' })
+    .getByRole('menuitem', { name: 'Invert Connection Direction' })
+    .click();
+  await expect(undo('Invert Connection Direction')).toBeVisible();
+  await settled();
+
+  // The Magic Connector from Client to Insurer: Assigned to.
+  await tool('Magic Connector').click();
+  await page.mouse.click(client.x, client.y);
+  await page.mouse.click(insurer.x, insurer.y);
+  await page
+    .getByRole('menu', { name: 'Magic Connector' })
+    .getByRole('menuitem', { name: 'Assigned to' })
+    .click();
+  await expect(undo('Create Connection')).toBeVisible();
+  await settled();
+
+  // The router: Manhattan.
+  const empty = { x: box.x + 640, y: box.y + 150 };
+  await page.mouse.click(empty.x, empty.y, { button: 'right' });
+  await page
+    .getByRole('menu', { name: 'View menu' })
+    .getByRole('menuitem', { name: /^Connection Router/ })
+    .click();
+  await page
+    .getByRole('menu', { name: 'Connection Router' })
+    .getByRole('menuitemradio', { name: 'Manhattan' })
+    .click();
+  await expect(undo('Connection Router')).toBeVisible();
+  await settled();
+
+  // ARM: Customer Information Service moved into Handle Claim, which realizes it.
+  const handleClaim = await figureIn(page, 'Handle Claim').boundingBox();
+  if (handleClaim === null) {
+    throw new Error('Handle Claim has no box');
+  }
+  await drag(page, await middleOf(canvas.locator('[data-id="4080"]')), {
+    x: handleClaim.x + 30,
+    y: handleClaim.y + 10,
+  });
+  const dialog = page.getByRole('dialog', { name: 'New Relationship' });
+  await dialog.getByRole('button', { name: 'OK' }).click();
+  await expect(undo('Move/Resize')).toBeVisible();
+  await settled();
+
+  await exportPassesTheChecker(request, modelId);
+
+  // Every step undone in turn, back to the view as imported.
+  for (const label of [
+    'Move/Resize',
+    'Connection Router',
+    'Create Connection',
+    'Invert Connection Direction',
+    'Change Target Connection',
+    'Create Bendpoint',
+    'Create Connection',
+  ]) {
+    await undo(label).click();
+    await settled();
+  }
+  await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+});
+
+test('two sessions bend the same connection: the later bend meets the conflict, and the view is read again', async ({
+  page,
+  browser,
+  baseURL,
+}) => {
+  const other = await secondSession(browser, baseURL);
+  try {
+    // Customer Information Service serves Insurant: a straight connection, up.
+    const serving = (session: Page) =>
+      session.locator('[data-view="4056"] > svg').locator('[data-id="4160"]');
+    const handle = (session: Page, kind: 'create' | 'move') =>
+      session.locator('[data-view="4056"] > svg').locator(`[data-bendpoint="${kind}"]`);
+    for (const session of [page, other]) {
+      await openModel(session, modelId);
+      await treeRow(session, 'Layered View', 3).dblclick();
+      await expect(figureIn(session, 'Client')).toBeVisible();
+      const middle = await middleOf(serving(session));
+      await session.mouse.click(middle.x, middle.y);
+      await expect(handle(session, 'create')).toHaveCount(1);
+    }
+
+    // The first session bends it; the second still shows it straight.
+    const first = await middleOf(handle(page, 'create').first());
+    await drag(page, first, { x: first.x + 40, y: first.y });
+    await expect(page.getByRole('button', { name: 'Undo Create Bendpoint' })).toBeVisible();
+    await expect(handle(other, 'move')).toHaveCount(0);
+
+    // The second session's bend meets the change: the notice, and the view read again with the
+    // first session's bendpoint.
+    const second = await middleOf(handle(other, 'create').first());
+    await drag(other, second, { x: second.x - 40, y: second.y });
+    await expect(other.getByRole('region', { name: 'Messages' }).getByRole('alert')).toContainText(
+      'Create Bendpoint was not done: what it changes was changed since it was read, perhaps by someone else. The model has been read again.',
+    );
+    await expect(handle(other, 'move')).toHaveCount(1);
+    await expect(other.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+
+    // On the version read again, the second session moves the bendpoint.
+    const bendpoint = await middleOf(handle(other, 'move').first());
+    await drag(other, bendpoint, { x: bendpoint.x + 30, y: bendpoint.y });
+    await expect(other.getByRole('button', { name: 'Undo Move Bendpoint' })).toBeEnabled();
+  } finally {
+    await other.context().close();
+  }
+});
+
+test('two sessions turn the same connection round: the later inversion meets the conflict instead of turning it back', async ({
+  page,
+  request,
+  browser,
+  baseURL,
+}) => {
+  const other = await secondSession(browser, baseURL);
+  const settled = quietOf(other);
+  /** The names of the ends of Accept's trigger of Valuate, source first. */
+  const ends = async () => {
+    const response = await request.get(`/api/models/${modelId}/concepts/659`);
+    const concept = (await response.json()) as {
+      source?: { name: string };
+      target?: { name: string };
+    };
+    return [concept.source?.name, concept.target?.name];
+  };
+  const invert = async (session: Page) => {
+    const middle = await middleOf(
+      session.locator('[data-view="4056"] > svg').locator('[data-id="4142"]'),
+    );
+    await session.mouse.click(middle.x, middle.y, { button: 'right' });
+    await session
+      .getByRole('menu', { name: 'View menu' })
+      .getByRole('menuitem', { name: 'Invert Connection Direction' })
+      .click();
+  };
+  try {
+    // Both sessions show Accept triggering Valuate; neither has selected the connection yet.
+    for (const session of [page, other]) {
+      await openModel(session, modelId);
+      await treeRow(session, 'Layered View', 3).dblclick();
+      await expect(figureIn(session, 'Accept')).toBeVisible();
+    }
+
+    // The first session turns it round.
+    await invert(page);
+    await expect(
+      page.getByRole('button', { name: 'Undo Invert Connection Direction' }),
+    ).toBeVisible();
+    await expect.poll(ends).toEqual(['Valuate', 'Accept']);
+
+    // The second session selects it only now, in its view that still shows it the other way: its
+    // inversion meets the change instead of turning the relationship back.
+    await invert(other);
+    await expect(other.getByRole('region', { name: 'Messages' }).getByRole('alert')).toContainText(
+      'Invert Connection Direction was not done: what it changes was changed since it was read, perhaps by someone else. The model has been read again.',
+    );
+    expect(await ends()).toEqual(['Valuate', 'Accept']);
+    // Read again, its view shows the new direction, which it may turn round.
+    await settled();
+    await invert(other);
+    await expect(
+      other.getByRole('button', { name: 'Undo Invert Connection Direction' }),
+    ).toBeVisible();
+    await expect.poll(ends).toEqual(['Accept', 'Valuate']);
   } finally {
     await other.context().close();
   }

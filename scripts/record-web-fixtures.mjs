@@ -20,6 +20,7 @@ const APP_API_URL = process.env.WEBARCHI_SMOKE_APP_API_URL ?? 'http://localhost:
 const MODEL_ID = 'demo-archisurance';
 const TARGET = 'apps/web/test/fixtures/archisurance.ts';
 const OPERATIONS_TARGET = 'apps/web/test/fixtures/operations.ts';
+const METAMODEL_TARGET = 'apps/web/test/fixtures/metamodel.ts';
 const ARCHISURANCE_FILE = join(
   REPO_ROOT,
   'archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
@@ -261,6 +262,17 @@ writeFileSync(
   operationsFile,
   await format(operationsSource, { ...config, filepath: operationsFile }),
 );
+// The installed metamodel: the relationship rules that a view applies while a connection is drawn.
+const metamodelSource = [
+  '// Recorded by scripts/record-web-fixtures.mjs from the app-api of the smoke stack: the metamodel',
+  '// that the semantic installation put in OneDB. Frozen: record again only deliberately. Do not edit.',
+  '',
+  "import type { GetResponse } from '@webarchi/app-api-client';",
+  '',
+  constant('metamodel', "GetResponse<'/api/metamodel'>", await get('/api/metamodel')),
+].join('\n');
+const metamodelFile = join(REPO_ROOT, METAMODEL_TARGET);
+writeFileSync(metamodelFile, await format(metamodelSource, { ...config, filepath: metamodelFile }));
 console.log(
-  `Wrote ${TARGET}: ${String(Object.keys(folders).length)} folders, ${String(conceptIds.length)} concepts, 1 view, ${String(Object.keys(searches).length)} searches; and ${OPERATIONS_TARGET}.`,
+  `Wrote ${TARGET}: ${String(Object.keys(folders).length)} folders, ${String(conceptIds.length)} concepts, 1 view, ${String(Object.keys(searches).length)} searches; ${OPERATIONS_TARGET}; and ${METAMODEL_TARGET}.`,
 );

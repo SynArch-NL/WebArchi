@@ -6,7 +6,7 @@
 // view, each applied to every selected object that it applies to, with the versions as read.
 
 import { focusManager } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { ConceptDetails, OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -138,6 +138,69 @@ describe('the Main tab', () => {
     });
     expect(sent[0]).toEqual({
       operation: { type: 'setPurpose', purpose: 'A new purpose', expected: fixtures.model.version },
+    });
+  });
+
+  it("changes the model's ARM settings in its ARM tab, and a second change before the model is read again meets the conflict", async () => {
+    const sent = editingRoutes();
+    // The app-api answers the model's new version, which this client's own edit made.
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const body = (await request.json()) as OperationRequest;
+        sent.push(body);
+        return HttpResponse.json({
+          ...recorded.renameResult,
+          versions: [{ target: { kind: 'model' }, version: 'model-after' }],
+          inverse: body.operation,
+        });
+      }),
+    );
+    renderPanel([{ id: fixtures.MODEL_ID, kind: 'model', type: 'ArchimateModel', label: 'A' }]);
+    fireEvent.click(await screen.findByRole('tab', { name: 'ARM' }));
+    const offered = await screen.findByRole('group', {
+      name: 'Relation types offered when creating new relations:',
+    });
+    // Archi's defaults: Composition is offered, and the offered types are enabled.
+    expect(
+      within(offered).getByRole<HTMLInputElement>('checkbox', { name: 'Composition relation' })
+        .checked,
+    ).toBe(true);
+    expect((offered as HTMLFieldSetElement).disabled).toBe(false);
+    fireEvent.click(within(offered).getByRole('checkbox', { name: 'Flow relation' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toEqual({
+      type: 'setArmSettings',
+      settings: {
+        ...fixtures.model.arm,
+        newRelationsTypes: [
+          'CompositionRelationship',
+          'AggregationRelationship',
+          'AccessRelationship',
+          'AssignmentRelationship',
+          'RealizationRelationship',
+          'SpecializationRelationship',
+          'FlowRelationship',
+        ],
+      },
+      expected: fixtures.model.version,
+    });
+    // Before the model is read again, the next change is built from the settings as read,
+    // without Flow: it keeps the version of that read and meets the conflict, instead of being
+    // moved on to the version of the own edit and taking Flow away again.
+    fireEvent.click(
+      screen.getByRole('checkbox', {
+        name: 'Enable implicit connections in Views for nested elements',
+      }),
+    );
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    expect(sent[1]?.operation).toEqual({
+      type: 'setArmSettings',
+      settings: { ...fixtures.model.arm, useNestedConnections: false },
+      expected: fixtures.model.version,
     });
   });
 
@@ -280,6 +343,29 @@ describe('the Main tab', () => {
       type: 'setViewpoint',
       target: { kind: 'view', id: '4056' },
       viewpoint: '',
+      expected: fixtures.views['4056']?.version,
+    });
+  });
+
+  it('sets the connection router of a view in its Appearance tab (DiagramModelConnectionSection)', async () => {
+    const sent = editingRoutes();
+    renderPanel([
+      { id: '4056', kind: 'view', type: 'ArchimateDiagramModel', label: 'Layered View' },
+    ]);
+    await screen.findByRole('heading', { name: 'Layered View' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Appearance' }));
+    await waitFor(() => {
+      expect(options('Connection Router:')).toEqual(['Manual', 'Manhattan']);
+    });
+    expect((field('Connection Router:') as HTMLSelectElement).value).toBe('0');
+    fireEvent.change(field('Connection Router:'), { target: { value: '2' } });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toEqual({
+      type: 'setConnectionRouter',
+      target: { kind: 'view', id: '4056' },
+      connectionRouterType: 2,
       expected: fixtures.views['4056']?.version,
     });
   });

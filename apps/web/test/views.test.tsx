@@ -528,6 +528,7 @@ describe('the selection and the menu of a view', { timeout: 30_000 }, () => {
       'Select Objects of Same Type',
       'Order▸',
       'Position▸',
+      'Connection Router▸',
       'PropertiesAlt+Enter',
     ]);
     const item = (name: RegExp) => within(menu).getByRole('menuitem', { name });
@@ -556,6 +557,7 @@ describe('the selection and the menu of a view', { timeout: 30_000 }, () => {
       'Delete from ViewDelete',
       'RenameF2',
       'Position▸',
+      'Connection Router▸',
       'PropertiesAlt+Enter',
     ]);
     await waitFor(() => {
@@ -896,13 +898,27 @@ describe('the palette of a view', { timeout: 30_000 }, () => {
       within(relations)
         .getAllByRole('button')
         .map((b) => b.getAttribute('aria-label')),
-    ).toEqual(['Junction']);
+    ).toEqual([
+      'Magic Connector',
+      'Composition relation',
+      'Aggregation relation',
+      'Assignment relation',
+      'Realization relation',
+      'Serving relation',
+      'Access relation',
+      'Influence relation',
+      'Triggering relation',
+      'Flow relation',
+      'Specialization relation',
+      'Association relation',
+      'Junction',
+    ]);
     const view = within(palette()).getByRole('group', { name: 'View' });
     expect(
       within(view)
         .getAllByRole('button')
         .map((b) => b.getAttribute('aria-label')),
-    ).toEqual(['Note', 'Group']);
+    ).toEqual(['Note', 'Group', 'Connection']);
     const business = within(palette()).getByRole('group', { name: 'Business' });
     expect(within(business).getAllByRole('button')[0]?.getAttribute('aria-label')).toBe(
       'Business Actor',
@@ -911,6 +927,58 @@ describe('the palette of a view', { timeout: 30_000 }, () => {
       within(palette()).getByRole('button', { name: 'Select' }).getAttribute('aria-pressed'),
     ).toBe('true');
     expect(screen.queryByRole('toolbar', { name: 'View' })?.textContent).not.toContain('Marquee');
+  });
+
+  it('draws an association by a click and a click as a compound of createRelationship and addComponents', async () => {
+    await openLayeredView();
+    const sent = operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [],
+      inverse: body.operation,
+    }));
+    const association = within(palette()).getByRole('button', { name: 'Association relation' });
+    fireEvent.click(association);
+    expect(association.getAttribute('aria-pressed')).toBe('true');
+    // Client (in its group at 20, 20) and Archisurance (in its group at 20, 330).
+    clickBackground(435, 83);
+    clickBackground(659, 413);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    const operation = sent[0]?.operation;
+    expect(operation).toMatchObject({
+      type: 'compound',
+      operations: [
+        { type: 'createRelationship', relationshipType: 'AssociationRelationship' },
+        {
+          type: 'addComponents',
+          components: [
+            {
+              container: { kind: 'component', id: '4071' },
+              object: {
+                eClass: 'DiagramModelArchimateConnection',
+                source: '4071',
+                target: '4095',
+              },
+            },
+          ],
+        },
+      ],
+    });
+    // The new connection shows the new relationship.
+    const [create, add] = operation?.type === 'compound' ? operation.operations : [];
+    expect(add?.type === 'addComponents' && add.components[0]?.object.archimateRelationship).toBe(
+      create?.type === 'createRelationship' ? create.id : undefined,
+    );
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Undo Create Connection' })).toBeTruthy();
+    });
+    expect(
+      within(palette()).getByRole('button', { name: 'Select' }).getAttribute('aria-pressed'),
+    ).toBe('true');
   });
 
   it('creates a note at a click with its default size, and returns to the selection tool', async () => {
@@ -1469,10 +1537,47 @@ describe('direct editing in a view', { timeout: 30_000 }, () => {
       type: 'rename',
       target: { kind: 'concept', id: '1337' },
       name: 'Client Desk',
-      expected: 'v-1337',
+      expected: fixtures.concepts['1337']?.version,
     });
     expect(noEditor()).toBeNull();
     expect(await screen.findByRole('button', { name: 'Undo Rename' })).toBeTruthy();
+  });
+
+  it('does not overwrite a name that someone changed since the view was read: the commit meets the conflict', async () => {
+    await openLayeredView();
+    const sent = operationsRoute(done);
+    // Someone else renamed Client; the view still shows its old name.
+    const client = fixtures.concepts['1337'];
+    if (client === undefined) {
+      throw new Error('No Client in the fixtures');
+    }
+    server.use(
+      http.get('*/api/models/:modelId/concepts/1337', () =>
+        HttpResponse.json({
+          ...client,
+          name: 'Client Ltd',
+          label: 'Client Ltd',
+          version: 'theirs',
+        }),
+      ),
+    );
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).not.toBeUndefined();
+    });
+    clickLabel('Client');
+    await waitFor(() => {
+      expect(noEditor()).not.toBeNull();
+    });
+    expect(editor()).toHaveProperty('value', 'Client');
+    fireEvent.change(editor(), { target: { value: 'Client Desk' } });
+    fireEvent.keyDown(editor(), { key: 'Enter' });
+    expect(
+      await screen.findByText(
+        'Rename was not done: what it changes was changed since it was read, perhaps by someone else. The model has been read again.',
+      ),
+    ).toBeTruthy();
+    expect(sent).toHaveLength(0);
   });
 
   it("edits a group's own name with F2, cancels with Escape, and commits with the version of the view", async () => {
@@ -1607,18 +1712,16 @@ describe('the view after the Codex review', { timeout: 30_000 }, () => {
 
   it('commits an inline rename at the version read when the editor opened, not at a later one', async () => {
     await openLayeredView();
+    // Every read of Client answers a later version, as after someone else's changes.
     let reads = 0;
+    const client = fixtures.concepts['1337'];
+    if (client === undefined) {
+      throw new Error('No Client in the fixtures');
+    }
     server.use(
-      http.get('*/api/models/:modelId/versions', ({ request }) => {
+      http.get('*/api/models/:modelId/concepts/1337', () => {
         reads += 1;
-        const ids = new URL(request.url).searchParams.getAll('ids');
-        return HttpResponse.json({
-          items: ids.map((id) => ({
-            target: { kind: 'concept', id },
-            version: `v-${id}-${String(reads)}`,
-          })),
-          missing: [],
-        });
+        return HttpResponse.json({ ...client, version: `v-1337-${String(reads)}` });
       }),
     );
     const sent = operationsRoute((body) => ({
@@ -1634,18 +1737,23 @@ describe('the view after the Codex review', { timeout: 30_000 }, () => {
     await waitFor(() => {
       expect(heading()).toBe('Client (Business Actor)');
     });
+    const before = reads;
     fireEvent.keyDown(canvasHost(), { key: 'F2' });
     await waitFor(() => {
-      expect(reads).toBe(1);
+      expect(reads).toBe(before + 1);
     });
-    // Someone else's change in between would give a later version; the edit expects the first.
+    const opened = reads;
+    // Someone else's change in between would give a later version; the edit expects the one read
+    // when the editor opened.
     fireEvent.change(editor(), { target: { value: 'Buyer' } });
     fireEvent.keyDown(editor(), { key: 'Enter' });
     await waitFor(() => {
       expect(sent).toHaveLength(1);
     });
-    expect(sent[0]?.operation).toMatchObject({ type: 'rename', expected: 'v-1337-1' });
-    expect(reads).toBe(1);
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'rename',
+      expected: `v-1337-${String(opened)}`,
+    });
   });
 
   it('shows the scene as last read again when a move cannot be saved', async () => {
@@ -1845,6 +1953,46 @@ describe('a read of the view during a gesture', { timeout: 30_000 }, () => {
           },
         },
       ],
+    });
+  });
+});
+
+describe('the connection router of a view', { timeout: 30_000 }, () => {
+  it('sends Connection Router ▸ Manhattan with the version of the view, and nothing for Manual', async () => {
+    await openLayeredView();
+    const sent = operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [{ target: { kind: 'view', id: LAYERED }, version: 'routed' }],
+      inverse: body.operation,
+      lastChange: { by: 'test', at: '2026-10-15T00:00:00.000Z', operation: 'setConnectionRouter' },
+    }));
+    const svg = canvas();
+    if (svg === null) {
+      throw new Error('No canvas');
+    }
+    const openRouter = async () => {
+      fireEvent.contextMenu(svg, { clientX: -50, clientY: -50 });
+      const menu = await screen.findByRole('menu', { name: 'View menu' });
+      fireEvent.click(within(menu).getByRole('menuitem', { name: /^Connection Router/ }));
+      return screen.findByRole('menu', { name: 'Connection Router' });
+    };
+    // Manual is the router it has: choosing it sends nothing.
+    const router = await openRouter();
+    const manual = within(router).getByRole('menuitemradio', { name: 'Manual' });
+    expect(manual.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(manual);
+    fireEvent.click(within(await openRouter()).getByRole('menuitemradio', { name: 'Manhattan' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toEqual({
+      type: 'setConnectionRouter',
+      target: { kind: 'view', id: LAYERED },
+      connectionRouterType: 2,
+      expected: fixtures.views[LAYERED]?.version,
     });
   });
 });

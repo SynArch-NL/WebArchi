@@ -67,6 +67,7 @@ export function readAgain(client: QueryClient, filters: QueryFilters): Promise<v
 }
 
 export const queryKeys = {
+  metamodel: ['metamodel'] as const,
   models: ['models'] as const,
   model: (modelId: string) => ['models', modelId] as const,
   tree: (modelId: string) => ['models', modelId, 'tree'] as const,
@@ -87,6 +88,17 @@ export const queryKeys = {
   treePath: (modelId: string, objectId: string) =>
     ['models', modelId, 'tree-path', objectId] as const,
 };
+
+/**
+ * The metamodel that the app-api installed: the relationship rules, which the view applies for the
+ * immediate feedback of drawing a connection. It changes only with a new installation.
+ */
+export const metamodelQuery = () =>
+  queryOptions({
+    queryKey: queryKeys.metamodel,
+    queryFn: ({ signal }) => expectData(api.GET('/api/metamodel', { signal })),
+    staleTime: Infinity,
+  });
 
 export const modelQuery = (modelId: string) =>
   queryOptions({

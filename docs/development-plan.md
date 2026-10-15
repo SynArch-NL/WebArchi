@@ -897,6 +897,68 @@ At the start of an iteration, the contents are refined into worksets and recorde
   - Invalid relationships cannot be created in the UI and are also rejected by the app-api.
 - **Depends on:** 11.
 - **Size:** L.
+- **Refinement (2026-10-14):** twelve worksets in `docs/todo.md`. What shapes them:
+  - **Reading and drawing connections is done; writing them is not.** The notation package routes connections along Archi's relative bendpoints, to connections, and by Manhattan, and hides nested connections; `core` has the relationship rules with the junction rules; the storage keeps bendpoints and the router. No operation changes a bendpoint, an end, a direction, or the router; `addComponents` adds connections for existing relationships only and refuses a connection from an object to itself; the engine's connect gesture of iteration 6 is never switched on, and the palette has no relationship tools.
+  - **The rules in the client come from the app-api.** The web reads the installed rules from `GET /api/metamodel` and applies `core`'s functions to them for the immediate feedback; the relationships of the ends, which the junction rules and `hasDirectRelationship` need, come from the existing relations route. The app-api enforces the same rules on every operation (`AGENTS.md`: the web holds no truth of its own).
+  - **New operations, each with its inverse:**
+    - `setBendpoints`: the bendpoints of connections (Create, Move, and Delete Bendpoint, and Delete Bendpoints), one gesture one operation; inverse the old lists;
+    - `setConnectionRouter`: the router of a view (Manual 0, Manhattan 2, `ConnectionRouterTypeCommand`); inverse the old value;
+    - `reconnect`: an end of a connection to another object (`ReconnectDiagramConnectionCommand` with the propagation of `ArchimateDiagramConnectionPolicy`): the relationship's end changes in the model, the other connections of the relationship in this view follow when the concept differs, and in other views a connection moves to the first object of the new concept or is deleted with what is attached to it; the dry run gives the views affected; the inverse puts every end back exactly and restores what was deleted;
+    - `invertRelationships`: the direction of relationships (`InvertConnectionCommand`), every connection in every view with its bendpoints reversed and their ends swapped; inverse the same operation;
+    - `setArmSettings`: the ARM settings of the model.
+    - A new connection is a compound of `createRelationship` and `addComponents`, as `CreateDiagramArchimateConnectionWithDialogCommand` creates both; `addComponents` takes Archi's connection rules (a plain connection needs a note, group, or view reference at an end; circular connections get Archi's three bendpoints).
+  - **Archi's behaviour** (`diagram/tools/**`, `diagram/policies/**`, `diagram/commands/**`, `diagram/actions/**`, `preferences/Connection*`, `DiagramModelUtils`; Archi's own code, MIT; GEF's connection creation tool, bendpoint trackers, and draw2d's routers are EPL, and only their behaviour is rebuilt):
+    - **the palette:** Relations holds the Magic Connector, the eleven relationship tools in Archi's order (hidden by the viewpoint), the specializations of relationships, and the Junction; View holds Note, Group, and Connection. A tool returns to selection after a connection unless kept with Shift or a double click;
+    - **the rules:** a relationship starts from an element, a junction (one type per junction), or a relationship connection; ends are both ArchiMate and not both connections; a plain connection needs a note, group, or view reference at an end; circular connections are allowed and get three bendpoints;
+    - **an existing relationship of the same type** between the same concepts brings Archi's dialog: Select references it, New creates another;
+    - **the Magic Connector:** to an existing object, a menu of the valid types forward, a separator, and the valid types in reverse; to empty space, a group, or a note, a menu of the valid relationship types with the layers' element types below them (relationships first), or the reverse with Ctrl; the new element is placed with its top left at the click, named in place, as one "Create Element";
+    - **bendpoints:** a creation handle at the middle of every segment and a move handle at every bendpoint, snapped to the grid unless Alt is held; a bendpoint dragged into line with its neighbours is deleted; Delete Bendpoints in the menu when the selection has any; no handles under Manhattan, whose stored bendpoints stay;
+    - **reconnect:** the end handles of a selected connection, under the same rules; a warning when other views are affected;
+    - **invert:** "Invert Connection Direction" in the menu when the reverse is valid;
+    - **the router:** Connection Router ▸ Manual or Manhattan, and the view's properties; draw2d's FanRouter spreads straight connections between the same ends;
+    - **ARM:** on a nesting into an element, a new element of the palette in an element, or a drop from the tree into an element, a dialog offers the valid relationship types of the settings from the parent to the child (several children: one row each); the missing connections of hidden relationships are added; the settings: implicit connections on, the three offers on, the offered types Composition, Aggregation, Assignment, Specialization, Realization, and Access, no reverse types, and all eleven types hidden.
+  - **Where WebArchi differs from Archi's desktop:**
+    - the ARM settings are the model's, as archi-analysis §4.4 decides, since they decide which connections the model's views show for everyone; they are stored as features of the model, which an `.archimate` file keeps and Archi ignores;
+    - the reconnect warning comes from the dry run before the change, instead of Archi's undo after it;
+    - the Magic Connector's polarity follows Archi's default, with Ctrl to swap; WebArchi has no preferences dialog yet;
+    - Archi's ARM creates parent → connection for a relationship to the parent, which reverses that relationship in the model; WebArchi does not repeat that.
+  - **The reference tests:** `ArchimateDiagramConnectionPolicyTests`, `CreateDiagramArchimateConnectionWithDialogCommandTests`, `InvertConnectionCommandTests`, `DiagramModelUtilsNestedRelationsTests`, the connection and nesting tests of `DiagramModelUtilsTests`, and `ExtendedConnectionBendpointTrackerTests`. Archi has no tests of the Magic Connector, the bendpoint commands, the router, or the ARM command.
+  - **Not in this iteration:** the preferences dialog with the other connection preferences (anchors, line curves and jumps, label backgrounds; backlog); the Legend tool (backlog); Format Painter (iteration 13).
+- **Result (done 2026-10-15, twelve worksets, commit summaries `commit-summary-iteration12-*.md`):**
+  - **Delivered:**
+    - **The connection rules in `core`, ported with Archi's tests** (workset 2): `isValidConnectionSource` and `isValidConnection` for plain connections, relationships, and connections to connections; the existing relationships of a type; the Magic Connector's menus; the bendpoints of a circular and of an inverted connection; and ARM's rules with Archi's defaults.
+    - **The connection operations of a view** (workset 3): `addComponents` under the connection rules, with circular connections and their three bendpoints; `setBendpoints`; and `setConnectionRouter`. The restore of a deleted connection keeps its place at its target.
+    - **The connection operations of the model** (workset 4): `reconnect` with Archi's propagation to this and the other views, the affected views from the dry run, and an exact inverse; `invertRelationships` in every view; and the ARM settings as features of the model (`setArmSettings`), which the model's read model answers and the scene honours.
+    - **Drawing connections** (workset 5): the relationship tools and the Connection tool of the palette, click and click or a drag, the target highlighted and the "not allowed" pointer from the installed rules, and Archi's question for an existing relationship of the type.
+    - **The Magic Connector** (workset 6): to an existing object forward and in reverse, and to empty space, a group, or a note, relationships first or elements first with Ctrl, a new element named in place in one "Create Element".
+    - **Bendpoints** (workset 7): Archi's handles, a drag that creates or moves one on the grid, a drag into line that deletes one, and Delete Bendpoints; none under Manhattan.
+    - **Reconnect and invert** (workset 8): a drag of an end handle under the rules, with Archi's warning from the dry run when other views are affected, and Invert Connection Direction.
+    - **The router** (workset 9): Connection Router ▸ Manual or Manhattan in the menu and the view's Appearance tab, and draw2d's FanRouter rebuilt from its behaviour, checked against Archi's images of a new reference model.
+    - **ARM** (workset 10): Archi's dialog for one child or several after a move, a new element of the palette, or a drop from the tree into an element, the missing connections of hidden relationships, all in the edit of the nesting, and the ARM settings in the model's properties.
+  - **Acceptance:**
+    - **The cases of Archi's tests:** `ArchimateDiagramConnectionPolicyTests`, `DiagramModelUtilsNestedRelationsTests`, `CreateDiagramArchimateConnectionWithDialogCommandTests`, `InvertConnectionCommandTests`, the connection and nesting tests of `DiagramModelUtilsTests`, and `ExtendedConnectionBendpointTrackerTests` are translated and pass (workset 2).
+    - **Invalid relationships cannot be made:**
+      - The UI offers no invalid relationship. The palette tools, the Magic Connector, a reconnect, Invert, and ARM all take the installed rules.
+      - The app-api refuses one with 400 `InvalidRelationship` or `InvalidConnection` on every operation (worksets 3 to 5 and 10).
+    - **Playwright flows per interaction:**
+      - every workset that changed the GUI has its flow on an imported copy of Archisurance (`connections.spec.ts`, `arm.spec.ts`);
+      - `acceptance.spec.ts` edits connections in one flow, each step undone in turn, with the export checked by Archi's checker (workset 11).
+    - **The conflict of two sessions on one connection:** the later bend is refused with the message, and the view is read again; the bendpoint moves on the version read again (workset 11).
+    - **The mutation budget:** every connection operation takes 0.23 to 0.65 s at the median on Archisurance and on the large model ([measurements/iteration12-mutations.md](measurements/iteration12-mutations.md)). Over the budget stay the restore of a large delete and the duplicate of a view, as in iteration 11. Both were slower in this iteration's runs, which varied by up to 50% between them. Measured alone and in turn with iteration 11 on the same machine, the restore is as fast as before; the machine had grown slower ([measurements/iteration12-restore.md](measurements/iteration12-restore.md)).
+    - **The pixel comparison** covers the fan router's model as well: every view within the tolerance, and every fan where Archi draws it (workset 9).
+  - **Findings that the refinement did not foresee:**
+    - **A restored connection could take a place at its target that another connection had,** which the view read refused. The restore now places it after the stored ones (workset 3).
+    - **Archi's FanRouter keys a fan on the anchors of its ends.** With Archi's defaults those are the same for every connection of a component, a junction's included, so a fan forms at a junction and from a note too. Its order is the order in which GEF adds the connections' figures, an object's children first and its target connections in their own order, which a view's own order does not give (workset 9).
+    - **GEF gives a connection that bends only in a fan** a creation handle on each segment that adds the first bendpoint, and no move handle (workset 9).
+    - **A connection between an object and its nested child is hidden** by Archi whenever it is a plain connection, so a fan between them never shows with Archi's defaults (workset 9).
+    - **The Accept–Valuate connection of the Layered View is too short** for its creation handles to stand apart from its end handles, so the flows bend longer connections (workset 9).
+  - **Deviations from Archi, recorded in the commit summaries:**
+    - the ARM settings are the model's;
+    - the reconnect warning comes from the dry run, before the change;
+    - a fan keeps the order of the view as read, where Archi's order changes with the history of a session;
+    - the connection between the parent and a relationship goes in the relationship's direction;
+    - the "Child Element" column of the ARM dialog always names the child;
+    - a new element of the palette appears once the ARM dialog is answered.
 
 #### Iteration 13: Formatting and presentation
 

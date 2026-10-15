@@ -37,7 +37,7 @@ The detailed agreements are in `docs/development-agreements.md`, and the rationa
 This repository has two local Docker environments, each with its own HealthyData and PostgreSQL instance. Never share a HealthyData instance or database with other applications: SHACL validates the entire graph, so shapes and data of other applications would affect each other.
 
 1. `webarchi-preview`
-   - Web: `http://localhost:5273`
+   - Web: `http://localhost:5273`, and on the local network at `http://<machine-ip>:5273` (decided by the user on 2026-10-15; the other preview ports stay on `127.0.0.1`)
    - App-api: `http://localhost:3200`
    - HealthyData: `http://localhost:3010`
    - PostgreSQL: `localhost:5442`

@@ -23,11 +23,49 @@
 // - the images that the view shows load before it is drawn, and a view reference shows the name
 //   of its view;
 // - a component with a label expression shows the text that the app-api rendered for it;
+// - the nested connections that it hides follow the model's ARM settings;
+// - the Magic Connector draws from a concept to an existing object or connection, with a menu of
+//   the valid types both ways, or to empty space, a group, or a note, with menus of the
+//   relationships and the element types that a new element may be (MagicConnectionCreationTool);
+// - nesting element objects in an element's object, by a move, a new element of the palette, or
+//   a drop from the model tree, offers new relationships between them and adds the connections of
+//   hidden relationships that the view lacks, as the model's ARM settings say, in the same edit
+//   (CreateNestedArchimateConnectionsWithDialogCommand);
+// - a drag of an end of a selected connection moves it to another component, under the rules,
+//   after Archi's warning when other views are affected; Invert Connection Direction turns a
+//   relationship round in every view (ReconnectDiagramConnectionCommand, InvertConnectionCommand);
+// - a relationship tool or the Connection tool of the palette draws a connection from a component
+//   where it may start to one where it may end (ArchimateDiagramConnectionPolicy), under the rules
+//   that the app-api installed; a relationship of the same type between the same concepts brings
+//   Archi's question whether to show it or create another
+//   (CreateDiagramArchimateConnectionWithDialogCommand), and the new connection is selected;
 // - building the scene and drawing it are timed in the browser's performance timeline
 //   (`webarchi:scene`, `webarchi:draw`), for the measurement of opening a view (pnpm measure:view).
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { createArchiId, defaultFolderType, defaultName } from '@webarchi/core';
+import {
+  DEFAULT_ARM_SETTINGS,
+  PLAIN_CONNECTION,
+  createArchiId,
+  DEFAULT_NAMES,
+  defaultFolderType,
+  defaultName,
+  existingRelationshipsOfType,
+  getViewpoint,
+  isAllowedConcept,
+  isValidConnection,
+  isValidRelationship,
+  isMagicConnectorTarget,
+  magicConnectorElementsFirst,
+  magicConnectorRelationshipsFirst,
+  magicConnectorTargetMenu,
+  offersNewRelationship,
+  type ArmOffer,
+  type ConceptType,
+  type ConnectionType,
+  type NestedRelationshipOption,
+  type RelationshipType,
+} from '@webarchi/core';
 import { labelEditOf, labelEditOperation, type LabelEdit } from './directEdit.ts';
 import { alignedBounds, matchedBounds, reordered, type Alignment, type Match } from './position.ts';
 import type { Operation, ViewContent } from '@webarchi/app-api-client';
@@ -35,6 +73,8 @@ import {
   DEFAULT_GRID,
   mountDiagram,
   toScreen,
+  type ConnectionDrawn,
+  type ConnectRules,
   type DiagramTarget,
   type Viewport,
   type Creation,
@@ -49,6 +89,7 @@ import {
   canvasMeasure,
   defaultSize,
   viewImagePaths,
+  type Bendpoint,
   type Scene,
   type SceneConcept,
   type SceneImage,
@@ -64,31 +105,53 @@ import { useTranslation } from 'react-i18next';
 
 import {
   conceptQuery,
+  metamodelQuery,
   modelQuery,
   relationsQuery,
   treeQuery,
+  uncancelled,
   viewImagesQuery,
   viewQuery,
 } from '../../api/queries.ts';
-import { useEditing } from '../../editing/EditingContext.tsx';
-import { readExpected } from '../../editing/operations.ts';
+import { invalidateModel, useEditing } from '../../editing/EditingContext.tsx';
+import { applyOperation, OperationFailure } from '../../editing/operations.ts';
 import { nameText } from '../../editing/text.ts';
-import { ContextMenu } from '../../menu/ContextMenu.tsx';
+import { ConfirmDialog } from '../../dialog/ConfirmDialog.tsx';
+import { ClassIcon } from '../../icons.tsx';
+import { ContextMenu, type MenuEntry } from '../../menu/ContextMenu.tsx';
 import { useRevealInTree } from '../properties/sections.tsx';
 import { useDelete } from '../tree/removeAndDuplicate.tsx';
 import { componentIn } from '../componentIn.ts';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import type { ActiveDiagram } from '../diagrams.ts';
 import type { MenuProfile } from '../tree/treeMenu.ts';
+import { ArmDialog } from './ArmDialog.tsx';
+import { armOperations, armPlan, type ArmInput, type ArmObject, type ArmPlan } from './arm.ts';
+import { graphOf, matrixOf } from './connectionRules.ts';
+import { conceptIn, connectRulesFor, drawnConnectionOperation, endIn } from './drawConnection.ts';
 import { ExportMenu } from './ExportMenu.tsx';
+import {
+  elementsFirstEntries,
+  magicChoiceOf,
+  magicContainerAt,
+  magicElementOperation,
+  relationshipsFirstEntries,
+  targetMenuEntries,
+  type MagicChoice,
+  type MagicLabels,
+} from './magicConnector.ts';
 import { Palette, SELECT_TOOL, type PaletteTool } from './Palette.tsx';
 import { draggedObjects, dropPlan, TREE_DRAG_FORMAT, type KnownRelationship } from './treeDrop.ts';
 import styles from './ViewEditor.module.css';
 import { viewMenu, type ViewActionId, type ViewMenuState } from './viewMenu.ts';
 
-/** The engine's mode for a tool of the palette: a creation tool creates. */
+/** The engine's mode for a tool of the palette: a connection tool connects, another creates. */
 const modeOf = (tool: PaletteTool): DiagramMode =>
-  tool.kind === 'select' || tool.kind === 'marquee' ? tool.kind : 'create';
+  tool.kind === 'select' || tool.kind === 'marquee'
+    ? tool.kind
+    : tool.kind === 'connection' || tool.kind === 'magic'
+      ? 'connect'
+      : 'create';
 
 /** The zoom levels of the editor's steps. */
 const ZOOM_LEVELS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
@@ -327,6 +390,65 @@ function ViewEditor({
   const editingLabel = useRef(false);
   /** Whether the object selected next edits its name at once (a new object of the palette). */
   const pendingEdit = useRef(false);
+  // The installed rules, for drawing connections.
+  const metamodel = useQuery(metamodelQuery());
+  const matrix = useMemo(
+    () => (metamodel.data === undefined ? undefined : matrixOf(metamodel.data)),
+    [metamodel.data],
+  );
+  /**
+   * Archi's question when a relationship of the type exists already between the concepts
+   * (CreateDiagramArchimateConnectionWithDialogCommand): show one of them, or create another.
+   */
+  const [existingChoice, setExistingChoice] = useState<
+    | {
+        readonly type: string;
+        readonly relationshipType: string;
+        readonly source: string;
+        readonly target: string;
+        readonly relationships: readonly { readonly id: string; readonly label: string }[];
+        readonly choose: (relationshipId: string | undefined) => void;
+      }
+    | undefined
+  >(undefined);
+  const [chosenRelationship, setChosenRelationship] = useState<string | undefined>(undefined);
+  /**
+   * The edits of the view in the order of the gestures and actions that made them: an edit that
+   * waits for ARM's reads or its dialog first (`inOrder`) holds back the edits after it, which
+   * would otherwise overtake it and meet its change as a conflict. The command stack runs the
+   * edits in the order they reach it.
+   */
+  const order = useRef<Promise<unknown>>(Promise.resolve());
+  const runEdit = (...args: Parameters<typeof editing.run>): ReturnType<typeof editing.run> => {
+    const result = order.current.then(() => editing.run(...args));
+    order.current = result.catch(() => undefined);
+    return result;
+  };
+  /** Prepares an edit in turn: the edits after it wait until it has handed its edit over. */
+  const inOrder = (prepare: () => Promise<void>) => {
+    order.current = order.current.then(prepare).catch(() => undefined);
+  };
+  /** The ARM dialog, with the answer. */
+  const [armQuestion, setArmQuestion] = useState<
+    | {
+        readonly plan: ArmPlan;
+        readonly answer: (chosen: ReadonlyMap<string, NestedRelationshipOption>) => void;
+      }
+    | undefined
+  >(undefined);
+  /** Archi's warning before a reconnect that affects other views, with the answer. */
+  const [reconnectQuestion, setReconnectQuestion] = useState<
+    ((proceed: boolean) => void) | undefined
+  >(undefined);
+  /** A menu of the Magic Connector, at the pointer, with what its items make. */
+  const [magicMenu, setMagicMenu] = useState<
+    | {
+        readonly at: { readonly x: number; readonly y: number };
+        readonly entries: readonly MenuEntry[];
+        readonly choose: (choice: MagicChoice) => void;
+      }
+    | undefined
+  >(undefined);
 
   const view = content.data?.view;
   const concepts = useMemo(
@@ -355,19 +477,22 @@ function ViewEditor({
     enabled: imagePaths.length > 0,
   });
   const images = imagePaths.length === 0 ? NO_IMAGES : loadedImages.data;
+  // The model's ARM settings decide the nested connections that the view hides; the scene waits
+  // for them, so that a hidden connection does not show for a moment; without them, Archi's defaults.
+  const arm = model.data?.arm ?? (model.isError ? DEFAULT_ARM_SETTINGS : undefined);
   const scene = useMemo(
     () =>
-      content.data === undefined || images === undefined
+      content.data === undefined || images === undefined || arm === undefined
         ? undefined
         : timed('webarchi:scene', () =>
             buildScene(
               content.data.view as unknown as ViewInput,
               concepts as ReadonlyMap<string, SceneConcept>,
               textMeasure(),
-              { images, views, labels: new Map(Object.entries(content.data.labels)) },
+              { images, views, labels: new Map(Object.entries(content.data.labels)), arm },
             ),
           ),
-    [content.data, concepts, images, views],
+    [content.data, concepts, images, views, arm],
   );
   const viewSelection = useMemo<Selected | undefined>(
     () =>
@@ -435,6 +560,13 @@ function ViewEditor({
       viewSelection: own,
     } = latest.current;
     const figure = current.scene();
+    for (const id of chosenIds.ids) {
+      const selectedConnection = figure.connections.find((each) => each.id === id);
+      if (selectedConnection !== undefined) {
+        readRelationsOf(selectedConnection.sourceId);
+        readRelationsOf(selectedConnection.targetId);
+      }
+    }
     const chosen = chosenIds.ids.flatMap((id): Selected[] => {
       const object = figure.objects.find((each) => each.id === id);
       const connection =
@@ -481,6 +613,116 @@ function ViewEditor({
   };
   const apply = useRef(applySelection);
   apply.current = applySelection;
+
+  /** An object that shows an element, as ARM looks at it, with the name of the element. */
+  const armObjectOf = (object: SceneObject | undefined): ArmObject | undefined => {
+    if (object?.elementId === undefined || object.elementClass === undefined) {
+      return undefined;
+    }
+    const type = object.elementClass as ConceptType;
+    const name = latest.current.concepts.get(object.elementId)?.name ?? '';
+    return {
+      objectId: object.id,
+      concept: { id: object.elementId, type },
+      name: name === '' ? DEFAULT_NAMES[type] : name,
+    };
+  };
+
+  /**
+   * ARM for objects nested in an element's object (CreateNestedArchimateConnectionsWithDialogCommand):
+   * the relationships of the parent and the children are read, the dialog asks when it offers new
+   * relationships, and the operations of the chosen relationships and of the missing connections
+   * follow. Nothing when the model's settings do not offer it for this kind of nesting, or the
+   * relationships cannot be read; a new element has none yet.
+   */
+  const armFor = async (input: {
+    readonly offer: ArmOffer;
+    readonly parent: ArmObject | undefined;
+    readonly children: readonly ArmObject[];
+    /** The children whose elements are new, which have no relationships to read. */
+    readonly created?: ReadonlySet<string>;
+    readonly parentChildren: readonly string[];
+    readonly connections: ArmInput['connections'];
+  }): Promise<Operation[]> => {
+    const settings = model.data?.arm ?? DEFAULT_ARM_SETTINGS;
+    const { parent } = input;
+    if (
+      parent === undefined ||
+      input.children.length === 0 ||
+      matrix === undefined ||
+      !offersNewRelationship(settings, input.offer)
+    ) {
+      return [];
+    }
+    const read = [parent, ...input.children]
+      .map((each) => each.concept.id)
+      .filter((id) => input.created?.has(id) !== true);
+    try {
+      await Promise.all(read.map((id) => queries.query(relationsQuery(modelId, id))));
+    } catch {
+      return [];
+    }
+    const viewpoint = getViewpoint(textOf(latest.current.view ?? {}, 'viewpoint'));
+    const plan = armPlan({
+      settings,
+      offer: input.offer,
+      parent,
+      children: input.children,
+      parentChildren: input.parentChildren,
+      connections: input.connections,
+      graph: knownRelations(read),
+      matrix,
+      allowed: (type) => isAllowedConcept(viewpoint, type),
+    });
+    if (plan === undefined) {
+      return [];
+    }
+    const chosen =
+      plan.rows.length === 0
+        ? new Map<string, NestedRelationshipOption>()
+        : await new Promise<ReadonlyMap<string, NestedRelationshipOption>>((resolve) => {
+            setArmQuestion({ plan, answer: resolve });
+          });
+    return armOperations(plan, chosen, createArchiId);
+  };
+
+  /**
+   * ARM for the objects that a move nested in elements' objects (ArchimateContainerLayoutPolicy),
+   * a dialog for each parent.
+   */
+  const armOfMoves = async (
+    changed: Scene,
+    moves: readonly {
+      readonly target: { readonly id: string };
+      readonly container: { readonly kind: string; readonly id: string };
+    }[],
+  ): Promise<Operation[]> => {
+    const operations: Operation[] = [];
+    const parents = new Set(
+      moves.flatMap((move) => (move.container.kind === 'component' ? [move.container.id] : [])),
+    );
+    for (const parentId of parents) {
+      const children = moves.flatMap((move) => {
+        const child =
+          move.container.id === parentId
+            ? armObjectOf(changed.objects.find((object) => object.id === move.target.id))
+            : undefined;
+        return child === undefined ? [] : [child];
+      });
+      operations.push(
+        ...(await armFor({
+          offer: 'movedElement',
+          parent: armObjectOf(changed.objects.find((object) => object.id === parentId)),
+          children,
+          parentChildren: changed.objects
+            .filter((object) => object.parentId === parentId)
+            .map((object) => object.id),
+          connections: changed.connections,
+        })),
+      );
+    }
+    return operations;
+  };
 
   /**
    * A gesture that moved, resized, or nested objects, as one edit with the versions of the view as
@@ -536,10 +778,52 @@ function ViewEditor({
         changes.push({ target, expected, bounds });
       }
     }
+    // A drag of a bendpoint (CreateBendpointCommand, MoveBendpointCommand, DeleteBendpointCommand).
+    const wasConnection = new Map(
+      before.connections.map((connection) => [connection.id, connection]),
+    );
+    const keyOf = (bendpoints: readonly Bendpoint[]) =>
+      bendpoints
+        .map((each) => [each.startX, each.startY, each.endX, each.endY].join(','))
+        .join(' ');
+    const sameBendpoints = (a: readonly Bendpoint[], b: readonly Bendpoint[]) =>
+      keyOf(a) === keyOf(b);
+    const bent = changed.connections.flatMap((connection) => {
+      const was = wasConnection.get(connection.id);
+      return was === undefined || sameBendpoints(was.bendpoints, connection.bendpoints)
+        ? []
+        : [{ connection, was }];
+    });
     const operations: Operation[] = [
       ...(moves.length > 0 ? [{ type: 'reparentComponents' as const, moves }] : []),
       ...(changes.length > 0 ? [{ type: 'setBounds' as const, changes }] : []),
+      ...(bent.length > 0
+        ? [
+            {
+              type: 'setBendpoints' as const,
+              changes: bent.map(({ connection }) => ({
+                target: { kind: 'component' as const, id: connection.id },
+                expected: versionOf(connection.id),
+                bendpoints: connection.bendpoints.map(({ startX, startY, endX, endY }) => ({
+                  startX,
+                  startY,
+                  endX,
+                  endY,
+                })),
+              })),
+            },
+          ]
+        : []),
     ];
+    const [onlyBent] = bent;
+    const label =
+      operations.length === 1 && bent.length === 1 && onlyBent !== undefined
+        ? onlyBent.connection.bendpoints.length > onlyBent.was.bendpoints.length
+          ? t('editing.labels.createBendpoint')
+          : onlyBent.connection.bendpoints.length < onlyBent.was.bendpoints.length
+            ? t('editing.labels.deleteBendpoint')
+            : t('editing.labels.moveBendpoint')
+        : t('editing.labels.setBounds');
     const [single] = operations;
     if (single === undefined) {
       // Nothing to store; a read that came during the gesture was dropped for the edit that is
@@ -551,21 +835,25 @@ function ViewEditor({
       }
       return;
     }
-    const operation: Operation =
-      operations.length === 1
-        ? single
-        : {
-            type: 'compound',
-            operations: operations as Extract<Operation, { type: 'compound' }>['operations'],
-          };
-    void editing.run(t('editing.labels.setBounds'), operation).then((result) => {
-      // Refused or failed (also a 503 or a lost connection), and no later gesture since: the
-      // engine shows the scene as last read again, until a read brings the truth.
-      const current = diagram.current;
-      const confirmed = readScene.current;
-      if (result === undefined && shown.current === changed && current && confirmed) {
-        current.update(confirmed);
-      }
+    inOrder(async () => {
+      // ARM for what the move nested in an element's object, in the same edit.
+      const all = [...operations, ...(await armOfMoves(changed, moves))];
+      const operation: Operation =
+        all.length === 1
+          ? single
+          : {
+              type: 'compound',
+              operations: all as Extract<Operation, { type: 'compound' }>['operations'],
+            };
+      void editing.run(label, operation).then((result) => {
+        // Refused or failed (also a 503 or a lost connection), and no later gesture since: the
+        // engine shows the scene as last read again, until a read brings the truth.
+        const current = diagram.current;
+        const confirmed = readScene.current;
+        if (result === undefined && shown.current === changed && current && confirmed) {
+          current.update(confirmed);
+        }
+      });
     });
   };
   const edit = useRef(applyEdit);
@@ -648,20 +936,367 @@ function ViewEditor({
         ],
       };
     }
+    if (!keepTool) {
+      setTool(SELECT_TOOL);
+    }
+    inOrder(async () => {
+      // ARM for a new element in an element's object (CreateDiagramArchimateObjectCommand), in
+      // the same edit.
+      const created = operation.type === 'compound' ? operation.operations[0] : undefined;
+      const nested =
+        created?.type === 'createElement' && created.id !== undefined && container !== undefined
+          ? await armFor({
+              offer: 'newElement',
+              parent: armObjectOf(container),
+              children: [
+                {
+                  objectId: id,
+                  concept: { id: created.id, type: created.elementType as ConceptType },
+                  name: DEFAULT_NAMES[created.elementType as ConceptType],
+                },
+              ],
+              created: new Set([created.id]),
+              parentChildren: [
+                ...figure.objects
+                  .filter((object) => object.parentId === container.id)
+                  .map((object) => object.id),
+                id,
+              ],
+              connections: figure.connections,
+            })
+          : [];
+      const all: Operation =
+        nested.length === 0 || operation.type !== 'compound'
+          ? operation
+          : {
+              ...operation,
+              operations: [...operation.operations, ...nested] as typeof operation.operations,
+            };
+      pendingSelect.current = [id];
+      // Archi edits the name of a new object at once (EDIT_NAME_ON_NEW_OBJECT), not of a junction.
+      pendingEdit.current = elementType !== 'Junction';
+      void editing.run(t('editing.labels.createDiagramObject'), all, {
+        redone: () => {
+          pendingSelect.current = [id];
+        },
+      });
+    });
+  };
+  const create = useRef(createAt);
+  create.current = createAt;
+
+  /** The relationships of the concepts whose relations are read: what the rules know of the model. */
+  const knownRelations = (conceptIds: readonly (string | undefined)[]) =>
+    graphOf(
+      conceptIds.flatMap((conceptId) => {
+        const items =
+          conceptId === undefined
+            ? undefined
+            : queries.getQueryData(relationsQuery(modelId, conceptId).queryKey)?.items;
+        return items === undefined ? [] : [items];
+      }),
+    );
+  /** Reads the relationships of a component's concept for the rules, when they are not read yet. */
+  const readRelationsOf = (componentId: string) => {
+    const current = diagram.current;
+    const concept = current === undefined ? undefined : conceptIn(current.scene(), componentId);
+    if (concept !== undefined) {
+      queries.query(relationsQuery(modelId, concept.id)).catch(() => undefined);
+    }
+  };
+  /**
+   * Where the connection tool in hand may start and end (ArchimateDiagramConnectionPolicy): the
+   * Magic Connector starts at a concept, takes a concept as its target unless one of the two is a
+   * relationship of the other, and ends anywhere else too.
+   */
+  const rulesOfTool = (): ConnectRules => {
+    const current = diagram.current;
+    if (
+      (tool.kind !== 'connection' && tool.kind !== 'magic') ||
+      matrix === undefined ||
+      current === undefined
+    ) {
+      return { canStart: () => false, canConnect: () => false };
+    }
+    const scene = () => current.scene();
+    let ends: (string | undefined)[] = [];
+    const rules = connectRulesFor(
+      tool.kind === 'magic' ? undefined : tool.connectionType,
+      scene,
+      () => knownRelations(ends),
+      matrix,
+    );
+    return {
+      endsAnywhere: tool.kind === 'magic',
+      canStart: (id: string) => {
+        readRelationsOf(id);
+        ends = [conceptIn(scene(), id)?.id];
+        return rules.canStart(id);
+      },
+      canConnect: (sourceId: string, targetId: string) => {
+        readRelationsOf(targetId);
+        const source = conceptIn(scene(), sourceId);
+        const target = conceptIn(scene(), targetId);
+        ends = [source?.id, target?.id];
+        return (
+          rules.canConnect(sourceId, targetId) &&
+          (tool.kind !== 'magic' ||
+            (source !== undefined &&
+              target !== undefined &&
+              isMagicConnectorTarget(knownRelations(ends), source, target)))
+        );
+      },
+    };
+  };
+  const connectRules = useRef(rulesOfTool);
+  connectRules.current = rulesOfTool;
+
+  /**
+   * Writes a connection between two components (CreateDiagramConnectionCommand,
+   * CreateDiagramArchimateConnectionWithDialogCommand): a plain one, or a relationship's, after
+   * Archi's question when one of the type exists already between the concepts; a connection from
+   * an object to itself gets three bendpoints. The new connection is selected once the view is
+   * read again.
+   */
+  const writeConnection = async (
+    connectionType: ConnectionType,
+    profile: string | undefined,
+    drawn: { readonly sourceId: string; readonly targetId: string },
+  ) => {
+    const current = diagram.current;
+    if (current === undefined) {
+      return;
+    }
+    const scene = current.scene();
+    const id = createArchiId();
+    const stored = storedBoundsOf(drawn.sourceId);
+    const loop =
+      drawn.sourceId === drawn.targetId
+        ? {
+            width: typeof stored.width === 'number' ? stored.width : -1,
+            height: typeof stored.height === 'number' ? stored.height : -1,
+          }
+        : undefined;
+    const label = t('editing.labels.createConnection');
+    let relationship:
+      | { readonly create: true; readonly id: string; readonly profile?: string }
+      | { readonly create: false; readonly id: string }
+      | undefined;
+    if (connectionType !== PLAIN_CONNECTION) {
+      const source = conceptIn(scene, drawn.sourceId);
+      const target = conceptIn(scene, drawn.targetId);
+      if (source === undefined || target === undefined) {
+        return;
+      }
+      let existing: readonly { readonly id: string; readonly label: string }[];
+      try {
+        const relations = await queries.query(relationsQuery(modelId, source.id));
+        const labels = new Map(
+          relations.items.map((item) => [item.relationship.id, item.relationship]),
+        );
+        existing = existingRelationshipsOfType(
+          graphOf([relations.items]),
+          source,
+          target,
+          connectionType,
+        ).map((each) => {
+          const found = labels.get(each.id);
+          const name = found?.name ?? '';
+          return {
+            id: each.id,
+            label:
+              (name === '' ? defaultName(each.type) : name) +
+              (found?.specialization === undefined ? '' : ` (${found.specialization.name})`),
+          };
+        });
+      } catch (error: unknown) {
+        editing.report(label, error);
+        return;
+      }
+      const chosen =
+        existing.length === 0
+          ? undefined
+          : await new Promise<string | undefined>((resolve) => {
+              setChosenRelationship(existing[0]?.id);
+              setExistingChoice({
+                type: defaultName(connectionType),
+                relationshipType: connectionType,
+                source: latest.current.concepts.get(source.id)?.label ?? source.id,
+                target: latest.current.concepts.get(target.id)?.label ?? target.id,
+                relationships: existing,
+                choose: resolve,
+              });
+            });
+      relationship =
+        chosen === undefined
+          ? {
+              create: true,
+              id: createArchiId(),
+              ...(profile === undefined ? {} : { profile }),
+            }
+          : { create: false, id: chosen };
+    }
+    const operation = drawnConnectionOperation(scene, {
+      type: connectionType,
+      sourceId: drawn.sourceId,
+      targetId: drawn.targetId,
+      id,
+      ...(relationship === undefined ? {} : { relationship }),
+      ...(loop === undefined ? {} : { loop }),
+    });
     pendingSelect.current = [id];
-    // Archi edits the name of a new object at once (EDIT_NAME_ON_NEW_OBJECT), not of a junction.
-    pendingEdit.current = elementType !== 'Junction';
-    void editing.run(t('editing.labels.createDiagramObject'), operation, {
+    void runEdit(label, operation, {
       redone: () => {
         pendingSelect.current = [id];
       },
     });
+  };
+
+  /**
+   * What the Magic Connector does where it ended (MagicConnectionCreationTool
+   * `handleCreateConnection`): on a concept it takes, the menu of the valid types forward and in
+   * reverse; elsewhere the menus of a new element, relationships first or, with Ctrl, elements
+   * first. A choice writes the connection, or the element with its relationship and connection,
+   * whose name is then edited in place.
+   */
+  const magicAt = async (drawn: ConnectionDrawn) => {
+    const current = diagram.current;
+    if (current === undefined || matrix === undefined) {
+      return;
+    }
+    const scene = current.scene();
+    const source = conceptIn(scene, drawn.sourceId);
+    if (source === undefined) {
+      return;
+    }
+    const target = drawn.targetId === undefined ? undefined : conceptIn(scene, drawn.targetId);
+    const label = t('editing.labels.createDiagramObject');
+    let relations: Awaited<ReturnType<typeof readRelations>>;
+    try {
+      relations = await readRelations([source.id, target?.id]);
+    } catch (error: unknown) {
+      editing.report(label, error);
+      return;
+    }
+    const graph = graphOf(relations);
+    const viewpoint = getViewpoint(latest.current.viewSelection?.viewpoint);
+    const allowed = (type: ConceptType) => isAllowedConcept(viewpoint, type);
+    const labels: MagicLabels = {
+      phrase: (type, reverse) => t(`views.magic.${reverse ? 'reverse' : 'forward'}.${type}`),
+      layer: (layer) => t(`views.magic.layers.${layer}`),
+    };
+    const entries =
+      drawn.targetId !== undefined && target !== undefined
+        ? targetMenuEntries(
+            magicConnectorTargetMenu(graph, source, target, allowed, matrix),
+            labels,
+          )
+        : drawn.toggle
+          ? elementsFirstEntries(
+              magicConnectorElementsFirst(graph, source, allowed, matrix),
+              labels,
+            )
+          : relationshipsFirstEntries(
+              magicConnectorRelationshipsFirst(graph, source, allowed, matrix),
+              labels,
+            );
+    if (entries.length === 0) {
+      return;
+    }
+    const choice = await new Promise<MagicChoice | undefined>((resolve) => {
+      setMagicMenu({ at: drawn.client, entries, choose: resolve });
+      magicClosed.current = () => {
+        resolve(undefined);
+      };
+    });
+    if (choice === undefined) {
+      return;
+    }
+    if (choice.kind === 'relationship' && drawn.targetId !== undefined) {
+      // A reverse type goes from the target to the source (swapSourceAndTargetConcepts).
+      await writeConnection(
+        choice.type,
+        undefined,
+        choice.reverse
+          ? { sourceId: drawn.targetId, targetId: drawn.sourceId }
+          : { sourceId: drawn.sourceId, targetId: drawn.targetId },
+      );
+      return;
+    }
+    if (choice.kind !== 'element') {
+      return;
+    }
+    const folderType = defaultFolderType(choice.elementType);
+    const folder = tree.data?.items.find(
+      (item) => item.kind === 'folder' && item.folderType === folderType,
+    );
+    if (folder === undefined) {
+      return;
+    }
+    const ids = {
+      element: createArchiId(),
+      object: createArchiId(),
+      relationship: createArchiId(),
+      connection: createArchiId(),
+    };
+    const operation = magicElementOperation(scene, {
+      sourceId: drawn.sourceId,
+      containerId: magicContainerAt(scene, drawn.at),
+      viewId,
+      at: drawn.at,
+      size: defaultSize('DiagramModelArchimateObject', choice.elementType, 0),
+      folder: folder.id,
+      elementType: choice.elementType,
+      relationshipType: choice.relationshipType,
+      ids,
+    });
+    if (operation === undefined) {
+      return;
+    }
+    // Archi selects the new element and edits its name (EDIT_NAME_ON_NEW_OBJECT).
+    pendingSelect.current = [ids.object];
+    pendingEdit.current = choice.elementType !== 'Junction';
+    void runEdit(label, operation, {
+      redone: () => {
+        pendingSelect.current = [ids.object];
+      },
+    });
+  };
+  /** Called when the Magic Connector's menu closes without a choice. */
+  const magicClosed = useRef<() => void>(() => undefined);
+
+  /** Reads the relationships of concepts, those already read at once. */
+  const readRelations = (conceptIds: readonly (string | undefined)[]) =>
+    Promise.all(
+      [...new Set(conceptIds)].flatMap((conceptId) =>
+        conceptId === undefined
+          ? []
+          : [queries.query(relationsQuery(modelId, conceptId)).then((answer) => answer.items)],
+      ),
+    );
+
+  /**
+   * A connection drawn with the tool in hand; the tool returns to selection unless it is kept on.
+   */
+  const connectAt = async (drawn: ConnectionDrawn | undefined) => {
+    const used = tool;
     if (!keepTool) {
       setTool(SELECT_TOOL);
     }
+    if (drawn === undefined) {
+      return;
+    }
+    if (used.kind === 'magic') {
+      await magicAt(drawn);
+    } else if (used.kind === 'connection' && drawn.targetId !== undefined) {
+      await writeConnection(used.connectionType, used.profile?.id, {
+        sourceId: drawn.sourceId,
+        targetId: drawn.targetId,
+      });
+    }
   };
-  const create = useRef(createAt);
-  create.current = createAt;
+  const connect = useRef(connectAt);
+  connect.current = connectAt;
 
   /** The stored bounds of a component, to keep a default size (-1) when only its place changes. */
   const storedBoundsOf = (id: string): { width?: unknown; height?: unknown } => {
@@ -688,7 +1323,7 @@ function ViewEditor({
     if (targets.length === 0) {
       return;
     }
-    void editing.run(t('editing.labels.deleteFromView'), { type: 'delete', targets });
+    void runEdit(t('editing.labels.deleteFromView'), { type: 'delete', targets });
   };
 
   /**
@@ -749,7 +1384,7 @@ function ViewEditor({
           })
       );
     });
-    void editing.run(t('editing.labels.deleteKeepChildren'), {
+    void runEdit(t('editing.labels.deleteKeepChildren'), {
       type: 'compound',
       operations: [
         { type: 'reparentComponents', moves },
@@ -762,6 +1397,220 @@ function ViewEditor({
         },
       ],
     });
+  };
+
+  /** The type of a connection for the rules: its relationship's, or a plain connection. */
+  const connectionTypeOf = (connectionId: string): ConnectionType | undefined => {
+    const connection = diagram.current
+      ?.scene()
+      .connections.find((each) => each.id === connectionId);
+    if (connection === undefined) {
+      return undefined;
+    }
+    return connection.eClass === PLAIN_CONNECTION
+      ? PLAIN_CONNECTION
+      : (connection.relationshipClass as RelationshipType | undefined);
+  };
+
+  /**
+   * Whether an end of a connection may move to a component (ArchimateDiagramConnectionPolicy
+   * `getReconnectCommand`): not to the component it is on, under the rules of its type with the
+   * other end as it is.
+   */
+  const reconnectAllowed = (
+    connectionId: string,
+    end: 'source' | 'target',
+    componentId: string,
+  ): boolean => {
+    const current = diagram.current;
+    const type = connectionTypeOf(connectionId);
+    const connection = current?.scene().connections.find((each) => each.id === connectionId);
+    if (
+      current === undefined ||
+      connection === undefined ||
+      type === undefined ||
+      matrix === undefined
+    ) {
+      return false;
+    }
+    const scene = current.scene();
+    const otherId = end === 'source' ? connection.targetId : connection.sourceId;
+    if (componentId === (end === 'source' ? connection.sourceId : connection.targetId)) {
+      return false;
+    }
+    readRelationsOf(componentId);
+    const graph = knownRelations([
+      conceptIn(scene, componentId)?.id,
+      conceptIn(scene, otherId)?.id,
+    ]);
+    const moved = endIn(scene, componentId);
+    const other = endIn(scene, otherId);
+    return end === 'source'
+      ? isValidConnection(graph, moved, other, type, matrix)
+      : isValidConnection(graph, other, moved, type, matrix);
+  };
+  const canReconnect = useRef(reconnectAllowed);
+  canReconnect.current = reconnectAllowed;
+
+  /**
+   * A reconnect (ReconnectDiagramConnectionCommand, "Change Source Connection" and "Change Target
+   * Connection"): its dry run names the other views whose connections it moves or deletes, and
+   * then Archi's warning asks first; the edit expects the connection's version as read.
+   */
+  const reconnectAt = async (moved: {
+    readonly connectionId: string;
+    readonly end: 'source' | 'target';
+    readonly componentId: string;
+  }) => {
+    const label = t(
+      moved.end === 'source' ? 'editing.labels.changeSource' : 'editing.labels.changeTarget',
+    );
+    const operation: Operation = {
+      type: 'reconnect',
+      target: { kind: 'component', id: moved.connectionId },
+      expected: versionOf(moved.connectionId),
+      end: moved.end,
+      component: moved.componentId,
+    };
+    try {
+      const dryRun = await applyOperation(modelId, operation, { dryRun: true });
+      if ((dryRun.affectedViews ?? []).length > 0) {
+        const proceed = await new Promise<boolean>((resolve) => {
+          setReconnectQuestion(() => resolve);
+        });
+        if (!proceed) {
+          return;
+        }
+      }
+    } catch (error: unknown) {
+      editing.report(label, error);
+      return;
+    }
+    void runEdit(label, operation);
+  };
+  const reconnectEnd = useRef(reconnectAt);
+  reconnectEnd.current = reconnectAt;
+
+  /**
+   * The relationships of the selected connections that may be turned round
+   * (InvertConnectionAction: valid from the target to the source, with what the rules know), each
+   * with its ends as the view shows them.
+   */
+  const invertibleRelationships = (): {
+    readonly id: string;
+    readonly source: string;
+    readonly target: string;
+  }[] => {
+    const current = diagram.current;
+    if (current === undefined || matrix === undefined) {
+      return [];
+    }
+    const scene = current.scene();
+    const shown = new Map<string, { id: string; source: string; target: string }>();
+    for (const id of current.selection().ids) {
+      const connection = scene.connections.find((each) => each.id === id);
+      const relationship = connection?.relationshipId;
+      const type = connection?.relationshipClass as RelationshipType | undefined;
+      const source = connection === undefined ? undefined : conceptIn(scene, connection.sourceId);
+      const target = connection === undefined ? undefined : conceptIn(scene, connection.targetId);
+      if (
+        relationship !== undefined &&
+        type !== undefined &&
+        source !== undefined &&
+        target !== undefined &&
+        isValidRelationship(knownRelations([source.id, target.id]), target, source, type, matrix)
+      ) {
+        shown.set(relationship, { id: relationship, source: source.id, target: target.id });
+      }
+    }
+    return [...shown.values()];
+  };
+
+  /**
+   * Connection Router ▸ Manual or Manhattan (ConnectionRouterAction, ConnectionRouterTypeCommand,
+   * "Connection Router"): the router of the view, expecting its version as read. Nothing happens
+   * for the router it has; the shortest path router that Archi no longer offers counts as Manual
+   * in the menu, and Manual replaces it.
+   */
+  const setConnectionRouter = (connectionRouterType: 0 | 2) => {
+    const stored = latest.current.view?.connectionRouterType;
+    if ((typeof stored === 'number' ? stored : 0) === connectionRouterType) {
+      return;
+    }
+    void runEdit(t('editing.labels.setConnectionRouter'), {
+      type: 'setConnectionRouter',
+      target: { kind: 'view', id: viewId },
+      connectionRouterType,
+      expected: versionOf(viewId),
+    });
+  };
+
+  /**
+   * Invert Connection Direction (InvertConnectionCommand). The relationships are read when it runs,
+   * and turned round only while their ends are those that the view shows: the direction that the
+   * user turns round is the one shown (ADR-0014). The edit expects the versions of that read, so a
+   * change after it meets the conflict at the app-api. A relationship that someone turned round or
+   * reconnected since the view was read is a conflict at once: nothing is done, and the model is
+   * read again.
+   */
+  const invertConnections = async () => {
+    const relationships = invertibleRelationships();
+    if (relationships.length === 0) {
+      return;
+    }
+    const label = t('editing.labels.invertConnection');
+    try {
+      const read = await Promise.all(
+        relationships.map(({ id }) =>
+          uncancelled(() => queries.query({ ...conceptQuery(modelId, id), staleTime: 0 })),
+        ),
+      );
+      const changed = relationships.filter((shown, index) => {
+        const stored = read[index];
+        return stored?.source?.id !== shown.source || stored.target?.id !== shown.target;
+      });
+      if (changed.length > 0) {
+        editing.report(
+          label,
+          new OperationFailure(409, {
+            code: 'ConflictingChange',
+            message: `${changed.map(({ id }) => id).join(', ')} no longer runs as the view shows it`,
+          }),
+        );
+        invalidateModel(queries, modelId);
+        return;
+      }
+      void runEdit(label, {
+        type: 'invertRelationships',
+        targets: relationships.map(({ id }, index) => ({
+          target: { kind: 'concept' as const, id },
+          expected: read[index]?.version ?? '',
+        })),
+      });
+    } catch (error: unknown) {
+      editing.report(label, error);
+    }
+  };
+
+  /**
+   * Delete Bendpoints (Archi: DeleteBendpointsAction): every selected connection with bendpoints
+   * loses them, as one setBendpoints with the versions of the view as read.
+   */
+  const deleteBendpoints = () => {
+    const current = diagram.current;
+    if (current === undefined) {
+      return;
+    }
+    const figure = current.scene();
+    const changes = current.selection().ids.flatMap((id) => {
+      const connection = figure.connections.find((each) => each.id === id);
+      return connection === undefined || connection.bendpoints.length === 0
+        ? []
+        : [{ target: { kind: 'component' as const, id }, expected: versionOf(id), bendpoints: [] }];
+    });
+    if (changes.length > 0) {
+      void runEdit(t('editing.labels.deleteBendpoints'), { type: 'setBendpoints', changes });
+    }
   };
 
   /**
@@ -803,7 +1652,7 @@ function ViewEditor({
       return;
     }
     const figure = current.scene();
-    void editing.run(label, {
+    void runEdit(label, {
       type: 'setBounds',
       changes: changes.map(({ object, bounds }) => {
         const parent = figure.objects.find((each) => each.id === object.parentId);
@@ -853,7 +1702,7 @@ function ViewEditor({
     if (changed.length === 0) {
       return;
     }
-    void editing.run(t(`views.menu.${kind}`), {
+    void runEdit(t(`views.menu.${kind}`), {
       type: 'reorderComponents',
       changes: changed.map(({ id, position }) => ({
         target: { kind: 'component' as const, id },
@@ -920,14 +1769,25 @@ function ViewEditor({
     current.cancel();
     // The version that the text was read at goes with the edit (ADR-0014): a change by someone
     // else before the commit conflicts, instead of being overwritten with the stale text. A
-    // component's version comes with the view; a concept's is read now, and a failed read shows
-    // when the edit is committed.
+    // component's version comes with the view. A concept is read now, and its version is taken
+    // only while its name is the one that the view shows: a name that someone changed since the
+    // view was read is a conflict at the commit, as for Invert Connection Direction. A failed read
+    // shows when the edit is committed.
+    const { target } = edit;
     const expected: Promise<string> =
-      edit.target.kind === 'component'
-        ? Promise.resolve(versionOf(edit.target.id))
-        : readExpected(modelId, queries, [
-            { id: edit.target.id, kind: edit.target.conceptKind },
-          ]).then(([first]) => first?.expected ?? '');
+      target.kind === 'component'
+        ? Promise.resolve(versionOf(target.id))
+        : uncancelled(() =>
+            queries.query({ ...conceptQuery(modelId, target.id), staleTime: 0 }),
+          ).then((read) => {
+            if (read.name !== edit.text) {
+              throw new OperationFailure(409, {
+                code: 'ConflictingChange',
+                message: `${target.id} no longer has the name that the view shows`,
+              });
+            }
+            return read.version;
+          });
     expected.catch(() => undefined);
     editingLabel.current = true;
     setLabelEdit({ ...edit, value: edit.text, expected });
@@ -945,10 +1805,15 @@ function ViewEditor({
     );
     edit.expected.then(
       (version) => {
-        void editing.run(label, labelEditOperation(edit, edit.value, version));
+        void runEdit(label, labelEditOperation(edit, edit.value, version));
       },
       (error: unknown) => {
         editing.report(label, error);
+        // A conflict found before the edit was sent: the model is read again, as after one that
+        // the app-api answers.
+        if (error instanceof OperationFailure && error.status === 409) {
+          invalidateModel(queries, modelId);
+        }
       },
     );
   };
@@ -1056,11 +1921,89 @@ function ViewEditor({
     if (plan === undefined) {
       return;
     }
-    pendingSelect.current = plan.objectIds;
-    void editing.run(label, plan.operation, {
-      redone: () => {
-        pendingSelect.current = plan.objectIds;
-      },
+    // ARM for the elements dropped into an element's object (ArchimateDNDEditPolicy), in the same
+    // edit: the dropped objects and the connections that the drop adds count.
+    const parent = armObjectOf(current.scene().objects.find((object) => object.id === containerId));
+    const added =
+      plan.operation.type === 'addComponents' && containerId !== undefined
+        ? plan.operation.components
+        : [];
+    const droppedObjects = added.flatMap(({ object }) =>
+      object.eClass === 'DiagramModelArchimateObject' &&
+      typeof object.id === 'string' &&
+      typeof object.archimateElement === 'string'
+        ? [{ objectId: object.id, elementId: object.archimateElement }]
+        : [],
+    );
+    const nestedOf = async (): Promise<Operation[]> => {
+      if (parent === undefined || droppedObjects.length === 0) {
+        return [];
+      }
+      try {
+        const children = await Promise.all(
+          droppedObjects.map(async ({ objectId, elementId }): Promise<ArmObject> => {
+            const concept = await queries.query(conceptQuery(modelId, elementId));
+            const type = concept.type as ConceptType;
+            return {
+              objectId,
+              concept: { id: elementId, type },
+              name: concept.name === '' ? DEFAULT_NAMES[type] : concept.name,
+            };
+          }),
+        );
+        const droppedConnections = added.flatMap(({ object }) =>
+          object.eClass === 'DiagramModelArchimateConnection' &&
+          typeof object.id === 'string' &&
+          typeof object.source === 'string' &&
+          typeof object.target === 'string'
+            ? [
+                {
+                  id: object.id,
+                  sourceId: object.source,
+                  targetId: object.target,
+                  ...(typeof object.archimateRelationship === 'string'
+                    ? { relationshipId: object.archimateRelationship }
+                    : {}),
+                },
+              ]
+            : [],
+        );
+        return await armFor({
+          offer: 'modelTreeElement',
+          parent,
+          children,
+          parentChildren: [
+            ...current
+              .scene()
+              .objects.filter((object) => object.parentId === parent.objectId)
+              .map((object) => object.id),
+            ...droppedObjects.map((each) => each.objectId),
+          ],
+          connections: [...current.scene().connections, ...droppedConnections],
+        });
+      } catch {
+        // As armFor does: elements that cannot be read skip ARM, and the drop is made.
+        return [];
+      }
+    };
+    inOrder(async () => {
+      const nested = await nestedOf();
+      const operation: Operation =
+        nested.length === 0
+          ? plan.operation
+          : {
+              type: 'compound',
+              operations: [plan.operation, ...nested] as Extract<
+                Operation,
+                { type: 'compound' }
+              >['operations'],
+            };
+      pendingSelect.current = plan.objectIds;
+      void editing.run(label, operation, {
+        redone: () => {
+          pendingSelect.current = plan.objectIds;
+        },
+      });
     });
   };
 
@@ -1074,8 +2017,10 @@ function ViewEditor({
     shown.current = taken;
     shownRead.current = taken;
     shownVersions.current = versionsOfScene.current.get(taken);
-    const created = pendingSelect.current.filter((id) =>
-      taken.objects.some((object) => object.id === id),
+    const created = pendingSelect.current.filter(
+      (id) =>
+        taken.objects.some((object) => object.id === id) ||
+        taken.connections.some((connection) => connection.id === id),
     );
     if (current === undefined || created.length === 0) {
       return;
@@ -1098,7 +2043,11 @@ function ViewEditor({
       return;
     }
     if (content.data !== undefined) {
-      versionsOfScene.current.set(scene, content.data.versions);
+      // The view's own version too, which Connection Router ▸ expects.
+      versionsOfScene.current.set(scene, {
+        ...content.data.versions,
+        [viewId]: content.data.version,
+      });
     }
     readScene.current = scene;
     const current = diagram.current;
@@ -1110,6 +2059,22 @@ function ViewEditor({
     diagram.current = timed('webarchi:draw', () =>
       mountDiagram(element, scene, {
         grid,
+        // The rules of the tool in hand, read at each use.
+        connectRules: {
+          canStart: (id) => connectRules.current().canStart(id),
+          canConnect: (sourceId, targetId) => connectRules.current().canConnect(sourceId, targetId),
+          get endsAnywhere() {
+            return connectRules.current().endsAnywhere === true;
+          },
+        },
+        canReconnect: (connectionId, end, componentId) =>
+          canReconnect.current(connectionId, end, componentId),
+        onReconnect: (moved) => {
+          void reconnectEnd.current(moved);
+        },
+        onConnect: (drawn) => {
+          void connect.current(drawn);
+        },
         onSelectionChange: (chosen) => {
           apply.current(chosen);
         },
@@ -1307,12 +2272,15 @@ function ViewEditor({
                 kind: 'connection' as const,
                 concept: connection.relationshipId !== undefined,
                 container: false,
+                bendpoints: connection.bendpoints.length > 0,
               },
             ];
       }),
       undo: editing.state.undo,
       redo: editing.state.redo,
       grid,
+      invertible: invertibleRelationships().length > 0,
+      router: diagram.current?.scene().router === 'manhattan' ? 'manhattan' : 'manual',
     });
     setMenuAt(at);
   };
@@ -1353,6 +2321,18 @@ function ViewEditor({
         break;
       case 'deleteFromModel':
         deleteFromModel();
+        break;
+      case 'deleteBendpoints':
+        deleteBendpoints();
+        break;
+      case 'invertConnection':
+        void invertConnections();
+        break;
+      case 'routerManual':
+        setConnectionRouter(0);
+        break;
+      case 'routerManhattan':
+        setConnectionRouter(2);
         break;
       case 'bringToFront':
       case 'bringForward':
@@ -1597,6 +2577,99 @@ function ViewEditor({
         />
       </div>
       {deleteDialog}
+      {magicMenu === undefined ? null : (
+        <ContextMenu
+          label={t('views.magic.menu')}
+          entries={magicMenu.entries}
+          at={magicMenu.at}
+          icon={(type) => <ClassIcon type={type} />}
+          onChoose={(id) => {
+            const choice = magicChoiceOf(id);
+            setMagicMenu(undefined);
+            if (choice === undefined) {
+              magicClosed.current();
+            } else {
+              magicMenu.choose(choice);
+            }
+          }}
+          onClose={() => {
+            setMagicMenu(undefined);
+            // The menu closes before it reports a choice: the choice wins, a close alone ends it.
+            setTimeout(() => {
+              magicClosed.current();
+            }, 0);
+          }}
+        />
+      )}
+      {armQuestion === undefined ? null : (
+        <ArmDialog
+          plan={armQuestion.plan}
+          onDone={(chosen) => {
+            setArmQuestion(undefined);
+            armQuestion.answer(chosen);
+          }}
+        />
+      )}
+      {reconnectQuestion === undefined ? null : (
+        <ConfirmDialog
+          title={t('views.reconnect.title')}
+          question={t('views.reconnect.question')}
+          onConfirm={() => {
+            setReconnectQuestion(undefined);
+            reconnectQuestion(true);
+          }}
+          onCancel={() => {
+            setReconnectQuestion(undefined);
+            reconnectQuestion(false);
+          }}
+        />
+      )}
+      {existingChoice === undefined ? null : (
+        <ConfirmDialog
+          title={t('views.newConnection.title')}
+          question={`${existingChoice.type}\n\n${t('views.newConnection.exists', {
+            source: existingChoice.source,
+            target: existingChoice.target,
+          })}\n\n${t('views.newConnection.choose')}`}
+          confirmLabel={t('views.newConnection.select')}
+          cancelLabel={t('views.newConnection.new')}
+          onConfirm={() => {
+            setExistingChoice(undefined);
+            existingChoice.choose(chosenRelationship);
+          }}
+          onCancel={() => {
+            // Closing the dialog creates a new relationship, as Archi's New does.
+            setExistingChoice(undefined);
+            existingChoice.choose(undefined);
+          }}
+        >
+          <div
+            role="listbox"
+            aria-label={t('views.newConnection.relationships')}
+            className={styles.choices}
+          >
+            {existingChoice.relationships.map((each) => (
+              <div
+                key={each.id}
+                role="option"
+                tabIndex={-1}
+                aria-selected={each.id === chosenRelationship}
+                className={styles.choice}
+                onClick={() => {
+                  setChosenRelationship(each.id);
+                }}
+                onDoubleClick={() => {
+                  setExistingChoice(undefined);
+                  existingChoice.choose(each.id);
+                }}
+              >
+                <ClassIcon type={existingChoice.relationshipType} />
+                {each.label}
+              </div>
+            ))}
+          </div>
+        </ConfirmDialog>
+      )}
       {menuAt === undefined || menuState === undefined ? null : (
         <ContextMenu
           label={t('views.menuLabel')}

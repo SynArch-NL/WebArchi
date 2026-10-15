@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 
 import { loadArchimateFile } from '@webarchi/archimate-io';
 import {
+  circularConnectionBendpoints,
   ARCHI_MODEL_VERSION,
   compareModels,
   createObject,
@@ -161,6 +162,90 @@ const steps: ((app: AppInstance) => Promise<Operation>)[] = [
         position: 4,
       },
     ],
+  }),
+  // The connection operations: a plain connection from the note to the object and a circular
+  // one on the note, with their bendpoints, and Manhattan routing for the view.
+  () =>
+    Promise.resolve({
+      type: 'addComponents',
+      components: [
+        {
+          container: { kind: 'component', id: NOTE },
+          object: {
+            eClass: 'DiagramModelConnection',
+            id: 'id-connection',
+            source: NOTE,
+            target: 'id-object',
+          },
+        },
+        {
+          container: { kind: 'component', id: NOTE },
+          object: {
+            eClass: 'DiagramModelConnection',
+            id: 'id-loop',
+            source: NOTE,
+            target: NOTE,
+            bendpoints: circularConnectionBendpoints(185, 80).map((bendpoint) => ({
+              eClass: 'DiagramModelBendpoint',
+              ...bendpoint,
+            })),
+          },
+        },
+      ],
+    }),
+  async (app) => ({
+    type: 'setBendpoints',
+    changes: [
+      {
+        target: { kind: 'component', id: 'id-connection' },
+        expected: await versionOf(app, { kind: 'component', id: 'id-connection' }),
+        bendpoints: [{ startX: 40, startY: -30, endX: -60, endY: 20 }],
+      },
+    ],
+  }),
+  async (app) => ({
+    type: 'setConnectionRouter',
+    target: { kind: 'view', id: GOAL_VIEW },
+    connectionRouterType: 2,
+    expected: await versionOf(app, { kind: 'view', id: GOAL_VIEW }),
+  }),
+  // The connection operations of the model: the plain connection to the group and back, an
+  // association turned round in every view, and the model's ARM settings.
+  async (app) => ({
+    type: 'reconnect',
+    target: { kind: 'component', id: 'id-connection' },
+    expected: await versionOf(app, { kind: 'component', id: 'id-connection' }),
+    end: 'target',
+    component: GROUP,
+  }),
+  async (app) => ({
+    type: 'setConnectionEnds',
+    relationships: [],
+    connections: [
+      {
+        target: { kind: 'component', id: 'id-connection' },
+        expected: await versionOf(app, { kind: 'component', id: 'id-connection' }),
+        ends: { source: NOTE, target: 'id-object' },
+        bendpoints: [{ startX: 10, startY: 20, endX: 30, endY: 40 }],
+      },
+    ],
+  }),
+  async (app) => ({
+    type: 'invertRelationships',
+    targets: [{ target: association, expected: await versionOf(app, association) }],
+  }),
+  async (app) => ({
+    type: 'setArmSettings',
+    settings: {
+      useNestedConnections: true,
+      createRelationWhenAddingNewElement: true,
+      createRelationWhenAddingModelTreeElement: false,
+      createRelationWhenMovingElement: true,
+      newRelationsTypes: ['CompositionRelationship', 'AggregationRelationship'],
+      newReverseRelationsTypes: ['ServingRelationship'],
+      hiddenRelationsTypes: ['CompositionRelationship', 'AggregationRelationship'],
+    },
+    expected: await versionOf(app, { kind: 'model' }),
   }),
   async (app) => ({
     type: 'addProperty',
