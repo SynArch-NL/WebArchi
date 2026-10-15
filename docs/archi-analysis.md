@@ -222,7 +222,7 @@ Source: `ui/factory/elements/AbstractArchimateElementUIProvider.java`, `ui/facto
 - **Paste Special:** depending on a preference, forces "by reference" (within the same model) or a clone.
 - **Connections:** only selected connections are taken along, plus connections between pasted objects where possible.
 - **Position:** based on the mouse position, or otherwise +10,+10 each time.
-- **WebArchi:** pasting becomes one app-api operation (snapshot IDs plus target view), so that pasting between models and users is transactional too. The semantics above are the acceptance specification.
+- **WebArchi:** pasting becomes one app-api operation (the snapshot plus the target view), so that pasting between models and users is transactional too. The app-api answers the snapshot as a read at the time of the copy and the web keeps it, so that no state outside the models is stored (refinement of iteration 14). The semantics above are the acceptance specification.
 
 ### 4.7 Deleting: Rebuild
 
