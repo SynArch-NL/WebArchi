@@ -237,6 +237,25 @@ describe('the DOM of the own engine', () => {
     expect(feedback?.children).toHaveLength(0);
   });
 
+  it('goes on drawing over a scene from outside, and ends without a connection once its source is gone', () => {
+    const connected: (ConnectionDrawn | undefined)[] = [];
+    const { diagram } = mount(scene, [], connected);
+    diagram.setMode('connect');
+    fire(diagram.svg, 'pointerdown', 560, 320);
+    fire(diagram.svg, 'pointerup', 560, 320);
+    // A read of the view lands between the two clicks.
+    diagram.update(moveObject(scene, 'a', 0, 10));
+    expect(connected).toEqual([]);
+    fire(diagram.svg, 'pointerdown', 560, 60);
+    fire(diagram.svg, 'pointerup', 560, 60);
+    expect(connected.map(endsOf)).toEqual([{ sourceId: 's', targetId: 'r2' }]);
+    // A read without the source ends the drawing.
+    fire(diagram.svg, 'pointerdown', 560, 320);
+    fire(diagram.svg, 'pointerup', 560, 320);
+    diagram.update({ ...scene, objects: scene.objects.filter((each) => each.id !== 's') });
+    expect(connected.map(endsOf)).toEqual([{ sourceId: 's', targetId: 'r2' }, undefined]);
+  });
+
   it('ends anywhere for a tool that may, as the Magic Connector does, with Ctrl reported', () => {
     const connected: (ConnectionDrawn | undefined)[] = [];
     const host = document.createElement('div');
@@ -1242,16 +1261,29 @@ describe('moving an end of a selected connection, in the DOM', () => {
     expect(reconnected).toEqual([]);
   });
 
-  it('ends a reconnect without a change when a scene comes from outside', () => {
+  it('goes on over a scene from outside, and ends without a change once its connection is gone', () => {
     const reconnected: Reconnected[] = [];
     const diagram = mountReconnect(reconnected);
     diagram.select(['c2']);
     const end = targetOf('c2');
     fire(diagram.svg, 'pointerdown', end.x, end.y);
     fire(diagram.svg, 'pointermove', 80, 67);
-    diagram.update(scene);
+    // A read of the view, with the service moved, lands during the drag.
+    diagram.update(moveObject(scene, 's', 0, 10));
+    fire(diagram.svg, 'pointermove', 82, 67);
+    fire(diagram.svg, 'pointerup', 82, 67);
+    expect(reconnected).toEqual([{ connectionId: 'c2', end: 'target', componentId: 'r' }]);
+    // Once its connection is gone, the drag ends without a change.
+    diagram.select(['c1']);
+    const other = scene.connections.find((each) => each.id === 'c1')?.points.at(-1);
+    if (other === undefined) {
+      throw new Error('c1 has no route');
+    }
+    fire(diagram.svg, 'pointerdown', other.x, other.y);
+    fire(diagram.svg, 'pointermove', 80, 67);
+    diagram.update({ ...scene, connections: scene.connections.filter((each) => each.id !== 'c1') });
     fire(diagram.svg, 'pointerup', 80, 67);
-    expect(reconnected).toEqual([]);
+    expect(reconnected).toHaveLength(1);
     expect(diagram.svg.style.cursor).toBe('');
   });
 });

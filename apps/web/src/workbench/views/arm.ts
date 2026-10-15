@@ -116,8 +116,6 @@ export function armOperations(
   chosen: ReadonlyMap<string, NestedRelationshipOption>,
   newId: () => string,
 ): Operation[] {
-  const objectOf = (concept: ConceptRef, child: ArmObject) =>
-    concept.id === plan.parent.concept.id ? plan.parent.objectId : child.objectId;
   const connection = (relationshipId: string, sourceId: string, targetId: string): Operation => ({
     type: 'addComponents',
     components: [
@@ -140,6 +138,13 @@ export function armOperations(
       continue;
     }
     const relationshipId = newId();
+    // From the parent: an offered type, or a reverse specialization (NestedConnectionInfo); the
+    // concepts alone cannot tell when the child shows the parent's element.
+    const fromParent =
+      option.type === 'SpecializationRelationship' ? option.reverse : !option.reverse;
+    const [sourceId, targetId] = fromParent
+      ? [plan.parent.objectId, row.child.objectId]
+      : [row.child.objectId, plan.parent.objectId];
     operations.push(
       {
         type: 'createRelationship',
@@ -148,11 +153,7 @@ export function armOperations(
         target: option.target.id,
         id: relationshipId,
       },
-      connection(
-        relationshipId,
-        objectOf(option.source, row.child),
-        objectOf(option.target, row.child),
-      ),
+      connection(relationshipId, sourceId, targetId),
     );
   }
   for (const missing of plan.missing) {

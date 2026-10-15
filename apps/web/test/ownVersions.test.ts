@@ -69,6 +69,28 @@ describe("the versions of this client's own edits", () => {
     ]);
   });
 
+  it("does not move a model's ARM settings on over an own change of them, which they would undo", () => {
+    const model = { kind: 'model' } as const;
+    const settings = {
+      useNestedConnections: true,
+      createRelationWhenAddingNewElement: true,
+      createRelationWhenAddingModelTreeElement: true,
+      createRelationWhenMovingElement: true,
+      newRelationsTypes: [],
+      newReverseRelationsTypes: [],
+      hiddenRelationsTypes: [],
+    };
+    const arm = (expected: string): Operation => ({ type: 'setArmSettings', settings, expected });
+    const answered = [{ target: model, version: 'm2' }];
+    const own = new OwnVersions();
+    own.record(arm('m1'), answered);
+    expect(own.rebase(arm('m1'))).toEqual(arm('m1'));
+    // Over an own change of another field of the model, they are moved on.
+    const purpose = new OwnVersions();
+    purpose.record({ type: 'setPurpose', purpose: 'p', expected: 'm1' }, answered);
+    expect(purpose.rebase(arm('m1'))).toEqual(arm('m2'));
+  });
+
   it('moves on only an edit that does not depend on what the own edits changed', () => {
     const at = (expected: string) => ({ target: actor, expected });
     const setValue: Operation = { type: 'setProperty', ...at('v1'), index: 0, value: 'new' };

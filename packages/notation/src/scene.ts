@@ -558,8 +558,16 @@ export function routeConnections(
 ): SceneConnection[] {
   const objectsById = new Map(objects.map((object) => [object.id, object]));
   const routed = new Map<string, readonly Point[]>();
-  const places = router === 'bendpoint' ? fanPlaces(connections) : new Map<string, number>();
   const wanted = only === undefined ? undefined : withFans(connections, only);
+  // With `only`, the fans of the connections to route are all among them.
+  const places =
+    router === 'bendpoint'
+      ? fanPlaces(
+          wanted === undefined
+            ? connections
+            : connections.filter((connection) => wanted.has(connection.id)),
+        )
+      : new Map<string, number>();
   if (wanted !== undefined) {
     for (const connection of connections) {
       if (!wanted.has(connection.id)) {
@@ -706,7 +714,12 @@ export function connectionLayerOrder(view: ViewInput): Map<string, number> {
     );
     for (const connection of list ?? []) {
       if (connection.target !== undefined) {
-        targets.set(connection.target, [...(targets.get(connection.target) ?? []), connection.id]);
+        const ending = targets.get(connection.target);
+        if (ending === undefined) {
+          targets.set(connection.target, [connection.id]);
+        } else {
+          ending.push(connection.id);
+        }
       }
       if (connection.targetConnections !== undefined) {
         listed.set(connection.id, connection.targetConnections);
@@ -727,8 +740,9 @@ export function connectionLayerOrder(view: ViewInput): Map<string, number> {
   /** The connections that end on a component: as it lists them, then any it does not list. */
   const targetsOf = (id: string) => {
     const ending = targets.get(id) ?? [];
-    const own = (listed.get(id) ?? []).filter((each) => ending.includes(each));
-    return [...own, ...ending.filter((each) => !own.includes(each))];
+    const endingHere = new Set(ending);
+    const own = new Set((listed.get(id) ?? []).filter((each) => endingHere.has(each)));
+    return [...own, ...ending.filter((each) => !own.has(each))];
   };
 
   const order = new Map<string, number>();

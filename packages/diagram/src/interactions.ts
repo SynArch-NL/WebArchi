@@ -290,7 +290,7 @@ export function componentAt(scene: Scene, at: Point): string | undefined {
 }
 
 /** Where a connection to a component aims: the centre of an object, the middle of a connection. */
-function anchorOf(scene: Scene, id: string): Point | undefined {
+export function anchorOf(scene: Scene, id: string): Point | undefined {
   const object = scene.objects.find((each) => each.id === id);
   if (object !== undefined) {
     return centre(object.bounds);

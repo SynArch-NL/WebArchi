@@ -190,6 +190,25 @@ describe('the operations of ARM after the dialog', () => {
     ]);
   });
 
+  it("connects the parent's and the child's objects when the child shows the parent's element", () => {
+    const again: ArmObject = { ...actor, objectId: 'o-actor-again' };
+    const plan = armPlan(input({ children: [again], parentChildren: ['o-actor-again'] }));
+    const options = plan?.rows[0]?.options ?? [];
+    const composition = options.find((option) => option.type === 'CompositionRelationship');
+    const specialization = options.find((option) => option.type === 'SpecializationRelationship');
+    if (plan === undefined || composition === undefined || specialization === undefined) {
+      throw new Error('No composition or specialization offered');
+    }
+    const endsOf = (option: typeof composition) => {
+      const [, connection] = armOperations(plan, new Map([['o-actor-again', option]]), () => 'id');
+      return connection?.type === 'addComponents'
+        ? connection.components.map(({ object }) => [object.source, object.target])
+        : [];
+    };
+    expect(endsOf(composition)).toEqual([['o-actor', 'o-actor-again']]);
+    expect(endsOf(specialization)).toEqual([['o-actor-again', 'o-actor']]);
+  });
+
   it('copies a choice to another row as the same type in the same direction (Mapping.setSelected)', () => {
     const options = [
       {

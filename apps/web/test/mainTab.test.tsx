@@ -141,8 +141,20 @@ describe('the Main tab', () => {
     });
   });
 
-  it("changes the model's ARM settings in its ARM tab, with Archi's dependencies between them", async () => {
+  it("changes the model's ARM settings in its ARM tab, and a second change before the model is read again meets the conflict", async () => {
     const sent = editingRoutes();
+    // The app-api answers the model's new version, which this client's own edit made.
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const body = (await request.json()) as OperationRequest;
+        sent.push(body);
+        return HttpResponse.json({
+          ...recorded.renameResult,
+          versions: [{ target: { kind: 'model' }, version: 'model-after' }],
+          inverse: body.operation,
+        });
+      }),
+    );
     renderPanel([{ id: fixtures.MODEL_ID, kind: 'model', type: 'ArchimateModel', label: 'A' }]);
     fireEvent.click(await screen.findByRole('tab', { name: 'ARM' }));
     const offered = await screen.findByRole('group', {
@@ -174,7 +186,9 @@ describe('the Main tab', () => {
       },
       expected: fixtures.model.version,
     });
-    // Without implicit connections, the offers and the types are disabled.
+    // Before the model is read again, the next change is built from the settings as read,
+    // without Flow: it keeps the version of that read and meets the conflict, instead of being
+    // moved on to the version of the own edit and taking Flow away again.
     fireEvent.click(
       screen.getByRole('checkbox', {
         name: 'Enable implicit connections in Views for nested elements',
@@ -183,9 +197,10 @@ describe('the Main tab', () => {
     await waitFor(() => {
       expect(sent).toHaveLength(2);
     });
-    expect(sent[1]?.operation).toMatchObject({
+    expect(sent[1]?.operation).toEqual({
       type: 'setArmSettings',
-      settings: { useNestedConnections: false },
+      settings: { ...fixtures.model.arm, useNestedConnections: false },
+      expected: fixtures.model.version,
     });
   });
 

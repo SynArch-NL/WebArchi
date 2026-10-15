@@ -411,6 +411,22 @@ function ViewEditor({
     | undefined
   >(undefined);
   const [chosenRelationship, setChosenRelationship] = useState<string | undefined>(undefined);
+  /**
+   * The edits of the view in the order of the gestures and actions that made them: an edit that
+   * waits for ARM's reads or its dialog first (`inOrder`) holds back the edits after it, which
+   * would otherwise overtake it and meet its change as a conflict. The command stack runs the
+   * edits in the order they reach it.
+   */
+  const order = useRef<Promise<unknown>>(Promise.resolve());
+  const runEdit = (...args: Parameters<typeof editing.run>): ReturnType<typeof editing.run> => {
+    const result = order.current.then(() => editing.run(...args));
+    order.current = result.catch(() => undefined);
+    return result;
+  };
+  /** Prepares an edit in turn: the edits after it wait until it has handed its edit over. */
+  const inOrder = (prepare: () => Promise<void>) => {
+    order.current = order.current.then(prepare).catch(() => undefined);
+  };
   /** The ARM dialog, with the answer. */
   const [armQuestion, setArmQuestion] = useState<
     | {
@@ -548,6 +564,12 @@ function ViewEditor({
       if (selectedConnection !== undefined) {
         readRelationsOf(selectedConnection.sourceId);
         readRelationsOf(selectedConnection.targetId);
+        // Its relationship as shown, whose version Invert Connection Direction expects.
+        if (selectedConnection.relationshipId !== undefined) {
+          queries
+            .query(conceptQuery(modelId, selectedConnection.relationshipId))
+            .catch(() => undefined);
+        }
       }
     }
     const chosen = chosenIds.ids.flatMap((id): Selected[] => {
@@ -818,7 +840,7 @@ function ViewEditor({
       }
       return;
     }
-    void (async () => {
+    inOrder(async () => {
       // ARM for what the move nested in an element's object, in the same edit.
       const all = [...operations, ...(await armOfMoves(changed, moves))];
       const operation: Operation =
@@ -828,15 +850,16 @@ function ViewEditor({
               type: 'compound',
               operations: all as Extract<Operation, { type: 'compound' }>['operations'],
             };
-      const result = await editing.run(label, operation);
-      // Refused or failed (also a 503 or a lost connection), and no later gesture since: the
-      // engine shows the scene as last read again, until a read brings the truth.
-      const current = diagram.current;
-      const confirmed = readScene.current;
-      if (result === undefined && shown.current === changed && current && confirmed) {
-        current.update(confirmed);
-      }
-    })();
+      void editing.run(label, operation).then((result) => {
+        // Refused or failed (also a 503 or a lost connection), and no later gesture since: the
+        // engine shows the scene as last read again, until a read brings the truth.
+        const current = diagram.current;
+        const confirmed = readScene.current;
+        if (result === undefined && shown.current === changed && current && confirmed) {
+          current.update(confirmed);
+        }
+      });
+    });
   };
   const edit = useRef(applyEdit);
   edit.current = applyEdit;
@@ -921,7 +944,7 @@ function ViewEditor({
     if (!keepTool) {
       setTool(SELECT_TOOL);
     }
-    void (async () => {
+    inOrder(async () => {
       // ARM for a new element in an element's object (CreateDiagramArchimateObjectCommand), in
       // the same edit.
       const created = operation.type === 'compound' ? operation.operations[0] : undefined;
@@ -962,7 +985,7 @@ function ViewEditor({
           pendingSelect.current = [id];
         },
       });
-    })();
+    });
   };
   const create = useRef(createAt);
   create.current = createAt;
@@ -1127,7 +1150,7 @@ function ViewEditor({
       ...(loop === undefined ? {} : { loop }),
     });
     pendingSelect.current = [id];
-    void editing.run(label, operation, {
+    void runEdit(label, operation, {
       redone: () => {
         pendingSelect.current = [id];
       },
@@ -1238,7 +1261,7 @@ function ViewEditor({
     // Archi selects the new element and edits its name (EDIT_NAME_ON_NEW_OBJECT).
     pendingSelect.current = [ids.object];
     pendingEdit.current = choice.elementType !== 'Junction';
-    void editing.run(label, operation, {
+    void runEdit(label, operation, {
       redone: () => {
         pendingSelect.current = [ids.object];
       },
@@ -1305,7 +1328,7 @@ function ViewEditor({
     if (targets.length === 0) {
       return;
     }
-    void editing.run(t('editing.labels.deleteFromView'), { type: 'delete', targets });
+    void runEdit(t('editing.labels.deleteFromView'), { type: 'delete', targets });
   };
 
   /**
@@ -1366,7 +1389,7 @@ function ViewEditor({
           })
       );
     });
-    void editing.run(t('editing.labels.deleteKeepChildren'), {
+    void runEdit(t('editing.labels.deleteKeepChildren'), {
       type: 'compound',
       operations: [
         { type: 'reparentComponents', moves },
@@ -1468,7 +1491,7 @@ function ViewEditor({
       editing.report(label, error);
       return;
     }
-    void editing.run(label, operation);
+    void runEdit(label, operation);
   };
   const reconnectEnd = useRef(reconnectAt);
   reconnectEnd.current = reconnectAt;
@@ -1514,7 +1537,7 @@ function ViewEditor({
     if ((typeof stored === 'number' ? stored : 0) === connectionRouterType) {
       return;
     }
-    void editing.run(t('editing.labels.setConnectionRouter'), {
+    void runEdit(t('editing.labels.setConnectionRouter'), {
       type: 'setConnectionRouter',
       target: { kind: 'view', id: viewId },
       connectionRouterType,
@@ -1522,26 +1545,37 @@ function ViewEditor({
     });
   };
 
-  /** Invert Connection Direction (InvertConnectionCommand), with the relationships' versions. */
+  /**
+   * Invert Connection Direction (InvertConnectionCommand). It expects the versions of the reads
+   * that showed the relationships, made when their connections were selected, so that a change
+   * by someone else since meets the conflict (ADR-0014); a relationship not read then is read now.
+   */
   const invertConnections = async () => {
     const relationships = invertibleRelationships();
     if (relationships.length === 0) {
       return;
     }
     const label = t('editing.labels.invertConnection');
+    const shownVersion = (id: string) =>
+      queries.getQueryData(conceptQuery(modelId, id).queryKey)?.version;
+    const unread = relationships.filter((id) => shownVersion(id) === undefined);
     try {
-      const expected = await readExpected(
-        modelId,
-        queries,
-        relationships.map((id) => ({ id, kind: 'relationship' as const })),
-      );
-      void editing.run(label, {
+      const read =
+        unread.length === 0
+          ? []
+          : await readExpected(
+              modelId,
+              queries,
+              unread.map((id) => ({ id, kind: 'relationship' as const })),
+            );
+      const readVersion = (id: string) =>
+        read.find(({ target }) => target.kind !== 'model' && target.id === id)?.expected;
+      void runEdit(label, {
         type: 'invertRelationships',
-        targets: expected.flatMap(({ target, expected: version }) =>
-          target.kind === 'model'
-            ? []
-            : [{ target: { kind: 'concept' as const, id: target.id }, expected: version }],
-        ),
+        targets: relationships.map((id) => ({
+          target: { kind: 'concept' as const, id },
+          expected: shownVersion(id) ?? readVersion(id) ?? '',
+        })),
       });
     } catch (error: unknown) {
       editing.report(label, error);
@@ -1565,7 +1599,7 @@ function ViewEditor({
         : [{ target: { kind: 'component' as const, id }, expected: versionOf(id), bendpoints: [] }];
     });
     if (changes.length > 0) {
-      void editing.run(t('editing.labels.deleteBendpoints'), { type: 'setBendpoints', changes });
+      void runEdit(t('editing.labels.deleteBendpoints'), { type: 'setBendpoints', changes });
     }
   };
 
@@ -1608,7 +1642,7 @@ function ViewEditor({
       return;
     }
     const figure = current.scene();
-    void editing.run(label, {
+    void runEdit(label, {
       type: 'setBounds',
       changes: changes.map(({ object, bounds }) => {
         const parent = figure.objects.find((each) => each.id === object.parentId);
@@ -1658,7 +1692,7 @@ function ViewEditor({
     if (changed.length === 0) {
       return;
     }
-    void editing.run(t(`views.menu.${kind}`), {
+    void runEdit(t(`views.menu.${kind}`), {
       type: 'reorderComponents',
       changes: changed.map(({ id, position }) => ({
         target: { kind: 'component' as const, id },
@@ -1750,7 +1784,7 @@ function ViewEditor({
     );
     edit.expected.then(
       (version) => {
-        void editing.run(label, labelEditOperation(edit, edit.value, version));
+        void runEdit(label, labelEditOperation(edit, edit.value, version));
       },
       (error: unknown) => {
         editing.report(label, error);
@@ -1875,8 +1909,10 @@ function ViewEditor({
         ? [{ objectId: object.id, elementId: object.archimateElement }]
         : [],
     );
-    let nested: Operation[] = [];
-    if (parent !== undefined && droppedObjects.length > 0) {
+    const nestedOf = async (): Promise<Operation[]> => {
+      if (parent === undefined || droppedObjects.length === 0) {
+        return [];
+      }
       try {
         const children = await Promise.all(
           droppedObjects.map(async ({ objectId, elementId }): Promise<ArmObject> => {
@@ -1906,7 +1942,7 @@ function ViewEditor({
               ]
             : [],
         );
-        nested = await armFor({
+        return await armFor({
           offer: 'modelTreeElement',
           parent,
           children,
@@ -1919,26 +1955,29 @@ function ViewEditor({
           ],
           connections: [...current.scene().connections, ...droppedConnections],
         });
-      } catch (error: unknown) {
-        editing.report(label, error);
-        return;
+      } catch {
+        // As armFor does: elements that cannot be read skip ARM, and the drop is made.
+        return [];
       }
-    }
-    const operation: Operation =
-      nested.length === 0
-        ? plan.operation
-        : {
-            type: 'compound',
-            operations: [plan.operation, ...nested] as Extract<
-              Operation,
-              { type: 'compound' }
-            >['operations'],
-          };
-    pendingSelect.current = plan.objectIds;
-    void editing.run(label, operation, {
-      redone: () => {
-        pendingSelect.current = plan.objectIds;
-      },
+    };
+    inOrder(async () => {
+      const nested = await nestedOf();
+      const operation: Operation =
+        nested.length === 0
+          ? plan.operation
+          : {
+              type: 'compound',
+              operations: [plan.operation, ...nested] as Extract<
+                Operation,
+                { type: 'compound' }
+              >['operations'],
+            };
+      pendingSelect.current = plan.objectIds;
+      void editing.run(label, operation, {
+        redone: () => {
+          pendingSelect.current = plan.objectIds;
+        },
+      });
     });
   };
 

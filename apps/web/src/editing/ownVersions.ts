@@ -11,7 +11,8 @@
 // property addressed by its place is not moved on over an own edit that added, removed, or moved
 // properties, as the place may name another property now; a whole list of properties built from
 // the read is not moved on over any own edit of the properties, as it would put back what that
-// edit changed. Such an edit keeps the version it was built on and meets the conflict, after
+// edit changed; nor are a model's ARM settings, all of them built from the read, over an own edit
+// of them. Such an edit keeps the version it was built on and meets the conflict, after
 // which the panel reads the object again.
 //
 // An undo or redo expects exactly the version its command produced, and returns an object to an
@@ -32,7 +33,7 @@ export interface Expectation {
 type Single = Extract<Operation, { type: 'compound' }>['operations'][number];
 
 /** What an own edit changed of an object, as far as later edits depend on it. */
-type Change = 'fields' | 'propertyValues' | 'propertyList' | 'other';
+type Change = 'fields' | 'propertyValues' | 'propertyList' | 'armSettings' | 'other';
 
 /** What an operation of a type changes of its object. */
 function changeOf(type: Single['type']): Change {
@@ -60,8 +61,9 @@ function changeOf(type: Single['type']): Change {
     case 'reorderComponents':
     case 'setBendpoints':
     case 'setConnectionRouter':
-    case 'setArmSettings':
       return 'fields';
+    case 'setArmSettings':
+      return 'armSettings';
     default:
       return 'other';
   }
@@ -79,6 +81,8 @@ function independentOf(operation: Single, changes: ReadonlySet<Change>): boolean
       return operation.index === undefined || !changes.has('propertyList');
     case 'setProperties':
       return !changes.has('propertyList') && !changes.has('propertyValues');
+    case 'setArmSettings':
+      return !changes.has('armSettings');
     default:
       return true;
   }

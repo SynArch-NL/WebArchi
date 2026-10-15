@@ -67,6 +67,7 @@ import {
   bendpointHandleAt,
   bendpointHandles,
   endHandleAt,
+  anchorOf,
   connectTo,
   canHold,
   componentAt,
@@ -795,15 +796,28 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
    * and the owner hears of both.
    */
   const takeScene = (nextScene: Scene) => {
+    // Drawing a connection and moving its end go on over the new scene, from where their source
+    // or their connection is now; they end, without a change, once it is gone.
     if (connect !== undefined) {
-      connect = undefined;
-      svg.style.cursor = '';
-      options.onConnect?.(undefined);
+      const from = anchorOf(nextScene, connect.gesture.sourceId);
+      if (from === undefined) {
+        connect = undefined;
+        svg.style.cursor = '';
+        options.onConnect?.(undefined);
+      } else {
+        connect = { ...connect, gesture: { ...connect.gesture, from } };
+      }
     }
-    // A reconnect ends too, since its connection may have moved or gone.
     if (reconnect !== undefined) {
-      reconnect = undefined;
-      svg.style.cursor = '';
+      const { connectionId, end } = reconnect.handle;
+      const moving = nextScene.connections.find((each) => each.id === connectionId && !each.hidden);
+      const fixed = end === 'source' ? moving?.points.at(-1) : moving?.points[0];
+      if (fixed === undefined) {
+        reconnect = undefined;
+        svg.style.cursor = '';
+      } else {
+        reconnect.gesture = { ...reconnect.gesture, from: fixed };
+      }
     }
     scene = nextScene;
     render();
@@ -1479,8 +1493,9 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     },
     update(nextScene) {
       // A gesture that changes the scene goes on with the scene it started on; the scene from
-      // outside waits for its end (the user's choice, 2026-10-14). A marquee and a creation go
-      // on over the new scene; drawing a connection or moving its end ends, without a change.
+      // outside waits for its end (the user's choice, 2026-10-14). A marquee, a creation, drawing
+      // a connection, and moving its end, which change nothing until they end, go on over the new
+      // scene.
       if (
         drag !== undefined ||
         resize !== undefined ||
