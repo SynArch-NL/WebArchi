@@ -1,7 +1,8 @@
 // Drawing connections in a view (iteration 12): the relationship tools and the Connection tool of
 // the palette, click and click or a drag, Archi's question about an existing relationship, a
-// connection from an object to itself, and where a connection may not go; on a copy of
-// Archisurance that each test imports and deletes again, never on the demo model.
+// connection from an object to itself, and where a connection may not go; moving an end of a
+// connection and turning it round; on a copy of Archisurance that each test imports and deletes
+// again, never on the demo model.
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
@@ -251,6 +252,90 @@ test('adds, moves, and deletes the bendpoints of a selected connection, each wit
   await page.getByRole('button', { name: 'Undo Delete Bendpoints' }).click();
   await expect(handle('move')).toHaveCount(1);
   await exportPassesTheChecker(request, modelId);
+});
+
+test('moves the target of a connection after the warning for other views, and turns a connection round, each with its undo', async ({
+  page,
+  request,
+}) => {
+  const canvas = viewCanvas(page, LAYERED);
+  // Accept triggers Valuate, in this view and in two others.
+  const triggering = canvas.locator('[data-id="4142"]');
+  const valuate = await middleOf(figure(page, LAYERED, 'Valuate'));
+  const pay = await middleOf(figure(page, LAYERED, 'Pay'));
+  const selectTriggering = async () => {
+    const middle = await middleOf(triggering);
+    await page.mouse.click(middle.x, middle.y);
+    await expect(canvas.locator('[data-handle]')).toHaveCount(2);
+  };
+  /** The end handle nearest to a point. */
+  const handleNear = async (point: { x: number; y: number }) => {
+    const ends = await Promise.all(
+      (await canvas.locator('[data-handle]').all()).map((each) => middleOf(each)),
+    );
+    const distance = (end: { x: number; y: number }) =>
+      Math.hypot(end.x - point.x, end.y - point.y);
+    const nearest = ends.sort((one, other) => distance(one) - distance(other))[0];
+    if (nearest === undefined) {
+      throw new Error('The connection has no end handles');
+    }
+    return nearest;
+  };
+  /** The names of the ends of the relationship, source first. */
+  const ends = async () => {
+    const response = await request.get(`/api/models/${modelId}/concepts/659`);
+    expect(response.ok()).toBe(true);
+    const concept = (await response.json()) as {
+      source?: { name: string };
+      target?: { name: string };
+    };
+    return [concept.source?.name, concept.target?.name];
+  };
+  const reachesPay = async () => {
+    const box = await triggering.boundingBox();
+    return box !== null && box.x + box.width > valuate.x + 40;
+  };
+
+  // A drag of its target to Pay asks first; Cancel leaves it.
+  await selectTriggering();
+  const target = await handleNear(valuate);
+  await drag(page, target, pay);
+  const warning = page.getByRole('dialog', { name: 'Reconnect' });
+  await expect(warning).toContainText('This connection is used in one or more Views');
+  await warning.getByRole('button', { name: 'No' }).click();
+  await expect(warning).toHaveCount(0);
+  expect(await reachesPay()).toBe(false);
+  expect(await ends()).toEqual(['Accept', 'Valuate']);
+
+  // Confirmed, the connection ends at Pay, and the undo takes it back.
+  await selectTriggering();
+  await drag(page, await handleNear(valuate), pay);
+  await warning.getByRole('button', { name: 'Yes' }).click();
+  await expect(page.getByRole('button', { name: 'Undo Change Target Connection' })).toBeVisible();
+  await expect.poll(reachesPay).toBe(true);
+  expect(await ends()).toEqual(['Accept', 'Pay']);
+  await page.getByRole('button', { name: 'Undo Change Target Connection' }).click();
+  await expect.poll(reachesPay).toBe(false);
+  expect(await ends()).toEqual(['Accept', 'Valuate']);
+
+  // Invert Connection Direction turns it round.
+  await selectTriggering();
+  const middle = await middleOf(triggering);
+  await page.mouse.click(middle.x, middle.y, { button: 'right' });
+  await page
+    .getByRole('menu', { name: 'View menu' })
+    .getByRole('menuitem', { name: 'Invert Connection Direction' })
+    .click();
+  await expect(
+    page.getByRole('button', { name: 'Undo Invert Connection Direction' }),
+  ).toBeVisible();
+  expect(await ends()).toEqual(['Valuate', 'Accept']);
+  await exportPassesTheChecker(request, modelId);
+  await page.getByRole('button', { name: 'Undo Invert Connection Direction' }).click();
+  await expect(
+    page.getByRole('button', { name: 'Redo Invert Connection Direction' }),
+  ).toBeVisible();
+  expect(await ends()).toEqual(['Accept', 'Valuate']);
 });
 
 /** Drags from one point to another with the mouse, in steps. */

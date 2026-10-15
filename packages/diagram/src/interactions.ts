@@ -926,3 +926,39 @@ export function straightens(before: Point, after: Point, at: Point, tolerance: n
   const cross = (at.x - before.x) * dy - (at.y - before.y) * dx;
   return (cross * cross) / (dx * dx + dy * dy) <= tolerance * tolerance;
 }
+
+// ---- Reconnecting (rebuilt from the behaviour of GEF's ConnectionEndpointEditPolicy and
+// ConnectionEndpointTracker, EPL, with Archi's ArchimateDiagramConnectionPolicy, MIT) ----
+
+/** An end handle of a selected connection: its source or its target, where it is drawn. */
+export interface EndHandle {
+  readonly connectionId: string;
+  readonly end: 'source' | 'target';
+  readonly at: Point;
+}
+
+/** The end handle of a selected, visible connection at a point, within a tolerance. */
+export function endHandleAt(
+  scene: Scene,
+  selection: Selection,
+  at: Point,
+  tolerance: number,
+): EndHandle | undefined {
+  for (const id of [...selection.ids].reverse()) {
+    const connection = scene.connections.find((each) => each.id === id && !each.hidden);
+    const first = connection?.points[0];
+    const last = connection?.points.at(-1);
+    if (connection === undefined || first === undefined || last === undefined) {
+      continue;
+    }
+    for (const [end, point] of [
+      ['target', last],
+      ['source', first],
+    ] as const) {
+      if (Math.abs(at.x - point.x) <= tolerance && Math.abs(at.y - point.y) <= tolerance) {
+        return { connectionId: id, end, at: point };
+      }
+    }
+  }
+  return undefined;
+}

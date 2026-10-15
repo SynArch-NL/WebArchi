@@ -27,6 +27,9 @@
 // - the Magic Connector draws from a concept to an existing object or connection, with a menu of
 //   the valid types both ways, or to empty space, a group, or a note, with menus of the
 //   relationships and the element types that a new element may be (MagicConnectionCreationTool);
+// - a drag of an end of a selected connection moves it to another component, under the rules,
+//   after Archi's warning when other views are affected; Invert Connection Direction turns a
+//   relationship round in every view (ReconnectDiagramConnectionCommand, InvertConnectionCommand);
 // - a relationship tool or the Connection tool of the palette draws a connection from a component
 //   where it may start to one where it may end (ArchimateDiagramConnectionPolicy), under the rules
 //   that the app-api installed; a relationship of the same type between the same concepts brings
@@ -45,12 +48,15 @@ import {
   existingRelationshipsOfType,
   getViewpoint,
   isAllowedConcept,
+  isValidConnection,
+  isValidRelationship,
   isMagicConnectorTarget,
   magicConnectorElementsFirst,
   magicConnectorRelationshipsFirst,
   magicConnectorTargetMenu,
   type ConceptType,
   type ConnectionType,
+  type RelationshipType,
 } from '@webarchi/core';
 import { labelEditOf, labelEditOperation, type LabelEdit } from './directEdit.ts';
 import { alignedBounds, matchedBounds, reordered, type Alignment, type Match } from './position.ts';
@@ -99,7 +105,7 @@ import {
   viewQuery,
 } from '../../api/queries.ts';
 import { useEditing } from '../../editing/EditingContext.tsx';
-import { readExpected } from '../../editing/operations.ts';
+import { applyOperation, readExpected } from '../../editing/operations.ts';
 import { nameText } from '../../editing/text.ts';
 import { ConfirmDialog } from '../../dialog/ConfirmDialog.tsx';
 import { ClassIcon } from '../../icons.tsx';
@@ -111,7 +117,7 @@ import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import type { ActiveDiagram } from '../diagrams.ts';
 import type { MenuProfile } from '../tree/treeMenu.ts';
 import { graphOf, matrixOf } from './connectionRules.ts';
-import { conceptIn, connectRulesFor, drawnConnectionOperation } from './drawConnection.ts';
+import { conceptIn, connectRulesFor, drawnConnectionOperation, endIn } from './drawConnection.ts';
 import { ExportMenu } from './ExportMenu.tsx';
 import {
   elementsFirstEntries,
@@ -395,6 +401,10 @@ function ViewEditor({
     | undefined
   >(undefined);
   const [chosenRelationship, setChosenRelationship] = useState<string | undefined>(undefined);
+  /** Archi's warning before a reconnect that affects other views, with the answer. */
+  const [reconnectQuestion, setReconnectQuestion] = useState<
+    ((proceed: boolean) => void) | undefined
+  >(undefined);
   /** A menu of the Magic Connector, at the pointer, with what its items make. */
   const [magicMenu, setMagicMenu] = useState<
     | {
@@ -515,6 +525,13 @@ function ViewEditor({
       viewSelection: own,
     } = latest.current;
     const figure = current.scene();
+    for (const id of chosenIds.ids) {
+      const selectedConnection = figure.connections.find((each) => each.id === id);
+      if (selectedConnection !== undefined) {
+        readRelationsOf(selectedConnection.sourceId);
+        readRelationsOf(selectedConnection.targetId);
+      }
+    }
     const chosen = chosenIds.ids.flatMap((id): Selected[] => {
       const object = figure.objects.find((each) => each.id === id);
       const connection =
@@ -1199,6 +1216,154 @@ function ViewEditor({
     });
   };
 
+  /** The type of a connection for the rules: its relationship's, or a plain connection. */
+  const connectionTypeOf = (connectionId: string): ConnectionType | undefined => {
+    const connection = diagram.current
+      ?.scene()
+      .connections.find((each) => each.id === connectionId);
+    if (connection === undefined) {
+      return undefined;
+    }
+    return connection.eClass === PLAIN_CONNECTION
+      ? PLAIN_CONNECTION
+      : (connection.relationshipClass as RelationshipType | undefined);
+  };
+
+  /**
+   * Whether an end of a connection may move to a component (ArchimateDiagramConnectionPolicy
+   * `getReconnectCommand`): not to the component it is on, under the rules of its type with the
+   * other end as it is.
+   */
+  const reconnectAllowed = (
+    connectionId: string,
+    end: 'source' | 'target',
+    componentId: string,
+  ): boolean => {
+    const current = diagram.current;
+    const type = connectionTypeOf(connectionId);
+    const connection = current?.scene().connections.find((each) => each.id === connectionId);
+    if (
+      current === undefined ||
+      connection === undefined ||
+      type === undefined ||
+      matrix === undefined
+    ) {
+      return false;
+    }
+    const scene = current.scene();
+    const otherId = end === 'source' ? connection.targetId : connection.sourceId;
+    if (componentId === (end === 'source' ? connection.sourceId : connection.targetId)) {
+      return false;
+    }
+    readRelationsOf(componentId);
+    const graph = knownRelations([
+      conceptIn(scene, componentId)?.id,
+      conceptIn(scene, otherId)?.id,
+    ]);
+    const moved = endIn(scene, componentId);
+    const other = endIn(scene, otherId);
+    return end === 'source'
+      ? isValidConnection(graph, moved, other, type, matrix)
+      : isValidConnection(graph, other, moved, type, matrix);
+  };
+  const canReconnect = useRef(reconnectAllowed);
+  canReconnect.current = reconnectAllowed;
+
+  /**
+   * A reconnect (ReconnectDiagramConnectionCommand, "Change Source Connection" and "Change Target
+   * Connection"): its dry run names the other views whose connections it moves or deletes, and
+   * then Archi's warning asks first; the edit expects the connection's version as read.
+   */
+  const reconnectAt = async (moved: {
+    readonly connectionId: string;
+    readonly end: 'source' | 'target';
+    readonly componentId: string;
+  }) => {
+    const label = t(
+      moved.end === 'source' ? 'editing.labels.changeSource' : 'editing.labels.changeTarget',
+    );
+    const operation: Operation = {
+      type: 'reconnect',
+      target: { kind: 'component', id: moved.connectionId },
+      expected: versionOf(moved.connectionId),
+      end: moved.end,
+      component: moved.componentId,
+    };
+    try {
+      const dryRun = await applyOperation(modelId, operation, { dryRun: true });
+      if ((dryRun.affectedViews ?? []).length > 0) {
+        const proceed = await new Promise<boolean>((resolve) => {
+          setReconnectQuestion(() => resolve);
+        });
+        if (!proceed) {
+          return;
+        }
+      }
+    } catch (error: unknown) {
+      editing.report(label, error);
+      return;
+    }
+    void editing.run(label, operation);
+  };
+  const reconnectEnd = useRef(reconnectAt);
+  reconnectEnd.current = reconnectAt;
+
+  /**
+   * The relationships of the selected connections that may be turned round
+   * (InvertConnectionAction: valid from the target to the source, with what the rules know).
+   */
+  const invertibleRelationships = (): string[] => {
+    const current = diagram.current;
+    if (current === undefined || matrix === undefined) {
+      return [];
+    }
+    const scene = current.scene();
+    const ids = new Set<string>();
+    for (const id of current.selection().ids) {
+      const connection = scene.connections.find((each) => each.id === id);
+      const relationship = connection?.relationshipId;
+      const type = connection?.relationshipClass as RelationshipType | undefined;
+      const source = connection === undefined ? undefined : conceptIn(scene, connection.sourceId);
+      const target = connection === undefined ? undefined : conceptIn(scene, connection.targetId);
+      if (
+        relationship !== undefined &&
+        type !== undefined &&
+        source !== undefined &&
+        target !== undefined &&
+        isValidRelationship(knownRelations([source.id, target.id]), target, source, type, matrix)
+      ) {
+        ids.add(relationship);
+      }
+    }
+    return [...ids];
+  };
+
+  /** Invert Connection Direction (InvertConnectionCommand), with the relationships' versions. */
+  const invertConnections = async () => {
+    const relationships = invertibleRelationships();
+    if (relationships.length === 0) {
+      return;
+    }
+    const label = t('editing.labels.invertConnection');
+    try {
+      const expected = await readExpected(
+        modelId,
+        queries,
+        relationships.map((id) => ({ id, kind: 'relationship' as const })),
+      );
+      void editing.run(label, {
+        type: 'invertRelationships',
+        targets: expected.flatMap(({ target, expected: version }) =>
+          target.kind === 'model'
+            ? []
+            : [{ target: { kind: 'concept' as const, id: target.id }, expected: version }],
+        ),
+      });
+    } catch (error: unknown) {
+      editing.report(label, error);
+    }
+  };
+
   /**
    * Delete Bendpoints (Archi: DeleteBendpointsAction): every selected connection with bendpoints
    * loses them, as one setBendpoints with the versions of the view as read.
@@ -1576,6 +1741,11 @@ function ViewEditor({
             return connectRules.current().endsAnywhere === true;
           },
         },
+        canReconnect: (connectionId, end, componentId) =>
+          canReconnect.current(connectionId, end, componentId),
+        onReconnect: (moved) => {
+          void reconnectEnd.current(moved);
+        },
         onConnect: (drawn) => {
           void connect.current(drawn);
         },
@@ -1783,6 +1953,7 @@ function ViewEditor({
       undo: editing.state.undo,
       redo: editing.state.redo,
       grid,
+      invertible: invertibleRelationships().length > 0,
     });
     setMenuAt(at);
   };
@@ -1826,6 +1997,9 @@ function ViewEditor({
         break;
       case 'deleteBendpoints':
         deleteBendpoints();
+        break;
+      case 'invertConnection':
+        void invertConnections();
         break;
       case 'bringToFront':
       case 'bringForward':
@@ -2091,6 +2265,20 @@ function ViewEditor({
             setTimeout(() => {
               magicClosed.current();
             }, 0);
+          }}
+        />
+      )}
+      {reconnectQuestion === undefined ? null : (
+        <ConfirmDialog
+          title={t('views.reconnect.title')}
+          question={t('views.reconnect.question')}
+          onConfirm={() => {
+            setReconnectQuestion(undefined);
+            reconnectQuestion(true);
+          }}
+          onCancel={() => {
+            setReconnectQuestion(undefined);
+            reconnectQuestion(false);
           }}
         />
       )}

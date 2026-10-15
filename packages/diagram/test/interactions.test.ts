@@ -14,6 +14,7 @@ import {
   connectTo,
   connectionAt,
   dragTo,
+  endHandleAt,
   fitViewport,
   objectAt,
   startConnect,
@@ -263,6 +264,28 @@ describe('the bendpoints of a selected connection (ExtendedBendpointEditPolicy)'
     expect(bendpointHandleAt(bent, selection, move, 3)).toMatchObject({ kind: 'move', index: 0 });
     expect(bendpointHandleAt(bent, NO_SELECTION, move, 3)).toBeUndefined();
     expect(bendpointHandleAt(bent, selection, { x: -100, y: -100 }, 3)).toBeUndefined();
+  });
+
+  it('finds the end handle of a selected connection at a point (ConnectionEndpointEditPolicy)', () => {
+    const selection = { ids: ['c1'], primary: 'c1' };
+    const source = c1.points[0] ?? { x: 0, y: 0 };
+    const target = c1.points.at(-1) ?? { x: 0, y: 0 };
+    expect(endHandleAt(bent, selection, { x: source.x + 2, y: source.y - 2 }, 3)).toEqual({
+      connectionId: 'c1',
+      end: 'source',
+      at: source,
+    });
+    expect(endHandleAt(bent, selection, target, 3)).toMatchObject({ end: 'target' });
+    expect(endHandleAt(bent, NO_SELECTION, target, 3)).toBeUndefined();
+    expect(endHandleAt(bent, selection, { x: target.x + 5, y: target.y }, 3)).toBeUndefined();
+    // A hidden connection has no handles.
+    const hidden = {
+      ...bent,
+      connections: bent.connections.map((each) =>
+        each.id === 'c1' ? { ...each, hidden: true } : each,
+      ),
+    };
+    expect(endHandleAt(hidden, selection, target, 3)).toBeUndefined();
   });
 
   it('lets a bendpoint go when it lies in line with its neighbours (BendpointEditPolicy)', () => {

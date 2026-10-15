@@ -23,6 +23,7 @@ export type ViewActionId =
   | 'deleteKeepChildren'
   | 'deleteFromModel'
   | 'deleteBendpoints'
+  | 'invertConnection'
   | 'rename'
   | 'selectInTree'
   | 'selectSameType'
@@ -66,6 +67,11 @@ export interface ViewMenuState {
   readonly redo: string | undefined;
   /** The grid and snapping, for the toggles of Position ▸ (Archi's ToggleGrid* actions). */
   readonly grid: GridSettings;
+  /**
+   * Whether a selected connection's relationship may be turned round (InvertConnectionAction,
+   * shown only then, before Rename).
+   */
+  readonly invertible?: boolean;
 }
 
 /**
@@ -79,6 +85,7 @@ const AVAILABLE: ReadonlySet<ViewActionId> = new Set<ViewActionId>([
   'deleteKeepChildren',
   'deleteFromModel',
   'deleteBendpoints',
+  'invertConnection',
   'rename',
   'selectInTree',
   'bringToFront',
@@ -169,6 +176,9 @@ export function viewMenu(state: ViewMenuState, t: TFunction): MenuEntry[] {
         : []),
     ],
     [
+      ...(state.invertible === true
+        ? [action('invertConnection', t('views.menu.invertConnection'))]
+        : []),
       action('rename', t('views.menu.rename'), { keys: 'F2', enabled: selected.length === 1 }),
       ...(concepts
         ? [

@@ -50,3 +50,21 @@ describe('the delete group of the view menu', () => {
     ).toContain('Delete Bendpoints');
   });
 });
+
+describe('Invert Connection Direction in the view menu (InvertConnectionAction)', () => {
+  const connection: ViewMenuState['selected'] = [
+    { id: 'c', kind: 'connection', concept: true, container: false },
+  ];
+
+  it('is shown before Rename when a selected relationship may be turned round', () => {
+    const items = labels({ ...state(connection), invertible: true });
+    expect(items.indexOf('Invert Connection Direction')).toBe(items.indexOf('Rename') - 1);
+  });
+
+  it('is not shown otherwise', () => {
+    expect(labels(state(connection))).not.toContain('Invert Connection Direction');
+    expect(labels({ ...state(connection), invertible: false })).not.toContain(
+      'Invert Connection Direction',
+    );
+  });
+});

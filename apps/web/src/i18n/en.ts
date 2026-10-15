@@ -207,6 +207,12 @@ export const en = {
       },
     },
     labelEditor: 'Label',
+    // The warning of a reconnect that affects other views (ArchimateDiagramConnectionPolicy).
+    reconnect: {
+      title: 'Reconnect',
+      question:
+        'This connection is used in one or more Views and will be affected by this action.\n\nAre you sure you want to do this?',
+    },
     // The question when a relationship of the type exists already
     // (CreateDiagramArchimateConnectionWithDialogCommand, ChooseRelationDialog).
     newConnection: {
@@ -227,6 +233,7 @@ export const en = {
       deleteKeepChildren: 'Delete from View (keep children)',
       deleteFromModel: 'Delete from Model',
       deleteBendpoints: 'Delete Bendpoints',
+      invertConnection: 'Invert Connection Direction',
       rename: 'Rename',
       selectInTree: 'Select in Model Tree',
       selectSameType: 'Select Objects of Same Type',
@@ -433,6 +440,9 @@ export const en = {
       moveBendpoint: 'Move Bendpoint',
       deleteBendpoint: 'Delete Bendpoint',
       deleteBendpoints: 'Delete Bendpoints',
+      changeSource: 'Change Source Connection',
+      changeTarget: 'Change Target Connection',
+      invertConnection: 'Invert Connection Direction',
       addElements: 'Add Elements',
       deleteFromView: 'Delete from View',
       deleteKeepChildren: 'Delete from View (keep children)',

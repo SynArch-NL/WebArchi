@@ -29,6 +29,10 @@
 // every bendpoint; a drag of a creation handle adds a bendpoint there, a drag of a move handle
 // moves it, snapped to the grid unless Alt is held, and a bendpoint dragged into line with its
 // neighbours goes; under Manhattan there are none. The change is reported as for a move.
+// Reconnecting, rebuilt from GEF's ConnectionEndpointTracker (EPL) with the rules of Archi's
+// ArchimateDiagramConnectionPolicy (`canReconnect`): a drag of an end handle of a selected
+// connection to another component, with the feedback of drawing a connection, reported to
+// `onReconnect` where the rules allow it.
 // Drawing a connection, rebuilt from GEF's ConnectionCreationTool (EPL) with the rules of Archi's
 // ArchimateDiagramConnectionPolicy, which the owner gives (`connectRules`): a press on a component
 // where the connection may start, then a click on the component where it ends, or a drag there and
@@ -62,6 +66,7 @@ import {
 import {
   bendpointHandleAt,
   bendpointHandles,
+  endHandleAt,
   connectTo,
   canHold,
   componentAt,
@@ -96,6 +101,7 @@ import {
   withinContainer,
   withNested,
   type BendpointHandle,
+  type EndHandle,
   type Connect,
   type ConnectRules,
   type GridSettings,
@@ -168,6 +174,18 @@ export interface DiagramOptions {
    * may not (GEF's tool finishes either way).
    */
   readonly onConnect?: (connection: ConnectionDrawn | undefined) => void;
+  /** Whether an end of a connection may move to a component (the reconnect of the policy). */
+  readonly canReconnect?: (
+    connectionId: string,
+    end: 'source' | 'target',
+    componentId: string,
+  ) => boolean;
+  /** Called when an end of a connection was dragged to a component that the rules allow. */
+  readonly onReconnect?: (reconnect: {
+    readonly connectionId: string;
+    readonly end: 'source' | 'target';
+    readonly componentId: string;
+  }) => void;
   /**
    * Called with the scene after a gesture changed it, and the scene the gesture started on.
    * Without it, nothing moves.
@@ -399,6 +417,10 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         readonly original: readonly Bendpoint[];
         moved: boolean;
       }
+    | undefined;
+  /** A drag of an end handle: which end, where its press began, and its feedback. */
+  let reconnect:
+    | { readonly handle: EndHandle; readonly press: Point; gesture: Connect; moved: boolean }
     | undefined;
   /** A marquee under way: where it began, where the pointer is, and the keys held. */
   let marquee: { origin: Point; pointer: Point; modifiers: Modifiers } | undefined;
@@ -662,10 +684,11 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       );
       return;
     }
-    if (connect === undefined) {
+    const active = connect ?? reconnect;
+    if (active === undefined) {
       return;
     }
-    const { gesture } = connect;
+    const { gesture } = active;
     // The component where the connection may end shows Archi's highlight (ITargetFeedbackFigure):
     // an object a blue line of 2 inside its bounds, a connection its line in blue.
     const connectTarget =
@@ -776,6 +799,11 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       connect = undefined;
       svg.style.cursor = '';
       options.onConnect?.(undefined);
+    }
+    // A reconnect ends too, since its connection may have moved or gone.
+    if (reconnect !== undefined) {
+      reconnect = undefined;
+      svg.style.cursor = '';
     }
     scene = nextScene;
     render();
@@ -920,6 +948,22 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       }
       return;
     }
+    // An end handle of a selected connection moves that end (reconnect).
+    const endHandle = editable ? endHandleAt(scene, selected, at, HANDLE / viewport.k) : undefined;
+    if (endHandle !== undefined && options.onReconnect !== undefined) {
+      const connection = scene.connections.find((each) => each.id === endHandle.connectionId);
+      const fixed = endHandle.end === 'source' ? connection?.points.at(-1) : connection?.points[0];
+      if (fixed !== undefined) {
+        reconnect = {
+          handle: endHandle,
+          press: client,
+          gesture: { sourceId: endHandle.connectionId, from: fixed, pointer: at, allowed: false },
+          moved: false,
+        };
+        capture(event);
+        return;
+      }
+    }
     // A bendpoint handle of a selected connection adds or moves a bendpoint.
     const bendpointHandle = editable
       ? bendpointHandleAt(scene, selected, at, HANDLE / viewport.k)
@@ -976,6 +1020,34 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   };
   const onPointerMove = (event: PointerEvent) => {
     const at = modelPoint({ x: event.clientX, y: event.clientY });
+    if (reconnect !== undefined) {
+      const client = { x: event.clientX, y: event.clientY };
+      if (
+        !reconnect.moved &&
+        Math.hypot(client.x - reconnect.press.x, client.y - reconnect.press.y) <= CLICK_TOLERANCE
+      ) {
+        return;
+      }
+      reconnect.moved = true;
+      const { connectionId, end } = reconnect.handle;
+      // Not to the connection itself: what lies under it.
+      const over = componentAt(
+        { ...scene, connections: scene.connections.filter((each) => each.id !== connectionId) },
+        at,
+      );
+      const allowed =
+        over !== undefined && (options.canReconnect?.(connectionId, end, over) ?? false);
+      reconnect.gesture = {
+        sourceId: reconnect.gesture.sourceId,
+        from: reconnect.gesture.from,
+        pointer: at,
+        ...(over === undefined ? {} : { targetId: over }),
+        allowed,
+      };
+      svg.style.cursor = allowed ? 'crosshair' : 'not-allowed';
+      showFeedback();
+      return;
+    }
     if (bend !== undefined) {
       const client = { x: event.clientX, y: event.clientY };
       if (
@@ -1140,6 +1212,10 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       bend = undefined;
       render();
     }
+    if (reconnect !== undefined) {
+      reconnect = undefined;
+      svg.style.cursor = '';
+    }
     if (connect !== undefined || marquee !== undefined) {
       connect = undefined;
       marquee = undefined;
@@ -1228,6 +1304,18 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         options.onChange?.(scene, base);
       }
       endGesture(moved);
+    } else if (reconnect !== undefined) {
+      const { handle, gesture, moved } = reconnect;
+      reconnect = undefined;
+      svg.style.cursor = '';
+      showFeedback();
+      if (moved && gesture.allowed && gesture.targetId !== undefined) {
+        options.onReconnect?.({
+          connectionId: handle.connectionId,
+          end: handle.end,
+          componentId: gesture.targetId,
+        });
+      }
     } else if (bend !== undefined) {
       const { moved, base } = bend;
       bend = undefined;
@@ -1392,7 +1480,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     update(nextScene) {
       // A gesture that changes the scene goes on with the scene it started on; the scene from
       // outside waits for its end (the user's choice, 2026-10-14). A marquee and a creation go
-      // on over the new scene; drawing a connection ends, without a connection.
+      // on over the new scene; drawing a connection or moving its end ends, without a change.
       if (
         drag !== undefined ||
         resize !== undefined ||

@@ -1170,6 +1170,92 @@ describe('a scene from outside during a gesture', () => {
   });
 });
 
+describe('moving an end of a selected connection, in the DOM', () => {
+  interface Reconnected {
+    connectionId: string;
+    end: 'source' | 'target';
+    componentId: string;
+  }
+
+  /** The diagram with reconnects allowed to the actor's role only. */
+  function mountReconnect(reconnected: Reconnected[], changes: Scene[] = []) {
+    const host = document.createElement('div');
+    document.body.append(host);
+    mounted = mountDiagram(host, scene, {
+      canReconnect: (_connection, _end, componentId) => componentId === 'r',
+      onReconnect: (moved) => reconnected.push({ ...moved }),
+      onChange: (changed) => changes.push(changed),
+      grid: { size: 12, snap: false, visible: false, guides: false },
+    });
+    return mounted;
+  }
+
+  const targetOf = (id: string) => {
+    const point = scene.connections.find((each) => each.id === id)?.points.at(-1);
+    if (point === undefined) {
+      throw new Error(`${id} has no route`);
+    }
+    return point;
+  };
+
+  it('moves the target of a connection to a component the rules allow, with feedback on the way', () => {
+    const reconnected: Reconnected[] = [];
+    const changes: Scene[] = [];
+    const diagram = mountReconnect(reconnected, changes);
+    diagram.select(['c2']);
+    const end = targetOf('c2');
+    fire(diagram.svg, 'pointerdown', end.x, end.y);
+    // Over the actor's role (20 + 60, 40 + 27).
+    fire(diagram.svg, 'pointermove', 80, 67);
+    const feedback = diagram.svg.firstElementChild?.children[2];
+    expect(feedback?.querySelector('[data-connect-line]')).not.toBeNull();
+    expect(
+      feedback?.querySelector('[data-connect-target]')?.getAttribute('data-connect-target'),
+    ).toBe('r');
+    expect(diagram.svg.style.cursor).toBe('crosshair');
+    fire(diagram.svg, 'pointerup', 80, 67);
+    expect(reconnected).toEqual([{ connectionId: 'c2', end: 'target', componentId: 'r' }]);
+    // The scene itself waits for the edit.
+    expect(changes).toHaveLength(0);
+    expect(feedback?.querySelector('[data-connect-line]')).toBeNull();
+    expect(diagram.svg.style.cursor).toBe('');
+  });
+
+  it('moves nothing where the rules forbid it, for a click, or for a connection not selected', () => {
+    const reconnected: Reconnected[] = [];
+    const diagram = mountReconnect(reconnected);
+    diagram.select(['c2']);
+    const end = targetOf('c2');
+    // Over the actor, which the rules forbid.
+    fire(diagram.svg, 'pointerdown', end.x, end.y);
+    fire(diagram.svg, 'pointermove', 250, 150);
+    expect(diagram.svg.style.cursor).toBe('not-allowed');
+    fire(diagram.svg, 'pointerup', 250, 150);
+    // A click on the handle.
+    fire(diagram.svg, 'pointerdown', end.x, end.y);
+    fire(diagram.svg, 'pointerup', end.x, end.y);
+    // The end of a connection that is not selected.
+    diagram.select(['c1']);
+    fire(diagram.svg, 'pointerdown', end.x, end.y);
+    fire(diagram.svg, 'pointermove', 80, 67);
+    fire(diagram.svg, 'pointerup', 80, 67);
+    expect(reconnected).toEqual([]);
+  });
+
+  it('ends a reconnect without a change when a scene comes from outside', () => {
+    const reconnected: Reconnected[] = [];
+    const diagram = mountReconnect(reconnected);
+    diagram.select(['c2']);
+    const end = targetOf('c2');
+    fire(diagram.svg, 'pointerdown', end.x, end.y);
+    fire(diagram.svg, 'pointermove', 80, 67);
+    diagram.update(scene);
+    fire(diagram.svg, 'pointerup', 80, 67);
+    expect(reconnected).toEqual([]);
+    expect(diagram.svg.style.cursor).toBe('');
+  });
+});
+
 describe('the bendpoints of a selected connection, in the DOM', () => {
   it('adds a bendpoint by dragging the middle of a segment, and lets it go in line again', () => {
     const changes: Scene[] = [];
