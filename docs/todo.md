@@ -6,7 +6,7 @@ Last updated: 2026-10-15
 
 ## Current
 
-- **Iteration:** 12, connections, the Magic Connector, and ARM (phase C, milestone M2), started on 2026-10-14 ([development-plan.md](development-plan.md))
+- **Iteration:** 12, connections, the Magic Connector, and ARM (phase C, milestone M2), started on 2026-10-14, all worksets done on 2026-10-15; the pull request to `main` and its review are the last step ([development-plan.md](development-plan.md), its result of iteration 12)
 - **Branch:** `iteration12`, from `main` at `fef021e` (2026-10-14, asked for by the user)
 - **HealthyData:** `main` `a7c0f3a` (since 2026-10-13: the schema alters a value column only when its type differs, HealthyData pull request #30), with pages of up to 1000 items, incremental validation, and a worker heap of 2048 MB in both stacks
 - **Preview:** install profile `demo` (Archisurance), since 2026-10-10 at the user's request
@@ -30,7 +30,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Connections 
 | 9 | The router: Connection Router ▸ Manual and Manhattan in the context menu and the view's properties, and the fan of straight connections between the same ends (draw2d's FanRouter, rebuilt) checked against Archi's images | done | `commit-summary-iteration12-router.md` |
 | 10 | ARM: the dialog on a nesting, on a new element of the palette in an element, and on a drop from the tree into an element (one child or several), the missing connections of hidden relationships, and the ARM settings in the model's properties | done | `commit-summary-iteration12-arm.md` |
 | 11 | The acceptance flows: draw, Magic Connector, bendpoints, reconnect, invert, router, and ARM in one Playwright flow with the export checked after it; the conflict of two browser sessions on one connection; the mutation measurements; the visual check; the golden images unchanged | done | `commit-summary-iteration12-flows.md` |
-| 12 | Iteration close: plan update, the full smoke and GUI suites, acceptance, pull request with GitHub review | pending | `commit-summary-iteration12-close.md` |
+| 12 | Iteration close: plan update, the full smoke and GUI suites, acceptance, pull request with GitHub review | in review | `commit-summary-iteration12-close.md` |
 
 **Choices of the refinement, with a default until the user decides otherwise** (the refinement of iteration 12 in the development plan):
 
@@ -45,7 +45,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Connections 
 
 ## Next step
 
-Workset 12: the close of iteration 12: the development plan's result of the iteration, the full smoke and GUI suites on a clean smoke stack with HealthyData at `main`, the pixel comparison, the pull request to `main`, and the Claude review posted on GitHub (`gh api`, event `COMMENT`); then check in with the user.
+The pull request of `iteration12` to `main`: open it, review its whole diff with the code review skill, post the review on GitHub as a COMMENT review with an inline comment per finding, fix the real findings in a separate commit with `commit-summary-iteration12-review-fixes.md`, answer and resolve the threads, and check in with the user, who merges.
 
 ## Decisions taken
 
