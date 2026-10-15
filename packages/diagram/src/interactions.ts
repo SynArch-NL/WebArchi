@@ -265,6 +265,11 @@ export function dragTo(drag: Drag, at: Point): Scene {
 export interface ConnectRules {
   readonly canStart: (sourceId: string) => boolean;
   readonly canConnect: (sourceId: string, targetId: string) => boolean;
+  /**
+   * Whether the connection may also end where no component takes it, as the Magic Connector ends
+   * on empty space, a group, or a note (MagicConnectionCreationTool).
+   */
+  readonly endsAnywhere?: boolean;
 }
 
 /** Drawing a connection: from a component, towards the pointer. */

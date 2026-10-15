@@ -50,11 +50,12 @@ export function endIn(scene: Scene, id: string): ConnectionEnd {
 }
 
 /**
- * The rules of a connection tool for the engine: the scene and the relationships known so far are
- * read at each check, so that relationships read meanwhile count.
+ * The rules of a connection tool for the engine, `undefined` for the Magic Connector: the scene and
+ * the relationships known so far are read at each check, so that relationships read meanwhile
+ * count.
  */
 export function connectRulesFor(
-  type: ConnectionType,
+  type: ConnectionType | undefined,
   scene: () => Scene,
   graph: () => RelationshipGraph,
   matrix: RelationshipsMatrix,

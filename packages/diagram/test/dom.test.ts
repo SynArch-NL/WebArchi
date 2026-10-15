@@ -112,6 +112,10 @@ function mount(
   return { diagram: mounted, objects, connections, feedback, ids };
 }
 
+/** The ends of a drawn connection, without where it ended. */
+const endsOf = (drawn: ConnectionDrawn | undefined) =>
+  drawn === undefined ? undefined : { sourceId: drawn.sourceId, targetId: drawn.targetId };
+
 function fire(target: Element, type: string, x: number, y: number) {
   target.dispatchEvent(
     new PointerEvent(type, {
@@ -195,7 +199,15 @@ describe('the DOM of the own engine', () => {
     expect(diagram.svg.style.cursor).toBe('crosshair');
     fire(diagram.svg, 'pointerup', 400, 67);
     expect(feedback?.children).toHaveLength(0);
-    expect(connected).toEqual([{ sourceId: 's', targetId: 'c1' }]);
+    expect(connected).toEqual([
+      {
+        sourceId: 's',
+        targetId: 'c1',
+        at: { x: 400, y: 67 },
+        client: { x: 400, y: 67 },
+        toggle: false,
+      },
+    ]);
     // The owner adds the connection; the scene stays as it was.
     expect(ids(connections)).toEqual(['c1', 'c2']);
     expect(changes).toHaveLength(0);
@@ -213,7 +225,7 @@ describe('the DOM of the own engine', () => {
     ).toBe('r2');
     fire(diagram.svg, 'pointerdown', 560, 60);
     fire(diagram.svg, 'pointerup', 560, 60);
-    expect(connected).toEqual([{ sourceId: 's', targetId: 'r2' }]);
+    expect(connected.map(endsOf)).toEqual([{ sourceId: 's', targetId: 'r2' }]);
     // Where it may not end: no highlight, the pointer "not allowed", and no connection.
     fire(diagram.svg, 'pointerdown', 560, 320);
     fire(diagram.svg, 'pointerup', 560, 320);
@@ -221,8 +233,53 @@ describe('the DOM of the own engine', () => {
     expect(feedback?.querySelector('[data-connect-target]')).toBeNull();
     expect(diagram.svg.style.cursor).toBe('not-allowed');
     fire(diagram.svg, 'pointerdown', 200, 150);
-    expect(connected).toEqual([{ sourceId: 's', targetId: 'r2' }, undefined]);
+    expect(connected.map(endsOf)).toEqual([{ sourceId: 's', targetId: 'r2' }, undefined]);
     expect(feedback?.children).toHaveLength(0);
+  });
+
+  it('ends anywhere for a tool that may, as the Magic Connector does, with Ctrl reported', () => {
+    const connected: (ConnectionDrawn | undefined)[] = [];
+    const host = document.createElement('div');
+    document.body.append(host);
+    mounted = mountDiagram(host, scene, {
+      connectRules: {
+        canStart: (id) => id === 's',
+        canConnect: (_source, target) => target === 'r2',
+        endsAnywhere: true,
+      },
+      onConnect: (connection) => connected.push(connection),
+      onChange: () => undefined,
+    });
+    mounted.setMode('connect');
+    fire(mounted.svg, 'pointerdown', 560, 320);
+    fire(mounted.svg, 'pointerup', 560, 320);
+    // On the background: no target, but a connection that ends there, without a highlight.
+    fire(mounted.svg, 'pointermove', 450, 500);
+    expect(mounted.svg.style.cursor).toBe('crosshair');
+    mounted.svg.dispatchEvent(
+      new PointerEvent('pointerdown', {
+        bubbles: true,
+        cancelable: true,
+        pointerId: 1,
+        button: 0,
+        clientX: 450,
+        clientY: 500,
+        ctrlKey: true,
+      }),
+    );
+    expect(connected).toEqual([
+      { sourceId: 's', at: { x: 450, y: 500 }, client: { x: 450, y: 500 }, toggle: true },
+    ]);
+    // On the actor, which the rules do not take: as on empty space.
+    fire(mounted.svg, 'pointerdown', 560, 320);
+    fire(mounted.svg, 'pointerup', 560, 320);
+    fire(mounted.svg, 'pointerdown', 200, 150);
+    expect(connected.at(-1)).toEqual({
+      sourceId: 's',
+      at: { x: 200, y: 150 },
+      client: { x: 200, y: 150 },
+      toggle: false,
+    });
   });
 
   it('starts no connection where the rules do not let it', () => {

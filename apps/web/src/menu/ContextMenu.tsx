@@ -33,6 +33,8 @@ export interface MenuSubmenu {
   readonly kind: 'submenu';
   readonly id: string;
   readonly label: string;
+  /** An icon class of the app's icons, as for an action. */
+  readonly icon?: string;
   readonly entries: readonly MenuEntry[];
 }
 
@@ -285,7 +287,7 @@ function MenuList({
               <span className={styles.icon} aria-hidden="true">
                 {entry.kind === 'action' && entry.checked === true
                   ? '✓'
-                  : entry.kind === 'action' && entry.icon !== undefined
+                  : entry.icon !== undefined
                     ? icon?.(entry.icon)
                     : null}
               </span>

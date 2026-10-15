@@ -66,6 +66,7 @@ export const CLASS_ICONS: Readonly<Record<string, ClassIcon>> = {
   InfluenceRelationship: { file: 'archimate/influence.png', hidpi: true },
   Junction: { file: 'archimate/and-junction.png', hidpi: true },
   Location: { file: 'archimate/location.png', hidpi: true },
+  MagicConnector: { file: 'magic_connection.png', hidpi: true },
   Material: { file: 'archimate/material.png', hidpi: true },
   Meaning: { file: 'archimate/meaning.png', hidpi: true },
   Node: { file: 'archimate/node.png', hidpi: true },

@@ -152,3 +152,59 @@ test('draws a plain connection from a group, and nothing where the rules do not 
   await expect(tool(page, 'Select')).toHaveAttribute('aria-pressed', 'true');
   await expect(connections(page)).toHaveCount(before + 1);
 });
+
+test('the Magic Connector draws to a figure with a menu of the valid types, and creates a new element on empty space', async ({
+  page,
+  request,
+}) => {
+  const before = await connections(page).count();
+  const client = await middleOf(figure(page, LAYERED, 'Client'));
+  const insurer = await middleOf(figure(page, LAYERED, 'Insurer'));
+  // To a figure: the valid types forward, then in reverse.
+  await tool(page, 'Magic Connector').click();
+  await page.mouse.click(client.x, client.y);
+  await page.mouse.click(insurer.x, insurer.y);
+  const menu = page.getByRole('menu', { name: 'Magic Connector' });
+  await expect(menu.getByRole('menuitem', { name: 'Assigned to' })).toBeVisible();
+  await expect(menu.getByRole('menuitem', { name: 'Associated from' })).toBeVisible();
+  await menu.getByRole('menuitem', { name: 'Assigned to' }).click();
+  await expect(connections(page)).toHaveCount(before + 1);
+  await expect(page.getByRole('button', { name: 'Undo Create Connection' })).toBeVisible();
+
+  // On empty space below the groups: relationships first, then a layer, then an element type.
+  const canvas = await viewCanvas(page, LAYERED).boundingBox();
+  if (canvas === null) {
+    throw new Error('The view has no box');
+  }
+  const empty = { x: canvas.x + 640, y: canvas.y + 150 };
+  await tool(page, 'Magic Connector').click();
+  await page.mouse.click(client.x, client.y);
+  await page.mouse.click(empty.x, empty.y);
+  // A click opens a submenu, as the keys and the pointer do.
+  await menu.getByRole('menuitem', { name: 'Associated to' }).click();
+  // A submenu's name ends in its mark.
+  await page.getByRole('menuitem', { name: /^Business\W*$/ }).click();
+  await page.getByRole('menuitem', { name: 'Business Object' }).click();
+  // The new element's name is edited at once, as Archi does.
+  const editor = page.getByRole('textbox', { name: 'Label' });
+  await expect(editor).toBeFocused();
+  await editor.fill('Claim Form');
+  await editor.press('Enter');
+  await expect(figure(page, LAYERED, 'Claim Form')).toBeVisible();
+  await expect(connections(page)).toHaveCount(before + 2);
+  await page.getByRole('button', { name: 'Undo Rename' }).click();
+  await page.getByRole('button', { name: 'Undo Create Element' }).click();
+  await expect(figure(page, LAYERED, 'Claim Form')).toHaveCount(0);
+  await expect(connections(page)).toHaveCount(before + 1);
+
+  // With Ctrl, the elements first.
+  await tool(page, 'Magic Connector').click();
+  await page.mouse.click(client.x, client.y);
+  await page.keyboard.down('Control');
+  await page.mouse.click(empty.x, empty.y);
+  await page.keyboard.up('Control');
+  await expect(menu.getByRole('menuitem').first()).toHaveText(/Strategy/);
+  await page.keyboard.press('Escape');
+  await expect(connections(page)).toHaveCount(before + 1);
+  await exportPassesTheChecker(request, modelId);
+});

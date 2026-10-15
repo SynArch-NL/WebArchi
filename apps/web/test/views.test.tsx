@@ -897,6 +897,7 @@ describe('the palette of a view', { timeout: 30_000 }, () => {
         .getAllByRole('button')
         .map((b) => b.getAttribute('aria-label')),
     ).toEqual([
+      'Magic Connector',
       'Composition relation',
       'Aggregation relation',
       'Assignment relation',

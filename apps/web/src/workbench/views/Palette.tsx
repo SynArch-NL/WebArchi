@@ -2,8 +2,8 @@
 // (archi-master/com.archimatetool.editor/src/com/archimatetool/editor/diagram/
 // ArchimateDiagramEditorPalette.java, AbstractPaletteRoot.java, PaletteKeyHandler.java):
 // - the tools: the selection tool and the marquee tool;
-// - Relations: the Magic Connector (with workset 6 of iteration 12), the relationships in Archi's
-//   order that the viewpoint allows, and the Junction;
+// - Relations: the Magic Connector, the relationships in Archi's order that the viewpoint allows,
+//   and the Junction;
 // - View: Note, Group, the Legend (with the legends), and the Connection, a plain connection;
 // - Specializations: the model's specializations, of the elements the viewpoint allows and then of
 //   the relationships, each by name (ArchimateModelUtils.sortProfiles);
@@ -43,6 +43,10 @@ export type PaletteTool =
       readonly profile?: { readonly id: string; readonly name: string };
     }
   | {
+      /** The Magic Connector (MagicConnectionCreationTool). */
+      readonly kind: 'magic';
+    }
+  | {
       /** A relationship of a type, or a plain connection (ExtConnectionCreationToolEntry). */
       readonly kind: 'connection';
       readonly connectionType: ConnectionType;
@@ -56,6 +60,7 @@ export function toolKey(tool: PaletteTool): string {
   switch (tool.kind) {
     case 'select':
     case 'marquee':
+    case 'magic':
       return tool.kind;
     case 'object':
       return `object:${tool.eClass}`;
@@ -136,6 +141,12 @@ export function paletteGroups(
       id: 'relations',
       label: t('views.palette.relations'),
       entries: [
+        // Not hidden by the viewpoint: its menus are.
+        {
+          tool: { kind: 'magic' },
+          label: t('views.palette.magicConnector'),
+          icon: 'MagicConnector',
+        },
         ...RELATIONSHIP_TYPES.filter(allowed).map((connectionType): PaletteEntry => ({
           tool: { kind: 'connection', connectionType },
           label: defaultName(connectionType),

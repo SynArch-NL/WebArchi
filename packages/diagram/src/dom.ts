@@ -132,10 +132,17 @@ export interface DiagramTarget {
   readonly kind: 'object' | 'connection';
 }
 
-/** The ends of a connection drawn in the connect mode. */
+/**
+ * The ends of a connection drawn in the connect mode: its source, the component that takes it,
+ * none where a tool that ends anywhere ended elsewhere, where it ended in the model and in the
+ * window, and whether Ctrl (Cmd on a Mac) was held then.
+ */
 export interface ConnectionDrawn {
   readonly sourceId: string;
-  readonly targetId: string;
+  readonly targetId?: string;
+  readonly at: Point;
+  readonly client: Point;
+  readonly toggle: boolean;
 }
 
 export interface DiagramOptions {
@@ -657,19 +664,26 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     );
   };
 
-  /** Ends drawing a connection where the pointer is, and reports it. */
-  const endConnect = (at: Point) => {
+  /**
+   * Ends drawing a connection where the pointer is, and reports it: at the component that takes it,
+   * or for a tool that ends anywhere at the point; otherwise without a connection.
+   */
+  const endConnect = (client: Point, toggle: boolean) => {
     if (connect === undefined) {
       return;
     }
+    const at = modelPoint(client);
     const over = connectTo(connect.gesture, scene, at, rules);
     connect = undefined;
     svg.style.cursor = '';
     showFeedback();
+    const ended = { sourceId: over.sourceId, at, client, toggle };
     options.onConnect?.(
       over.allowed && over.targetId !== undefined
-        ? { sourceId: over.sourceId, targetId: over.targetId }
-        : undefined,
+        ? { ...ended, targetId: over.targetId }
+        : rules.endsAnywhere === true
+          ? ended
+          : undefined,
     );
   };
 
@@ -834,7 +848,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       capture(event);
       if (connect !== undefined) {
         // The second click of click and click.
-        endConnect(at);
+        endConnect(client, event.ctrlKey || event.metaKey);
         return;
       }
       const gesture = startConnect(scene, at, rules);
@@ -978,7 +992,8 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       render();
     } else if (connect !== undefined) {
       connect = { ...connect, gesture: connectTo(connect.gesture, scene, at, rules) };
-      svg.style.cursor = connect.gesture.allowed ? 'crosshair' : 'not-allowed';
+      svg.style.cursor =
+        connect.gesture.allowed || rules.endsAnywhere === true ? 'crosshair' : 'not-allowed';
       showFeedback();
     }
   };
@@ -1100,7 +1115,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         Math.hypot(event.clientX - connect.press.x, event.clientY - connect.press.y) >
         CLICK_TOLERANCE;
       if (moved) {
-        endConnect(modelPoint({ x: event.clientX, y: event.clientY }));
+        endConnect({ x: event.clientX, y: event.clientY }, event.ctrlKey || event.metaKey);
       } else {
         connect = { ...connect, released: true };
       }
