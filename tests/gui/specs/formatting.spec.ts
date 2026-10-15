@@ -345,3 +345,44 @@ test('chooses an image from the gallery, fills an object with it, and resets its
     await deleteModel(request, sink);
   }
 });
+
+test('paints the format of one object onto another with the Format Painter', async ({
+  page,
+  request,
+}) => {
+  const palette = page.getByRole('complementary', { name: 'Palette' });
+  const filled = async () => {
+    const response = await request.get(`/api/models/${modelId}/views/${LAYERED}`);
+    const content = (await response.json()) as { view: Record<string, unknown> };
+    let count = 0;
+    const visit = (object: Record<string, unknown>) => {
+      for (const child of (object.children as Record<string, unknown>[] | undefined) ?? []) {
+        if (child.fillColor === '#ff8080') {
+          count += 1;
+        }
+        visit(child);
+      }
+    };
+    visit(content.view);
+    return count;
+  };
+  const before = await filled();
+  await palette.getByRole('button', { name: 'Format Painter (empty)' }).click();
+  // A click on Client takes its format: its fill colour, #ff8080.
+  await figure(page, LAYERED, 'Client').click({ position: { x: 8, y: 30 } });
+  await expect(palette.getByRole('button', { name: 'Format Painter (primed)' })).toBeVisible();
+  // The tool stays in hand: a click on Register, a yellow process, paints it as one command.
+  await figure(page, LAYERED, 'Register').click({ position: { x: 8, y: 30 } });
+  await expect(page.getByRole('button', { name: 'Undo Format Painter' })).toBeVisible();
+  await expect.poll(filled).toBe(before + 1);
+  await exportPassesTheChecker(request, modelId);
+  await page.getByRole('button', { name: 'Undo Format Painter' }).click();
+  await expect.poll(filled).toBe(before);
+
+  // A double click on the background clears it; at 10% the view's corner is background.
+  for (let step = 0; step < 4; step += 1) {
+    await page.getByRole('button', { name: 'Zoom Out' }).click();
+  }
+  await viewCanvas(page, LAYERED).dblclick({ position: { x: 5, y: 5 } });
+  await expect(palette.getByRole('button', { name: 'Format Painter (empty)' })).toBeVisible();
+});

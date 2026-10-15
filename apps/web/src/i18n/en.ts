@@ -164,6 +164,13 @@ export const en = {
       physical: 'Physical',
       motivation: 'Motivation',
       implementationMigration: 'Implementation and Migration',
+      // The Format Painter (FormatPainterToolEntry, diagram/tools/messages.properties).
+      formatPainterEmpty: 'Format Painter (empty)',
+      formatPainterPrimed: 'Format Painter (primed)',
+      formatPainterTakes: 'Click on an element or connection to copy its formatting',
+      formatPainterPastesElement: 'Click on an element to paste the format.',
+      formatPainterPastesConnection: 'Click on a connection to paste the format.',
+      formatPainterClear: 'Double-click this tool or the canvas to clear',
       magicConnector: 'Magic Connector',
     },
     // The Magic Connector's menus (MagicConnectionCreationTool, ArchiLabelProvider's phrases).
@@ -578,6 +585,7 @@ export const en = {
       textPosition: 'Change Text Position',
       font: 'Change Font',
       setExpression: 'Set expression',
+      formatPainter: 'Format Painter',
       figureType: 'Figure Type',
       showIcon: 'Show Icon',
       imageSource: 'Image Source',

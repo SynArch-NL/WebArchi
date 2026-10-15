@@ -53,6 +53,10 @@ import {
   existingRelationshipsOfType,
   getViewpoint,
   aspectRatioSize,
+  colourClassOf,
+  componentKindOf,
+  isPaintable,
+  paintedFormats,
   isAllowedConcept,
   isValidConnection,
   isValidRelationship,
@@ -69,6 +73,13 @@ import {
 } from '@webarchi/core';
 import { labelEditOf, labelEditOperation, type LabelEdit } from './directEdit.ts';
 import { textMeasure } from './textMeasure.ts';
+import {
+  painterCursor,
+  painterSource,
+  painterSourceOf,
+  setPainterSource,
+  usePainterSource,
+} from './formatPainter.ts';
 import { alignedBounds, matchedBounds, reordered, type Alignment, type Match } from './position.ts';
 import type { Operation, ViewContent } from '@webarchi/app-api-client';
 import {
@@ -87,6 +98,7 @@ import {
 } from '@webarchi/diagram';
 import {
   buildScene,
+  defaultFillColour,
   defaultSize,
   fontPixels,
   parseFont,
@@ -96,6 +108,7 @@ import {
   type SceneConcept,
   type SceneImage,
   type Bounds,
+  type Point,
   type SceneObject,
   type SceneView,
   type ViewInput,
@@ -150,9 +163,12 @@ import { viewMenu, type ViewActionId, type ViewMenuState } from './viewMenu.ts';
 const modeOf = (tool: PaletteTool): DiagramMode =>
   tool.kind === 'select' || tool.kind === 'marquee'
     ? tool.kind
-    : tool.kind === 'connection' || tool.kind === 'magic'
-      ? 'connect'
-      : 'create';
+    : tool.kind === 'formatPainter'
+      ? // The Format Painter takes the clicks before the engine does (paintAt).
+        'select'
+      : tool.kind === 'connection' || tool.kind === 'magic'
+        ? 'connect'
+        : 'create';
 
 /** The zoom levels of the editor's steps. */
 const ZOOM_LEVELS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
@@ -2143,6 +2159,112 @@ function ViewEditor({
   useEffect(() => {
     diagram.current?.setMode(modeOf(tool));
   }, [tool]);
+
+  /**
+   * The Format Painter (FormatPainterTool): with the tool in hand, a click on an object or a
+   * connection takes its format when the painter is empty, and paints it on the component
+   * otherwise, as one "Format Painter" with the formats that core's `paintedFormats` gives; a
+   * junction and an image object take part in neither. A double click on the background clears
+   * the painter. The clicks do not reach the engine, so they select nothing.
+   */
+  const paintAt = useRef<(client: Point) => void>(() => undefined);
+  paintAt.current = (client) => {
+    const target = diagram.current?.targetAt(client);
+    const component =
+      target === undefined ? undefined : componentIn(latest.current.view ?? {}, target.id);
+    if (target === undefined || component === undefined) {
+      return;
+    }
+    const conceptId =
+      textOf(component, 'archimateElement') || textOf(component, 'archimateRelationship');
+    const kind = componentKindOf(
+      component,
+      conceptId === '' ? undefined : latest.current.concepts.get(conceptId)?.type,
+    );
+    if (!isPaintable(kind)) {
+      return;
+    }
+    const source = painterSource();
+    if (source === undefined) {
+      setPainterSource(painterSourceOf(modelId, component, kind));
+      return;
+    }
+    const formats = paintedFormats(
+      source,
+      { component, kind },
+      {
+        defaultFillColour: (each) => defaultFillColour(colourClassOf(each)),
+        copyImage: source.modelId === modelId,
+      },
+    );
+    if (Object.keys(formats).length > 0) {
+      void runEdit(t('editing.labels.formatPainter'), {
+        type: 'setFormat',
+        target: { kind: 'component', id: target.id },
+        formats: formats as Extract<Operation, { type: 'setFormat' }>['formats'],
+        expected: versionOf(target.id),
+      });
+    }
+  };
+  useEffect(() => {
+    const element = host.current;
+    if (element === null || tool.kind !== 'formatPainter') {
+      return undefined;
+    }
+    let pressed = false;
+    const swallow = (event: Event) => {
+      event.stopImmediatePropagation();
+      event.stopPropagation();
+    };
+    const down = (event: PointerEvent) => {
+      if (event.button === 0) {
+        swallow(event);
+        pressed = true;
+        element.focus({ preventScroll: true });
+      }
+    };
+    const up = (event: PointerEvent) => {
+      if (event.button === 0 && pressed) {
+        swallow(event);
+        pressed = false;
+        paintAt.current({ x: event.clientX, y: event.clientY });
+      }
+    };
+    const twice = (event: MouseEvent) => {
+      if (event.button === 0) {
+        swallow(event);
+        if (diagram.current?.targetAt({ x: event.clientX, y: event.clientY }) === undefined) {
+          setPainterSource(undefined);
+        }
+      }
+    };
+    element.addEventListener('pointerdown', down, true);
+    element.addEventListener('pointerup', up, true);
+    element.addEventListener('dblclick', twice, true);
+    return () => {
+      element.removeEventListener('pointerdown', down, true);
+      element.removeEventListener('pointerup', up, true);
+      element.removeEventListener('dblclick', twice, true);
+    };
+  }, [tool]);
+  // The cursor of the Format Painter, in the colour of what it holds (FormatPainterInfo).
+  const painter = usePainterSource();
+  const [painterCursorStyle, setPainterCursorStyle] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (tool.kind !== 'formatPainter') {
+      setPainterCursorStyle(undefined);
+      return undefined;
+    }
+    let live = true;
+    void painterCursor(painter?.colour).then((cursor) => {
+      if (live) {
+        setPainterCursorStyle(cursor);
+      }
+    });
+    return () => {
+      live = false;
+    };
+  }, [tool, painter]);
   useEffect(() => {
     diagram.current?.setGrid(grid);
     storeGrid(grid);
@@ -2539,6 +2661,7 @@ function ViewEditor({
         <div
           ref={host}
           className={styles.canvas}
+          style={painterCursorStyle === undefined ? undefined : { cursor: painterCursorStyle }}
           role="img"
           aria-label={viewSelection?.label ?? t('views.loading')}
           data-view={viewId}

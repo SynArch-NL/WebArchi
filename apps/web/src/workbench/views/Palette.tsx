@@ -1,7 +1,8 @@
 // The palette of a view, as Archi's ArchimateDiagramEditorPalette builds it
 // (archi-master/com.archimatetool.editor/src/com/archimatetool/editor/diagram/
 // ArchimateDiagramEditorPalette.java, AbstractPaletteRoot.java, PaletteKeyHandler.java):
-// - the tools: the selection tool and the marquee tool;
+// - the tools: the selection tool, the marquee tool, and the Format Painter, empty or primed
+//   (FormatPainterToolEntry; a double click clears it);
 // - Relations: the Magic Connector, the relationships in Archi's order that the viewpoint allows,
 //   and the Junction;
 // - View: Note, Group, the Legend (with the legends), and the Connection, a plain connection;
@@ -30,12 +31,17 @@ import { useTranslation } from 'react-i18next';
 
 import { ClassIcon } from '../../icons.tsx';
 import type { MenuProfile } from '../tree/treeMenu.ts';
+import { setPainterSource, usePainterSource } from './formatPainter.ts';
 import styles from './Palette.module.css';
 
 /** A tool of the palette: a selection tool, or what a creation tool creates. */
 export type PaletteTool =
   | { readonly kind: 'select' }
   | { readonly kind: 'marquee' }
+  | {
+      /** The Format Painter (FormatPainterTool). */
+      readonly kind: 'formatPainter';
+    }
   | { readonly kind: 'object'; readonly eClass: 'DiagramModelGroup' | 'DiagramModelNote' }
   | {
       readonly kind: 'element';
@@ -61,6 +67,7 @@ export function toolKey(tool: PaletteTool): string {
     case 'select':
     case 'marquee':
     case 'magic':
+    case 'formatPainter':
       return tool.kind;
     case 'object':
       return `object:${tool.eClass}`;
@@ -76,6 +83,8 @@ export interface PaletteEntry {
   readonly label: string;
   /** The class whose icon the entry shows. */
   readonly icon: string;
+  /** What the entry does, beside its label in its tooltip, as Archi's palette describes it. */
+  readonly description?: string;
 }
 
 export interface PaletteGroup {
@@ -120,6 +129,8 @@ export function paletteGroups(
   viewpoint: string | undefined,
   profiles: readonly MenuProfile[],
   t: TFunction,
+  /** The Format Painter's source, if it holds one: whether it is a connection. */
+  painter?: { readonly connection: boolean },
 ): PaletteGroup[] {
   const definition = getViewpoint(viewpoint);
   const allowed = (type: string) => isAllowedConcept(definition, type as ConceptType);
@@ -135,6 +146,24 @@ export function paletteGroups(
       entries: [
         { tool: { kind: 'select' }, label: t('views.selectionTool'), icon: 'tool:select' },
         { tool: { kind: 'marquee' }, label: t('views.marqueeTool'), icon: 'tool:marquee' },
+        painter === undefined
+          ? {
+              tool: { kind: 'formatPainter' },
+              label: t('views.palette.formatPainterEmpty'),
+              icon: 'FormatPainterEmpty',
+              description: t('views.palette.formatPainterTakes'),
+            }
+          : {
+              tool: { kind: 'formatPainter' },
+              label: t('views.palette.formatPainterPrimed'),
+              icon: 'FormatPainter',
+              description: `${t(
+                painter.connection
+                  ? 'views.palette.formatPainterPastesConnection'
+                  : 'views.palette.formatPainterPastesElement',
+              )}
+${t('views.palette.formatPainterClear')}`,
+            },
       ],
     },
     {
@@ -259,9 +288,21 @@ export function Palette({
 }) {
   const { t } = useTranslation();
   const activeKey = toolKey(active);
+  const painter = usePainterSource();
   return (
     <aside className={styles.palette} aria-label={t('views.palette.title')}>
-      {paletteGroups(viewpoint, profiles, t).map((group) => (
+      {paletteGroups(
+        viewpoint,
+        profiles,
+        t,
+        painter === undefined
+          ? undefined
+          : {
+              connection:
+                painter.kind.eClass === 'DiagramModelArchimateConnection' ||
+                painter.kind.eClass === 'DiagramModelConnection',
+            },
+      ).map((group) => (
         <div key={group.id} className={styles.group} role="group" aria-label={group.label}>
           <div className={styles.groupLabel}>{group.label}</div>
           <div className={styles.entries}>
@@ -272,14 +313,25 @@ export function Palette({
                   key={key}
                   type="button"
                   className={styles.entry}
-                  title={entry.label}
+                  title={
+                    entry.description === undefined
+                      ? entry.label
+                      : `${entry.label}
+${entry.description}`
+                  }
                   aria-label={entry.label}
                   aria-pressed={key === activeKey}
                   onClick={(event) => {
                     onChoose(entry.tool, event.shiftKey);
                   }}
                   onDoubleClick={() => {
-                    onChoose(entry.tool, true);
+                    // A double click on the Format Painter clears it.
+                    if (entry.tool.kind === 'formatPainter') {
+                      setPainterSource(undefined);
+                      onChoose(entry.tool, false);
+                    } else {
+                      onChoose(entry.tool, true);
+                    }
                   }}
                 >
                   <EntryIcon icon={entry.icon} />
