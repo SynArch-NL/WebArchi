@@ -159,8 +159,11 @@ services:
     depends_on:
       app-api:
         condition: service_healthy
+    # The preview web is reachable on the local network, at the same port, on the user's request
+    # (2026-10-15). The app-api, HealthyData, and PostgreSQL stay bound to the loopback interface:
+    # the browser reaches the app-api only through this web's /api proxy.
     ports:
-      - '127.0.0.1:5273:80'
+      - '5273:80'
     restart: unless-stopped
     healthcheck:
       test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1/']

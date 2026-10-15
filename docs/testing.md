@@ -98,7 +98,7 @@ The budgets leave room for slower CI runners. They catch costs that grow faster 
 | `webarchi-preview` | 5273 | 3200 | 3010 | 5442 |
 | `webarchi-smoke` | 5274 | 3201 | 3011 | 5443 |
 
-All ports listen on `127.0.0.1` only.
+All ports listen on `127.0.0.1` only, except the web of `webarchi-preview`: it listens on all interfaces, so the preview is reachable on the local network at `http://<machine-ip>:5273` (development agreements §10).
 
 Each stack consists of six services:
 

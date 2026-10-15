@@ -90,6 +90,8 @@ pnpm check
 | `webarchi-preview` | manual review and demos; data is kept | [5273](http://localhost:5273) | [3200](http://localhost:3200/api/health) | [3010](http://localhost:3010/docs) | `pnpm stack:preview:update` |
 | `webarchi-smoke` | smoke tests; data may be discarded | [5274](http://localhost:5274) | [3201](http://localhost:3201/api/health) | [3011](http://localhost:3011/docs) | `pnpm stack:test:up` |
 
+The preview web is also reachable on the local network, at `http://<machine-ip>:5273`; every other port listens on `127.0.0.1` only.
+
 Each stack has its own HealthyData and PostgreSQL. Before every start, the stack script moves HealthyData to the **current `main`** of the online repository, applies the (idempotent) OneDB schema, and then verifies that the running version equals `origin/main`.
 
 ```bash
