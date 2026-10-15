@@ -273,6 +273,15 @@ Per model, one operation at a time, each followed by its inverse (ten times on A
 
 The results are written to `test-results/measurements/mutations.json`. The report of iteration 9 is [measurements/iteration09-mutations.md](measurements/iteration09-mutations.md).
 
+`tests/integration/measure-restore.mjs` (`pnpm measure:restore`) measures the restore of a large delete on its own: the delete of Archisurance's element with the most relationships and its restore, thirty times one after the other (`WEBARCHI_RESTORE_TIMES`).
+- It gives the duration, the HealthyData time, and the calls of each, and keeps every single duration in `test-results/measurements/restore.json` (`restore-<label>.json` with `WEBARCHI_RESTORE_LABEL`).
+- With `WEBARCHI_RESTORE_LARGE=1` it also takes the large model.
+- Durations drift with the state of the machine, so a comparison between two builds alternates them on clean smoke stacks, as [measurements/iteration12-restore.md](measurements/iteration12-restore.md) does:
+
+```bash
+pnpm stack:test:down && pnpm stack:test:up && pnpm measure:restore
+```
+
 ## Diagram engine measurements
 
 The diagram engines of iteration 6 (ADR-0012) were measured on the spike page of the web app, with `pnpm measure:engines`. The page and the script left in iteration 7, when the workbench began to show views; their report stays in [measurements/iteration06-engines.md](measurements/iteration06-engines.md). Iteration 8 measures opening views in the workbench, for its budget of a view with 500 objects.

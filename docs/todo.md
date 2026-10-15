@@ -6,7 +6,7 @@ Last updated: 2026-10-15
 
 ## Current
 
-- **Iteration:** 12, connections, the Magic Connector, and ARM (phase C, milestone M2), started on 2026-10-14, all worksets done on 2026-10-15; pull request [#16](https://github.com/SynArch-NL/WebArchi/pull/16) is open with the Claude review and its fixes, and waits for the merge ([development-plan.md](development-plan.md), its result of iteration 12)
+- **Iteration:** 12, connections, the Magic Connector, and ARM (phase C, milestone M2), started on 2026-10-14, all worksets done on 2026-10-15; pull request [#16](https://github.com/SynArch-NL/WebArchi/pull/16) is open with the Claude review and its fixes, and waits for the merge; the restore of a large delete was measured on its own and is as fast as in iteration 11 (`measurements/iteration12-restore.md`) ([development-plan.md](development-plan.md), its result of iteration 12)
 - **Branch:** `iteration12`, from `main` at `fef021e` (2026-10-14, asked for by the user)
 - **HealthyData:** `main` `a7c0f3a` (since 2026-10-13: the schema alters a value column only when its type differs, HealthyData pull request #30), with pages of up to 1000 items, incremental validation, and a worker heap of 2048 MB in both stacks
 - **Preview:** install profile `demo` (Archisurance), since 2026-10-10 at the user's request
