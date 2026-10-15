@@ -30,6 +30,8 @@ The findings of the Claude review of pull request [#16](https://github.com/SynAr
 8. **`connectionLayerOrder` built its lists in quadratic time** (`packages/notation/src/scene.ts`): the target lists are appended to, and the target connections of an object are found through sets.
 9. **The places of the fans were computed for the whole scene on every route** (`packages/notation/src/scene.ts`): with `only`, the fans are computed for the connections to route alone. `withFans` already holds every member of their fans. The places stay the same.
 
+`docs/todo.md` names the pull request, its review, and the merge as what waits for the user.
+
 ## Tests
 
 - **`packages/diagram/test/dom.test.ts`:**
