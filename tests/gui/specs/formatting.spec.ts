@@ -386,3 +386,66 @@ test('paints the format of one object onto another with the Format Painter', asy
   await viewCanvas(page, LAYERED).dblclick({ position: { x: 5, y: 5 } });
   await expect(palette.getByRole('button', { name: 'Format Painter (empty)' })).toBeVisible();
 });
+
+test('adds a legend of the view, sets its options in the Legend tab, and sizes it to fit', async ({
+  page,
+  request,
+}) => {
+  const palette = page.getByRole('complementary', { name: 'Palette' });
+  const box = await viewCanvas(page, LAYERED).boundingBox();
+  if (box === null) {
+    throw new Error('The view has no box');
+  }
+  // The legend as stored, wherever it was placed: on the view or in a group.
+  const legend = async () => {
+    const response = await request.get(`/api/models/${modelId}/views/${LAYERED}`);
+    const content = (await response.json()) as { view: Record<string, unknown> };
+    const find = (object: Record<string, unknown>): Record<string, unknown> | undefined => {
+      for (const child of (object.children as Record<string, unknown>[] | undefined) ?? []) {
+        const found =
+          child.eClass === 'DiagramModelNote' && child.name === 'Legend' ? child : find(child);
+        if (found !== undefined) {
+          return found;
+        }
+      }
+      return undefined;
+    };
+    return find(content.view) ?? {};
+  };
+  // Drawn to size at the bottom right, where the Layered View shows nothing at 100%.
+  await palette.getByRole('button', { name: 'Legend' }).click();
+  const start = { x: box.x + box.width - 320, y: box.y + box.height - 200 };
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 140, start.y + 70, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.getByRole('button', { name: 'Undo Create Element' })).toBeVisible();
+  const properties = page.getByRole('tabpanel', { name: 'Properties' });
+  await expect(properties.getByRole('heading', { level: 2, name: 'Legend' })).toBeVisible();
+  expect(featureOf(await legend(), 'legend')).toBe('display=15,rows=15,offset=0,color=1,sort=1');
+  // It lists the concepts of the view, the relationships last.
+  const drawn = viewCanvas(page, LAYERED)
+    .locator(':scope > g > g:first-child > g')
+    .filter({ hasText: 'Serving relation' })
+    .first();
+  await expect(drawn).toContainText('Business Actor');
+
+  await properties.getByRole('tab', { name: 'Legend' }).click();
+  const rows = properties.getByRole('spinbutton', { name: 'Rows per Column' });
+  await rows.fill('5');
+  await rows.press('Enter');
+  await expect(page.getByRole('button', { name: 'Undo Legend Rows' })).toBeVisible();
+  await expect
+    .poll(async () => featureOf(await legend(), 'legend'))
+    .toBe('display=15,rows=5,offset=0,color=1,sort=1');
+
+  // Default Size fits the legend to its entries: five rows of 22 with the margins.
+  await page.mouse.click(start.x + 10, start.y + 10);
+  await page.keyboard.press('Control+/');
+  await expect(page.getByRole('button', { name: 'Undo Default Size' })).toBeVisible();
+  await expect
+    .poll(async () => ((await legend()).bounds as { height: number } | undefined)?.height)
+    .toBe(5 * 22 + 10);
+  expect(((await legend()).bounds as { width: number }).width).toBeGreaterThan(140);
+  await exportPassesTheChecker(request, modelId);
+});

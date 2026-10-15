@@ -939,7 +939,11 @@ describe('the palette of a view', { timeout: 30_000 }, () => {
       within(view)
         .getAllByRole('button')
         .map((b) => b.getAttribute('aria-label')),
-    ).toEqual(['Note', 'Group', 'Connection']);
+    ).toEqual(['Note', 'Group', 'Legend', 'Connection']);
+    // Each with Archi's description (ArchimateDiagramEditorPalette).
+    expect(within(view).getByRole('button', { name: 'Legend' }).getAttribute('title')).toBe(
+      'Legend\nA Legend',
+    );
     const business = within(palette()).getByRole('group', { name: 'Business' });
     expect(within(business).getAllByRole('button')[0]?.getAttribute('aria-label')).toBe(
       'Business Actor',
@@ -1042,6 +1046,52 @@ describe('the palette of a view', { timeout: 30_000 }, () => {
     expect(
       within(palette()).getByRole('button', { name: 'Select' }).getAttribute('aria-pressed'),
     ).toBe('true');
+  });
+
+  it('creates a legend named Legend with the default options, 210 by 320', async () => {
+    window.localStorage.setItem(
+      GRID_KEY,
+      JSON.stringify({ size: 12, snap: false, visible: false, guides: false }),
+    );
+    await openLayeredView();
+    const sent = operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [],
+      inverse: body.operation,
+    }));
+    fireEvent.click(within(palette()).getByRole('button', { name: 'Legend' }));
+    clickBackground(1500, 1500);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    // ArchimateDiagramModelFactory and NoteUIProvider.getDefaultSize.
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'addComponents',
+      components: [
+        {
+          container: { kind: 'view', id: LAYERED },
+          object: {
+            eClass: 'DiagramModelNote',
+            name: 'Legend',
+            textAlignment: 1,
+            features: [
+              {
+                eClass: 'Feature',
+                name: 'legend',
+                value: 'display=15,rows=15,offset=0,color=1,sort=1',
+              },
+            ],
+            bounds: { x: 1500, y: 1500, width: 210, height: 320 },
+          },
+        },
+      ],
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Undo Create Element' })).toBeTruthy();
+    });
   });
 
   it('creates an element as a compound of createElement in the folder of its class and addComponents, drawn to size, with the tool kept by Shift', async () => {

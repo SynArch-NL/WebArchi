@@ -55,6 +55,7 @@ import {
 /** The tabs in the order of Archi's property sheet. */
 const TABS = [
   'main',
+  'legend',
   'properties',
   'analysis',
   'appearance',

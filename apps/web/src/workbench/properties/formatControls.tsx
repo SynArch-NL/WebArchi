@@ -5,7 +5,7 @@
 // TextAlignmentSection):
 // - a colour: a swatch that opens the browser's colour picker, the value, and a menu with
 //   "Default" and the section's own items, such as "Derive from fill colour" or "None";
-// - an opacity: a number from 0 to 255 in steps of 5;
+// - a whole number within bounds, such as an opacity from 0 to 255 in steps of 5: a spinner;
 // - a choice: a list; a few choices side by side: toggle buttons;
 // - a font: a button with its name and size that opens the font dialog, and a menu with
 //   "Default".
@@ -172,17 +172,32 @@ export function ColourControl({
   );
 }
 
+/** An opacity from 0 to 255 in steps of 5 (OpacityComposite's spinner). */
+export function OpacityControl(props: {
+  label: string;
+  value: number;
+  onValue: (value: number) => void;
+}) {
+  return <SpinnerControl {...props} min={0} max={255} step={5} />;
+}
+
 /**
- * An opacity from 0 to 255 in steps of 5 (OpacityComposite's spinner). A value applies when the
- * field loses the focus, on Enter, or from the arrows; one out of range takes the nearest bound.
+ * A whole number within bounds (an SWT spinner). A value applies when the field loses the focus,
+ * on Enter, or from the arrows; one out of range takes the nearest bound.
  */
-export function OpacityControl({
+export function SpinnerControl({
   label,
   value,
+  min,
+  max,
+  step = 1,
   onValue,
 }: {
   label: string;
   value: number;
+  min: number;
+  max: number;
+  step?: number;
   onValue: (value: number) => void;
 }) {
   const [text, setText] = useState(String(value));
@@ -200,7 +215,7 @@ export function OpacityControl({
       setText(String(value));
       return;
     }
-    const bounded = Math.min(255, Math.max(0, number));
+    const bounded = Math.min(max, Math.max(min, number));
     setText(String(bounded));
     if (bounded !== sent.current) {
       sent.current = bounded;
@@ -229,9 +244,9 @@ export function OpacityControl({
         type="number"
         className={styles.input}
         aria-label={label.replace(/:$/, '')}
-        min={0}
-        max={255}
-        step={5}
+        min={min}
+        max={max}
+        step={step}
         value={text}
         onChange={(event) => {
           setText(event.currentTarget.value);

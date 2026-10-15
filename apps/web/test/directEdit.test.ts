@@ -22,12 +22,19 @@ if (content === undefined) {
 const concepts = new Map<string, SceneConcept>(content.concepts.map((each) => [each.id, each]));
 const stored = content.view as unknown as ViewInput & { children?: ViewNode[] };
 const scene = buildScene(
-  // A note and a reference beside the stored objects, which the Layered View lacks.
+  // A note, a legend, and a reference beside the stored objects, which the Layered View lacks.
   {
     ...stored,
     children: [
       ...(stored.children ?? []),
       { eClass: 'DiagramModelNote', id: 'note', bounds: { x: 900, y: 20, width: 185, height: 80 } },
+      {
+        eClass: 'DiagramModelNote',
+        id: 'legend',
+        name: 'Legend',
+        features: [{ name: 'legend', value: 'display=15' }],
+        bounds: { x: 1100, y: 20, width: 210, height: 320 },
+      },
       {
         eClass: 'DiagramModelReference',
         id: 'ref',
@@ -84,8 +91,9 @@ describe('what a direct edit changes', () => {
     });
   });
 
-  it('edits nothing of a reference, and of what is not in the scene', () => {
+  it('edits nothing of a reference, a legend, and what is not in the scene', () => {
     expect(labelEditOf(scene, 'ref', texts)).toBeUndefined();
+    expect(labelEditOf(scene, 'legend', texts)).toBeUndefined();
     expect(labelEditOf(scene, 'missing', texts)).toBeUndefined();
   });
 

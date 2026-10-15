@@ -5,7 +5,7 @@
 // PartDirectEditTitlePolicy and NoteEditPart.NoteDirectEditPolicy):
 // - an element's object edits the name of its element, a group its own name, a note its content
 //   (several lines), a connection the name of its relationship or its own;
-// - a reference, a junction, and an image have no editable label;
+// - a reference, a junction, an image, and a legend (LegendEditPart) have no editable label;
 // - the name is "Rename", the content of a note "Content";
 // - the editor shows the text in the font and colour of the figure, as Archi's cell editors take
 //   the figure's font (iteration 13).
@@ -69,7 +69,11 @@ export function labelEditOf(scene: Scene, id: string, texts: LabelTexts): LabelE
   };
   const object = scene.objects.find((each) => each.id === id);
   if (object !== undefined) {
-    if (NOT_EDITABLE.has(object.eClass) || object.elementClass === 'Junction') {
+    if (
+      NOT_EDITABLE.has(object.eClass) ||
+      object.elementClass === 'Junction' ||
+      object.drawing.legend !== undefined
+    ) {
       return undefined;
     }
     const textAlignment = texts.textAlignment?.(id) ?? 2;

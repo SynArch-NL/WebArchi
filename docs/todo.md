@@ -27,8 +27,8 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The formats 
 | 6 | The Label tab: the expression editor with a preview of the label, for components and folders; the view and the tree show the new labels | done | `commit-summary-iteration13-label.md` |
 | 7 | The Figure and Image tabs: the two figures as previews; Show Icon, the image source, an image of the model chosen from its gallery, Remove Image, and the position; Reset Image Aspect Ratio in Position ▸ | done | `commit-summary-iteration13-figure-image.md` |
 | 8 | The Format Painter: the palette tool, empty or primed, a click that takes a format and a click that paints it as one command, the cursor in the source's colour, and the double click that clears it | done | `commit-summary-iteration13-format-painter.md` |
-| 9 | Legends: the figure as Archi 5.10 draws it (`LegendFigure`, `LegendGraphics`), the Legend tool of the palette, the Legend tab, Default Size fitted to the entries, and the legend drawn again when the view changes | pending | |
-| 10 | The model's appearance defaults: the Colours and Figures of the model's properties, given to new objects of the palette, the Magic Connector, a drop from the tree, and ARM, and the colours of a legend's "User" scheme | pending | |
+| 9 | Legends: the figure as Archi 5.10 draws it (`LegendFigure`, `LegendGraphics`), the Legend tool of the palette, the Legend tab, Default Size fitted to the entries, and the legend drawn again when the view changes | done | `commit-summary-iteration13-legends.md` |
+| 10 | The model's appearance defaults: the Colours and Figures of the model's properties, given to new objects of the palette, the Magic Connector, a drop from the tree, and ARM, and the colours of a legend's "User" scheme; with them the text alignment that Archi's factory gives a new note or grouping (left), which WebArchi does not give yet (found in workset 9) | pending | |
 | 11 | The acceptance: a reference model formatted through the operations, exported, and drawn by Archi's command line, compared with the workbench next to the kitchen sink; the Playwright flow of every tab and the Format Painter with the export checked after it; the conflict of two browser sessions on one format; the mutation measurements; the golden images | pending | |
 | 12 | Iteration close: plan update, the full smoke and GUI suites, acceptance, pull request with GitHub review | pending | |
 
@@ -42,12 +42,12 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The formats 
 
 ## Waiting for the user
 
-- **An image of a legend from Archi 5.10** for workset 9. Archi 5.5, which made the reference images, has no legends. Either install Archi 5.10 next to 5.5 (the agent may then draw the reference images with its command line), or allow the agent to download and install it. Without it, legends are built from Archi's source and checked by their unit tests only.
+- **An image of a legend from Archi 5.10.** Archi 5.5, which made the reference images, has no legends. Workset 9 built legends from Archi's source and checks them by unit tests; an image of a legend from Archi 5.10 would let workset 11 compare the drawing. Either install Archi 5.10 next to 5.5 (the agent may then draw the reference images with its command line), or allow the agent to download and install it.
 - **The reference exports are no longer needed.** Workset 3 of iteration 8 makes Archi's images of every view with Archi's command line. SVG exports made by hand are still welcome as an extra check of the geometry, in `packages/notation/test/fixtures/archi-exports/`.
 
 ## Next step
 
-Workset 9 of iteration 13: legends.
+Workset 10 of iteration 13: the model's appearance defaults.
 
 ## Decisions taken
 

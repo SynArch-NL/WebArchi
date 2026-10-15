@@ -172,6 +172,11 @@ export const en = {
       formatPainterPastesConnection: 'Click on a connection to paste the format.',
       formatPainterClear: 'Double-click this tool or the canvas to clear',
       magicConnector: 'Magic Connector',
+      // The descriptions of the View group's entries (ArchimateDiagramEditorPalette).
+      noteDescription: 'A Note element',
+      groupDescription: 'Visual Group Element',
+      legend: 'Legend',
+      legendDescription: 'A Legend',
     },
     // The Magic Connector's menus (MagicConnectionCreationTool, ArchiLabelProvider's phrases).
     magic: {
@@ -341,6 +346,7 @@ export const en = {
       label: 'Label',
       figure: 'Figure',
       image: 'Image',
+      legend: 'Legend',
     },
     nameField: 'Name:',
     documentation: 'Documentation:',
@@ -474,6 +480,17 @@ export const en = {
       },
       showIcon: 'Show Icon:',
       iconVisibility: { '0': 'If no image defined', '1': 'Always', '2': 'Never' },
+      // The Legend tab (LegendSection).
+      legendConcepts: 'Concepts:',
+      legendSpecializations: 'Specializations:',
+      legendElements: 'Elements',
+      legendRelations: 'Relationships',
+      legendSort: 'Sort:',
+      legendSorts: { '0': 'Name', '1': 'Category' },
+      legendColours: 'Colour Scheme:',
+      legendColourSchemes: { '0': 'None', '1': 'Core', '2': 'User' },
+      legendRows: 'Rows per Column:',
+      legendOffset: 'Width Offset:',
       // The colour and font choosers (ColorChooser, FontChooser) and the font dialog.
       chooseColour: 'Choose {{label}}',
       colourMenu: '{{label}} menu',
@@ -597,6 +614,13 @@ export const en = {
       connectionTextAnchor: 'Connection Text Anchor',
       connectionLineType: 'Connection Line Type',
       junctionArrows: 'Connection arrowheads',
+      // The commands of the Legend tab (LegendSection).
+      legendElements: 'Legend Elements',
+      legendRelations: 'Legend Relations',
+      legendSort: 'Legend Sort',
+      legendColour: 'Legend Color',
+      legendRows: 'Legend Rows',
+      legendOffset: 'Legend Offset',
       compound: 'Edit',
     },
   },

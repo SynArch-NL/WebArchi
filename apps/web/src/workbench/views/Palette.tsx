@@ -42,7 +42,12 @@ export type PaletteTool =
       /** The Format Painter (FormatPainterTool). */
       readonly kind: 'formatPainter';
     }
-  | { readonly kind: 'object'; readonly eClass: 'DiagramModelGroup' | 'DiagramModelNote' }
+  | {
+      readonly kind: 'object';
+      readonly eClass: 'DiagramModelGroup' | 'DiagramModelNote';
+      /** A note that is a legend (the Legend of the View group). */
+      readonly legend?: boolean;
+    }
   | {
       readonly kind: 'element';
       readonly elementType: string;
@@ -70,7 +75,7 @@ export function toolKey(tool: PaletteTool): string {
     case 'formatPainter':
       return tool.kind;
     case 'object':
-      return `object:${tool.eClass}`;
+      return tool.legend === true ? 'object:DiagramModelLegend' : `object:${tool.eClass}`;
     case 'element':
       return `element:${tool.elementType}${tool.profile === undefined ? '' : `:${tool.profile.id}`}`;
     case 'connection':
@@ -192,11 +197,19 @@ ${t('views.palette.formatPainterClear')}`,
           tool: { kind: 'object', eClass: 'DiagramModelNote' },
           label: defaultName('DiagramModelNote'),
           icon: 'DiagramModelNote',
+          description: t('views.palette.noteDescription'),
         },
         {
           tool: { kind: 'object', eClass: 'DiagramModelGroup' },
           label: defaultName('DiagramModelGroup'),
           icon: 'DiagramModelGroup',
+          description: t('views.palette.groupDescription'),
+        },
+        {
+          tool: { kind: 'object', eClass: 'DiagramModelNote', legend: true },
+          label: t('views.palette.legend'),
+          icon: 'DiagramModelLegend',
+          description: t('views.palette.legendDescription'),
         },
         {
           tool: { kind: 'connection', connectionType: PLAIN_CONNECTION },

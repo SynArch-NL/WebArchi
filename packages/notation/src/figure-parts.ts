@@ -11,6 +11,8 @@
 // Archi draws inside the bounds lies here at w / 2 inside them, which covers the same pixels. A
 // figure that Archi draws on its bounds as they are moves half a pixel (`onPixels`).
 
+import type { LegendOptions } from '@webarchi/core';
+
 import type { Corner } from './anchors.ts';
 import { toInt, type Bounds } from './geometry.ts';
 import { pathData, svgElement, type SvgElement } from './svg.ts';
@@ -70,6 +72,36 @@ export interface FigureInput {
   readonly referencedClass?: string;
   /** The border colour of an image object; without it, no border. */
   readonly borderColour?: string;
+  /** The legend that a note shows, if it is a legend: a note with the feature `legend`. */
+  readonly legend?: FigureLegend;
+}
+
+/** One row of a legend: a class, or a specialization, with its label and the colour of its icon. */
+export interface LegendEntry {
+  /** The class, or the ID of the specialization, that the row stands for. */
+  readonly key: string;
+  readonly label: string;
+  /** The class whose icon the row shows: the concept's, or the specialization's concept class. */
+  readonly iconClass: string;
+  /** The fill of the icon, by the legend's colour scheme; none for the scheme None. */
+  readonly background?: string;
+  /** The image of a specialization, which the row shows instead of the class's icon. */
+  readonly imagePath?: string;
+}
+
+/** An image of the model, loaded, for a specialization's icon. */
+export interface LegendImage {
+  readonly href: string;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** What a legend's figure draws: its entries, its options, and the images of specializations. */
+export interface FigureLegend {
+  readonly entries: readonly LegendEntry[];
+  readonly options: LegendOptions;
+  /** The images of the model that loaded, by their path. */
+  readonly images?: ReadonlyMap<string, LegendImage>;
 }
 
 /** An image that a figure shows (`IIconic`): its source, natural size, and position. */

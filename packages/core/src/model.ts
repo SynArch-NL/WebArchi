@@ -47,6 +47,11 @@ const classesByName: ReadonlyMap<string, MetamodelClass> = new Map(
 const superTypeCache = new Map<string, readonly string[]>();
 const featureCache = new Map<string, readonly ModelFeature[]>();
 
+/** Whether a value names a class of the metamodel. */
+export function isModelClass(name: unknown): name is ModelClassName {
+  return typeof name === 'string' && classesByName.has(name);
+}
+
 function metamodelClass(name: string): MetamodelClass {
   const result = classesByName.get(name);
   if (result === undefined) {

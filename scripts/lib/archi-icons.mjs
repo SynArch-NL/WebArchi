@@ -18,6 +18,8 @@ import { join } from 'node:path';
  */
 export const TOOL_ICONS = [
   { name: 'MagicConnector', imageInterface: 'IArchiImages', constant: 'ICON_MAGIC_CONNECTION' },
+  // The Legend of the View group, and of a note that is a legend (NoteUIProvider.getImage).
+  { name: 'DiagramModelLegend', imageInterface: 'IArchiImages', constant: 'ICON_LEGEND' },
   // The Format Painter, primed and empty, and its cursors (FormatPainterToolEntry, FormatPainterInfo).
   { name: 'FormatPainter', imageInterface: 'IArchiImages', constant: 'ICON_FORMAT_PAINTER' },
   {

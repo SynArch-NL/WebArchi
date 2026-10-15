@@ -70,6 +70,9 @@ import {
   type ConnectionType,
   type NestedRelationshipOption,
   type RelationshipType,
+  DEFAULT_LEGEND_OPTIONS,
+  LEGEND_FEATURE,
+  legendOptionsString,
 } from '@webarchi/core';
 import { labelEditOf, labelEditOperation, type LabelEdit } from './directEdit.ts';
 import { textMeasure } from './textMeasure.ts';
@@ -101,6 +104,8 @@ import {
   defaultFillColour,
   defaultSize,
   fontPixels,
+  LEGEND_DEFAULT_SIZE,
+  objectDefaultSize,
   parseFont,
   viewImagePaths,
   type Bendpoint,
@@ -494,6 +499,7 @@ function ViewEditor({
   // The model's ARM settings decide the nested connections that the view hides; the scene waits
   // for them, so that a hidden connection does not show for a moment; without them, Archi's defaults.
   const arm = model.data?.arm ?? (model.isError ? DEFAULT_ARM_SETTINGS : undefined);
+  const fillColours = model.data?.appearance.fillColours;
   const scene = useMemo(
     () =>
       content.data === undefined || images === undefined || arm === undefined
@@ -503,10 +509,17 @@ function ViewEditor({
               content.data.view as unknown as ViewInput,
               concepts as ReadonlyMap<string, SceneConcept>,
               textMeasure(),
-              { images, views, labels: new Map(Object.entries(content.data.labels)), arm },
+              {
+                images,
+                views,
+                labels: new Map(Object.entries(content.data.labels)),
+                arm,
+                // A legend with the colour scheme User shows the model's colours.
+                ...(fillColours === undefined ? {} : { fillColours }),
+              },
             ),
           ),
-    [content.data, concepts, images, views, arm],
+    [content.data, concepts, images, views, arm, fillColours],
   );
   const viewSelection = useMemo<Selected | undefined>(
     () =>
@@ -604,7 +617,8 @@ function ViewEditor({
           : {
               id: pressed.id,
               kind: 'component',
-              type: pressed.eClass,
+              // A legend has its own icon and hint (NoteUIProvider, HintsView).
+              type: object?.drawing.legend === undefined ? pressed.eClass : 'DiagramModelLegend',
               label: pressed.text.trim() === '' ? defaultName(pressed.eClass) : pressed.text,
               component,
             },
@@ -890,10 +904,13 @@ function ViewEditor({
     const container = figure.objects.find((object) => object.id === creation.containerId);
     const elementType = tool.kind === 'element' ? tool.elementType : undefined;
     const eClass = tool.kind === 'object' ? tool.eClass : 'DiagramModelArchimateObject';
+    const legend = tool.kind === 'object' && tool.legend === true;
     const size =
       creation.bounds.width > 0
         ? { width: creation.bounds.width, height: creation.bounds.height }
-        : defaultSize(eClass, elementType, 0);
+        : legend
+          ? LEGEND_DEFAULT_SIZE
+          : defaultSize(eClass, elementType, 0);
     const bounds = {
       x: creation.bounds.x - (container?.bounds.x ?? 0),
       y: creation.bounds.y - (container?.bounds.y ?? 0),
@@ -908,11 +925,27 @@ function ViewEditor({
     };
     let operation: Operation;
     if (tool.kind === 'object') {
-      // ArchimateDiagramModelFactory names a group, and aligns its text to the left.
+      // ArchimateDiagramModelFactory names a group, and aligns its text to the left; it names a
+      // legend "Legend", gives it the default options, and aligns it to the left as a note.
       const object =
         tool.eClass === 'DiagramModelGroup'
           ? { eClass: tool.eClass, id, name: defaultName(tool.eClass), textAlignment: 1, bounds }
-          : { eClass: tool.eClass, id, bounds };
+          : legend
+            ? {
+                eClass: tool.eClass,
+                id,
+                name: t('views.palette.legend'),
+                textAlignment: 1,
+                bounds,
+                features: [
+                  {
+                    eClass: 'Feature',
+                    name: LEGEND_FEATURE,
+                    value: legendOptionsString(DEFAULT_LEGEND_OPTIONS),
+                  },
+                ],
+              }
+            : { eClass: tool.eClass, id, bounds };
       operation = { type: 'addComponents', components: [{ ...place, object }] };
     } else {
       const folderType = defaultFolderType(tool.elementType);
@@ -987,8 +1020,9 @@ function ViewEditor({
               operations: [...operation.operations, ...nested] as typeof operation.operations,
             };
       pendingSelect.current = [id];
-      // Archi edits the name of a new object at once (EDIT_NAME_ON_NEW_OBJECT), not of a junction.
-      pendingEdit.current = elementType !== 'Junction';
+      // Archi edits the name of a new object at once (EDIT_NAME_ON_NEW_OBJECT), not of a junction
+      // nor of a legend, whose edit part has no direct edit (LegendEditPart).
+      pendingEdit.current = elementType !== 'Junction' && !legend;
       void editing.run(t('editing.labels.createDiagramObject'), all, {
         redone: () => {
           pendingSelect.current = [id];
@@ -1744,7 +1778,6 @@ function ViewEditor({
     setBoundsOf(t(`views.menu.${what}`), matchedBounds(objects, primary, what));
   };
 
-  /** Default Size (Archi: DefaultEditPartSizeAction): the figure's default size for each object. */
   /**
    * The sizes that Reset Image Aspect Ratio gives the selected objects (ResetAspectRatioAction):
    * an image object, or an object that its image fills, keeps its larger side and takes the
@@ -1760,10 +1793,19 @@ function ViewEditor({
       return size === undefined ? [] : [{ object, bounds: { ...object.bounds, ...size } }];
     });
 
+  /**
+   * Default Size (Archi: DefaultEditPartSizeAction): the default size of each object's figure
+   * (`getDefaultSize`): a legend's fits its entries, an image's is the image's.
+   */
   const applyDefaultSize = () => {
+    const current = diagram.current;
+    if (current === undefined) {
+      return;
+    }
+    const scene = current.scene();
     const { objects } = selectedObjects();
     const changes = objects.flatMap((object) => {
-      const size = defaultSize(object.eClass, object.elementClass, object.drawing.figureType);
+      const size = objectDefaultSize(scene, object);
       return size.width === object.bounds.width && size.height === object.bounds.height
         ? []
         : [{ object, bounds: { ...object.bounds, ...size } }];

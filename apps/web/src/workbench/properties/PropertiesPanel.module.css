@@ -542,3 +542,16 @@
   max-height: 100%;
   object-fit: contain;
 }
+
+/* Two check boxes side by side, as the Legend tab's Elements and Relationships. */
+.checks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}

@@ -51,6 +51,7 @@ export const CLASS_ICONS: Readonly<Record<string, ClassIcon>> = {
   DiagramModelConnection: { file: 'connection-plain.png', hidpi: true },
   DiagramModelGroup: { file: 'group.png', hidpi: true },
   DiagramModelImage: { file: 'landscape.png', hidpi: true },
+  DiagramModelLegend: { file: 'legend.png', hidpi: true },
   DiagramModelNote: { file: 'note.png', hidpi: true },
   DiagramModelReference: { file: 'diagram.png', hidpi: true },
   DistributionNetwork: { file: 'archimate/distribution-network.png', hidpi: true },

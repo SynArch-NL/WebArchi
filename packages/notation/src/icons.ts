@@ -3,7 +3,8 @@
 // com.archimatetool.editor/…/diagram/figures/elements/: the `IIconDelegate` (the drawing),
 // `getIconOrigin`, and `getIconOffset` of every element figure (ProcessFigure to
 // WorkPackageFigure), with `drawIconCog` of EquipmentFigure and `getFigurePath` of
-// DeliverableFigure. The fills that Archi only makes for the palette are left out.
+// DeliverableFigure. The fills that each delegate makes when it is given a background colour, as
+// Archi's legends and palette give it, are in `drawFilledIcon`.
 //
 // The drawing is relative to the origin of the icon. SWT draws a line of one pixel on the pixel
 // at its coordinate; SVG draws it on the edge between two pixels, so icons are moved half a pixel
@@ -674,4 +675,205 @@ const ICONS: ReadonlyMap<string, Icon> = new Map([
 /** The icon of figure type 0 of an element class; a junction has none. */
 export function iconOf(elementClass: string): Icon | undefined {
   return ICONS.get(elementClass);
+}
+
+/** A shape filled with `background`, without its outline (SWT's `fillOval`, `fillPath`, …). */
+const fillOf = (background: string, shape: SvgElement): SvgElement => ({
+  ...shape,
+  attributes: { ...shape.attributes, fill: background, stroke: 'none' },
+});
+
+/** The shapes filled first, then the drawing, as most icon delegates fill and draw. */
+const filledFirst =
+  (fills: (icon: Icon) => readonly SvgElement[]) =>
+  (icon: Icon) =>
+  (background: string): SvgElement[] => [
+    ...fills(icon).map((shape) => fillOf(background, shape)),
+    ...icon.draw(),
+  ];
+
+/** The icon's own shapes filled: the delegate fills what it draws (a line has no area). */
+const itsShapes = filledFirst((icon) => icon.draw());
+
+/** A whole ellipse as path data, for a path of several subpaths. */
+const ellipseParts = (x: number, y: number, width: number, height: number) => [
+  'M',
+  x,
+  y + height / 2,
+  'A',
+  width / 2,
+  height / 2,
+  0,
+  1,
+  0,
+  x + width,
+  y + height / 2,
+  'A',
+  width / 2,
+  height / 2,
+  0,
+  1,
+  0,
+  x,
+  y + height / 2,
+  'Z',
+];
+
+/** SWT fills a path with the even-odd rule. */
+const evenOdd = (parts: readonly (string | number)[]) =>
+  svgElement('path', { d: pathData(parts), 'fill-rule': 'evenodd' });
+
+/**
+ * What each icon delegate fills when it is given a background colour (`if(backgroundColor !=
+ * null)` of every `drawIcon`), in its order. A path that SWT fills is closed by a straight line,
+ * as SVG fills an open path. The delegates of a path, a plateau, and a work package fill nothing.
+ */
+const FILLED: ReadonlyMap<Icon, (background: string) => readonly SvgElement[]> = new Map<
+  Icon,
+  (background: string) => readonly SvgElement[]
+>([
+  ...[
+    PROCESS,
+    SERVICE,
+    FUNCTION,
+    COLLABORATION,
+    INTERFACE,
+    SYSTEM_SOFTWARE,
+    DEVICE,
+    ASSESSMENT,
+    CAPABILITY,
+    COMMUNICATION_NETWORK,
+    REQUIREMENT,
+    CONSTRAINT,
+    OBJECT,
+    CONTRACT,
+    DELIVERABLE,
+    REPRESENTATION,
+    EQUIPMENT,
+    FACILITY,
+    GAP,
+    GROUPING,
+    INTERACTION,
+    LOCATION,
+    MATERIAL,
+    PRINCIPLE,
+    PRODUCT,
+    RESOURCE,
+    VALUE,
+    VALUE_STREAM,
+  ].map((icon) => [icon, itsShapes(icon)] as const),
+  [ACTOR, filledFirst(() => [ellipse(0, 0, 6, 6)])(ACTOR)],
+  [
+    ROLE,
+    (background) => {
+      const [side, end] = ROLE.draw();
+      return [
+        fillOf(background, line([...arcParts(0, 0, 5, 8, 90, 180), 'L', 12, 8, 'L', 12, 0, 'Z'])),
+        ...(side === undefined ? [] : [side]),
+        fillOf(background, ellipse(10, 0, 5, 8)),
+        ...(end === undefined ? [] : [end]),
+      ];
+    },
+  ],
+  [
+    NODE,
+    filledFirst(() => [rect(0, 0, 11, 11), polygon(-0.2, 0, 3.2, -3, 14, -3, 14, 8, 11, 11.2)])(
+      NODE,
+    ),
+  ],
+  [
+    APPLICATION_COMPONENT,
+    filledFirst(() => [
+      rect(-3, -11, 6, 2.5),
+      rect(-3, -6, 6, 2.5),
+      polygon(0, -11, 0, -13, 10, -13, 10, 0, -0.5, 0),
+    ])(APPLICATION_COMPONENT),
+  ],
+  [ARTIFACT, filledFirst(() => [polygon(0, 0, 7, 0, 12, 5, 12, 15, 0, 15)])(ARTIFACT)],
+  [
+    COURSE_OF_ACTION,
+    (background) => {
+      const [head, arrow, circles] = COURSE_OF_ACTION.draw();
+      return [
+        ...[head, arrow].filter((shape) => shape !== undefined),
+        fillOf(background, ellipse(0, 0, 13, 13)),
+        ...(circles === undefined ? [] : [circles]),
+      ];
+    },
+  ],
+  [
+    DISTRIBUTION_NETWORK,
+    filledFirst(() => [polygon(1, -2, 14, -2, 16, 1, 14, 2, 1, 2, 0, 2, 0, -2)])(
+      DISTRIBUTION_NETWORK,
+    ),
+  ],
+  [
+    DRIVER,
+    filledFirst(() => [
+      evenOdd([
+        ...ellipseParts(0, 0, 13, 13),
+        ...ellipseParts(5, 5, 3, 3),
+        ...ellipseParts(6, 6, 1, 1),
+      ]),
+    ])(DRIVER),
+  ],
+  [
+    EVENT,
+    filledFirst(() => [
+      evenOdd([
+        ...arcParts(8, 0, 8, 9, 270, 180),
+        'Z',
+        'M',
+        0,
+        0,
+        'L',
+        12,
+        0,
+        'L',
+        12,
+        9,
+        'L',
+        0,
+        9,
+        'Z',
+        ...arcParts(-4, 0, 8, 9, 270, 180),
+        'Z',
+      ]),
+    ])(EVENT),
+  ],
+  [GOAL, filledFirst(() => [ellipse(0, 0, 13, 13)])(GOAL)],
+  [OUTCOME, filledFirst(() => [ellipse(0, 0, 13, 13)])(OUTCOME)],
+  [
+    MEANING,
+    (background) => [
+      fillOf(background, rect(0.5, 1, 9.5, 6)),
+      ...MEANING.draw().flatMap((piece) => [fillOf(background, piece), piece]),
+    ],
+  ],
+  [
+    STAKEHOLDER,
+    (background) => {
+      const [side, end] = STAKEHOLDER.draw();
+      return [
+        fillOf(background, line(arcParts(0, 0, 8, 7, 90, 180))),
+        fillOf(background, rect(3, 0, 6, 7)),
+        ...(side === undefined ? [] : [side]),
+        fillOf(background, ellipse(8, 0, 7, 7)),
+        ...(end === undefined ? [] : [end]),
+      ];
+    },
+  ],
+]);
+
+/**
+ * The drawing of an element class's icon with Archi's fills in `background`, as its icon
+ * delegate draws it when it is given a background colour (in a legend, and in Archi's palette);
+ * the plain drawing for an icon that fills nothing; nothing for a class without an icon.
+ */
+export function drawFilledIcon(elementClass: string, background: string): readonly SvgElement[] {
+  const icon = ICONS.get(elementClass);
+  if (icon === undefined) {
+    return [];
+  }
+  return FILLED.get(icon)?.(background) ?? icon.draw();
 }

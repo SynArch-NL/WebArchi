@@ -40,6 +40,7 @@ import {
   getValidRelationships,
   hasFormat,
   hasLabelExpression,
+  isModelClass,
   isSubtypeOf,
   invertedBendpoints,
   LABEL_EXPRESSION,
@@ -276,6 +277,33 @@ function assertXmlTexts(value: unknown, where: string): void {
   } else if (typeof value === 'object' && value !== null) {
     for (const [name, item] of Object.entries(value)) {
       assertXmlTexts(item, `${where}.${name}`);
+    }
+  }
+}
+
+/**
+ * Refuses an object that names no class of the metamodel, or that contains such an object: a
+ * restore and a new component come whole from the client, and the model cannot visit an object
+ * without its class.
+ */
+function assertModelClasses(value: unknown, where: string): void {
+  const values =
+    typeof value === 'object' && value !== null ? (value as Readonly<Record<string, unknown>>) : {};
+  const { eClass } = values;
+  if (!isModelClass(eClass)) {
+    throw new OperationError('InvalidObject', `${where} names no class of the metamodel`);
+  }
+  for (const feature of allFeatures(eClass)) {
+    if (feature.kind === 'reference' && feature.containment === true) {
+      const contained = values[feature.name];
+      const items = Array.isArray(contained)
+        ? contained
+        : contained === undefined
+          ? []
+          : [contained];
+      items.forEach((item: unknown, index) => {
+        assertModelClasses(item, `${where}.${feature.name}[${String(index)}]`);
+      });
     }
   }
 }
@@ -1203,6 +1231,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       as: string = operation.type,
     ): Promise<Built> {
       operation.objects.forEach((item, index) => {
+        assertModelClasses(item.object, `restored object ${String(index)}`);
         assertXmlTexts(item.object, `restored object ${String(index)}`);
       });
       const objects = operation.objects.map((item) => ({

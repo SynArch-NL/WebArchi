@@ -2,11 +2,13 @@
 // figure (archi-master/com.archimatetool.editor/plugin.xml and propertysections/), with their texts:
 // - Main: the name and documentation of a group (GroupSection) or a plain connection
 //   (DiagramConnectionNameDocumentationSection), the content of a note (TextContentSection), the
-//   view of a reference, and the image of an image object (DiagramModelImageSection);
+//   view of a reference, and the image of an image object (DiagramModelImageSection); a legend has
+//   none of these;
+// - Legend: LegendSection, the options of a legend (legendSection.tsx, iteration 13);
 // - Appearance: the formats of objects and connections, editable (formatSections.tsx, iteration 13);
 // - Label: LabelRendererSection, editable with a preview (labelSection.tsx, iteration 13);
 // - Figure: DiagramFigureTypeSection; Image: IconSection, ImageSourceSection, and
-//   IconVisibleSection, read-only until their worksets of iteration 13.
+//   IconVisibleSection (figureImageSections.tsx, iteration 13).
 // Each tab shows only for the components that its sections' filters accept.
 
 import type { Operation, ViewContent } from '@webarchi/app-api-client';
@@ -19,10 +21,12 @@ import { useEditing } from '../../editing/EditingContext.tsx';
 import { Appearance, type FormatSelection } from './formatSections.tsx';
 import { FigureTab, ImageChooser, ImageTab } from './figureImageSections.tsx';
 import { ComponentLabelTab } from './labelSection.tsx';
+import { LegendTab } from './legendSection.tsx';
 import { useFormatEdit } from './formatSections.tsx';
 import { Documentation, PropertiesTable, TextField, TextValue } from './sections.tsx';
 
-export type ComponentTab = 'main' | 'properties' | 'appearance' | 'label' | 'figure' | 'image';
+export type ComponentTab =
+  'main' | 'legend' | 'properties' | 'appearance' | 'label' | 'figure' | 'image';
 
 type Fields = Readonly<Record<string, unknown>>;
 
@@ -237,6 +241,11 @@ export function componentTabs(
         />
       </>
     );
+  } else if (eClass === 'DiagramModelNote' && selection.components[0]?.kind.legend === true) {
+    // A legend has no content (NoteUIProvider), and its options in a tab of their own.
+    tabs.legend = selection.components.every(({ kind }) => kind.legend === true) ? (
+      <LegendTab selection={selection} />
+    ) : undefined;
   } else if (eClass === 'DiagramModelNote') {
     tabs.main = (
       <ComponentDocumentation

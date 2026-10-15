@@ -334,6 +334,15 @@ describe('addComponents', { timeout: 30_000 }, () => {
         400,
       ],
       [{ type: 'addComponents', components: [object('new'), object('new')] }, 'InvalidObject', 400],
+      // A contained object without its class, such as a feature, is refused, not a failure.
+      [
+        {
+          type: 'addComponents',
+          components: [object('new', { features: [{ name: 'legend', value: 'display=15' }] })],
+        },
+        'InvalidObject',
+        400,
+      ],
     ];
     for (const [operation, code, status] of cases) {
       await refused(app, operation, code, status);

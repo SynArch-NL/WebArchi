@@ -7,6 +7,7 @@
 //   elements/AbstractMotivationFigure         figure type 0 of motivation elements (an octagon)
 //   elements/GroupingFigure                   figure type 0 of a grouping, and its text box
 //   diagram/GroupFigure, diagram/NoteFigure
+//   diagram/LegendFigure                      a legend: a rectangle with its entries (`legend.ts`)
 //   diagram/DiagramModelReferenceFigure       a view reference, with the icon of the view's class
 //                                             (diagram/ArchimateDiagramModelIconDelegate, the
 //                                             SketchModelIconDelegate of …/diagram/sketch/figures/,
@@ -18,7 +19,7 @@
 // Each figure puts an image where its `drawIconImage` call puts it (`ImagePlacement`).
 // The own figures of elements (figure type 1) are in `element-figures.ts`, and the parts that all
 // figures share in `figure-parts.ts`.
-// Not yet here (iteration 8): the figures of sketch and canvas views, and legends.
+// Not yet here (iteration 8): the figures of sketch and canvas views.
 
 import {
   darkerColour,
@@ -52,6 +53,7 @@ import {
 } from './figure-parts.ts';
 import { toInt, type Bounds } from './geometry.ts';
 import { iconOf } from './icons.ts';
+import { legendShapes, type FigureLegend } from './legend.ts';
 import { svgElement, type SvgElement } from './svg.ts';
 import {
   DEFAULT_FONT,
@@ -530,6 +532,24 @@ function noteFigure(input: FigureInput): Figure {
   };
 }
 
+/**
+ * A legend (`LegendFigure`): a rectangle in the note's fill and line, whatever its border type,
+ * with the legend's entries in its font and font colour; no text, label, or image.
+ */
+function legendFigure(input: FigureInput, legend: FigureLegend, measure: TextMeasure): Figure {
+  const { bounds, style } = input;
+  const outline = style.lineStyle !== LINE_STYLE_NONE;
+  const rect = outlineRect(bounds, style.lineWidth, outline);
+  return {
+    shapes: [
+      rectShape(rect, paint(style, style.fillColour, outline)),
+      ...legendShapes(legend, bounds, style.font, style.fontColour, measure),
+    ],
+    anchor: { kind: 'orthogonal', corner: NO_CORNER },
+    fidelity: 'archi',
+  };
+}
+
 const DARK_GREY = '#404040';
 
 /** A filled rectangle of SWT's `fillRectangle`: on whole pixels. */
@@ -715,7 +735,9 @@ function figureOf(input: FigureInput, measure: TextMeasure): Figure {
     return groupFigure(input, measure);
   }
   if (objectClass === 'DiagramModelNote') {
-    return noteFigure(input);
+    return input.legend === undefined
+      ? noteFigure(input)
+      : legendFigure(input, input.legend, measure);
   }
   if (objectClass === 'DiagramModelReference') {
     return referenceFigure(input);
