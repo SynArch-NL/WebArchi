@@ -6,47 +6,48 @@ Last updated: 2026-10-15
 
 ## Current
 
-- **Iteration:** 12, connections, the Magic Connector, and ARM (phase C, milestone M2), started on 2026-10-14, all worksets done on 2026-10-15; pull request [#16](https://github.com/SynArch-NL/WebArchi/pull/16) is open with the Claude review, the Codex review, and the fixes of both, and waits for the merge; the restore of a large delete was measured on its own and is as fast as in iteration 11 (`measurements/iteration12-restore.md`) ([development-plan.md](development-plan.md), its result of iteration 12)
-- **Branch:** `iteration12`, from `main` at `fef021e` (2026-10-14, asked for by the user)
+- **Iteration:** 13, formatting and presentation (phase C, milestone M2), started on 2026-10-15 ([development-plan.md](development-plan.md), the refinement of iteration 13)
+- **Branch:** `iteration13`, from `main` at `7b29a95` (2026-10-15, asked for by the user after the merge of iteration 12)
 - **HealthyData:** `main` `a7c0f3a` (since 2026-10-13: the schema alters a value column only when its type differs, HealthyData pull request #30), with pages of up to 1000 items, incremental validation, and a worker heap of 2048 MB in both stacks
 - **Preview:** install profile `demo` (Archisurance), since 2026-10-10 at the user's request; its web is reachable on the local network at `http://<machine-ip>:5273` since 2026-10-15, at the user's request (`commit-summary-preview-on-lan.md`)
 
-Iteration 11 is merged through pull request [#15](https://github.com/SynArch-NL/WebArchi/pull/15) (`fef021e`). Its worksets are described in the development plan and in `commit-summaries/commit-summary-iteration11-*.md`.
+Iteration 12 is merged through pull request [#16](https://github.com/SynArch-NL/WebArchi/pull/16) (`7b29a95`). Its worksets are described in the development plan and in `commit-summaries/commit-summary-iteration12-*.md`.
 
-## Worksets of iteration 12
+## Worksets of iteration 13
 
-All commit summaries are in [commit-summaries/](commit-summaries/). Connections become editable as Archi draws them: from the palette, with the Magic Connector, with bendpoints, reconnected, inverted, routed per view, and with ARM on a nesting. The pure rules come first, ported with Archi's tests (workset 2), then the operations of the app-api (worksets 3 and 4), then the GUI one interaction at a time. Every screen part follows the GUI slice protocol (development agreements §11). Every workset that changes the GUI adds its Playwright flow on the smoke stack, on a model that the test imports itself and deletes afterwards, never on the demo model; after every flow the export passes Archi's checker, and every new operation is measured against the mutation budget.
+All commit summaries are in [commit-summaries/](commit-summaries/). The formats of a view become editable as Archi edits them: the Appearance, Label, Figure, and Image tabs, legends, the Format Painter, and the defaults of new objects. The pure rules come first, ported with Archi's tests (workset 2), then the operations of the app-api (workset 3), then the GUI one tab or tool at a time. Every screen part follows the GUI slice protocol (development agreements §11). Every workset that changes the GUI adds its Playwright flow on the smoke stack, on a model that the test imports itself and deletes afterwards, never on the demo model; after every flow the export passes Archi's checker, and every new operation is measured against the mutation budget.
 
 | # | Workset | Status | Commit summary |
 | --- | --- | --- | --- |
-| 1 | Refine iteration 12 into worksets: Archi's connection tools, the Magic Connector, bendpoints, reconnect, invert, the router, and ARM; the state of the engine and the app-api; the operations with their inverses; and the choices where a web application differs from Archi's desktop | done | `commit-summary-iteration12-refinement.md` |
-| 2 | The connection rules in `core`, ported with Archi's tests: `isValidConnectionSource` and `isValidConnection` (plain connections, relationships, connection to connection), the existing relationships of a type, the Magic Connector's menus (forward and reverse, relationships first or elements first, the phrases), the bendpoints of a circular connection and of an inverted one, the grid snap of a bendpoint, and ARM (the hidden connections under the settings, the types offered on a nesting, the missing connections), with the settings' defaults | done | `commit-summary-iteration12-rules.md` |
-| 3 | The connection operations of a view: `addComponents` under Archi's connection rules (plain connections, circular connections with their bendpoints), `setBendpoints`, and `setConnectionRouter`; OpenAPI, 400/404/409 paths, the round trip, smoke steps, and the mutation measurements | done | `commit-summary-iteration12-view-connections.md` |
-| 4 | The connection operations of the model: `reconnect` with Archi's propagation to this view and the other views, the dry-run impact, and an exact inverse; `invertRelationships` in every view; and the ARM settings of the model (`setArmSettings`, stored as features of the model, answered by the model's read model, and honoured by the hidden connections of the scene) | done | `commit-summary-iteration12-model-connections.md` |
-| 5 | Drawing connections: the installed rules from `GET /api/metamodel` and the relationships of the ends in the client, the connect mode of the engine (click and click, or a drag) with the target's highlight and the not-allowed cursor, the relationship tools and the Connection tool of the palette, a new connection as a compound of `createRelationship` and `addComponents`, the dialog for an existing relationship of the type (Select or New), plain, circular, and junction connections, and connections to connections | done | `commit-summary-iteration12-draw.md` |
-| 6 | The Magic Connector: to an existing object (forward and reverse), and to empty space, a group, or a note (relationships first, elements first with Ctrl), the new element and relationship as one "Create Element", named in place | done | `commit-summary-iteration12-magic-connector.md` |
-| 7 | Bendpoints: the handles of a selected connection as Archi draws them, creating and moving one with the grid, deleting one by straightening the line, and Delete Bendpoints; none under Manhattan | done | `commit-summary-iteration12-bendpoints.md` |
-| 8 | Reconnecting and inverting: the end handles dragged to another object under the rules, the warning when other views are affected, and Invert Connection Direction | done | `commit-summary-iteration12-reconnect-invert.md` |
-| 9 | The router: Connection Router ▸ Manual and Manhattan in the context menu and the view's properties, and the fan of straight connections between the same ends (draw2d's FanRouter, rebuilt) checked against Archi's images | done | `commit-summary-iteration12-router.md` |
-| 10 | ARM: the dialog on a nesting, on a new element of the palette in an element, and on a drop from the tree into an element (one child or several), the missing connections of hidden relationships, and the ARM settings in the model's properties | done | `commit-summary-iteration12-arm.md` |
-| 11 | The acceptance flows: draw, Magic Connector, bendpoints, reconnect, invert, router, and ARM in one Playwright flow with the export checked after it; the conflict of two browser sessions on one connection; the mutation measurements; the visual check; the golden images unchanged | done | `commit-summary-iteration12-flows.md` |
-| 12 | Iteration close: plan update, the full smoke and GUI suites, acceptance, pull request with GitHub review | done | `commit-summary-iteration12-close.md` |
+| 1 | Refine iteration 13 into worksets: Archi's property sections, commands, Format Painter, legends, and preferences; the state of the notation package, the app-api, and the properties panel; the operations with their inverses; and the choices where a web application differs from Archi's desktop | done | `commit-summary-iteration13-refinement.md` |
+| 2 | The formatting rules in `core`, ported with Archi's tests: which component has which format (the UI providers' exposed features, `hasIcon`, `hasAlternateFigure`, the legend's hidden features), the values with their encodings, ranges, and defaults, fonts as SWT's `FontData` strings, the Format Painter's rules (`FormatPainterTool`), the legend options (`LegendOptions`, `FeatureOptions`), the defaults of a new object under the model's appearance defaults (`ArchimateDiagramModelFactory`, `ColorFactory.setDefaultColors`), and the ratio of Reset Image Aspect Ratio | pending | |
+| 3 | The format operations of the app-api: `setFormat` (the Appearance, Figure, Image, and Legend formats of components), `setLabelExpression` (components and folders), and `setAppearanceDefaults` (the model's, answered by the model's read model), each with its inverse; `addComponents` checks the formats of new components; the label preview and the model's images as reads; OpenAPI, 400/404/409 paths, the round trip, smoke steps, and the mutation measurements | pending | |
+| 4 | The Appearance tab of objects, editable: Archi's colour chooser (Default, Derive from fill colour), fill colour and gradient, fill opacity, line colour, width, opacity, and style, icon colour, text alignment and position, the font dialog with the font colour, the border types, and an image's border colour; a multi-selection as one undo step; the direct editor in the figure's font | pending | |
+| 5 | The Appearance tab of connections and junctions: Show Label, Label Position, Label Offset, the line style with its arrows, the line colour and width, the text alignment, the font; Hide arrowheads of a junction | pending | |
+| 6 | The Label tab: the expression editor with a preview of the label, for components and folders; the view and the tree show the new labels | pending | |
+| 7 | The Figure and Image tabs: the two figures as previews; Show Icon, the image source, an image of the model chosen from its gallery, Remove Image, and the position; Reset Image Aspect Ratio in Position ▸ | pending | |
+| 8 | The Format Painter: the palette tool, empty or primed, a click that takes a format and a click that paints it as one command, the cursor in the source's colour, and the double click that clears it | pending | |
+| 9 | Legends: the figure as Archi 5.10 draws it (`LegendFigure`, `LegendGraphics`), the Legend tool of the palette, the Legend tab, Default Size fitted to the entries, and the legend drawn again when the view changes | pending | |
+| 10 | The model's appearance defaults: the Colours and Figures of the model's properties, given to new objects of the palette, the Magic Connector, a drop from the tree, and ARM, and the colours of a legend's "User" scheme | pending | |
+| 11 | The acceptance: a reference model formatted through the operations, exported, and drawn by Archi's command line, compared with the workbench next to the kitchen sink; the Playwright flow of every tab and the Format Painter with the export checked after it; the conflict of two browser sessions on one format; the mutation measurements; the golden images | pending | |
+| 12 | Iteration close: plan update, the full smoke and GUI suites, acceptance, pull request with GitHub review | pending | |
 
-**Choices of the refinement, with a default until the user decides otherwise** (the refinement of iteration 12 in the development plan):
+**Choices of the refinement, with a default until the user decides otherwise** (the refinement of iteration 13 in the development plan):
 
-- the ARM settings are the model's, as archi-analysis §4.4 decides, stored as features of the model (an `.archimate` file keeps them, Archi ignores them), all of them in one place: implicit connections, the three offers, and the offered, reverse, and hidden types, with Archi's defaults;
-- the reconnect warning comes from the dry run before the change, instead of Archi's undo after it, and is shown whenever other views are affected;
-- the Magic Connector shows the relationships first, with Ctrl for the elements first, as Archi's default; the other connection preferences (anchors, curves, jumps, label backgrounds) wait for a preferences dialog (backlog);
-- Archi's ARM reverses a relationship to the parent when it adds its connection to a connection; WebArchi does not repeat that.
+- the appearance defaults (default fill colours per element class and for notes, groups, and legends, the element and connection line colours, the derived line colours, and the default figure per element class) are the model's, stored as features of the model as the ARM settings are; they give new objects explicit values, as Archi does with "Save the default colours for elements in the model file", so that an object without a colour keeps Archi's inbuilt colour and Archi shows an exported model as WebArchi does;
+- the legend's custom labels, the default font, gradient, and size, and the word wrap wait for a preferences dialog (backlog);
+- the formatting actions of Archi's Edit menu wait for a menu bar; the Appearance tab sets the same formats;
+- the Label tab shows a preview of the label, which Archi does not;
+- the Format Painter copies an image only within its model.
 
 ## Waiting for the user
 
-- **Merge pull request [#16](https://github.com/SynArch-NL/WebArchi/pull/16) (iteration 12)** once CI is green. The Claude review found nine points and the Codex review three; all are fixed (`commit-summary-iteration12-review-fixes.md`, `commit-summary-iteration12-codex-review-fixes.md`), answered, and resolved on GitHub. CI failed on `45898df` in two GUI tests that waited for the wrong moment; the tests are fixed (`commit-summary-iteration12-ci-fixes.md`).
+- **An image of a legend from Archi 5.10** for workset 9. Archi 5.5, which made the reference images, has no legends. Either install Archi 5.10 next to 5.5 (the agent may then draw the reference images with its command line), or allow the agent to download and install it. Without it, legends are built from Archi's source and checked by their unit tests only.
 - **The reference exports are no longer needed.** Workset 3 of iteration 8 makes Archi's images of every view with Archi's command line. SVG exports made by hand are still welcome as an extra check of the geometry, in `packages/notation/test/fixtures/archi-exports/`.
 
 ## Next step
 
-Iteration 12 waits for the merge of pull request #16 by the user. After the merge: refine iteration 13 (formatting and presentation) from the development plan into worksets, on a new branch that the user asks for.
+Workset 2 of iteration 13: the formatting rules in `core`, ported with Archi's tests.
 
 ## Decisions taken
 
@@ -73,10 +74,8 @@ Iteration 12 waits for the merge of pull request #16 by the user. After the merg
 
 Known follow-up work from earlier commit summaries, not yet scheduled in an iteration:
 
-- **Legends** (`LegendFigure`, `LegendGraphics`, the Legend tab of the properties): a note with a `legend` feature drawn as Archi 5.10 draws it, checked against an image from Archi 5.10 (deferred in iteration 8, `commit-summary-iteration08-images.md`).
-
 - **Set Concept Type** in the model tree (`SetConceptTypeCommandFactory`, `SetConceptTypeExtensionContributionFactory`): changes the class of elements or relationships, and turns relationships that become invalid into associations after a question. No iteration of the plan names it yet; it needs an operation of its own (refinement of iteration 10).
-- **A preferences dialog** with Archi's connection preferences that are not the model's ARM settings (`ConnectionsPreferencePage`: orthogonal anchors, line curves and jumps, the label background, the Magic Connector's polarity, the reconnect warning, the highlight of selected connections), kept per browser as the grid is; WebArchi follows Archi's defaults until then (refinement of iteration 12).
+- **A preferences dialog** with Archi's connection preferences that are not the model's ARM settings (`ConnectionsPreferencePage`: orthogonal anchors, line curves and jumps, the label background, the Magic Connector's polarity, the reconnect warning, the highlight of selected connections) and Archi's appearance preferences that are not the model's appearance defaults (the default view font, gradient, size, text alignment and position of new objects, the word wrap of figures, and the custom labels of legends), kept per browser as the grid is; WebArchi follows Archi's defaults until then (refinements of iterations 12 and 13).
 - **The model tree's drill-down** (Go Into, Go Back, Go Home) and **dropping `.archimate` files on the tree** (Archi opens them as models; WebArchi imports in the model library). Not planned yet (refinement of iteration 10).
 
 - Branch protection for `main` in GitHub (pull request required, CI green).
