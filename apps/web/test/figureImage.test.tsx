@@ -204,6 +204,31 @@ describe('the Image tab', () => {
     expect(await lastSent(sent, 2)).toEqual(setFormat('4071', { imagePath: null }));
   });
 
+  it('leaves Enter on Cancel to Cancel, and Enter on a thumbnail chooses it', async () => {
+    const sent = routes();
+    withOwnImage();
+    await openTab([client], 'Image');
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose an image' }));
+    let gallery = await screen.findByRole('dialog', { name: 'My Images' });
+    fireEvent.click(await within(gallery).findByRole('option', { name: 'images/large.svg' }));
+    // Enter on Cancel is the button's own: nothing is chosen (the click follows natively).
+    const cancel = within(gallery).getByRole('button', { name: 'Cancel' });
+    const notPrevented = fireEvent.keyDown(cancel, { key: 'Enter' });
+    expect(notPrevented).toBe(true);
+    fireEvent.click(cancel);
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'My Images' })).toBeNull();
+    });
+    expect(sent).toHaveLength(0);
+    // Enter on a thumbnail chooses that image.
+    fireEvent.click(screen.getByRole('button', { name: 'Choose an image' }));
+    gallery = await screen.findByRole('dialog', { name: 'My Images' });
+    fireEvent.keyDown(await within(gallery).findByRole('option', { name: 'images/large.svg' }), {
+      key: 'Enter',
+    });
+    expect(await lastSent(sent)).toEqual(setFormat('4071', { imagePath: 'images/large.svg' }));
+  });
+
   it('sets the image of an image object on its Main tab', async () => {
     const sent = routes();
     withOwnImage();

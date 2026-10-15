@@ -38,7 +38,7 @@ import {
   type LineConnectionType,
 } from '@webarchi/notation';
 import type { TFunction } from 'i18next';
-import { Fragment, useCallback, useState, type ReactNode } from 'react';
+import { Fragment, useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { FontDialog } from '../../dialog/FontDialog.tsx';
@@ -76,14 +76,16 @@ type SetFormat = Extract<Operation, { type: 'setFormat' }>;
 
 /**
  * Applies formats to every selected component that has them, under the command's label: one
- * `setFormat`, or a compound of them for several components.
+ * `setFormat`, or a compound of them for several components. An edit of a draft (a typed number, a
+ * font dialog) passes the versions that its controls showed when it began, so that a change by
+ * someone else read meanwhile conflicts rather than being overwritten (`useFormatDraft`).
  */
 export function useFormatEdit(
   selection: FormatSelection,
-): (label: string, formats: Formats) => void {
+): (label: string, formats: Formats, versions?: FormatSelection['versions']) => void {
   const { run } = useEditing();
   return useCallback(
-    (label: string, formats: Formats) => {
+    (label: string, formats: Formats, versions = selection.versions) => {
       const names = Object.keys(formats) as FormatName[];
       const operations = selection.components.flatMap(({ id, kind }): SetFormat[] => {
         const own = Object.fromEntries(
@@ -96,7 +98,7 @@ export function useFormatEdit(
                 type: 'setFormat',
                 target: { kind: 'component', id },
                 formats: own,
-                expected: selection.versions[id] ?? '',
+                expected: versions[id] ?? '',
               },
             ];
       });
@@ -108,6 +110,28 @@ export function useFormatEdit(
       }
     },
     [selection, run],
+  );
+}
+
+/**
+ * The versions of the selection when a draft began: `start` takes them, as a typed number's first
+ * key or the opening of the font dialog does, and `versions` gives them to the edit.
+ */
+export function useFormatDraft(selection: FormatSelection): {
+  readonly start: () => void;
+  readonly versions: () => FormatSelection['versions'];
+} {
+  const startedAt = useRef(selection.versions);
+  const latest = useRef(selection.versions);
+  latest.current = selection.versions;
+  return useMemo(
+    () => ({
+      start: () => {
+        startedAt.current = latest.current;
+      },
+      versions: () => startedAt.current,
+    }),
+    [],
   );
 }
 
@@ -177,6 +201,12 @@ function shows(selection: FormatSelection, name: FormatName): boolean {
   if (!everyHas(selection, name)) {
     return false;
   }
+  // The borders of notes and of groups are sections of their own (NoteBorderTypeSection,
+  // GroupBorderTypeSection) with other choices, so a selection of both shows neither.
+  if (name === 'borderType') {
+    const [first] = selection.components;
+    return selection.components.every(({ kind }) => kind.eClass === first?.kind.eClass);
+  }
   if (name !== 'textPosition') {
     return true;
   }
@@ -193,6 +223,8 @@ const ARROWS = ['none', 'fill', 'hollow', 'line'] as const;
 export function Appearance({ selection }: { selection: FormatSelection }) {
   const { t } = useTranslation();
   const edit = useFormatEdit(selection);
+  // A typed opacity and the font dialog apply at the versions shown when they began.
+  const draft = useFormatDraft(selection);
   const [fontOpen, setFontOpen] = useState(false);
   const [first] = selection.components;
   if (first === undefined) {
@@ -250,8 +282,9 @@ export function Appearance({ selection }: { selection: FormatSelection }) {
         key="alpha"
         label={c('fillOpacity')}
         value={value('alpha') ?? 255}
+        onDraft={draft.start}
         onValue={(alpha) => {
-          edit(label('opacity'), { alpha });
+          edit(label('opacity'), { alpha }, draft.versions());
         }}
       />
     ),
@@ -319,8 +352,9 @@ export function Appearance({ selection }: { selection: FormatSelection }) {
         key="lineAlpha"
         label={c('lineOpacity')}
         value={value('lineAlpha') ?? 255}
+        onDraft={draft.start}
         onValue={(lineAlpha) => {
-          edit(label('opacity'), { lineAlpha });
+          edit(label('opacity'), { lineAlpha }, draft.versions());
         }}
       />
     ),
@@ -400,6 +434,7 @@ export function Appearance({ selection }: { selection: FormatSelection }) {
         text={fontText(font)}
         isDefault={font === null}
         onOpen={() => {
+          draft.start();
           setFontOpen(true);
         }}
         onDefault={() => {
@@ -505,14 +540,18 @@ export function Appearance({ selection }: { selection: FormatSelection }) {
               bold: chosen.bold,
               italic: chosen.italic,
             };
-            edit(label('font'), {
-              ...(has('font')
-                ? { font: isDefaultViewFont(data) ? null : fontDataString(data) }
-                : {}),
-              ...(has('fontColor')
-                ? { fontColor: chosen.colour === '#000000' ? null : chosen.colour }
-                : {}),
-            });
+            edit(
+              label('font'),
+              {
+                ...(has('font')
+                  ? { font: isDefaultViewFont(data) ? null : fontDataString(data) }
+                  : {}),
+                ...(has('fontColor')
+                  ? { fontColor: chosen.colour === '#000000' ? null : chosen.colour }
+                  : {}),
+              },
+              draft.versions(),
+            );
           }}
         />
       ) : null}

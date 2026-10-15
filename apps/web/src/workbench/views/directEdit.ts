@@ -145,6 +145,7 @@ export function labelEditOf(scene: Scene, id: string, texts: LabelTexts): LabelE
     multiLine: false,
     bounds,
     textAlignment: 2,
+    ...font,
   };
 }
 

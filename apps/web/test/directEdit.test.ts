@@ -22,12 +22,21 @@ if (content === undefined) {
 const concepts = new Map<string, SceneConcept>(content.concepts.map((each) => [each.id, each]));
 const stored = content.view as unknown as ViewInput & { children?: ViewNode[] };
 const scene = buildScene(
-  // A note, a legend, and a reference beside the stored objects, which the Layered View lacks.
+  // A note with a plain connection, a legend, and a reference beside the stored objects, which
+  // the Layered View lacks.
   {
     ...stored,
     children: [
       ...(stored.children ?? []),
-      { eClass: 'DiagramModelNote', id: 'note', bounds: { x: 900, y: 20, width: 185, height: 80 } },
+      {
+        eClass: 'DiagramModelNote',
+        id: 'note',
+        bounds: { x: 900, y: 20, width: 185, height: 80 },
+        // A plain connection to the reference.
+        sourceConnections: [
+          { eClass: 'DiagramModelConnection', id: 'plain', source: 'note', target: 'ref' },
+        ],
+      },
       {
         eClass: 'DiagramModelNote',
         id: 'legend',
@@ -152,5 +161,18 @@ describe('the font of the direct editor (iteration 13)', () => {
     const other = labelEditOf(scene, objectShowing('1368').id, { ...texts, font: () => ({}) });
     expect(other).not.toHaveProperty('font');
     expect(other).not.toHaveProperty('fontColour');
+  });
+
+  it('takes the font and font colour of a plain connection too', () => {
+    const edit = labelEditOf(scene, 'plain', {
+      ...texts,
+      font: (id) => (id === 'plain' ? { font: '1|Arial|18.0|1|', fontColour: '#ff0000' } : {}),
+    });
+    expect(edit).toMatchObject({
+      kind: 'connection',
+      target: { kind: 'component', id: 'plain' },
+      font: '1|Arial|18.0|1|',
+      fontColour: '#ff0000',
+    });
   });
 });

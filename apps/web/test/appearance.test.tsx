@@ -6,12 +6,13 @@
 // turns the line colour off; the font dialog sets the font and its colour together, the default
 // view font and black as nothing; a selection of several objects is one compound.
 
-import { focusManager } from '@tanstack/react-query';
+import { focusManager, type QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { viewQuery } from '../src/api/queries.ts';
 import { PropertiesPanel } from '../src/workbench/properties/PropertiesPanel.tsx';
 import {
   useWorkbench,
@@ -80,17 +81,29 @@ function Choose({ selection }: { selection: readonly Selected[] }) {
   );
 }
 
+let queries: QueryClient | undefined;
+
 async function openAppearance(chosen: readonly Selected[]) {
-  renderWithProviders(
+  ({ client: queries } = renderWithProviders(
     <WorkbenchProvider modelId={fixtures.MODEL_ID}>
       <Choose selection={chosen} />
       <PropertiesPanel />
     </WorkbenchProvider>,
-  );
+  ));
   act(() => {
     fireEvent.click(screen.getByRole('button', { name: 'Choose' }));
   });
   fireEvent.click(await screen.findByRole('tab', { name: 'Appearance' }));
+}
+
+/** Someone else changes Client's object, and a read brings its new version (after a tick). */
+async function laterVersionOfClient() {
+  await act(async () => {
+    queries?.setQueryData(viewQuery(fixtures.MODEL_ID, LAYERED).queryKey, (old) =>
+      old === undefined ? old : { ...old, versions: { ...old.versions, '4071': 'v-later' } },
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
 }
 
 /** The operation sent last, once it is sent. */
@@ -234,6 +247,30 @@ describe('the Appearance tab of an object', () => {
     expect(await lastSent(sent, 2)).toEqual(setFormat('4071', { font: null, fontColor: null }));
   });
 
+  it('applies a typed opacity and the font dialog at the versions shown when they began', async () => {
+    const sent = editingRoutes();
+    await openAppearance([client]);
+    // A typed opacity: a change read meanwhile conflicts rather than being overwritten.
+    const opacity = await screen.findByRole('spinbutton', { name: 'Fill Opacity' });
+    // Typing (input events): no change event applies the value before Enter.
+    fireEvent.input(opacity, { target: { value: '120' } });
+    await laterVersionOfClient();
+    fireEvent.keyDown(opacity, { key: 'Enter' });
+    expect(await lastSent(sent)).toEqual(setFormat('4071', { alpha: 120 }));
+    cleanup();
+    // The font dialog: the versions when it opened.
+    const fonts = editingRoutes();
+    await openAppearance([client]);
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose the font' }));
+    await laterVersionOfClient();
+    const dialog = screen.getByRole('dialog', { name: 'Font' });
+    fireEvent.change(within(dialog).getByLabelText('Font:'), { target: { value: 'Arial' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
+    expect(await lastSent(fonts)).toEqual(
+      setFormat('4071', { font: '1|Arial|9.0|0|', fontColor: null }),
+    );
+  });
+
   it('formats every selected object as one compound', async () => {
     const sent = editingRoutes();
     await openAppearance([client, insurant]);
@@ -259,6 +296,53 @@ describe('the Appearance tab of an object', () => {
     await screen.findByLabelText('Choose Fill Colour');
     expect(screen.queryByRole('combobox', { name: 'Border' })).toBeNull();
     expect(screen.queryByLabelText('Choose Icon Colour')).toBeNull();
+  });
+
+  it('shows no border for notes and groups together, in either order', async () => {
+    // A note in the Layered View beside the group: their borders are sections of their own
+    // (NoteBorderTypeSection, GroupBorderTypeSection), with other choices.
+    const content = structuredClone(fixtures.views[LAYERED]);
+    if (content === undefined) {
+      throw new Error('No Layered View');
+    }
+    (content.view as unknown as { children: Record<string, unknown>[] }).children.push({
+      eClass: 'DiagramModelNote',
+      id: 'note-1',
+      content: 'A note',
+      features: [],
+      bounds: { eClass: 'Bounds', x: 900, y: 20, width: 185, height: 80 },
+    });
+    server.use(
+      http.get(`*/api/models/:modelId/views/${LAYERED}`, () =>
+        HttpResponse.json({ ...content, versions: { ...content.versions, 'note-1': 'v-note' } }),
+      ),
+    );
+    const note: Selected = {
+      id: 'note-1',
+      kind: 'component',
+      type: 'DiagramModelNote',
+      label: 'A note',
+      component: { viewId: LAYERED, id: 'note-1' },
+    };
+    editingRoutes();
+    await openAppearance([note]);
+    // A note alone has the three borders of a note.
+    const borders = await screen.findByRole('combobox', { name: 'Border' });
+    expect([...(borders as HTMLSelectElement).options].map((option) => option.text)).toEqual([
+      'Dog Ear',
+      'Rectangle',
+      'None',
+    ]);
+    for (const selection of [
+      [note, group],
+      [group, note],
+    ]) {
+      cleanup();
+      editingRoutes();
+      await openAppearance(selection);
+      await screen.findByLabelText('Choose Fill Colour');
+      expect(screen.queryByRole('combobox', { name: 'Border' })).toBeNull();
+    }
   });
 });
 

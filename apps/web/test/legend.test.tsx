@@ -4,12 +4,13 @@
 // options of the first legend, and an edit of every option under its command's label, which takes
 // the other options from the controls and sets them on every selected legend.
 
-import { focusManager } from '@tanstack/react-query';
+import { focusManager, type QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { viewQuery } from '../src/api/queries.ts';
 import { UndoRedo } from '../src/editing/EditingControls.tsx';
 import { PropertiesPanel } from '../src/workbench/properties/PropertiesPanel.tsx';
 import {
@@ -91,14 +92,16 @@ function Choose({ selection }: { selection: readonly Selected[] }) {
   );
 }
 
+let queries: QueryClient | undefined;
+
 async function openLegendTab(chosen: readonly Selected[]) {
-  renderWithProviders(
+  ({ client: queries } = renderWithProviders(
     <WorkbenchProvider modelId={fixtures.MODEL_ID}>
       <UndoRedo />
       <Choose selection={chosen} />
       <PropertiesPanel />
     </WorkbenchProvider>,
-  );
+  ));
   act(() => {
     fireEvent.click(screen.getByRole('button', { name: 'Choose' }));
   });
@@ -201,6 +204,23 @@ describe('the Legend tab (LegendSection)', () => {
     fireEvent.keyDown(offset, { key: 'Enter' });
     expect(await lastSent(sent, 6)).toEqual(setLegend('legend-1', { widthOffset: 200 }, 'v-1'));
     await screen.findByRole('button', { name: 'Undo Legend Offset' });
+  });
+
+  it('applies typed rows at the version shown when the typing began', async () => {
+    const sent = routes();
+    await openLegendTab([legend('legend-1')]);
+    const rows = await screen.findByRole('spinbutton', { name: 'Rows per Column' });
+    // Typing (input events): no change event applies the value before Enter.
+    fireEvent.input(rows, { target: { value: '3' } });
+    // Someone else changes the legend, and a read brings its new version (after a tick).
+    await act(async () => {
+      queries?.setQueryData(viewQuery(fixtures.MODEL_ID, LAYERED).queryKey, (old) =>
+        old === undefined ? old : { ...old, versions: { ...old.versions, 'legend-1': 'v-later' } },
+      );
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    fireEvent.keyDown(rows, { key: 'Enter' });
+    expect(await lastSent(sent)).toEqual(setLegend('legend-1', { rowsPerColumn: 3 }, 'v-1'));
   });
 
   it('sets the first legend’s options, with the change, on every selected legend', async () => {

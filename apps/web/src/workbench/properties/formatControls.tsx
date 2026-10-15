@@ -176,6 +176,7 @@ export function ColourControl({
 export function OpacityControl(props: {
   label: string;
   value: number;
+  onDraft?: () => void;
   onValue: (value: number) => void;
 }) {
   return <SpinnerControl {...props} min={0} max={255} step={5} />;
@@ -183,7 +184,8 @@ export function OpacityControl(props: {
 
 /**
  * A whole number within bounds (an SWT spinner). A value applies when the field loses the focus,
- * on Enter, or from the arrows; one out of range takes the nearest bound.
+ * on Enter, or from the arrows; one out of range takes the nearest bound. `onDraft` tells when a
+ * new value begins, at the first key or arrow, so that the edit can take the versions shown then.
  */
 export function SpinnerControl({
   label,
@@ -191,6 +193,7 @@ export function SpinnerControl({
   min,
   max,
   step = 1,
+  onDraft,
   onValue,
 }: {
   label: string;
@@ -198,9 +201,11 @@ export function SpinnerControl({
   min: number;
   max: number;
   step?: number;
+  onDraft?: () => void;
   onValue: (value: number) => void;
 }) {
   const [text, setText] = useState(String(value));
+  const drafting = useRef(false);
   const field = useRef<HTMLInputElement>(null);
   // The value applied last, so that Enter and the change event that may follow apply it once.
   const sent = useRef(value);
@@ -210,6 +215,7 @@ export function SpinnerControl({
   }, [value]);
   const commit = useRef<(entered: string) => void>(() => undefined);
   commit.current = (entered: string) => {
+    drafting.current = false;
     const number = Math.round(Number(entered));
     if (entered.trim() === '' || !Number.isFinite(number)) {
       setText(String(value));
@@ -249,6 +255,10 @@ export function SpinnerControl({
         step={step}
         value={text}
         onChange={(event) => {
+          if (!drafting.current) {
+            drafting.current = true;
+            onDraft?.();
+          }
           setText(event.currentTarget.value);
         }}
         onKeyDown={(event) => {

@@ -17,7 +17,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { ChoiceControl, SpinnerControl } from './formatControls.tsx';
-import { useFormatEdit, type FormatSelection } from './formatSections.tsx';
+import { useFormatDraft, useFormatEdit, type FormatSelection } from './formatSections.tsx';
 import styles from './PropertiesPanel.module.css';
 import { Field } from './sections.tsx';
 
@@ -28,6 +28,8 @@ export function LegendTab({ selection }: { selection: FormatSelection }) {
   const translate = t as unknown as (key: string) => string;
   const c = (key: string) => translate(`properties.component.${key}`);
   const edit = useFormatEdit(selection);
+  // A typed number applies at the versions shown when the typing began.
+  const draft = useFormatDraft(selection);
   const [first] = selection.components;
   if (first?.kind.legend !== true) {
     return null;
@@ -36,8 +38,12 @@ export function LegendTab({ selection }: { selection: FormatSelection }) {
   if (options === null) {
     return null;
   }
-  const set = (command: string, changes: Partial<LegendOptions>) => {
-    edit(translate(`editing.labels.${command}`), { legend: { ...options, ...changes } });
+  const set = (
+    command: string,
+    changes: Partial<LegendOptions>,
+    versions: FormatSelection['versions'] = selection.versions,
+  ) => {
+    edit(translate(`editing.labels.${command}`), { legend: { ...options, ...changes } }, versions);
   };
   const checks = (label: string, elements: keyof LegendOptions, relations: keyof LegendOptions) => (
     <Field label={c(label)}>
@@ -89,8 +95,9 @@ export function LegendTab({ selection }: { selection: FormatSelection }) {
         value={options.rowsPerColumn}
         min={LEGEND_ROWS_PER_COLUMN_MIN}
         max={LEGEND_ROWS_PER_COLUMN_MAX}
+        onDraft={draft.start}
         onValue={(rowsPerColumn) => {
-          set('legendRows', { rowsPerColumn });
+          set('legendRows', { rowsPerColumn }, draft.versions());
         }}
       />
       <SpinnerControl
@@ -98,8 +105,9 @@ export function LegendTab({ selection }: { selection: FormatSelection }) {
         value={options.widthOffset}
         min={LEGEND_WIDTH_OFFSET_MIN}
         max={LEGEND_WIDTH_OFFSET_MAX}
+        onDraft={draft.start}
         onValue={(widthOffset) => {
-          set('legendOffset', { widthOffset });
+          set('legendOffset', { widthOffset }, draft.versions());
         }}
       />
     </>

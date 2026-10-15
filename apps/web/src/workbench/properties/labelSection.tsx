@@ -59,21 +59,27 @@ export type PreviewScope =
 
 /**
  * The field of a label expression with its preview of the label for the expression being typed;
- * for a folder, the preview names the item that it shows.
+ * for a folder, the preview names the item that it shows. The expression applies at the version(s)
+ * that the field showed when the typing started, as `TextField` does, so that a change by someone
+ * else read meanwhile conflicts rather than being overwritten.
  */
-function LabelExpressionField({
+function LabelExpressionField<Version>({
   expression,
+  version,
   onCommit,
   preview,
 }: {
   expression: string;
-  onCommit: (expression: string) => void;
+  /** The version(s) of what the field shows, as read. */
+  version: Version;
+  onCommit: (expression: string, version: Version) => void;
   preview: PreviewScope;
 }) {
   const { t } = useTranslation();
   const { revision } = useEditing();
   const [text, setText] = useState(expression);
   const typing = useRef(false);
+  const typedAt = useRef(version);
   useEffect(() => {
     if (!typing.current) {
       setText(expression);
@@ -104,7 +110,7 @@ function LabelExpressionField({
   const commit = () => {
     typing.current = false;
     if (text !== expression) {
-      onCommit(text);
+      onCommit(text, typedAt.current);
     }
   };
   const result = rendered.data;
@@ -122,6 +128,9 @@ function LabelExpressionField({
           value={text}
           rows={4}
           onChange={(event) => {
+            if (!typing.current) {
+              typedAt.current = version;
+            }
             typing.current = true;
             setText(event.currentTarget.value);
           }}
@@ -165,15 +174,16 @@ export function ComponentLabelTab({ selection }: { selection: FormatSelection })
   return (
     <LabelExpressionField
       expression={expressionOf(first.component)}
+      version={selection.versions}
       preview={{ kind: 'component', viewId: selection.viewId, componentId: first.id }}
-      onCommit={(expression) => {
+      onCommit={(expression, versions) => {
         const operations = selection.components
           .filter(({ kind }) => hasLabelExpression(kind))
           .map(({ id }): SetLabelExpression => ({
             type: 'setLabelExpression',
             target: { kind: 'component', id },
             expression,
-            expected: selection.versions[id] ?? '',
+            expected: versions[id] ?? '',
           }));
         const [only] = operations;
         const label = t('editing.labels.setExpression');
@@ -202,9 +212,10 @@ export function FolderLabelTab({
   return (
     <LabelExpressionField
       expression={expression}
+      version={version}
       preview={{ kind: 'folder', folderId }}
-      onCommit={(typed) => {
-        edit(t('editing.labels.setExpression'), version, ({ target, expected }) =>
+      onCommit={(typed, typedVersion) => {
+        edit(t('editing.labels.setExpression'), typedVersion, ({ target, expected }) =>
           target.kind === 'folder' && 'id' in target
             ? {
                 type: 'setLabelExpression',

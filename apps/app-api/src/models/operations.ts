@@ -948,6 +948,12 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
             throw new OperationError('InvalidFormat', 'The operation names no format');
           }
           for (const name of names) {
+            // A text of a format (a font, an image path) is stored as every other text: one that
+            // an .archimate file cannot hold would not come back from an export.
+            const formatValue: unknown = formats[name];
+            if (typeof formatValue === 'string') {
+              assertXmlText(formatValue, name);
+            }
             if (!hasFormat(kind, name)) {
               throw new OperationError(
                 'NotApplicable',

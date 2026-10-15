@@ -366,6 +366,19 @@ describe('setFormat', { timeout: 30_000 }, () => {
     await refused(instance, await setFormat(instance, GOAL, { unknown: 1 }), 400, 'InvalidFormat');
   });
 
+  it('refuses a font that an .archimate file cannot hold: 400 InvalidText, the view unchanged', async () => {
+    const instance = await app();
+    const before = componentIn(await readView(instance), GOAL);
+    await refused(
+      instance,
+      await setFormat(instance, GOAL, { font: '1|Ar\u0000ial|11.0|1|' }),
+      400,
+      'InvalidText',
+    );
+    // Nothing is stored, so the round trip of the view's fonts stays lossless.
+    expect(componentIn(await readView(instance), GOAL)).toEqual(before);
+  });
+
   it('refuses an image that the model does not hold: 404 ObjectNotFound', async () => {
     const instance = await app();
     await refused(

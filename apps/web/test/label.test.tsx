@@ -4,12 +4,13 @@
 // expression of the selected components or folders, applied when the field loses the focus as one
 // "Set expression", with WebArchi's preview of the label that the app-api renders.
 
-import { focusManager } from '@tanstack/react-query';
+import { focusManager, type QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import type { OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { folderQuery, viewQuery } from '../src/api/queries.ts';
 import { PropertiesPanel } from '../src/workbench/properties/PropertiesPanel.tsx';
 import {
   useWorkbench,
@@ -92,13 +93,15 @@ function Choose({ selection }: { selection: readonly Selected[] }) {
   );
 }
 
+let queries: QueryClient | undefined;
+
 async function openLabel(chosen: readonly Selected[]) {
-  renderWithProviders(
+  ({ client: queries } = renderWithProviders(
     <WorkbenchProvider modelId={fixtures.MODEL_ID}>
       <Choose selection={chosen} />
       <PropertiesPanel />
     </WorkbenchProvider>,
-  );
+  ));
   act(() => {
     fireEvent.click(screen.getByRole('button', { name: 'Choose' }));
   });
@@ -176,6 +179,44 @@ describe('the Label tab', () => {
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
     expect(sent).toHaveLength(0);
+  });
+
+  it('applies a draft at the version on which the typing began, so that a later change conflicts', async () => {
+    const { sent } = routes();
+    const field = await openLabel([client]);
+    fireEvent.change(field, { target: { value: '${name} draft' } });
+    // Someone else changes the object meanwhile, and a read brings its new version.
+    const view = viewQuery(fixtures.MODEL_ID, LAYERED);
+    // React Query tells its observers after a tick: the panel shows the new version before the blur.
+    await act(async () => {
+      queries?.setQueryData(view.queryKey, (old) =>
+        old === undefined ? old : { ...old, versions: { ...old.versions, '4071': 'v-later' } },
+      );
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    fireEvent.blur(field);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toMatchObject({ expected: versions['4071'] });
+  });
+
+  it('applies a folder’s draft at the version on which the typing began', async () => {
+    const { sent } = routes();
+    const field = await openLabel([business]);
+    fireEvent.change(field, { target: { value: '${name} draft' } });
+    const folder = folderQuery(fixtures.MODEL_ID, BUSINESS);
+    await act(async () => {
+      queries?.setQueryData(folder.queryKey, (old) =>
+        old === undefined ? old : { ...old, version: 'v-later' },
+      );
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    fireEvent.blur(field);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toMatchObject({ expected: fixtures.folders[BUSINESS]?.version });
   });
 
   it('says when a folder holds no item to preview', async () => {
