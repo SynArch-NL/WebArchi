@@ -50,7 +50,11 @@ test('shows the properties of a group pressed in a view, and the figure of a con
     page.getByRole('heading', { level: 2, name: 'External Business Services' }),
   ).toBeVisible();
   await propertiesTab(page, 'Appearance').click();
-  await expect(page.getByLabel('Border:')).toHaveValue('Tabbed');
+  // The Appearance tab is editable (iteration 13): the group's border is a choice.
+  await expect(page.getByRole('combobox', { name: 'Border' })).toHaveValue('0');
+  await expect(page.getByRole('combobox', { name: 'Border' }).locator('option:checked')).toHaveText(
+    'Tabbed',
+  );
   await propertiesTab(page, 'Main').click();
   await expect(page.getByLabel('Name:')).toHaveValue('External Business Services');
   // A concept's figure adds its own tabs to the concept's.

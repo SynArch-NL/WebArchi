@@ -162,9 +162,14 @@ describe('views in the editor area', { timeout: 30_000 }, () => {
     ]);
     openPropertyTab('appearance');
     const value = (label: string) => screen.getByLabelText<HTMLInputElement>(label).value;
-    expect(value('Line Width:')).toBe('Normal');
-    expect(value('Line Colour:')).toBe('Derived from fill colour');
-    expect(value('Text Position:')).toBe('Top');
+    const pressed = (group: string) =>
+      within(screen.getByRole('group', { name: group }))
+        .getAllByRole('button')
+        .find((button) => button.getAttribute('aria-pressed') === 'true')?.textContent;
+    // The Appearance tab is editable (iteration 13): its controls show the object's formats.
+    expect(value('Line Width')).toBe('1');
+    expect(screen.getByLabelText('Choose Line Colour')).toHaveProperty('disabled', true);
+    expect(pressed('Text Position')).toBe('Top');
     openPropertyTab('figure');
     expect(value('Figure Type:')).toBe('The box with an icon');
     openPropertyTab('image');
@@ -183,8 +188,12 @@ describe('views in the editor area', { timeout: 30_000 }, () => {
     openPropertyTab('main');
     expect(value('Name:')).toBe('External Business Services');
     openPropertyTab('appearance');
-    expect(value('Border:')).toBe('Tabbed');
-    expect(value('Text Alignment:')).toBe('Left');
+    expect(value('Border')).toBe('0');
+    expect(
+      within(screen.getByRole('group', { name: 'Text Alignment' }))
+        .getByRole('button', { name: 'Left' })
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
     // The tree has no row for a group: it keeps its selection.
     expect(row('Layered View').getAttribute('aria-selected')).toBe('true');
   });

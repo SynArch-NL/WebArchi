@@ -88,6 +88,8 @@ import {
   buildScene,
   canvasMeasure,
   defaultSize,
+  fontPixels,
+  parseFont,
   viewImagePaths,
   type Bendpoint,
   type Scene,
@@ -197,6 +199,7 @@ function LabelEditor({
   };
   const topLeft = toScreen(viewport, { x: edit.bounds.x, y: edit.bounds.y });
   const { k } = viewport;
+  const editorFont = parseFont(edit.font);
   return (
     <textarea
       ref={field}
@@ -215,6 +218,12 @@ function LabelEditor({
         ),
         textAlign:
           edit.textAlignment === 1 ? 'left' : edit.textAlignment === 4 ? 'right' : 'center',
+        // The figure's font at the viewport's scale, as Archi's cell editor takes it.
+        fontFamily: `"${editorFont.family}", sans-serif`,
+        fontSize: fontPixels(editorFont) * k,
+        fontWeight: editorFont.bold ? 'bold' : 'normal',
+        fontStyle: editorFont.italic ? 'italic' : 'normal',
+        color: edit.fontColour ?? '#000000',
       }}
       onChange={(event) => {
         onChange(event.currentTarget.value);
@@ -1761,6 +1770,15 @@ function ViewEditor({
       textAlignment: (componentId) => {
         const value = componentIn(stored ?? {}, componentId)?.textAlignment;
         return typeof value === 'number' ? value : undefined;
+      },
+      font: (componentId) => {
+        const component = componentIn(stored ?? {}, componentId) ?? {};
+        const font = textOf(component, 'font');
+        const fontColour = textOf(component, 'fontColor');
+        return {
+          ...(font === '' ? {} : { font }),
+          ...(fontColour === '' ? {} : { fontColour }),
+        };
       },
     });
     if (edit === undefined) {

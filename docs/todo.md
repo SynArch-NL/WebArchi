@@ -22,7 +22,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The formats 
 | 1 | Refine iteration 13 into worksets: Archi's property sections, commands, Format Painter, legends, and preferences; the state of the notation package, the app-api, and the properties panel; the operations with their inverses; and the choices where a web application differs from Archi's desktop | done | `commit-summary-iteration13-refinement.md` |
 | 2 | The formatting rules in `core`, ported with Archi's tests: which component has which format (the UI providers' exposed features, `hasIcon`, `hasAlternateFigure`, the legend's hidden features), the values with their encodings, ranges, and defaults, fonts as SWT's `FontData` strings, the Format Painter's rules (`FormatPainterTool`), the legend options (`LegendOptions`, `FeatureOptions`), the defaults of a new object under the model's appearance defaults (`ArchimateDiagramModelFactory`, `ColorFactory.setDefaultColors`), and the ratio of Reset Image Aspect Ratio | done | `commit-summary-iteration13-rules.md` |
 | 3 | The format operations of the app-api: `setFormat` (the Appearance, Figure, Image, and Legend formats of components), `setLabelExpression` (components and folders), and `setAppearanceDefaults` (the model's, answered by the model's read model), each with its inverse; `addComponents` checks the formats of new components; the label preview and the model's images as reads; OpenAPI, 400/404/409 paths, the round trip, smoke steps, and the mutation measurements | done | `commit-summary-iteration13-operations.md` |
-| 4 | The Appearance tab of objects, editable: Archi's colour chooser (Default, Derive from fill colour), fill colour and gradient, fill opacity, line colour, width, opacity, and style, icon colour, text alignment and position, the font dialog with the font colour, the border types, and an image's border colour; a multi-selection as one undo step; the direct editor in the figure's font | pending | |
+| 4 | The Appearance tab of objects, editable: Archi's colour chooser (Default, Derive from fill colour), fill colour and gradient, fill opacity, line colour, width, opacity, and style, icon colour, text alignment and position, the font dialog with the font colour, the border types, and an image's border colour; a multi-selection as one undo step; the direct editor in the figure's font | done | `commit-summary-iteration13-appearance.md` |
 | 5 | The Appearance tab of connections and junctions: Show Label, Label Position, Label Offset, the line style with its arrows, the line colour and width, the text alignment, the font; Hide arrowheads of a junction | pending | |
 | 6 | The Label tab: the expression editor with a preview of the label, for components and folders; the view and the tree show the new labels | pending | |
 | 7 | The Figure and Image tabs: the two figures as previews; Show Icon, the image source, an image of the model chosen from its gallery, Remove Image, and the position; Reset Image Aspect Ratio in Position ▸ | pending | |
@@ -47,7 +47,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The formats 
 
 ## Next step
 
-Workset 4 of iteration 13: the Appearance tab of objects, editable, with the font dialog, and the direct editor in the figure's font.
+Workset 5 of iteration 13: the Appearance tab of connections and junctions.
 
 ## Decisions taken
 

@@ -6,7 +6,9 @@
 // - an element's object edits the name of its element, a group its own name, a note its content
 //   (several lines), a connection the name of its relationship or its own;
 // - a reference, a junction, and an image have no editable label;
-// - the name is "Rename", the content of a note "Content".
+// - the name is "Rename", the content of a note "Content";
+// - the editor shows the text in the font and colour of the figure, as Archi's cell editors take
+//   the figure's font (iteration 13).
 // What to edit is a pure function of the scene; the editor commits it as one operation.
 
 import type { Operation } from '@webarchi/app-api-client';
@@ -33,6 +35,10 @@ export interface LabelEdit {
   readonly bounds: Bounds;
   /** The text alignment of the object (1 left, 2 centre, 4 right), for the editor's text. */
   readonly textAlignment: number;
+  /** The font of the component as Archi stores it (SWT's string), if it has one. */
+  readonly font?: string;
+  /** The font colour of the component, if it has one. */
+  readonly fontColour?: string;
 }
 
 /** The stored texts that the scene does not carry as such. */
@@ -43,12 +49,24 @@ export interface LabelTexts {
   readonly componentText: (componentId: string, field: 'name' | 'content') => string;
   /** The text alignment stored on a component, if any. */
   readonly textAlignment?: (componentId: string) => number | undefined;
+  /** The font and font colour stored on a component, if any. */
+  readonly font?: (componentId: string) => {
+    readonly font?: string;
+    readonly fontColour?: string;
+  };
 }
 
 const NOT_EDITABLE = new Set(['DiagramModelReference', 'DiagramModelImage']);
 
 /** The direct edit of an object or connection, or nothing when its label cannot be edited. */
 export function labelEditOf(scene: Scene, id: string, texts: LabelTexts): LabelEdit | undefined {
+  const stored = texts.font?.(id);
+  const font = {
+    ...(stored?.font === undefined || stored.font === '' ? {} : { font: stored.font }),
+    ...(stored?.fontColour === undefined || stored.fontColour === ''
+      ? {}
+      : { fontColour: stored.fontColour }),
+  };
   const object = scene.objects.find((each) => each.id === id);
   if (object !== undefined) {
     if (NOT_EDITABLE.has(object.eClass) || object.elementClass === 'Junction') {
@@ -65,6 +83,7 @@ export function labelEditOf(scene: Scene, id: string, texts: LabelTexts): LabelE
         multiLine: false,
         bounds: object.bounds,
         textAlignment,
+        ...font,
       };
     }
     if (object.eClass === 'DiagramModelNote') {
@@ -77,6 +96,7 @@ export function labelEditOf(scene: Scene, id: string, texts: LabelTexts): LabelE
         multiLine: true,
         bounds: object.bounds,
         textAlignment,
+        ...font,
       };
     }
     return {
@@ -88,6 +108,7 @@ export function labelEditOf(scene: Scene, id: string, texts: LabelTexts): LabelE
       multiLine: false,
       bounds: object.bounds,
       textAlignment,
+      ...font,
     };
   }
   const connection = scene.connections.find((each) => each.id === id);
@@ -108,6 +129,7 @@ export function labelEditOf(scene: Scene, id: string, texts: LabelTexts): LabelE
       multiLine: false,
       bounds,
       textAlignment: 2,
+      ...font,
     };
   }
   return {

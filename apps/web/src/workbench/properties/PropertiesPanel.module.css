@@ -407,3 +407,87 @@
 .armTypes:disabled {
   color: var(--color-muted);
 }
+
+/* The swatch of a colour chooser: the browser's colour picker, drawn as a small square. */
+.swatchInput {
+  flex: none;
+  width: 22px;
+  height: 18px;
+  border: 1px solid var(--color-border);
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+/* A derived or absent colour has a blank swatch, as Archi's ColorChooser shows it. */
+.swatchInput[data-blank='true'] {
+  opacity: 0;
+}
+
+.swatchInput:disabled {
+  cursor: default;
+}
+
+.colourText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The drop-down arrow of a chooser, which opens its menu. */
+.menuButton {
+  flex: none;
+  border: 1px solid var(--color-border);
+  border-radius: 3px;
+  padding: 0 6px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.fontButton {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 3px;
+  padding: 2px 6px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* Toggle buttons side by side, as TextAlignmentSection's. */
+.toggles {
+  display: inline-flex;
+  border: 1px solid var(--color-border);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.toggle {
+  border: none;
+  border-right: 1px solid var(--color-border);
+  padding: 2px 8px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.toggle:last-child {
+  border-right: none;
+}
+
+.toggle[aria-pressed='true'] {
+  background: var(--color-hover);
+  font-weight: 600;
+}

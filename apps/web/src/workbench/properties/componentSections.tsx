@@ -1,5 +1,4 @@
-// The properties of a diagram component, read-only, rebuilt after Archi's property sections of a
-// selected figure (archi-master/com.archimatetool.editor/plugin.xml and propertysections/), with
+// The properties of a diagram component, rebuilt after Archi's property sections of a selected figure (archi-master/com.archimatetool.editor/plugin.xml and propertysections/), with
 // their texts:
 // - Main: the name and documentation of a group (GroupSection) or a plain connection
 //   (DiagramConnectionNameDocumentationSection), the content of a note (TextContentSection), the
@@ -12,9 +11,12 @@
 //   JunctionConnectionArrowsSection for a junction;
 // - Label: LabelRendererSection; Figure: DiagramFigureTypeSection; Image: IconSection,
 //   ImageSourceSection, and IconVisibleSection.
-// Each tab shows only for the components that its sections' filters accept.
+// Each tab shows only for the components that its sections' filters accept. The Appearance tab of an
+// object is editable (formatSections.tsx, iteration 13); the others are read-only until their
+// workset of iteration 13.
 
 import type { Operation, ViewContent } from '@webarchi/app-api-client';
+import { componentKindOf, isFormattedObject } from '@webarchi/core';
 import {
   derivesLineColour,
   lineConnectionType,
@@ -28,6 +30,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useEditing } from '../../editing/EditingContext.tsx';
 import styles from './PropertiesPanel.module.css';
+import { ObjectAppearance, type FormatSelection } from './formatSections.tsx';
 import { Documentation, Field, PropertiesTable, TextField, TextValue } from './sections.tsx';
 
 export type ComponentTab = 'main' | 'properties' | 'appearance' | 'label' | 'figure' | 'image';
@@ -191,10 +194,28 @@ function ComponentDocumentation({
 }
 
 /** The tabs of a diagram component, as Archi's sections fill them for it. */
+/** The selected components of the view, the shown one first, with what each is. */
+export function formatSelection(content: ViewContent, ids: readonly string[]): FormatSelection {
+  return {
+    components: ids.flatMap((id) => {
+      const component = findComponent(content.view, id);
+      if (component === undefined) {
+        return [];
+      }
+      const conceptId =
+        textOf(component, 'archimateElement') || textOf(component, 'archimateRelationship');
+      const conceptType = content.concepts.find((each) => each.id === conceptId)?.type;
+      return [{ id, component, kind: componentKindOf(component, conceptType) }];
+    }),
+    versions: content.versions,
+  };
+}
+
 export function componentTabs(
   component: Fields,
   content: ViewContent,
   t: TFunction,
+  selection: FormatSelection = formatSelection(content, [textOf(component, 'id')]),
 ): Partial<Record<ComponentTab, ReactNode>> {
   // The keys of the choices are built from the values they name.
   const translate = t as unknown as (key: string) => string;
@@ -399,7 +420,15 @@ export function componentTabs(
     );
   }
 
-  const tabs: Partial<Record<ComponentTab, ReactNode>> = { appearance: <>{appearance}</> };
+  const firstKind = selection.components[0]?.kind;
+  const tabs: Partial<Record<ComponentTab, ReactNode>> = {
+    appearance:
+      firstKind !== undefined && isFormattedObject(firstKind) ? (
+        <ObjectAppearance selection={selection} />
+      ) : (
+        <>{appearance}</>
+      ),
+  };
 
   // Main and Properties of the components without a concept: their own name, documentation, and
   // content are edited with the versions of the view (GroupSection, NoteSection, "Rename").

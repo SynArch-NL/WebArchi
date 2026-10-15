@@ -131,3 +131,18 @@ describe('what a direct edit changes', () => {
     });
   });
 });
+
+describe('the font of the direct editor (iteration 13)', () => {
+  it("takes the font and font colour of the figure, as Archi's cell editors do", () => {
+    const client = objectShowing('1337');
+    const edit = labelEditOf(scene, client.id, {
+      ...texts,
+      font: (id) => (id === client.id ? { font: '1|Arial|11.0|1|', fontColour: '#00008b' } : {}),
+    });
+    expect(edit).toMatchObject({ font: '1|Arial|11.0|1|', fontColour: '#00008b' });
+    // Without a font of its own, the editor shows the default view font.
+    const other = labelEditOf(scene, objectShowing('1368').id, { ...texts, font: () => ({}) });
+    expect(other).not.toHaveProperty('font');
+    expect(other).not.toHaveProperty('fontColour');
+  });
+});
