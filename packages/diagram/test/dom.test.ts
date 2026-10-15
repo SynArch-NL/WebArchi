@@ -1169,3 +1169,53 @@ describe('a scene from outside during a gesture', () => {
     expect(diagram.selection().ids).toEqual(['s']);
   });
 });
+
+describe('the bendpoints of a selected connection, in the DOM', () => {
+  it('adds a bendpoint by dragging the middle of a segment, and lets it go in line again', () => {
+    const changes: Scene[] = [];
+    const { diagram } = mount(scene, changes);
+    diagram.select(['c2']);
+    const c2 = scene.connections.find((each) => each.id === 'c2');
+    const [start, end] = c2?.points ?? [];
+    if (start === undefined || end === undefined) {
+      throw new Error('c2 has no route');
+    }
+    const handles = diagram.svg.querySelectorAll('[data-bendpoint="create"]');
+    expect(handles).toHaveLength(1);
+    // Its middle, dragged 80 to the right.
+    const middle = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
+    fire(diagram.svg, 'pointerdown', middle.x, middle.y);
+    fire(diagram.svg, 'pointermove', middle.x + 80, middle.y);
+    fire(diagram.svg, 'pointerup', middle.x + 80, middle.y);
+    const added = changes.at(-1)?.connections.find((each) => each.id === 'c2');
+    expect(added?.bendpoints).toHaveLength(1);
+    expect(added?.points).toHaveLength(3);
+    expect(added?.points[1]).toEqual({ x: Math.round(middle.x + 80), y: Math.round(middle.y) });
+    // The new bendpoint has a move handle; dragged back into line, it goes.
+    expect(diagram.svg.querySelectorAll('[data-bendpoint="move"]')).toHaveLength(1);
+    // Its neighbours are the ends of the bent route.
+    const [before, bendpoint, after] = added?.points ?? [];
+    if (before === undefined || bendpoint === undefined || after === undefined) {
+      throw new Error('c2 has no bent route');
+    }
+    const inLine = { x: (before.x + after.x) / 2 + 2, y: (before.y + after.y) / 2 + 1 };
+    fire(diagram.svg, 'pointerdown', bendpoint.x, bendpoint.y);
+    fire(diagram.svg, 'pointermove', inLine.x, inLine.y);
+    fire(diagram.svg, 'pointerup', inLine.x, inLine.y);
+    expect(changes.at(-1)?.connections.find((each) => each.id === 'c2')?.bendpoints).toEqual([]);
+  });
+
+  it('adds nothing for a click on a handle, and draws ends only for a connection of a read-only view', () => {
+    const changes: Scene[] = [];
+    const { diagram } = mount(scene, changes);
+    diagram.select(['c2']);
+    const middle = diagram.svg.querySelector('[data-bendpoint="create"]');
+    const x = Number(middle?.getAttribute('cx'));
+    const y = Number(middle?.getAttribute('cy'));
+    fire(diagram.svg, 'pointerdown', x, y);
+    fire(diagram.svg, 'pointerup', x, y);
+    expect(changes).toHaveLength(0);
+    // Two ends with square handles.
+    expect(diagram.svg.querySelectorAll('[data-handle]')).toHaveLength(2);
+  });
+});

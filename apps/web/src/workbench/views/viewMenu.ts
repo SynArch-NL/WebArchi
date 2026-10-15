@@ -1,8 +1,8 @@
 // The context menu of a view for its selection, in the order and with the groups of Archi's
 // diagram editor (archi-master/com.archimatetool.editor/src/com/archimatetool/editor/diagram/
 // AbstractDiagramEditorContextMenuProvider and ArchimateDiagramEditorContextMenuProvider):
-// Undo and Redo; Cut, Copy, Paste, Delete (from the view), Delete from View (keep children), and
-// Delete from Model; Rename, Select in Model Tree, and Select Objects of Same Type; Order ▸;
+// Undo and Redo; Cut, Copy, Paste, Delete (from the view), Delete from Model, Delete from View
+// (keep children), and Delete Bendpoints, each of the last three only when it applies; Rename, Select in Model Tree, and Select Objects of Same Type; Order ▸;
 // Position ▸; Properties. Every item is present with its key; the ones whose edit a later workset
 // of iteration 11 brings, or a later iteration (Cut, Copy, Paste, Select Objects of Same Type), are
 // disabled until then.
@@ -22,6 +22,7 @@ export type ViewActionId =
   | 'delete'
   | 'deleteKeepChildren'
   | 'deleteFromModel'
+  | 'deleteBendpoints'
   | 'rename'
   | 'selectInTree'
   | 'selectSameType'
@@ -54,6 +55,8 @@ export interface ViewMenuState {
     readonly concept: boolean;
     /** Whether it is an object with objects nested in it. */
     readonly container: boolean;
+    /** Whether it is a connection with bendpoints (DeleteBendpointsAction). */
+    readonly bendpoints?: boolean;
     /** Whether it is the first or the last among the children of its container (an object). */
     readonly first?: boolean;
     readonly last?: boolean;
@@ -75,6 +78,7 @@ const AVAILABLE: ReadonlySet<ViewActionId> = new Set<ViewActionId>([
   'delete',
   'deleteKeepChildren',
   'deleteFromModel',
+  'deleteBendpoints',
   'rename',
   'selectInTree',
   'bringToFront',
@@ -150,13 +154,18 @@ export function viewMenu(state: ViewMenuState, t: TFunction): MenuEntry[] {
     ],
     [
       action('delete', t('views.menu.delete'), { keys: 'Delete', enabled: any }),
+      // DeleteFromModelAction applies when a selected component shows a concept; Archi inserts it
+      // after Delete once DeleteContainerAction is there, so it comes first.
+      ...(concepts
+        ? [action('deleteFromModel', t('views.menu.deleteFromModel'), { keys: 'Shift+Delete' })]
+        : []),
       // DeleteContainerAction applies to a selected container with children.
       ...(objects.some((item) => item.container)
         ? [action('deleteKeepChildren', t('views.menu.deleteKeepChildren'))]
         : []),
-      // DeleteFromModelAction applies when a selected component shows a concept.
-      ...(concepts
-        ? [action('deleteFromModel', t('views.menu.deleteFromModel'), { keys: 'Shift+Delete' })]
+      // DeleteBendpointsAction applies to a selected connection with bendpoints.
+      ...(selected.some((item) => item.bendpoints === true)
+        ? [action('deleteBendpoints', t('views.menu.deleteBendpoints'))]
         : []),
     ],
     [

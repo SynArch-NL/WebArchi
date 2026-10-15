@@ -89,8 +89,9 @@ test('draws by a drag, keeps the tool with Shift, and loops a connection from an
   await page.mouse.click(client.x, client.y);
   await page.mouse.click(client.x, client.y);
   await expect(connections(page)).toHaveCount(before + 2);
-  // Selected, it shows a handle at each of its five points.
-  await expect(viewCanvas(page, LAYERED).locator('[data-handle]')).toHaveCount(5);
+  // Selected, it shows its two ends and a move handle at each of its three bendpoints.
+  await expect(viewCanvas(page, LAYERED).locator('[data-handle]')).toHaveCount(2);
+  await expect(viewCanvas(page, LAYERED).locator('[data-bendpoint="move"]')).toHaveCount(3);
 });
 
 test('asks whether to show an existing relationship of the type, or to create another', async ({
@@ -208,3 +209,54 @@ test('the Magic Connector draws to a figure with a menu of the valid types, and 
   await expect(connections(page)).toHaveCount(before + 1);
   await exportPassesTheChecker(request, modelId);
 });
+
+test('adds, moves, and deletes the bendpoints of a selected connection, each with its undo', async ({
+  page,
+  request,
+}) => {
+  const client = await middleOf(figure(page, LAYERED, 'Client'));
+  const archisurance = await middleOf(figure(page, LAYERED, 'Archisurance'));
+  await tool(page, 'Association relation').click();
+  await page.mouse.click(client.x, client.y);
+  await page.mouse.click(archisurance.x, archisurance.y);
+  await expect(page.getByRole('button', { name: 'Undo Create Connection' })).toBeVisible();
+  const canvas = viewCanvas(page, LAYERED);
+  const handle = (kind: 'create' | 'move') => canvas.locator(`[data-bendpoint="${kind}"]`);
+  // The new connection is selected: one segment, one creation handle in its middle.
+  await expect(handle('create')).toHaveCount(1);
+  await expect(handle('move')).toHaveCount(0);
+
+  // A drag of the middle adds a bendpoint there.
+  const middle = await middleOf(handle('create').first());
+  await drag(page, middle, { x: middle.x - 120, y: middle.y + 40 });
+  await expect(page.getByRole('button', { name: 'Undo Create Bendpoint' })).toBeVisible();
+  await expect(handle('move')).toHaveCount(1);
+  await expect(handle('create')).toHaveCount(2);
+
+  // A drag of the bendpoint moves it.
+  const bendpoint = await middleOf(handle('move').first());
+  await drag(page, bendpoint, { x: bendpoint.x - 60, y: bendpoint.y });
+  await expect(page.getByRole('button', { name: 'Undo Move Bendpoint' })).toBeVisible();
+  await expect(handle('move')).toHaveCount(1);
+
+  // Delete Bendpoints in the menu takes it away.
+  const moved = await middleOf(handle('move').first());
+  await page.mouse.click(moved.x, moved.y, { button: 'right' });
+  await page
+    .getByRole('menu', { name: 'View menu' })
+    .getByRole('menuitem', { name: 'Delete Bendpoints' })
+    .click();
+  await expect(page.getByRole('button', { name: 'Undo Delete Bendpoints' })).toBeVisible();
+  await expect(handle('move')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo Delete Bendpoints' }).click();
+  await expect(handle('move')).toHaveCount(1);
+  await exportPassesTheChecker(request, modelId);
+});
+
+/** Drags from one point to another with the mouse, in steps. */
+async function drag(page: Page, from: { x: number; y: number }, to: { x: number; y: number }) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+  await page.mouse.up();
+}

@@ -26,6 +26,9 @@ import {
   type SceneConcept,
   type ViewInput,
   type ViewNode,
+  bendpointFrom,
+  endReferences,
+  withBendpoints,
 } from '../src/index.ts';
 
 const at = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
@@ -752,5 +755,62 @@ describe('the nested connections that are hidden (Archi DiagramModelUtilsNestedR
       buildScene(view, concepts, APPROXIMATE_MEASURE, { arm }).connections[0]?.hidden;
     expect(of({ ...DEFAULT_ARM_SETTINGS, hiddenRelationsTypes: [] })).toBe(true);
     expect(of({ ...DEFAULT_ARM_SETTINGS, useNestedConnections: false })).toBe(false);
+  });
+});
+
+describe('the bendpoints of a connection in a scene (ManualBendpointEditPolicy)', () => {
+  const view: ViewInput = {
+    id: 'v',
+    children: [
+      element('a', 'actor', at(0, 0, 120, 55), {
+        sourceConnections: [
+          {
+            eClass: 'DiagramModelArchimateConnection',
+            id: 'c1',
+            source: 'a',
+            target: 'r',
+            archimateRelationship: 'assigned',
+          },
+        ],
+      }),
+      element('r', 'role', at(300, 0, 120, 55)),
+      element('g', 'goal', at(150, 200, 120, 55), {
+        sourceConnections: [
+          {
+            eClass: 'DiagramModelArchimateConnection',
+            id: 'c2',
+            source: 'g',
+            target: 'c1',
+            archimateRelationship: 'about',
+          },
+        ],
+      }),
+    ],
+  };
+  const plain = scene(view);
+  const c1 = plain.connections.find((each) => each.id === 'c1');
+
+  it('takes the centres of objects and the middle of a connection as the references of its ends', () => {
+    expect(c1 === undefined ? undefined : endReferences(plain, c1)).toEqual({
+      from: { x: 60, y: 27 },
+      to: { x: 360, y: 27 },
+    });
+    const c2 = plain.connections.find((each) => each.id === 'c2');
+    expect(c2 === undefined ? undefined : endReferences(plain, c2)?.to).toEqual({ x: 210, y: 27 });
+  });
+
+  it('gives a bendpoint as whole offsets from the references, and routes along it with what is attached', () => {
+    const bendpoint = bendpointFrom({ x: 60, y: 27 }, { x: 360, y: 27 }, { x: 210.4, y: 120.6 });
+    expect(bendpoint).toEqual({ startX: 150, startY: 94, endX: -150, endY: 94 });
+    const bent = withBendpoints(plain, 'c1', [bendpoint]);
+    const route = bent.connections.find((each) => each.id === 'c1')?.points;
+    expect(route?.[1]).toEqual({ x: 210, y: 121 });
+    // c2 ends at the middle of c1, which is its bendpoint now.
+    expect(bent.connections.find((each) => each.id === 'c2')?.points.at(-1)).toEqual({
+      x: 210,
+      y: 121,
+    });
+    // The objects stay the same.
+    expect(bent.objects).toBe(plain.objects);
   });
 });

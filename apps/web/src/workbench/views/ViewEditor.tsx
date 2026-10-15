@@ -75,6 +75,7 @@ import {
   canvasMeasure,
   defaultSize,
   viewImagePaths,
+  type Bendpoint,
   type Scene,
   type SceneConcept,
   type SceneImage,
@@ -615,10 +616,52 @@ function ViewEditor({
         changes.push({ target, expected, bounds });
       }
     }
+    // A drag of a bendpoint (CreateBendpointCommand, MoveBendpointCommand, DeleteBendpointCommand).
+    const wasConnection = new Map(
+      before.connections.map((connection) => [connection.id, connection]),
+    );
+    const keyOf = (bendpoints: readonly Bendpoint[]) =>
+      bendpoints
+        .map((each) => [each.startX, each.startY, each.endX, each.endY].join(','))
+        .join(' ');
+    const sameBendpoints = (a: readonly Bendpoint[], b: readonly Bendpoint[]) =>
+      keyOf(a) === keyOf(b);
+    const bent = changed.connections.flatMap((connection) => {
+      const was = wasConnection.get(connection.id);
+      return was === undefined || sameBendpoints(was.bendpoints, connection.bendpoints)
+        ? []
+        : [{ connection, was }];
+    });
     const operations: Operation[] = [
       ...(moves.length > 0 ? [{ type: 'reparentComponents' as const, moves }] : []),
       ...(changes.length > 0 ? [{ type: 'setBounds' as const, changes }] : []),
+      ...(bent.length > 0
+        ? [
+            {
+              type: 'setBendpoints' as const,
+              changes: bent.map(({ connection }) => ({
+                target: { kind: 'component' as const, id: connection.id },
+                expected: versionOf(connection.id),
+                bendpoints: connection.bendpoints.map(({ startX, startY, endX, endY }) => ({
+                  startX,
+                  startY,
+                  endX,
+                  endY,
+                })),
+              })),
+            },
+          ]
+        : []),
     ];
+    const [onlyBent] = bent;
+    const label =
+      operations.length === 1 && bent.length === 1 && onlyBent !== undefined
+        ? onlyBent.connection.bendpoints.length > onlyBent.was.bendpoints.length
+          ? t('editing.labels.createBendpoint')
+          : onlyBent.connection.bendpoints.length < onlyBent.was.bendpoints.length
+            ? t('editing.labels.deleteBendpoint')
+            : t('editing.labels.moveBendpoint')
+        : t('editing.labels.setBounds');
     const [single] = operations;
     if (single === undefined) {
       // Nothing to store; a read that came during the gesture was dropped for the edit that is
@@ -637,7 +680,7 @@ function ViewEditor({
             type: 'compound',
             operations: operations as Extract<Operation, { type: 'compound' }>['operations'],
           };
-    void editing.run(t('editing.labels.setBounds'), operation).then((result) => {
+    void editing.run(label, operation).then((result) => {
       // Refused or failed (also a 503 or a lost connection), and no later gesture since: the
       // engine shows the scene as last read again, until a read brings the truth.
       const current = diagram.current;
@@ -1154,6 +1197,27 @@ function ViewEditor({
         },
       ],
     });
+  };
+
+  /**
+   * Delete Bendpoints (Archi: DeleteBendpointsAction): every selected connection with bendpoints
+   * loses them, as one setBendpoints with the versions of the view as read.
+   */
+  const deleteBendpoints = () => {
+    const current = diagram.current;
+    if (current === undefined) {
+      return;
+    }
+    const figure = current.scene();
+    const changes = current.selection().ids.flatMap((id) => {
+      const connection = figure.connections.find((each) => each.id === id);
+      return connection === undefined || connection.bendpoints.length === 0
+        ? []
+        : [{ target: { kind: 'component' as const, id }, expected: versionOf(id), bendpoints: [] }];
+    });
+    if (changes.length > 0) {
+      void editing.run(t('editing.labels.deleteBendpoints'), { type: 'setBendpoints', changes });
+    }
   };
 
   /**
@@ -1712,6 +1776,7 @@ function ViewEditor({
                 kind: 'connection' as const,
                 concept: connection.relationshipId !== undefined,
                 container: false,
+                bendpoints: connection.bendpoints.length > 0,
               },
             ];
       }),
@@ -1758,6 +1823,9 @@ function ViewEditor({
         break;
       case 'deleteFromModel':
         deleteFromModel();
+        break;
+      case 'deleteBendpoints':
+        deleteBendpoints();
         break;
       case 'bringToFront':
       case 'bringForward':

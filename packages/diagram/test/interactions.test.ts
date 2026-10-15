@@ -3,11 +3,14 @@ import { describe, expect, it } from 'vitest';
 import {
   APPROXIMATE_MEASURE,
   buildScene,
+  withBendpoints,
   type SceneConcept,
   type ViewNode,
 } from '@webarchi/notation';
 
 import {
+  bendpointHandleAt,
+  bendpointHandles,
   connectTo,
   connectionAt,
   dragTo,
@@ -18,7 +21,9 @@ import {
   toModel,
   toScreen,
   type ConnectRules,
+  NO_SELECTION,
   snappedPoint,
+  straightens,
 } from '../src/index.ts';
 
 const at = (x: number, y: number, width: number, height: number) => ({ x, y, width, height });
@@ -225,5 +230,51 @@ describe('snapping a bendpoint to the grid (Archi ExtendedConnectionBendpointTra
     expect(snappedPoint({ x: 101, y: 139 }, 12)).toEqual({ x: 96, y: 144 });
     expect(snappedPoint({ x: 101, y: 139 }, 21)).toEqual({ x: 105, y: 147 });
     expect(snappedPoint({ x: 37, y: 56 }, 9)).toEqual({ x: 36, y: 54 });
+  });
+});
+
+describe('the bendpoints of a selected connection (ExtendedBendpointEditPolicy)', () => {
+  // c1 runs from the actor (centre 150, 100) to the second role (centre 560, 67).
+  const bent = withBendpoints(scene, 'c1', [{ startX: 250, startY: 100, endX: -160, endY: 133 }]);
+  const c1 = defined(bent.connections.find((each) => each.id === 'c1'));
+
+  it('has a creation handle in the middle of every segment, a move handle at every bendpoint', () => {
+    const handles = bendpointHandles(bent, c1);
+    expect(handles.map((handle) => [handle.kind, handle.index])).toEqual([
+      ['create', 0],
+      ['move', 0],
+      ['create', 1],
+    ]);
+    expect(handles[1]?.at).toEqual(c1.points[1]);
+    expect(handles[0]?.at).toEqual({
+      x: ((c1.points[0]?.x ?? 0) + (c1.points[1]?.x ?? 0)) / 2,
+      y: ((c1.points[0]?.y ?? 0) + (c1.points[1]?.y ?? 0)) / 2,
+    });
+  });
+
+  it('has none under Manhattan, nor on a hidden connection', () => {
+    expect(bendpointHandles({ ...bent, router: 'manhattan' }, c1)).toEqual([]);
+    expect(bendpointHandles(bent, { ...c1, hidden: true })).toEqual([]);
+  });
+
+  it('finds the handle of a selected connection at a point, the move handle first', () => {
+    const selection = { ids: ['c1'], primary: 'c1' };
+    const move = c1.points[1] ?? { x: 0, y: 0 };
+    expect(bendpointHandleAt(bent, selection, move, 3)).toMatchObject({ kind: 'move', index: 0 });
+    expect(bendpointHandleAt(bent, NO_SELECTION, move, 3)).toBeUndefined();
+    expect(bendpointHandleAt(bent, selection, { x: -100, y: -100 }, 3)).toBeUndefined();
+  });
+
+  it('lets a bendpoint go when it lies in line with its neighbours (BendpointEditPolicy)', () => {
+    const before = { x: 0, y: 0 };
+    const after = { x: 100, y: 50 };
+    expect(straightens(before, after, { x: 50, y: 25 }, 7)).toBe(true);
+    expect(straightens(before, after, { x: 50, y: 31 }, 7)).toBe(true);
+    expect(straightens(before, after, { x: 50, y: 40 }, 7)).toBe(false);
+    // Outside the widened box of the neighbours.
+    expect(straightens(before, after, { x: 120, y: 60 }, 7)).toBe(false);
+    // Neighbours in a row: the box alone decides.
+    expect(straightens({ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 50, y: 6 }, 7)).toBe(true);
+    expect(straightens({ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 50, y: 8 }, 7)).toBe(false);
   });
 });

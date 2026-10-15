@@ -877,3 +877,65 @@ export function sceneExtent(scene: Scene): Bounds {
   const bottom = Math.max(...boxes.map((box) => box.y + box.height));
   return { x, y, width: right - x, height: bottom - y };
 }
+
+/**
+ * The reference points of a connection's ends, from which its bendpoints are offsets: the centre
+ * of an object, or the middle of a connection (draw2d's RelativeBendpoint with Archi's anchors).
+ */
+export function endReferences(
+  scene: Scene,
+  connection: SceneConnection,
+): { readonly from: Point; readonly to: Point } | undefined {
+  const reference = (id: string): Point | undefined => {
+    const object = scene.objects.find((each) => each.id === id);
+    if (object !== undefined) {
+      return centre(object.bounds);
+    }
+    const points = scene.connections.find((each) => each.id === id)?.points ?? [];
+    return points.length === 0 ? undefined : lineAnchor(points).reference;
+  };
+  const from = reference(connection.sourceId);
+  const to = reference(connection.targetId);
+  return from === undefined || to === undefined ? undefined : { from, to };
+}
+
+/**
+ * The bendpoint at a point of the model, as offsets from the reference points of the ends, in
+ * whole units (ManualBendpointEditPolicy: `d1 = p - srcRef`, `d2 = p - tgtRef`).
+ */
+export function bendpointFrom(from: Point, to: Point, at: Point): Bendpoint {
+  const x = Math.round(at.x);
+  const y = Math.round(at.y);
+  return { startX: x - from.x, startY: y - from.y, endX: x - to.x, endY: y - to.y };
+}
+
+/**
+ * The scene with other bendpoints of a connection: it is routed again, and so are the connections
+ * attached to it, whose ends follow its middle.
+ */
+export function withBendpoints(
+  scene: Scene,
+  connectionId: string,
+  bendpoints: readonly Bendpoint[],
+): Scene {
+  const affected = new Set([connectionId]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const connection of scene.connections) {
+      if (
+        !affected.has(connection.id) &&
+        (affected.has(connection.sourceId) || affected.has(connection.targetId))
+      ) {
+        affected.add(connection.id);
+        grew = true;
+      }
+    }
+  }
+  const connections = scene.connections.map((connection) =>
+    connection.id === connectionId ? { ...connection, bendpoints } : connection,
+  );
+  return {
+    ...scene,
+    connections: drawnLines(routeConnections(scene.objects, connections, affected, scene.router)),
+  };
+}

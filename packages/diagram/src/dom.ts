@@ -23,6 +23,12 @@
 //   edges and centre snap to those of the other objects, and a guide line shows where;
 // - the arrow keys move the selection (`nudge`), as one change once the keys rest;
 // - the grid is drawn when it is visible.
+// Bendpoints, rebuilt from GEF's BendpointEditPolicy and ConnectionBendpointTracker (EPL) with
+// Archi's ExtendedBendpointEditPolicy and ManualBendpointEditPolicy (MIT): a selected connection
+// along its bendpoints shows a creation handle in the middle of every segment and a move handle at
+// every bendpoint; a drag of a creation handle adds a bendpoint there, a drag of a move handle
+// moves it, snapped to the grid unless Alt is held, and a bendpoint dragged into line with its
+// neighbours goes; under Manhattan there are none. The change is reported as for a move.
 // Drawing a connection, rebuilt from GEF's ConnectionCreationTool (EPL) with the rules of Archi's
 // ArchimateDiagramConnectionPolicy, which the owner gives (`connectRules`): a press on a component
 // where the connection may start, then a click on the component where it ends, or a drag there and
@@ -37,8 +43,12 @@ import { select } from 'd3-selection';
 import { zoom, zoomIdentity, type D3ZoomEvent } from 'd3-zoom';
 
 import {
+  bendpointFrom,
   drawObject,
   drawSceneConnection,
+  endReferences,
+  withBendpoints,
+  type Bendpoint,
   sceneExtent,
   svgNumber,
   type Bounds,
@@ -50,6 +60,8 @@ import {
 } from '@webarchi/notation';
 
 import {
+  bendpointHandleAt,
+  bendpointHandles,
   connectTo,
   canHold,
   componentAt,
@@ -77,10 +89,13 @@ import {
   resizedBounds,
   resizeObject,
   selectAll,
+  snappedPoint,
   startConnect,
+  straightens,
   topLevelIds,
   withinContainer,
   withNested,
+  type BendpointHandle,
   type Connect,
   type ConnectRules,
   type GridSettings,
@@ -232,6 +247,8 @@ export interface Diagram {
 }
 
 const HANDLE = 6;
+/** How close, in pixels, a moved bendpoint comes to the line of its neighbours before it goes. */
+const STRAIGHT_TOLERANCE = 7;
 /** How far, in pixels, a press on the background may move and still count as a click. */
 const CLICK_TOLERANCE = 3;
 /** How close, in pixels, an edge comes to a guide before it snaps (GEF's SnapToGeometry). */
@@ -373,6 +390,16 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
    * click, so that the next press ends it.
    */
   let connect: { gesture: Connect; press: Point; released: boolean } | undefined;
+  /** A drag of a bendpoint handle: which, where its press began, and the scene it changes. */
+  let bend:
+    | {
+        readonly handle: BendpointHandle;
+        readonly press: Point;
+        readonly base: Scene;
+        readonly original: readonly Bendpoint[];
+        moved: boolean;
+      }
+    | undefined;
   /** A marquee under way: where it began, where the pointer is, and the keys held. */
   let marquee: { origin: Point; pointer: Point; modifiers: Modifiers } | undefined;
   /** A press on a selected object that selects it alone when it ends without a drag. */
@@ -505,8 +532,43 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         continue;
       }
       const connection = scene.connections.find((each) => each.id === id && !each.hidden);
-      for (const point of connection?.points ?? []) {
-        selectionLayer.appendChild(handle(point.x, point.y, primary));
+      if (connection === undefined) {
+        continue;
+      }
+      if (!editable) {
+        for (const point of connection.points) {
+          selectionLayer.appendChild(handle(point.x, point.y, primary));
+        }
+        continue;
+      }
+      // Its ends, as GEF's connection endpoints; its bendpoints as Archi's circles (September
+      // 2025): a creation handle of 6, white with a black border for the primary selection and a
+      // grey one otherwise; a move handle of 9, black with a white border, or of 8, white with a
+      // grey border.
+      const first = connection.points[0];
+      const last = connection.points.at(-1);
+      for (const point of [first, last]) {
+        if (point !== undefined) {
+          selectionLayer.appendChild(handle(point.x, point.y, primary));
+        }
+      }
+      for (const bendpoint of bendpointHandles(scene, connection)) {
+        const create = bendpoint.kind === 'create';
+        const diameter = (create ? 6 : primary ? 9 : 8) / viewport.k;
+        selectionLayer.appendChild(
+          createSvgElement(document, {
+            tag: 'circle',
+            attributes: {
+              cx: bendpoint.at.x,
+              cy: bendpoint.at.y,
+              r: diameter / 2,
+              fill: create || !primary ? '#ffffff' : '#000000',
+              stroke: create ? (primary ? '#000000' : '#808080') : primary ? '#ffffff' : '#808080',
+              'stroke-width': 1 / viewport.k,
+              'data-bendpoint': bendpoint.kind,
+            },
+          }),
+        );
       }
     }
   };
@@ -858,6 +920,22 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       }
       return;
     }
+    // A bendpoint handle of a selected connection adds or moves a bendpoint.
+    const bendpointHandle = editable
+      ? bendpointHandleAt(scene, selected, at, HANDLE / viewport.k)
+      : undefined;
+    const bent = scene.connections.find((each) => each.id === bendpointHandle?.connectionId);
+    if (bendpointHandle !== undefined && bent !== undefined) {
+      bend = {
+        handle: bendpointHandle,
+        press: client,
+        base: scene,
+        original: bent.bendpoints,
+        moved: false,
+      };
+      capture(event);
+      return;
+    }
     // A handle of a selected object resizes it.
     const handle = editable ? handleAt(scene, selected, at, HANDLE / viewport.k) : undefined;
     if (handle !== undefined) {
@@ -898,6 +976,42 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
   };
   const onPointerMove = (event: PointerEvent) => {
     const at = modelPoint({ x: event.clientX, y: event.clientY });
+    if (bend !== undefined) {
+      const client = { x: event.clientX, y: event.clientY };
+      if (
+        !bend.moved &&
+        Math.hypot(client.x - bend.press.x, client.y - bend.press.y) <= CLICK_TOLERANCE
+      ) {
+        return;
+      }
+      bend.moved = true;
+      const point = gridSettings.snap && !event.altKey ? snappedPoint(at, gridSettings.size) : at;
+      const connection = bend.base.connections.find(
+        (each) => each.id === bend?.handle.connectionId,
+      );
+      const references =
+        connection === undefined ? undefined : endReferences(bend.base, connection);
+      if (connection === undefined || references === undefined) {
+        return;
+      }
+      const { index, kind } = bend.handle;
+      const bendpoints = [...bend.original];
+      const moved = bendpointFrom(references.from, references.to, point);
+      if (kind === 'create') {
+        bendpoints.splice(index, 0, moved);
+      } else {
+        const before = connection.points[index];
+        const after = connection.points[index + 2];
+        const straight =
+          before !== undefined &&
+          after !== undefined &&
+          straightens(before, after, point, STRAIGHT_TOLERANCE / viewport.k);
+        bendpoints.splice(index, 1, ...(straight ? [] : [moved]));
+      }
+      scene = withBendpoints(bend.base, connection.id, bendpoints);
+      render();
+      return;
+    }
     if (
       drag === undefined &&
       resize === undefined &&
@@ -911,8 +1025,15 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         svg.style.cursor = over !== undefined && rules.canStart(over) ? 'crosshair' : 'not-allowed';
       } else if (editable && mode !== 'create') {
         const handle = handleAt(scene, selected, at, HANDLE / viewport.k);
+        const overBendpoint = bendpointHandleAt(scene, selected, at, HANDLE / viewport.k);
         svg.style.cursor =
-          handle === undefined ? (spaceDown ? 'grab' : '') : CURSORS[handle.direction];
+          overBendpoint !== undefined
+            ? 'move'
+            : handle === undefined
+              ? spaceDown
+                ? 'grab'
+                : ''
+              : CURSORS[handle.direction];
       }
       return;
     }
@@ -1014,6 +1135,11 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       resize = undefined;
       render();
     }
+    if (bend !== undefined) {
+      scene = bend.base;
+      bend = undefined;
+      render();
+    }
     if (connect !== undefined || marquee !== undefined) {
       connect = undefined;
       marquee = undefined;
@@ -1098,6 +1224,13 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         render();
       }
       showFeedback();
+      if (moved) {
+        options.onChange?.(scene, base);
+      }
+      endGesture(moved);
+    } else if (bend !== undefined) {
+      const { moved, base } = bend;
+      bend = undefined;
       if (moved) {
         options.onChange?.(scene, base);
       }
@@ -1260,7 +1393,12 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       // A gesture that changes the scene goes on with the scene it started on; the scene from
       // outside waits for its end (the user's choice, 2026-10-14). A marquee and a creation go
       // on over the new scene; drawing a connection ends, without a connection.
-      if (drag !== undefined || resize !== undefined || nudgeBase !== undefined) {
+      if (
+        drag !== undefined ||
+        resize !== undefined ||
+        bend !== undefined ||
+        nudgeBase !== undefined
+      ) {
         heldScene = nextScene;
         return;
       }

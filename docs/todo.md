@@ -25,7 +25,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Connections 
 | 4 | The connection operations of the model: `reconnect` with Archi's propagation to this view and the other views, the dry-run impact, and an exact inverse; `invertRelationships` in every view; and the ARM settings of the model (`setArmSettings`, stored as features of the model, answered by the model's read model, and honoured by the hidden connections of the scene) | done | `commit-summary-iteration12-model-connections.md` |
 | 5 | Drawing connections: the installed rules from `GET /api/metamodel` and the relationships of the ends in the client, the connect mode of the engine (click and click, or a drag) with the target's highlight and the not-allowed cursor, the relationship tools and the Connection tool of the palette, a new connection as a compound of `createRelationship` and `addComponents`, the dialog for an existing relationship of the type (Select or New), plain, circular, and junction connections, and connections to connections | done | `commit-summary-iteration12-draw.md` |
 | 6 | The Magic Connector: to an existing object (forward and reverse), and to empty space, a group, or a note (relationships first, elements first with Ctrl), the new element and relationship as one "Create Element", named in place | done | `commit-summary-iteration12-magic-connector.md` |
-| 7 | Bendpoints: the handles of a selected connection as Archi draws them, creating and moving one with the grid, deleting one by straightening the line, and Delete Bendpoints; none under Manhattan | pending | `commit-summary-iteration12-bendpoints.md` |
+| 7 | Bendpoints: the handles of a selected connection as Archi draws them, creating and moving one with the grid, deleting one by straightening the line, and Delete Bendpoints; none under Manhattan | done | `commit-summary-iteration12-bendpoints.md` |
 | 8 | Reconnecting and inverting: the end handles dragged to another object under the rules, the warning when other views are affected, and Invert Connection Direction | pending | `commit-summary-iteration12-reconnect-invert.md` |
 | 9 | The router: Connection Router ▸ Manual and Manhattan in the context menu and the view's properties, and the fan of straight connections between the same ends (draw2d's FanRouter, rebuilt) checked against Archi's images | pending | `commit-summary-iteration12-router.md` |
 | 10 | ARM: the dialog on a nesting, on a new element of the palette in an element, and on a drop from the tree into an element (one child or several), the missing connections of hidden relationships, and the ARM settings in the model's properties | pending | `commit-summary-iteration12-arm.md` |
@@ -45,7 +45,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Connections 
 
 ## Next step
 
-Workset 7: bendpoints: the handles of a selected connection as Archi draws them (a creation handle in the middle of every segment, a move handle at every bendpoint), creating and moving a bendpoint with the grid, deleting one by straightening the line, and Delete Bendpoints in the context menu, each as one `setBendpoints`; no handles under Manhattan.
+Workset 8: reconnecting and inverting: the end handles of a selected connection dragged to another component under the rules (one `reconnect`, "Change Source Connection" or "Change Target Connection"), Archi's warning from the dry run when other views are affected, and Invert Connection Direction in the context menu when the reverse is valid (`invertRelationships`).
 
 ## Decisions taken
 

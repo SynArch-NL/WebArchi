@@ -832,3 +832,97 @@ export function reparentObjects(
     connections: drawnLines(routeConnections(objects, connections, affected, scene.router)),
   };
 }
+
+// ---- Bendpoints (rebuilt from the behaviour of GEF's BendpointEditPolicy and
+// ConnectionBendpointTracker, EPL, with Archi's ExtendedBendpointEditPolicy and
+// ManualBendpointEditPolicy, MIT; no GEF code) ----
+
+/** A handle of a selected connection's bendpoints: one to create a bendpoint, or to move one. */
+export interface BendpointHandle {
+  readonly connectionId: string;
+  readonly kind: 'create' | 'move';
+  /** Where the bendpoint goes in the list (create), or which one it is (move). */
+  readonly index: number;
+  readonly at: Point;
+}
+
+/**
+ * The bendpoint handles of a connection along its bendpoints (ExtendedBendpointEditPolicy): a
+ * creation handle in the middle of every segment, a move handle at every bendpoint; none under
+ * Manhattan, which draws no bendpoints.
+ */
+export function bendpointHandles(scene: Scene, connection: SceneConnection): BendpointHandle[] {
+  if (scene.router === 'manhattan' || connection.hidden) {
+    return [];
+  }
+  const { points } = connection;
+  const handles: BendpointHandle[] = [];
+  for (let index = 0; index + 1 < points.length; index++) {
+    const from = points[index];
+    const to = points[index + 1];
+    if (from === undefined || to === undefined) {
+      continue;
+    }
+    handles.push({
+      connectionId: connection.id,
+      kind: 'create',
+      index,
+      at: { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 },
+    });
+    if (index + 2 < points.length) {
+      handles.push({ connectionId: connection.id, kind: 'move', index, at: to });
+    }
+  }
+  return handles;
+}
+
+/** The bendpoint handle of a selected connection at a point, within a tolerance in model units. */
+export function bendpointHandleAt(
+  scene: Scene,
+  selection: Selection,
+  at: Point,
+  tolerance: number,
+): BendpointHandle | undefined {
+  for (const id of [...selection.ids].reverse()) {
+    const connection = scene.connections.find((each) => each.id === id);
+    if (connection === undefined) {
+      continue;
+    }
+    // Move handles first: they lie where two creation handles' segments meet.
+    const handles = bendpointHandles(scene, connection).sort((a, b) =>
+      a.kind === b.kind ? 0 : a.kind === 'move' ? -1 : 1,
+    );
+    const found = handles.find(
+      (handle) =>
+        Math.abs(at.x - handle.at.x) <= tolerance && Math.abs(at.y - handle.at.y) <= tolerance,
+    );
+    if (found !== undefined) {
+      return found;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Whether a bendpoint moved to a point straightens the line between its neighbours, so that it
+ * goes (GEF's BendpointEditPolicy): the point lies within the box of the neighbours widened by the
+ * tolerance, and as close to the line between them, unless the neighbours line up horizontally
+ * or vertically, when the box decides alone. The tolerance is 7 pixels, in model units.
+ */
+export function straightens(before: Point, after: Point, at: Point, tolerance: number): boolean {
+  const inBox =
+    at.x >= Math.min(before.x, after.x) - tolerance &&
+    at.x <= Math.max(before.x, after.x) + tolerance &&
+    at.y >= Math.min(before.y, after.y) - tolerance &&
+    at.y <= Math.max(before.y, after.y) + tolerance;
+  if (!inBox) {
+    return false;
+  }
+  if (before.x === after.x || before.y === after.y) {
+    return true;
+  }
+  const dx = after.x - before.x;
+  const dy = after.y - before.y;
+  const cross = (at.x - before.x) * dy - (at.y - before.y) * dx;
+  return (cross * cross) / (dx * dx + dy * dy) <= tolerance * tolerance;
+}
