@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 
-import { createRelationshipGraph, getValidRelationships, type ConceptRef } from '@webarchi/core';
 import {
   APPROXIMATE_MEASURE,
   buildScene,
@@ -12,14 +11,13 @@ import {
   connectTo,
   connectionAt,
   dragTo,
-  finishConnect,
   fitViewport,
   objectAt,
   startConnect,
   startDrag,
   toModel,
   toScreen,
-  type RelationshipRules,
+  type ConnectRules,
   snappedPoint,
 } from '../src/index.ts';
 
@@ -73,8 +71,11 @@ function defined<T>(value: T | undefined): T {
   return value;
 }
 
-const rules: RelationshipRules = (source: ConceptRef, target: ConceptRef) =>
-  getValidRelationships(createRelationshipGraph([]), source, target);
+// Connections start at the service, and end at the second role or the actor's connection.
+const rules: ConnectRules = {
+  canStart: (id) => id === 's',
+  canConnect: (_source, target) => target === 'r2' || target === 'c1',
+};
 
 describe('what lies under the pointer', () => {
   it('finds the topmost object: a nested object before its parent', () => {
@@ -110,58 +111,42 @@ describe('dragging an object', () => {
   });
 });
 
-describe('drawing a relationship', () => {
-  it('offers the types the relationship rules allow, and adds the first', () => {
-    const connect = startConnect(scene, { x: 560, y: 320 });
-    expect(connect).toMatchObject({
+describe('drawing a connection', () => {
+  it('starts where the rules let it, and follows the pointer to a component', () => {
+    expect(startConnect(scene, { x: 560, y: 320 }, rules)).toMatchObject({
       sourceId: 's',
-      source: { id: 'service', type: 'BusinessService' },
+      from: { x: 560, y: 327 },
     });
-    const over = connectTo(defined(connect), scene, { x: 560, y: 60 }, rules);
-    expect(over.targetId).toBe('r2');
-    expect(over.types).toContain('ServingRelationship');
-    const added = finishConnect(over, scene, 'new-1');
-    expect(added?.connections.at(-1)).toMatchObject({
-      id: 'new-1',
-      sourceId: 's',
-      targetId: 'r2',
-      relationshipClass: over.types[0],
+    // The rules do not start at the actor.
+    expect(startConnect(scene, { x: 200, y: 150 }, rules)).toBeUndefined();
+    // Nothing starts on the background.
+    expect(startConnect(scene, { x: 450, y: 500 }, rules)).toBeUndefined();
+    const connect = defined(startConnect(scene, { x: 560, y: 320 }, rules));
+    const over = connectTo(connect, scene, { x: 560, y: 60 }, rules);
+    expect(over).toMatchObject({ targetId: 'r2', allowed: true });
+    expect(connectTo(connect, scene, { x: 450, y: 500 }, rules)).toMatchObject({
+      allowed: false,
     });
-    expect(added?.connections.at(-1)?.points).toHaveLength(2);
+    expect(connectTo(connect, scene, { x: 450, y: 500 }, rules).targetId).toBeUndefined();
   });
 
-  it('draws a relationship to a relationship, where the rules allow it', () => {
-    const connect = startConnect(scene, { x: 560, y: 320 });
-    const over = connectTo(defined(connect), scene, { x: 400, y: 67 }, rules);
-    expect(over.targetId).toBe('c1');
-    // ArchiMate allows an association from an element to a relationship.
-    expect(over.types).toEqual(['AssociationRelationship']);
-    const added = finishConnect(over, scene, 'new-2');
-    const connection = added?.connections.at(-1);
-    expect(connection).toMatchObject({
+  it('ends on a connection, which lies on top, where the rules allow it', () => {
+    const connect = defined(startConnect(scene, { x: 560, y: 320 }, rules));
+    expect(connectTo(connect, scene, { x: 400, y: 67 }, rules)).toMatchObject({
       targetId: 'c1',
-      relationshipClass: 'AssociationRelationship',
+      allowed: true,
     });
-    // It ends at the middle of c1.
-    expect(connection?.points.at(-1)).toEqual({ x: 400, y: 67 });
+    // An object the rules do not allow.
+    expect(connectTo(connect, scene, { x: 60, y: 60 }, rules)).toMatchObject({
+      targetId: 'r',
+      allowed: false,
+    });
   });
 
-  it('adds nothing where nothing is allowed, or without a target', () => {
-    const connect = startConnect(scene, { x: 560, y: 320 });
-    const nowhere = connectTo(defined(connect), scene, { x: 450, y: 10 }, rules);
-    expect(nowhere).toMatchObject({ types: [] });
-    expect(nowhere.targetId).toBeUndefined();
-    expect(finishConnect(nowhere, scene, 'x')).toBeUndefined();
-    const forbidden = connectTo(defined(connect), scene, { x: 560, y: 320 }, () => []);
-    expect(finishConnect(forbidden, scene, 'x')).toBeUndefined();
+  it('starts at a connection, from its middle', () => {
     expect(
-      finishConnect(
-        connectTo(defined(connect), scene, { x: 560, y: 60 }, rules),
-        scene,
-        'x',
-        'CompositionRelationship',
-      ),
-    ).toBeUndefined();
+      startConnect(scene, { x: 400, y: 67 }, { ...rules, canStart: () => true }),
+    ).toMatchObject({ sourceId: 'c1', from: { x: 400, y: 67 } });
   });
 });
 

@@ -24,15 +24,22 @@
 //   of its view;
 // - a component with a label expression shows the text that the app-api rendered for it;
 // - the nested connections that it hides follow the model's ARM settings;
+// - a relationship tool or the Connection tool of the palette draws a connection from a component
+//   where it may start to one where it may end (ArchimateDiagramConnectionPolicy), under the rules
+//   that the app-api installed; a relationship of the same type between the same concepts brings
+//   Archi's question whether to show it or create another
+//   (CreateDiagramArchimateConnectionWithDialogCommand), and the new connection is selected;
 // - building the scene and drawing it are timed in the browser's performance timeline
 //   (`webarchi:scene`, `webarchi:draw`), for the measurement of opening a view (pnpm measure:view).
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   DEFAULT_ARM_SETTINGS,
+  PLAIN_CONNECTION,
   createArchiId,
   defaultFolderType,
   defaultName,
+  existingRelationshipsOfType,
 } from '@webarchi/core';
 import { labelEditOf, labelEditOperation, type LabelEdit } from './directEdit.ts';
 import { alignedBounds, matchedBounds, reordered, type Alignment, type Match } from './position.ts';
@@ -41,6 +48,7 @@ import {
   DEFAULT_GRID,
   mountDiagram,
   toScreen,
+  type ConnectionDrawn,
   type DiagramTarget,
   type Viewport,
   type Creation,
@@ -70,6 +78,7 @@ import { useTranslation } from 'react-i18next';
 
 import {
   conceptQuery,
+  metamodelQuery,
   modelQuery,
   relationsQuery,
   treeQuery,
@@ -79,6 +88,8 @@ import {
 import { useEditing } from '../../editing/EditingContext.tsx';
 import { readExpected } from '../../editing/operations.ts';
 import { nameText } from '../../editing/text.ts';
+import { ConfirmDialog } from '../../dialog/ConfirmDialog.tsx';
+import { ClassIcon } from '../../icons.tsx';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
 import { useRevealInTree } from '../properties/sections.tsx';
 import { useDelete } from '../tree/removeAndDuplicate.tsx';
@@ -86,15 +97,21 @@ import { componentIn } from '../componentIn.ts';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import type { ActiveDiagram } from '../diagrams.ts';
 import type { MenuProfile } from '../tree/treeMenu.ts';
+import { graphOf, matrixOf } from './connectionRules.ts';
+import { conceptIn, connectRulesFor, drawnConnectionOperation } from './drawConnection.ts';
 import { ExportMenu } from './ExportMenu.tsx';
 import { Palette, SELECT_TOOL, type PaletteTool } from './Palette.tsx';
 import { draggedObjects, dropPlan, TREE_DRAG_FORMAT, type KnownRelationship } from './treeDrop.ts';
 import styles from './ViewEditor.module.css';
 import { viewMenu, type ViewActionId, type ViewMenuState } from './viewMenu.ts';
 
-/** The engine's mode for a tool of the palette: a creation tool creates. */
+/** The engine's mode for a tool of the palette: a connection tool connects, another creates. */
 const modeOf = (tool: PaletteTool): DiagramMode =>
-  tool.kind === 'select' || tool.kind === 'marquee' ? tool.kind : 'create';
+  tool.kind === 'select' || tool.kind === 'marquee'
+    ? tool.kind
+    : tool.kind === 'connection'
+      ? 'connect'
+      : 'create';
 
 /** The zoom levels of the editor's steps. */
 const ZOOM_LEVELS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
@@ -333,6 +350,28 @@ function ViewEditor({
   const editingLabel = useRef(false);
   /** Whether the object selected next edits its name at once (a new object of the palette). */
   const pendingEdit = useRef(false);
+  // The installed rules, for drawing connections.
+  const metamodel = useQuery(metamodelQuery());
+  const matrix = useMemo(
+    () => (metamodel.data === undefined ? undefined : matrixOf(metamodel.data)),
+    [metamodel.data],
+  );
+  /**
+   * Archi's question when a relationship of the type exists already between the concepts
+   * (CreateDiagramArchimateConnectionWithDialogCommand): show one of them, or create another.
+   */
+  const [existingChoice, setExistingChoice] = useState<
+    | {
+        readonly type: string;
+        readonly relationshipType: string;
+        readonly source: string;
+        readonly target: string;
+        readonly relationships: readonly { readonly id: string; readonly label: string }[];
+        readonly choose: (relationshipId: string | undefined) => void;
+      }
+    | undefined
+  >(undefined);
+  const [chosenRelationship, setChosenRelationship] = useState<string | undefined>(undefined);
 
   const view = content.data?.view;
   const concepts = useMemo(
@@ -671,6 +710,153 @@ function ViewEditor({
   };
   const create = useRef(createAt);
   create.current = createAt;
+
+  /** The relationships of the concepts whose relations are read: what the rules know of the model. */
+  const knownRelations = (conceptIds: readonly (string | undefined)[]) =>
+    graphOf(
+      conceptIds.flatMap((conceptId) => {
+        const items =
+          conceptId === undefined
+            ? undefined
+            : queries.getQueryData(relationsQuery(modelId, conceptId).queryKey)?.items;
+        return items === undefined ? [] : [items];
+      }),
+    );
+  /** Reads the relationships of a component's concept for the rules, when they are not read yet. */
+  const readRelationsOf = (componentId: string) => {
+    const current = diagram.current;
+    const concept = current === undefined ? undefined : conceptIn(current.scene(), componentId);
+    if (concept !== undefined) {
+      queries.query(relationsQuery(modelId, concept.id)).catch(() => undefined);
+    }
+  };
+  /** Where the connection tool in hand may start and end (ArchimateDiagramConnectionPolicy). */
+  const rulesOfTool = () => {
+    const current = diagram.current;
+    if (tool.kind !== 'connection' || matrix === undefined || current === undefined) {
+      return { canStart: () => false, canConnect: () => false };
+    }
+    const scene = () => current.scene();
+    let ends: (string | undefined)[] = [];
+    const rules = connectRulesFor(tool.connectionType, scene, () => knownRelations(ends), matrix);
+    return {
+      canStart: (id: string) => {
+        readRelationsOf(id);
+        ends = [conceptIn(scene(), id)?.id];
+        return rules.canStart(id);
+      },
+      canConnect: (sourceId: string, targetId: string) => {
+        readRelationsOf(targetId);
+        ends = [conceptIn(scene(), sourceId)?.id, conceptIn(scene(), targetId)?.id];
+        return rules.canConnect(sourceId, targetId);
+      },
+    };
+  };
+  const connectRules = useRef(rulesOfTool);
+  connectRules.current = rulesOfTool;
+
+  /**
+   * A connection drawn with the tool in hand (CreateDiagramConnectionCommand,
+   * CreateDiagramArchimateConnectionWithDialogCommand): a plain one, or a relationship's, after
+   * Archi's question when one of the type exists already between the concepts; a connection from
+   * an object to itself gets three bendpoints. The new connection is selected once the view is
+   * read again; the tool returns to selection unless it is kept on.
+   */
+  const connectAt = async (drawn: ConnectionDrawn | undefined) => {
+    const used = tool;
+    if (!keepTool) {
+      setTool(SELECT_TOOL);
+    }
+    const current = diagram.current;
+    if (drawn === undefined || current === undefined || used.kind !== 'connection') {
+      return;
+    }
+    const scene = current.scene();
+    const id = createArchiId();
+    const stored = storedBoundsOf(drawn.sourceId);
+    const loop =
+      drawn.sourceId === drawn.targetId
+        ? {
+            width: typeof stored.width === 'number' ? stored.width : -1,
+            height: typeof stored.height === 'number' ? stored.height : -1,
+          }
+        : undefined;
+    const label = t('editing.labels.createConnection');
+    let relationship:
+      | { readonly create: true; readonly id: string; readonly profile?: string }
+      | { readonly create: false; readonly id: string }
+      | undefined;
+    if (used.connectionType !== PLAIN_CONNECTION) {
+      const source = conceptIn(scene, drawn.sourceId);
+      const target = conceptIn(scene, drawn.targetId);
+      if (source === undefined || target === undefined) {
+        return;
+      }
+      let existing: readonly { readonly id: string; readonly label: string }[];
+      try {
+        const relations = await queries.query(relationsQuery(modelId, source.id));
+        const labels = new Map(
+          relations.items.map((item) => [item.relationship.id, item.relationship]),
+        );
+        existing = existingRelationshipsOfType(
+          graphOf([relations.items]),
+          source,
+          target,
+          used.connectionType,
+        ).map((each) => {
+          const found = labels.get(each.id);
+          const name = found?.name ?? '';
+          return {
+            id: each.id,
+            label:
+              (name === '' ? defaultName(each.type) : name) +
+              (found?.specialization === undefined ? '' : ` (${found.specialization.name})`),
+          };
+        });
+      } catch (error: unknown) {
+        editing.report(label, error);
+        return;
+      }
+      const chosen =
+        existing.length === 0
+          ? undefined
+          : await new Promise<string | undefined>((resolve) => {
+              setChosenRelationship(existing[0]?.id);
+              setExistingChoice({
+                type: defaultName(used.connectionType),
+                relationshipType: used.connectionType,
+                source: latest.current.concepts.get(source.id)?.label ?? source.id,
+                target: latest.current.concepts.get(target.id)?.label ?? target.id,
+                relationships: existing,
+                choose: resolve,
+              });
+            });
+      relationship =
+        chosen === undefined
+          ? {
+              create: true,
+              id: createArchiId(),
+              ...(used.profile === undefined ? {} : { profile: used.profile.id }),
+            }
+          : { create: false, id: chosen };
+    }
+    const operation = drawnConnectionOperation(scene, {
+      type: used.connectionType,
+      sourceId: drawn.sourceId,
+      targetId: drawn.targetId,
+      id,
+      ...(relationship === undefined ? {} : { relationship }),
+      ...(loop === undefined ? {} : { loop }),
+    });
+    pendingSelect.current = [id];
+    void editing.run(label, operation, {
+      redone: () => {
+        pendingSelect.current = [id];
+      },
+    });
+  };
+  const connect = useRef(connectAt);
+  connect.current = connectAt;
 
   /** The stored bounds of a component, to keep a default size (-1) when only its place changes. */
   const storedBoundsOf = (id: string): { width?: unknown; height?: unknown } => {
@@ -1083,8 +1269,10 @@ function ViewEditor({
     shown.current = taken;
     shownRead.current = taken;
     shownVersions.current = versionsOfScene.current.get(taken);
-    const created = pendingSelect.current.filter((id) =>
-      taken.objects.some((object) => object.id === id),
+    const created = pendingSelect.current.filter(
+      (id) =>
+        taken.objects.some((object) => object.id === id) ||
+        taken.connections.some((connection) => connection.id === id),
     );
     if (current === undefined || created.length === 0) {
       return;
@@ -1119,6 +1307,13 @@ function ViewEditor({
     diagram.current = timed('webarchi:draw', () =>
       mountDiagram(element, scene, {
         grid,
+        connectRules: {
+          canStart: (id) => connectRules.current().canStart(id),
+          canConnect: (sourceId, targetId) => connectRules.current().canConnect(sourceId, targetId),
+        },
+        onConnect: (drawn) => {
+          void connect.current(drawn);
+        },
         onSelectionChange: (chosen) => {
           apply.current(chosen);
         },
@@ -1606,6 +1801,52 @@ function ViewEditor({
         />
       </div>
       {deleteDialog}
+      {existingChoice === undefined ? null : (
+        <ConfirmDialog
+          title={t('views.newConnection.title')}
+          question={`${existingChoice.type}\n\n${t('views.newConnection.exists', {
+            source: existingChoice.source,
+            target: existingChoice.target,
+          })}\n\n${t('views.newConnection.choose')}`}
+          confirmLabel={t('views.newConnection.select')}
+          cancelLabel={t('views.newConnection.new')}
+          onConfirm={() => {
+            setExistingChoice(undefined);
+            existingChoice.choose(chosenRelationship);
+          }}
+          onCancel={() => {
+            // Closing the dialog creates a new relationship, as Archi's New does.
+            setExistingChoice(undefined);
+            existingChoice.choose(undefined);
+          }}
+        >
+          <div
+            role="listbox"
+            aria-label={t('views.newConnection.relationships')}
+            className={styles.choices}
+          >
+            {existingChoice.relationships.map((each) => (
+              <div
+                key={each.id}
+                role="option"
+                tabIndex={-1}
+                aria-selected={each.id === chosenRelationship}
+                className={styles.choice}
+                onClick={() => {
+                  setChosenRelationship(each.id);
+                }}
+                onDoubleClick={() => {
+                  setExistingChoice(undefined);
+                  existingChoice.choose(each.id);
+                }}
+              >
+                <ClassIcon type={existingChoice.relationshipType} />
+                {each.label}
+              </div>
+            ))}
+          </div>
+        </ConfirmDialog>
+      )}
       {menuAt === undefined || menuState === undefined ? null : (
         <ContextMenu
           label={t('views.menuLabel')}

@@ -896,13 +896,26 @@ describe('the palette of a view', { timeout: 30_000 }, () => {
       within(relations)
         .getAllByRole('button')
         .map((b) => b.getAttribute('aria-label')),
-    ).toEqual(['Junction']);
+    ).toEqual([
+      'Composition relation',
+      'Aggregation relation',
+      'Assignment relation',
+      'Realization relation',
+      'Serving relation',
+      'Access relation',
+      'Influence relation',
+      'Triggering relation',
+      'Flow relation',
+      'Specialization relation',
+      'Association relation',
+      'Junction',
+    ]);
     const view = within(palette()).getByRole('group', { name: 'View' });
     expect(
       within(view)
         .getAllByRole('button')
         .map((b) => b.getAttribute('aria-label')),
-    ).toEqual(['Note', 'Group']);
+    ).toEqual(['Note', 'Group', 'Connection']);
     const business = within(palette()).getByRole('group', { name: 'Business' });
     expect(within(business).getAllByRole('button')[0]?.getAttribute('aria-label')).toBe(
       'Business Actor',
@@ -911,6 +924,58 @@ describe('the palette of a view', { timeout: 30_000 }, () => {
       within(palette()).getByRole('button', { name: 'Select' }).getAttribute('aria-pressed'),
     ).toBe('true');
     expect(screen.queryByRole('toolbar', { name: 'View' })?.textContent).not.toContain('Marquee');
+  });
+
+  it('draws an association by a click and a click as a compound of createRelationship and addComponents', async () => {
+    await openLayeredView();
+    const sent = operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [],
+      inverse: body.operation,
+    }));
+    const association = within(palette()).getByRole('button', { name: 'Association relation' });
+    fireEvent.click(association);
+    expect(association.getAttribute('aria-pressed')).toBe('true');
+    // Client (in its group at 20, 20) and Archisurance (in its group at 20, 330).
+    clickBackground(435, 83);
+    clickBackground(659, 413);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    const operation = sent[0]?.operation;
+    expect(operation).toMatchObject({
+      type: 'compound',
+      operations: [
+        { type: 'createRelationship', relationshipType: 'AssociationRelationship' },
+        {
+          type: 'addComponents',
+          components: [
+            {
+              container: { kind: 'component', id: '4071' },
+              object: {
+                eClass: 'DiagramModelArchimateConnection',
+                source: '4071',
+                target: '4095',
+              },
+            },
+          ],
+        },
+      ],
+    });
+    // The new connection shows the new relationship.
+    const [create, add] = operation?.type === 'compound' ? operation.operations : [];
+    expect(add?.type === 'addComponents' && add.components[0]?.object.archimateRelationship).toBe(
+      create?.type === 'createRelationship' ? create.id : undefined,
+    );
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Undo Create Connection' })).toBeTruthy();
+    });
+    expect(
+      within(palette()).getByRole('button', { name: 'Select' }).getAttribute('aria-pressed'),
+    ).toBe('true');
   });
 
   it('creates a note at a click with its default size, and returns to the selection tool', async () => {

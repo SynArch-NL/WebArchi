@@ -1557,7 +1557,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         throw new OperationError('UnknownType', `${className} is no type of relationship`);
       }
       const id = operation.id ?? createArchiId();
-      const profile = operation.type === 'createElement' ? operation.profile : undefined;
+      const profile =
+        operation.type === 'createElement' || operation.type === 'createRelationship'
+          ? operation.profile
+          : undefined;
       assertXmlText(id, 'ID');
       if (operation.name !== undefined) {
         assertXmlText(operation.name, 'name');
@@ -1616,13 +1619,13 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       // (TreeModelViewActionFactory.createNewSpecializationAction).
       const profileName =
         profile === undefined ? undefined : await checkProfile(model, profile, className);
-      // Archi gives a new relationship no name (CreateDiagramArchimateConnectionWithDialogCommand).
+      // Archi gives a new relationship no name, also with a specialization
+      // (CreateDiagramArchimateConnectionWithDialogCommand, ArchimateDiagramModelFactory).
       const name =
         operation.name ??
-        profileName ??
         (operation.type === 'createRelationship'
           ? ''
-          : (NEW_NAMES[className] ?? defaultName(className)));
+          : (profileName ?? NEW_NAMES[className] ?? defaultName(className)));
       assertXmlText(name, 'name');
       const list = listOf(className);
       const positions = siblings.flatMap((graph) => {

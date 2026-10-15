@@ -158,3 +158,23 @@
   overflow: hidden;
   background: #ffffff;
 }
+
+/* The relationships of Archi's question about an existing relationship (ChooseRelationDialog). */
+.choices {
+  max-height: 180px;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  cursor: default;
+}
+
+.choice[aria-selected='true'] {
+  background: var(--color-selection, #cce4ff);
+}

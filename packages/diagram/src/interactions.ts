@@ -1,12 +1,9 @@
 // The gestures of the engine as pure state transitions over a scene: what lies under the pointer,
-// dragging an object, and drawing a relationship to an object or to a relationship. The DOM
-// binding (`dom.ts`) feeds them pointer positions in model coordinates.
+// dragging an object, and drawing a connection to an object or to a connection. The DOM binding
+// (`dom.ts`) feeds them pointer positions in model coordinates.
 
-import type { ConceptRef, ConceptType, RelationshipType } from '@webarchi/core';
 import {
-  addConnection,
   centre,
-  connectionStyle,
   drawnLines,
   hiddenConnections,
   midpoint,
@@ -257,108 +254,74 @@ export function dragTo(drag: Drag, at: Point): Scene {
   );
 }
 
-/** The relationship types allowed from one concept to another (the core's relationship rules). */
-export type RelationshipRules = (
-  source: ConceptRef,
-  target: ConceptRef,
-) => readonly RelationshipType[];
+// ---- Drawing a connection (rebuilt from the behaviour of GEF's ConnectionCreationTool, EPL, with
+// the rules of Archi's ArchimateDiagramConnectionPolicy, MIT, which the owner gives; no GEF code) ----
 
-/** Drawing a relationship: from an object or connection, towards the pointer. */
+/**
+ * Whether a connection of the tool in hand may start at a component and end at another
+ * (ArchimateDiagramConnectionPolicy isValidConnectionSource and isValidConnection): the owner
+ * decides with the rules of the model.
+ */
+export interface ConnectRules {
+  readonly canStart: (sourceId: string) => boolean;
+  readonly canConnect: (sourceId: string, targetId: string) => boolean;
+}
+
+/** Drawing a connection: from a component, towards the pointer. */
 export interface Connect {
   readonly sourceId: string;
-  readonly source: ConceptRef;
-  /** Where the feedback line starts: the centre of the object, or the middle of the connection. */
+  /** Where the feedback line starts: the centre of an object, or the middle of a connection. */
   readonly from: Point;
   readonly pointer: Point;
+  /** The component under the pointer, if any. */
   readonly targetId?: string;
-  /** The relationship types allowed to the target, in Archi's order; none without a target. */
-  readonly types: readonly RelationshipType[];
+  /** Whether the connection may end at that component. */
+  readonly allowed: boolean;
 }
 
-function conceptOf(scene: Scene, id: string): { concept: ConceptRef; from: Point } | undefined {
-  const object = scene.objects.find((candidate) => candidate.id === id);
-  if (object?.elementId !== undefined && object.elementClass !== undefined) {
-    return {
-      concept: { id: object.elementId, type: object.elementClass as ConceptType },
-      from: centre(object.bounds),
-    };
-  }
-  const connection = scene.connections.find((candidate) => candidate.id === id);
-  if (
-    connection?.relationshipId !== undefined &&
-    connection.relationshipClass !== undefined &&
-    connection.points.length >= 2
-  ) {
-    return {
-      concept: { id: connection.relationshipId, type: connection.relationshipClass as ConceptType },
-      from: midpoint(connection.points),
-    };
-  }
-  return undefined;
-}
-
-/** What the pointer points at for a relationship: a connection first, it lies on top. */
-function endAt(scene: Scene, at: Point): string | undefined {
+/** The component under a point for a connection: a connection first, it lies on top. */
+export function componentAt(scene: Scene, at: Point): string | undefined {
   return connectionAt(scene, at)?.id ?? objectAt(scene, at)?.id;
 }
 
-export function startConnect(scene: Scene, at: Point): Connect | undefined {
-  const sourceId = endAt(scene, at);
-  const source = sourceId === undefined ? undefined : conceptOf(scene, sourceId);
-  if (sourceId === undefined || source === undefined) {
-    return undefined;
+/** Where a connection to a component aims: the centre of an object, the middle of a connection. */
+function anchorOf(scene: Scene, id: string): Point | undefined {
+  const object = scene.objects.find((each) => each.id === id);
+  if (object !== undefined) {
+    return centre(object.bounds);
   }
-  return { sourceId, source: source.concept, from: source.from, pointer: at, types: [] };
+  const connection = scene.connections.find((each) => each.id === id);
+  return connection === undefined || connection.points.length < 2
+    ? undefined
+    : midpoint(connection.points);
 }
 
-/** The drawing towards the pointer, with the target under it and the types allowed to it. */
-export function connectTo(
-  connect: Connect,
-  scene: Scene,
-  at: Point,
-  rules: RelationshipRules,
-): Connect {
-  const targetId = endAt(scene, at);
-  const target = targetId === undefined ? undefined : conceptOf(scene, targetId);
-  const towards = {
+/** A connection that starts at the component under the point, if the rules let it. */
+export function startConnect(scene: Scene, at: Point, rules: ConnectRules): Connect | undefined {
+  const sourceId = componentAt(scene, at);
+  const from = sourceId === undefined ? undefined : anchorOf(scene, sourceId);
+  if (sourceId === undefined || from === undefined || !rules.canStart(sourceId)) {
+    return undefined;
+  }
+  return {
+    sourceId,
+    from,
+    pointer: at,
+    targetId: sourceId,
+    allowed: rules.canConnect(sourceId, sourceId),
+  };
+}
+
+/** The connection towards the pointer, with the component under it and whether it may end there. */
+export function connectTo(connect: Connect, scene: Scene, at: Point, rules: ConnectRules): Connect {
+  const targetId = componentAt(scene, at);
+  return {
     sourceId: connect.sourceId,
-    source: connect.source,
     from: connect.from,
     pointer: at,
+    ...(targetId === undefined ? {} : { targetId }),
+    allowed: targetId !== undefined && rules.canConnect(connect.sourceId, targetId),
   };
-  if (targetId === undefined || target === undefined || targetId === connect.sourceId) {
-    return { ...towards, types: [] };
-  }
-  return { ...towards, targetId, types: rules(connect.source, target.concept) };
-}
-
-/**
- * The scene with the new relationship, of `type` or else the first allowed type, or `undefined`
- * when nothing is allowed to the target.
- */
-export function finishConnect(
-  connect: Connect,
-  scene: Scene,
-  id: string,
-  type?: RelationshipType,
-): Scene | undefined {
-  const chosen = type ?? connect.types[0];
-  if (connect.targetId === undefined || chosen === undefined || !connect.types.includes(chosen)) {
-    return undefined;
-  }
-  return addConnection(scene, {
-    id,
-    eClass: 'DiagramModelArchimateConnection',
-    sourceId: connect.sourceId,
-    targetId: connect.targetId,
-    relationshipId: id,
-    relationshipClass: chosen,
-    bendpoints: [],
-    style: connectionStyle({ eClass: chosen }),
-    lineColour: '#000000',
-    lineWidth: 1,
-    text: '',
-  });
 }
 
 // ---- Moving and resizing (rebuilt from GEF's drag trackers and SnapToGrid/SnapToGeometry, EPL,

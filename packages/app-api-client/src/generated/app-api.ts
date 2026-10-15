@@ -1802,6 +1802,8 @@ export interface paths {
                       id?: string;
                       /** @description The name; none without it, as Archi gives a new relationship. */
                       name?: string;
+                      /** @description The Archi ID of a profile of the model that specializes exactly the class, which the new relationship gets as its specialization (the relationship tools of the palette's Specializations); 400 NotApplicable when it specializes another class. */
+                      profile?: string;
                       /** @description The class of the relationship, such as ServingRelationship. */
                       relationshipType: string;
                       /** @description An Archi ID, unique within its model. */
@@ -2482,6 +2484,8 @@ export interface paths {
                         id?: string;
                         /** @description The name; none without it, as Archi gives a new relationship. */
                         name?: string;
+                        /** @description The Archi ID of a profile of the model that specializes exactly the class, which the new relationship gets as its specialization (the relationship tools of the palette's Specializations); 400 NotApplicable when it specializes another class. */
+                        profile?: string;
                         /** @description The class of the relationship, such as ServingRelationship. */
                         relationshipType: string;
                         /** @description An Archi ID, unique within its model. */
@@ -3205,6 +3209,8 @@ export interface paths {
                         id?: string;
                         /** @description The name; none without it, as Archi gives a new relationship. */
                         name?: string;
+                        /** @description The Archi ID of a profile of the model that specializes exactly the class, which the new relationship gets as its specialization (the relationship tools of the palette's Specializations); 400 NotApplicable when it specializes another class. */
+                        profile?: string;
                         /** @description The class of the relationship, such as ServingRelationship. */
                         relationshipType: string;
                         /** @description An Archi ID, unique within its model. */
@@ -3885,6 +3891,8 @@ export interface paths {
                           id?: string;
                           /** @description The name; none without it, as Archi gives a new relationship. */
                           name?: string;
+                          /** @description The Archi ID of a profile of the model that specializes exactly the class, which the new relationship gets as its specialization (the relationship tools of the palette's Specializations); 400 NotApplicable when it specializes another class. */
+                          profile?: string;
                           /** @description The class of the relationship, such as ServingRelationship. */
                           relationshipType: string;
                           /** @description An Archi ID, unique within its model. */

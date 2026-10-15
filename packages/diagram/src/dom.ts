@@ -23,6 +23,13 @@
 //   edges and centre snap to those of the other objects, and a guide line shows where;
 // - the arrow keys move the selection (`nudge`), as one change once the keys rest;
 // - the grid is drawn when it is visible.
+// Drawing a connection, rebuilt from GEF's ConnectionCreationTool (EPL) with the rules of Archi's
+// ArchimateDiagramConnectionPolicy, which the owner gives (`connectRules`): a press on a component
+// where the connection may start, then a click on the component where it ends, or a drag there and
+// a release; the line follows the pointer from the centre of the object or the middle of the
+// connection, a component where it may end shows the highlight of a drop target, and the pointer
+// is "not allowed" elsewhere; a click elsewhere ends the gesture without a connection, and
+// `onConnect` reports either.
 // Read-only, a press reports the object or connection under the pointer to `onSelect`, or nothing
 // for a click on the background, which a drag pans.
 
@@ -45,11 +52,11 @@ import {
 import {
   connectTo,
   canHold,
+  componentAt,
   connectionAt,
   clickedLabel,
   containerAt,
   DEFAULT_GRID,
-  finishConnect,
   gridMove,
   gridResize,
   guideMove,
@@ -75,10 +82,10 @@ import {
   withinContainer,
   withNested,
   type Connect,
+  type ConnectRules,
   type GridSettings,
   type Guide,
   type Modifiers,
-  type RelationshipRules,
   type ResizeDirection,
   type Selection,
 } from './interactions.ts';
@@ -103,7 +110,7 @@ export function createSvgElement(document: Document, element: SvgElement): SVGEl
 
 /**
  * The tool in hand: the selection tool (a marquee on the background selects objects), the marquee
- * tool (connections too), or drawing a relationship.
+ * tool (connections too), drawing a connection, or creating an object.
  */
 export type DiagramMode = 'select' | 'marquee' | 'connect' | 'create';
 
@@ -125,9 +132,20 @@ export interface DiagramTarget {
   readonly kind: 'object' | 'connection';
 }
 
+/** The ends of a connection drawn in the connect mode. */
+export interface ConnectionDrawn {
+  readonly sourceId: string;
+  readonly targetId: string;
+}
+
 export interface DiagramOptions {
-  /** The relationship types allowed between two concepts, for drawing a relationship. */
-  readonly rules?: RelationshipRules;
+  /** Where a connection may start and end, for drawing one; nowhere without them. */
+  readonly connectRules?: ConnectRules;
+  /**
+   * Called when drawing a connection ends: with its ends, or with nothing when it ended where it
+   * may not (GEF's tool finishes either way).
+   */
+  readonly onConnect?: (connection: ConnectionDrawn | undefined) => void;
   /**
    * Called with the scene after a gesture changed it, and the scene the gesture started on.
    * Without it, nothing moves.
@@ -138,8 +156,6 @@ export interface DiagramOptions {
    * resize, or moves by the keys, once that gesture ended without a change.
    */
   readonly onSceneShown?: (scene: Scene) => void;
-  /** The ID of a new connection and its relationship. */
-  readonly newId?: () => string;
   /** No gestures change the scene: a press selects what is under the pointer. */
   readonly readOnly?: boolean;
   /** Called on a press in read-only mode, with the target, or nothing on the background. */
@@ -345,7 +361,11 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         changed: boolean;
       }
     | undefined;
-  let connect: Connect | undefined;
+  /**
+   * A connection being drawn: the gesture, where its press began, and whether that press was a
+   * click, so that the next press ends it.
+   */
+  let connect: { gesture: Connect; press: Point; released: boolean } | undefined;
   /** A marquee under way: where it began, where the pointer is, and the keys held. */
   let marquee: { origin: Point; pointer: Point; modifiers: Modifiers } | undefined;
   /** A press on a selected object that selects it alone when it ends without a drag. */
@@ -364,11 +384,12 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
    * whether it differs from the container of a dragged object. */
   let dropTarget: { readonly id: string | undefined; readonly changed: boolean } | undefined;
   let spaceDown = false;
-  let next = 0;
   let selected: Selection = NO_SELECTION;
-  // Without rules, no relationship can be drawn.
-  const rules: RelationshipRules = options.rules ?? (() => []);
-  const newId = options.newId ?? (() => `new-${String(++next)}`);
+  // Without rules, no connection can be drawn.
+  const rules: ConnectRules = options.connectRules ?? {
+    canStart: () => false,
+    canConnect: () => false,
+  };
   const readOnly = options.readOnly === true;
   const editable = !readOnly && options.onChange !== undefined;
 
@@ -575,37 +596,81 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     if (connect === undefined) {
       return;
     }
-    const allowed = connect.types.length > 0;
-    const colour = connect.targetId === undefined ? '#808080' : allowed ? '#008000' : '#c00000';
+    const { gesture } = connect;
+    // The component where the connection may end shows Archi's highlight (ITargetFeedbackFigure):
+    // an object a blue line of 2 inside its bounds, a connection its line in blue.
+    const connectTarget =
+      gesture.allowed && gesture.targetId !== undefined
+        ? scene.objects.find((object) => object.id === gesture.targetId)
+        : undefined;
+    if (connectTarget !== undefined) {
+      feedbackLayer.appendChild(
+        createSvgElement(document, {
+          tag: 'rect',
+          attributes: {
+            x: connectTarget.bounds.x + 1,
+            y: connectTarget.bounds.y + 1,
+            width: Math.max(0, connectTarget.bounds.width - 2),
+            height: Math.max(0, connectTarget.bounds.height - 2),
+            fill: 'none',
+            stroke: '#0000ff',
+            'stroke-width': 2 / viewport.k,
+            'data-connect-target': connectTarget.id,
+          },
+        }),
+      );
+    }
+    const targetConnection =
+      gesture.allowed && connectTarget === undefined
+        ? scene.connections.find((each) => each.id === gesture.targetId)
+        : undefined;
+    if (targetConnection !== undefined) {
+      feedbackLayer.appendChild(
+        createSvgElement(document, {
+          tag: 'polyline',
+          attributes: {
+            points: targetConnection.points
+              .map((point) => `${String(point.x)},${String(point.y)}`)
+              .join(' '),
+            fill: 'none',
+            stroke: '#0000ff',
+            'stroke-width': 2 / viewport.k,
+            'data-connect-target': targetConnection.id,
+          },
+        }),
+      );
+    }
+    // GEF's feedback: a line from the source to the pointer.
     feedbackLayer.appendChild(
       createSvgElement(document, {
         tag: 'line',
         attributes: {
-          x1: connect.from.x,
-          y1: connect.from.y,
-          x2: connect.pointer.x,
-          y2: connect.pointer.y,
-          stroke: colour,
-          'stroke-width': 1.5,
-          'stroke-dasharray': '4 2',
+          x1: gesture.from.x,
+          y1: gesture.from.y,
+          x2: gesture.pointer.x,
+          y2: gesture.pointer.y,
+          stroke: '#000000',
+          'stroke-width': 1 / viewport.k,
+          'data-connect-line': '',
         },
       }),
     );
-    if (connect.targetId !== undefined) {
-      feedbackLayer.appendChild(
-        createSvgElement(document, {
-          tag: 'text',
-          attributes: {
-            x: connect.pointer.x + 8,
-            y: connect.pointer.y - 8,
-            'font-family': 'Segoe UI, sans-serif',
-            'font-size': 12,
-            fill: colour,
-          },
-          text: allowed ? (connect.types[0] ?? '') : 'Not allowed',
-        }),
-      );
+  };
+
+  /** Ends drawing a connection where the pointer is, and reports it. */
+  const endConnect = (at: Point) => {
+    if (connect === undefined) {
+      return;
     }
+    const over = connectTo(connect.gesture, scene, at, rules);
+    connect = undefined;
+    svg.style.cursor = '';
+    showFeedback();
+    options.onConnect?.(
+      over.allowed && over.targetId !== undefined
+        ? { sourceId: over.sourceId, targetId: over.targetId }
+        : undefined,
+    );
   };
 
   /** Where a press on the background began, read-only, until it ends. */
@@ -631,7 +696,11 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
    * and the owner hears of both.
    */
   const takeScene = (nextScene: Scene) => {
-    connect = undefined;
+    if (connect !== undefined) {
+      connect = undefined;
+      svg.style.cursor = '';
+      options.onConnect?.(undefined);
+    }
     scene = nextScene;
     render();
     showFeedback();
@@ -762,9 +831,15 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       return;
     }
     if (mode === 'connect') {
-      connect = startConnect(scene, at);
+      capture(event);
       if (connect !== undefined) {
-        capture(event);
+        // The second click of click and click.
+        endConnect(at);
+        return;
+      }
+      const gesture = startConnect(scene, at, rules);
+      if (gesture !== undefined) {
+        connect = { gesture, press: client, released: false };
         showFeedback();
       }
       return;
@@ -816,7 +891,11 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       marquee === undefined &&
       creation === undefined
     ) {
-      if (editable && mode !== 'create') {
+      if (editable && mode === 'connect') {
+        // GEF's disabled cursor where no connection can start.
+        const over = componentAt(scene, at);
+        svg.style.cursor = over !== undefined && rules.canStart(over) ? 'crosshair' : 'not-allowed';
+      } else if (editable && mode !== 'create') {
         const handle = handleAt(scene, selected, at, HANDLE / viewport.k);
         svg.style.cursor =
           handle === undefined ? (spaceDown ? 'grab' : '') : CURSORS[handle.direction];
@@ -898,7 +977,8 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
       scene = resizeObject(resize.base, resize.id, bounds);
       render();
     } else if (connect !== undefined) {
-      connect = connectTo(connect, scene, at, rules);
+      connect = { ...connect, gesture: connectTo(connect.gesture, scene, at, rules) };
+      svg.style.cursor = connect.gesture.allowed ? 'crosshair' : 'not-allowed';
       showFeedback();
     }
   };
@@ -922,6 +1002,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     if (connect !== undefined || marquee !== undefined) {
       connect = undefined;
       marquee = undefined;
+      svg.style.cursor = '';
     }
     showFeedback();
     endGesture(false);
@@ -1013,15 +1094,15 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
         options.onChange?.(scene, base);
       }
       endGesture(changed);
-    } else if (connect !== undefined) {
-      const added = finishConnect(connect, scene, newId());
-      connect = undefined;
-      showFeedback();
-      if (added !== undefined) {
-        const before = scene;
-        scene = added;
-        render();
-        options.onChange?.(scene, before);
+    } else if (connect !== undefined && !connect.released) {
+      // A drag ends where it is released; a click waits for the second click.
+      const moved =
+        Math.hypot(event.clientX - connect.press.x, event.clientY - connect.press.y) >
+        CLICK_TOLERANCE;
+      if (moved) {
+        endConnect(modelPoint({ x: event.clientX, y: event.clientY }));
+      } else {
+        connect = { ...connect, released: true };
       }
     }
   };
@@ -1163,7 +1244,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     update(nextScene) {
       // A gesture that changes the scene goes on with the scene it started on; the scene from
       // outside waits for its end (the user's choice, 2026-10-14). A marquee and a creation go
-      // on over the new scene; drawing a connection ends.
+      // on over the new scene; drawing a connection ends, without a connection.
       if (drag !== undefined || resize !== undefined || nudgeBase !== undefined) {
         heldScene = nextScene;
         return;
@@ -1173,7 +1254,7 @@ export function mountDiagram(host: HTMLElement, initial: Scene, options: Diagram
     setMode(nextMode) {
       cancelGesture();
       mode = nextMode;
-      svg.style.cursor = mode === 'create' ? 'crosshair' : '';
+      svg.style.cursor = mode === 'create' || mode === 'connect' ? 'crosshair' : '';
     },
     fit,
     destroy() {

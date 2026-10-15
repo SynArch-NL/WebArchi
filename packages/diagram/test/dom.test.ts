@@ -20,6 +20,7 @@ import {
   NUDGE_REST_MS,
   mountDiagram,
   reparentObjects,
+  type ConnectionDrawn,
   type Creation,
   type Diagram,
   type DiagramTarget,
@@ -88,11 +89,20 @@ afterEach(() => {
   mounted = undefined;
 });
 
-function mount(initial: Scene, changes: Scene[] = []) {
+function mount(
+  initial: Scene,
+  changes: Scene[] = [],
+  connected: (ConnectionDrawn | undefined)[] = [],
+) {
   const host = document.createElement('div');
   document.body.append(host);
   mounted = mountDiagram(host, initial, {
-    rules: () => ['AssociationRelationship'],
+    // Connections start at the service and end at the first connection or the second role.
+    connectRules: {
+      canStart: (id) => id === 's',
+      canConnect: (_source, target) => target === 'c1' || target === 'r2',
+    },
+    onConnect: (connection) => connected.push(connection),
     onChange: (changed) => changes.push(changed),
     grid: { size: 12, snap: false, visible: false, guides: false },
   });
@@ -170,22 +180,62 @@ describe('the DOM of the own engine', () => {
     expect(changes[0]?.objects[0]?.bounds).toEqual(at(20, 11, 300, 200));
   });
 
-  it('draws a relationship to a relationship, with feedback on the way', () => {
+  it('draws a connection to a connection by a drag, with feedback on the way', () => {
     const changes: Scene[] = [];
-    const { diagram, connections, feedback, ids } = mount(scene, changes);
+    const connected: (ConnectionDrawn | undefined)[] = [];
+    const { diagram, connections, feedback, ids } = mount(scene, changes, connected);
     diagram.setMode('connect');
     // From the service to the middle of c1, which runs at y 67 from x 300 to 500.
     fire(diagram.svg, 'pointerdown', 560, 320);
     fire(diagram.svg, 'pointermove', 400, 67);
-    expect(feedback?.textContent).toBe('AssociationRelationship');
+    expect(feedback?.querySelector('[data-connect-line]')).not.toBeNull();
+    expect(
+      feedback?.querySelector('[data-connect-target]')?.getAttribute('data-connect-target'),
+    ).toBe('c1');
+    expect(diagram.svg.style.cursor).toBe('crosshair');
     fire(diagram.svg, 'pointerup', 400, 67);
     expect(feedback?.children).toHaveLength(0);
-    expect(ids(connections)).toEqual(['c1', 'c2', 'new-1']);
-    expect(changes.at(-1)?.connections.at(-1)).toMatchObject({
-      sourceId: 's',
-      targetId: 'c1',
-      relationshipClass: 'AssociationRelationship',
-    });
+    expect(connected).toEqual([{ sourceId: 's', targetId: 'c1' }]);
+    // The owner adds the connection; the scene stays as it was.
+    expect(ids(connections)).toEqual(['c1', 'c2']);
+    expect(changes).toHaveLength(0);
+  });
+
+  it('draws a connection by a click and a click, and ends without one elsewhere', () => {
+    const connected: (ConnectionDrawn | undefined)[] = [];
+    const { diagram, feedback } = mount(scene, [], connected);
+    diagram.setMode('connect');
+    fire(diagram.svg, 'pointerdown', 560, 320);
+    fire(diagram.svg, 'pointerup', 560, 320);
+    fire(diagram.svg, 'pointermove', 560, 60);
+    expect(
+      feedback?.querySelector('[data-connect-target]')?.getAttribute('data-connect-target'),
+    ).toBe('r2');
+    fire(diagram.svg, 'pointerdown', 560, 60);
+    fire(diagram.svg, 'pointerup', 560, 60);
+    expect(connected).toEqual([{ sourceId: 's', targetId: 'r2' }]);
+    // Where it may not end: no highlight, the pointer "not allowed", and no connection.
+    fire(diagram.svg, 'pointerdown', 560, 320);
+    fire(diagram.svg, 'pointerup', 560, 320);
+    fire(diagram.svg, 'pointermove', 200, 150);
+    expect(feedback?.querySelector('[data-connect-target]')).toBeNull();
+    expect(diagram.svg.style.cursor).toBe('not-allowed');
+    fire(diagram.svg, 'pointerdown', 200, 150);
+    expect(connected).toEqual([{ sourceId: 's', targetId: 'r2' }, undefined]);
+    expect(feedback?.children).toHaveLength(0);
+  });
+
+  it('starts no connection where the rules do not let it', () => {
+    const connected: (ConnectionDrawn | undefined)[] = [];
+    const { diagram, feedback } = mount(scene, [], connected);
+    diagram.setMode('connect');
+    fire(diagram.svg, 'pointermove', 200, 150);
+    expect(diagram.svg.style.cursor).toBe('not-allowed');
+    fire(diagram.svg, 'pointerdown', 200, 150);
+    fire(diagram.svg, 'pointermove', 560, 60);
+    fire(diagram.svg, 'pointerup', 560, 60);
+    expect(feedback?.children).toHaveLength(0);
+    expect(connected).toEqual([]);
   });
 
   it('puts a dragged object back when the browser cancels the pointer', () => {
@@ -200,7 +250,7 @@ describe('the DOM of the own engine', () => {
     expect(changes).toHaveLength(0);
   });
 
-  it('adds no relationship when the browser cancels the pointer', () => {
+  it('adds no connection when the browser cancels the pointer', () => {
     const changes: Scene[] = [];
     const { diagram, connections, feedback, ids } = mount(scene, changes);
     diagram.setMode('connect');

@@ -3266,6 +3266,12 @@
                                 "description": "The name; none without it, as Archi gives a new relationship.",
                                 "type": "string"
                               },
+                              "profile": {
+                                "description": "The Archi ID of a profile of the model that specializes exactly the class, which the new relationship gets as its specialization (the relationship tools of the palette's Specializations); 400 NotApplicable when it specializes another class.",
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "type": "string"
+                              },
                               "relationshipType": {
                                 "description": "The class of the relationship, such as ServingRelationship.",
                                 "type": "string"
@@ -4893,6 +4899,12 @@
                                     },
                                     "name": {
                                       "description": "The name; none without it, as Archi gives a new relationship.",
+                                      "type": "string"
+                                    },
+                                    "profile": {
+                                      "description": "The Archi ID of a profile of the model that specializes exactly the class, which the new relationship gets as its specialization (the relationship tools of the palette's Specializations); 400 NotApplicable when it specializes another class.",
+                                      "maxLength": 200,
+                                      "minLength": 1,
                                       "type": "string"
                                     },
                                     "relationshipType": {
@@ -6624,6 +6636,12 @@
                                   "description": "The name; none without it, as Archi gives a new relationship.",
                                   "type": "string"
                                 },
+                                "profile": {
+                                  "description": "The Archi ID of a profile of the model that specializes exactly the class, which the new relationship gets as its specialization (the relationship tools of the palette's Specializations); 400 NotApplicable when it specializes another class.",
+                                  "maxLength": 200,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
                                 "relationshipType": {
                                   "description": "The class of the relationship, such as ServingRelationship.",
                                   "type": "string"
@@ -8251,6 +8269,12 @@
                                       },
                                       "name": {
                                         "description": "The name; none without it, as Archi gives a new relationship.",
+                                        "type": "string"
+                                      },
+                                      "profile": {
+                                        "description": "The Archi ID of a profile of the model that specializes exactly the class, which the new relationship gets as its specialization (the relationship tools of the palette's Specializations); 400 NotApplicable when it specializes another class.",
+                                        "maxLength": 200,
+                                        "minLength": 1,
                                         "type": "string"
                                       },
                                       "relationshipType": {

@@ -1,0 +1,154 @@
+// Drawing connections in a view (iteration 12): the relationship tools and the Connection tool of
+// the palette, click and click or a drag, Archi's question about an existing relationship, a
+// connection from an object to itself, and where a connection may not go; on a copy of
+// Archisurance that each test imports and deletes again, never on the demo model.
+
+import { expect, test, type Locator, type Page } from '@playwright/test';
+
+import {
+  deleteModel,
+  exportPassesTheChecker,
+  figure,
+  importArchisurance,
+  openModel,
+  treeRow,
+  viewCanvas,
+} from '../support.ts';
+
+const LAYERED = '4056';
+
+let modelId = '';
+
+test.beforeEach(async ({ page, request }) => {
+  modelId = await importArchisurance(request);
+  await openModel(page, modelId);
+  await treeRow(page, 'Layered View', 3).dblclick();
+  await expect(figure(page, LAYERED, 'Client')).toBeVisible();
+});
+
+test.afterEach(async ({ request }) => {
+  await deleteModel(request, modelId);
+});
+
+/** The drawn connections of the view. */
+const connections = (page: Page) =>
+  viewCanvas(page, LAYERED).locator(':scope > g > g:nth-child(2) > g');
+
+/** The middle of a figure, on the page. */
+async function middleOf(locator: Locator) {
+  const box = await locator.boundingBox();
+  if (box === null) {
+    throw new Error('The figure has no box');
+  }
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+/** A tool of the palette, by its name. */
+const tool = (page: Page, name: string) =>
+  page.getByRole('complementary', { name: 'Palette' }).getByRole('button', { name, exact: true });
+
+test('draws an association by a click and a click, undoes and redoes it, and the export passes the checker', async ({
+  page,
+  request,
+}) => {
+  const before = await connections(page).count();
+  await tool(page, 'Association relation').click();
+  await expect(tool(page, 'Association relation')).toHaveAttribute('aria-pressed', 'true');
+  const client = await middleOf(figure(page, LAYERED, 'Client'));
+  const archisurance = await middleOf(figure(page, LAYERED, 'Archisurance'));
+  await page.mouse.click(client.x, client.y);
+  await page.mouse.move(archisurance.x, archisurance.y, { steps: 4 });
+  // The target where it may end shows the highlight of a drop target.
+  await expect(viewCanvas(page, LAYERED).locator('[data-connect-target]')).toHaveCount(1);
+  await page.mouse.click(archisurance.x, archisurance.y);
+  await expect(connections(page)).toHaveCount(before + 1);
+  // The tool returns to selection, and the new connection is selected.
+  await expect(tool(page, 'Select')).toHaveAttribute('aria-pressed', 'true');
+  await expect(viewCanvas(page, LAYERED).locator('[data-handle]')).not.toHaveCount(0);
+  await page.getByRole('button', { name: 'Undo Create Connection' }).click();
+  await expect(connections(page)).toHaveCount(before);
+  await page.getByRole('button', { name: 'Redo Create Connection' }).click();
+  await expect(connections(page)).toHaveCount(before + 1);
+  await exportPassesTheChecker(request, modelId);
+});
+
+test('draws by a drag, keeps the tool with Shift, and loops a connection from an object to itself', async ({
+  page,
+}) => {
+  const before = await connections(page).count();
+  await tool(page, 'Association relation').click({ modifiers: ['Shift'] });
+  const client = await middleOf(figure(page, LAYERED, 'Client'));
+  const archisurance = await middleOf(figure(page, LAYERED, 'Archisurance'));
+  await page.mouse.move(client.x, client.y);
+  await page.mouse.down();
+  await page.mouse.move(archisurance.x, archisurance.y, { steps: 6 });
+  await page.mouse.up();
+  await expect(connections(page)).toHaveCount(before + 1);
+  await expect(tool(page, 'Association relation')).toHaveAttribute('aria-pressed', 'true');
+  // A click and a click on the same figure: a loop with the three bendpoints of a new one.
+  await page.mouse.click(client.x, client.y);
+  await page.mouse.click(client.x, client.y);
+  await expect(connections(page)).toHaveCount(before + 2);
+  // Selected, it shows a handle at each of its five points.
+  await expect(viewCanvas(page, LAYERED).locator('[data-handle]')).toHaveCount(5);
+});
+
+test('asks whether to show an existing relationship of the type, or to create another', async ({
+  page,
+}) => {
+  const before = await connections(page).count();
+  const client = await middleOf(figure(page, LAYERED, 'Client'));
+  const insurant = await middleOf(figure(page, LAYERED, 'Insurant'));
+  // Client is assigned to Insurant already: Select shows that relationship once more.
+  await tool(page, 'Assignment relation').click();
+  await page.mouse.click(client.x, client.y);
+  await page.mouse.click(insurant.x, insurant.y);
+  const question = page.getByRole('dialog', { name: 'New Connection' });
+  await expect(question).toContainText(
+    "A relationship of this type already exists between 'Client' and 'Insurant'.",
+  );
+  await expect(question.getByRole('option')).toHaveCount(1);
+  await question.getByRole('button', { name: 'Select' }).click();
+  await expect(connections(page)).toHaveCount(before + 1);
+  // New creates another relationship of the type.
+  await tool(page, 'Assignment relation').click();
+  await page.mouse.click(client.x, client.y);
+  await page.mouse.click(insurant.x, insurant.y);
+  await expect(question.getByRole('option')).toHaveCount(1);
+  await question.getByRole('button', { name: 'New' }).click();
+  await expect(connections(page)).toHaveCount(before + 2);
+  // The next time there are two to choose from.
+  await tool(page, 'Assignment relation').click();
+  await page.mouse.click(client.x, client.y);
+  await page.mouse.click(insurant.x, insurant.y);
+  await expect(question.getByRole('option')).toHaveCount(2);
+  await page.keyboard.press('Escape');
+  await expect(connections(page)).toHaveCount(before + 3);
+});
+
+test('draws a plain connection from a group, and nothing where the rules do not allow it', async ({
+  page,
+}) => {
+  const before = await connections(page).count();
+  const group = figure(page, LAYERED, 'External Business Services');
+  const groupBox = await group.boundingBox();
+  if (groupBox === null) {
+    throw new Error('The group has no box');
+  }
+  const client = await middleOf(figure(page, LAYERED, 'Client'));
+  await tool(page, 'Connection').click();
+  // On the group's label: the group reaches under the palette.
+  await page.mouse.click(groupBox.x + 20, groupBox.y + 8);
+  await page.mouse.click(client.x, client.y);
+  await expect(connections(page)).toHaveCount(before + 1);
+  // An access from an actor to a role: the pointer is "not allowed", and nothing is made.
+  const insurant = await middleOf(figure(page, LAYERED, 'Insurant'));
+  await tool(page, 'Access relation').click();
+  await page.mouse.click(client.x, client.y);
+  await page.mouse.move(insurant.x, insurant.y, { steps: 4 });
+  await expect(viewCanvas(page, LAYERED)).toHaveCSS('cursor', 'not-allowed');
+  await expect(viewCanvas(page, LAYERED).locator('[data-connect-target]')).toHaveCount(0);
+  await page.mouse.click(insurant.x, insurant.y);
+  await expect(tool(page, 'Select')).toHaveAttribute('aria-pressed', 'true');
+  await expect(connections(page)).toHaveCount(before + 1);
+});

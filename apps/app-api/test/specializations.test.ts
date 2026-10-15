@@ -31,6 +31,7 @@ const model = {
     { eClass: 'Profile', id: 'p-customer', name: 'Customer', conceptType: 'BusinessActor' },
     { eClass: 'Profile', id: 'p-partner', name: 'Partner', conceptType: 'BusinessActor' },
     { eClass: 'Profile', id: 'p-role', name: 'Plain', conceptType: 'BusinessRole' },
+    { eClass: 'Profile', id: 'p-uses', name: 'Uses', conceptType: 'ServingRelationship' },
     {
       eClass: 'Profile',
       id: 'p-other',
@@ -171,6 +172,37 @@ describe('specializations', { timeout: 20_000 }, () => {
     expect((await app.inject({ url: '/api/models/m1/concepts/id-new-partner' })).statusCode).toBe(
       404,
     );
+  });
+
+  it('creates a relationship of a specialization, without its name, as the palette does', async () => {
+    const { app } = await operationsApp([['m1', model]]);
+    const role = firstOf('BusinessRole');
+    const created = await operate(app, {
+      type: 'createRelationship',
+      relationshipType: 'ServingRelationship',
+      source: role,
+      target: actor.id,
+      id: 'id-new-uses',
+      profile: 'p-uses',
+    });
+    expect(created.statusCode, created.body).toBe(200);
+    expect(
+      (await app.inject({ url: '/api/models/m1/concepts/id-new-uses' })).json<ConceptDetails>(),
+    ).toMatchObject({
+      name: '',
+      type: 'ServingRelationship',
+      specializations: [{ id: 'p-uses', name: 'Uses' }],
+    });
+    const wrong = await operate(app, {
+      type: 'createRelationship',
+      relationshipType: 'AssociationRelationship',
+      source: role,
+      target: actor.id,
+      id: 'id-wrong-uses',
+      profile: 'p-uses',
+    });
+    expect(wrong.statusCode).toBe(400);
+    expect(wrong.json<OperationErrorResponse>().code).toBe('NotApplicable');
   });
 
   it('refuses a new element of a profile that is missing or of another class', async () => {

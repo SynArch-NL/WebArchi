@@ -9,6 +9,7 @@ import { expect, test, type APIRequestContext, type Browser, type Page } from '@
 
 import {
   deleteModel,
+  exportPassesTheChecker,
   importArchisurance,
   openFolders,
   openModel,
@@ -178,22 +179,6 @@ test('two sessions edit the same concept: the later edit and an undo meet the co
   }
 });
 
-/**
- * The export of the copy, imported once more: the app-api runs Archi's model checker on every
- * import, so a second copy means the edited model is one that Archi opens; it is deleted again.
- */
-async function exportPassesTheChecker(request: APIRequestContext): Promise<void> {
-  const exported = await request.get(`/api/models/${modelId}/export`);
-  expect(exported.status()).toBe(200);
-  const imported = await request.post('/api/models/import?fileName=Edited.archimate', {
-    headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
-    data: await exported.body(),
-    timeout: 60_000,
-  });
-  expect(imported.status()).toBe(201);
-  await deleteModel(request, ((await imported.json()) as { id: string }).id);
-}
-
 /** The figures of the Layered View, by their text. */
 const figureIn = (page: Page, text: string) =>
   page
@@ -358,7 +343,7 @@ test('edits a view: adds, moves, nests, resizes, orders, renames, and deletes, w
   await expect(figureIn(page, 'Agent')).toBeVisible();
 
   // The export of what is left imports again: Archi's checker accepts it.
-  await exportPassesTheChecker(request);
+  await exportPassesTheChecker(request, modelId);
 });
 
 test('two sessions move the same object: the later move meets the conflict, and the view is read again', async ({

@@ -433,6 +433,16 @@ export const CreateRelationshipOperation = Type.Object(
     name: Type.Optional(
       Type.String({ description: 'The name; none without it, as Archi gives a new relationship.' }),
     ),
+    profile: Type.Optional(
+      Type.String({
+        minLength: 1,
+        maxLength: 200,
+        description:
+          'The Archi ID of a profile of the model that specializes exactly the class, which the ' +
+          "new relationship gets as its specialization (the relationship tools of the palette's " +
+          'Specializations); 400 NotApplicable when it specializes another class.',
+      }),
+    ),
   },
   {
     description:

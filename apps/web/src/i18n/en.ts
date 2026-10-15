@@ -166,6 +166,17 @@ export const en = {
       implementationMigration: 'Implementation and Migration',
     },
     labelEditor: 'Label',
+    // The question when a relationship of the type exists already
+    // (CreateDiagramArchimateConnectionWithDialogCommand, ChooseRelationDialog).
+    newConnection: {
+      title: 'New Connection',
+      exists: "A relationship of this type already exists between '{{source}}' and '{{target}}'.",
+      choose:
+        'Select the relationship you\'d like to reference and click "Select".\nClick "New" if you want to create a new relationship.',
+      relationships: 'Relationships',
+      select: 'Select',
+      new: 'New',
+    },
     // The context menu of a view (AbstractDiagramEditorContextMenuProvider).
     menu: {
       cut: 'Cut',
@@ -375,6 +386,7 @@ export const en = {
       setSpecialization: 'Set Specialization',
       setBounds: 'Move/Resize',
       createDiagramObject: 'Create Element',
+      createConnection: 'Create Connection',
       addElements: 'Add Elements',
       deleteFromView: 'Delete from View',
       deleteKeepChildren: 'Delete from View (keep children)',
