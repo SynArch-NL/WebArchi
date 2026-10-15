@@ -25,6 +25,8 @@ import { Field } from './sections.tsx';
 
 /** How long typing pauses before the preview renders the expression. */
 const PREVIEW_DELAY_MS = 300;
+/** The longest expression that the preview reads take (`LabelPreviewQuery` of the app-api). */
+const PREVIEW_MAX_LENGTH = 2000;
 
 /** The text after it has not changed for a while. */
 function useDebounced(text: string, delay: number): string {
@@ -78,6 +80,9 @@ function LabelExpressionField({
     }
   }, [expression, revision]);
   const settled = useDebounced(text, PREVIEW_DELAY_MS);
+  // A longer expression is saved, but the preview, a read with the expression in its address,
+  // does not take it.
+  const previewable = settled.length <= PREVIEW_MAX_LENGTH;
   const { modelId } = useWorkbench();
   // One query of the two runs, for the scope of the preview.
   const ofComponent = useQuery({
@@ -87,12 +92,12 @@ function LabelExpressionField({
       preview.kind === 'component' ? preview.componentId : '',
       settled,
     ),
-    enabled: preview.kind === 'component',
+    enabled: preview.kind === 'component' && previewable,
     placeholderData: keepPreviousData,
   });
   const ofFolder = useQuery({
     ...folderLabelPreviewQuery(modelId, preview.kind === 'folder' ? preview.folderId : '', settled),
-    enabled: preview.kind === 'folder',
+    enabled: preview.kind === 'folder' && previewable,
     placeholderData: keepPreviousData,
   });
   const rendered = preview.kind === 'component' ? ofComponent : ofFolder;
@@ -131,14 +136,16 @@ function LabelExpressionField({
       </Field>
       <Field label={previewLabel}>
         <output className={styles.preview} aria-label={t('properties.label.preview')}>
-          {rendered.isError
-            ? t('properties.label.previewFailed')
-            : (result?.text ??
-              (settled === ''
-                ? t('properties.label.noExpression')
-                : preview.kind === 'folder' && result !== undefined && result.object === undefined
-                  ? t('properties.label.noItem')
-                  : ''))}
+          {!previewable
+            ? t('properties.label.previewTooLong', { max: PREVIEW_MAX_LENGTH })
+            : rendered.isError
+              ? t('properties.label.previewFailed')
+              : (result?.text ??
+                (settled === ''
+                  ? t('properties.label.noExpression')
+                  : preview.kind === 'folder' && result !== undefined && result.object === undefined
+                    ? t('properties.label.noItem')
+                    : ''))}
         </output>
       </Field>
     </>

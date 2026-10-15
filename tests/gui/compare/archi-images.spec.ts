@@ -59,14 +59,25 @@ interface Comparison {
   readonly share: number;
 }
 
-/** The ID of a stored reference model, imported first when the smoke stack has none. */
+/** The reference models imported by this run, by file name (one worker runs the comparison). */
+const imported = new Map<string, string>();
+
+/**
+ * The ID of a reference model as its file is now: imported once per run, after the copies that
+ * earlier runs left on the smoke stack are deleted, so that a changed fixture (such as the
+ * formatting model, made again by `pnpm make:formatting-model`) is never compared as it was.
+ */
 async function storedId(page: Page, file: URL, fileName: string): Promise<string> {
+  const known = imported.get(fileName);
+  if (known !== undefined) {
+    return known;
+  }
   const list = (await (await page.request.get('/api/models')).json()) as {
     items: { id: string; source?: string }[];
   };
-  const stored = list.items.find((item) => item.source === fileName);
-  if (stored !== undefined) {
-    return stored.id;
+  for (const stale of list.items.filter((item) => item.source === fileName)) {
+    const deleted = await page.request.delete(`/api/models/${stale.id}`, { timeout: 120_000 });
+    expect(deleted.status(), `the delete of an earlier copy of ${fileName}`).toBe(204);
   }
   const response = await page.request.post(`/api/models/import?fileName=${fileName}`, {
     headers: { 'content-type': 'application/octet-stream' },
@@ -74,7 +85,9 @@ async function storedId(page: Page, file: URL, fileName: string): Promise<string
     timeout: 120_000,
   });
   expect(response.ok(), await response.text()).toBe(true);
-  return ((await response.json()) as { id: string }).id;
+  const id = ((await response.json()) as { id: string }).id;
+  imported.set(fileName, id);
+  return id;
 }
 
 /** Opens a view by its link and exports it as PNG at 100%. */

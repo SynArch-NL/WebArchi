@@ -47,7 +47,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The formats 
 
 ## Next step
 
-The pull request of iteration 13 (`iteration13` into `main`): the agent posts the Claude review on GitHub and fixes its findings on the branch; the user then reviews and merges it. After the merge, iteration 14 (copy, paste, generate view, and find) starts on a new branch at the user's request.
+Pull request [#17](https://github.com/SynArch-NL/WebArchi/pull/17) of iteration 13 (`iteration13` into `main`): the Claude review is posted on GitHub and its findings are answered on the branch (`commit-summary-iteration13-review-fixes.md`); the user reviews and merges it. After the merge, iteration 14 (copy, paste, generate view, and find) starts on a new branch at the user's request.
 
 ## Decisions taken
 

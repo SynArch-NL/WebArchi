@@ -150,6 +150,24 @@ describe('the Label tab', () => {
     });
   });
 
+  it('asks no preview for an expression longer than the preview takes, and still applies it', async () => {
+    const { sent, previews } = routes();
+    const field = await openLabel([client]);
+    const long = `\${name} ${'x'.repeat(2000)}`;
+    fireEvent.change(field, { target: { value: long } });
+    await waitFor(() => {
+      expect(preview().textContent).toBe(
+        'No preview for an expression of more than 2000 characters.',
+      );
+    });
+    expect(previews.some((each) => each.includes('x'.repeat(2000)))).toBe(false);
+    fireEvent.blur(field);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toMatchObject({ type: 'setLabelExpression', expression: long });
+  });
+
   it('applies nothing when the expression is unchanged', async () => {
     const { sent } = routes();
     const field = await openLabel([client]);

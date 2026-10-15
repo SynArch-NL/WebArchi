@@ -1718,7 +1718,9 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         consistent(modelId, async () => {
           const model = modelIriOf(modelId);
           const { own, object, referenceGraphs, profiles } = await loadView(model, modelId, viewId);
-          // The view with the component's expression in place of its own.
+          // The view with the component's expression in place of its own, and without the
+          // expressions of the other components: only this label is rendered, and only what its
+          // expression reaches is read.
           const found = { component: false };
           const withExpression = (container: ModelObject): ModelObject => {
             const values = fields(container);
@@ -1726,24 +1728,20 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
               Array.isArray(values[name])
                 ? { [name]: (values[name] as ModelObject[]).map(withExpression) }
                 : {};
-            const changed: Readonly<Record<string, unknown>> = {
+            const features = (
+              Array.isArray(values.features)
+                ? (values.features as { readonly name: string; readonly value: string }[])
+                : []
+            ).filter((feature) => feature.name !== LABEL_EXPRESSION);
+            const isTarget = text(container, 'id') === componentId;
+            found.component ||= isTarget;
+            return {
               ...values,
               ...visit('children'),
               ...visit('sourceConnections'),
-            };
-            if (text(container, 'id') !== componentId) {
-              return changed as unknown as ModelObject;
-            }
-            found.component = true;
-            const features = Array.isArray(values.features)
-              ? (values.features as { readonly name: string; readonly value: string }[])
-              : [];
-            return {
-              ...changed,
-              features: [
-                ...features.filter((feature) => feature.name !== LABEL_EXPRESSION),
-                { eClass: 'Feature', name: LABEL_EXPRESSION, value: expression },
-              ],
+              features: isTarget
+                ? [...features, { eClass: 'Feature', name: LABEL_EXPRESSION, value: expression }]
+                : features,
             } as unknown as ModelObject;
           };
           const previewed = withExpression(object);

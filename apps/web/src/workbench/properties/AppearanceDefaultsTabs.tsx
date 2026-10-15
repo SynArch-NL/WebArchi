@@ -76,6 +76,10 @@ const GROUPS: readonly { readonly title: string; readonly classes: readonly stri
   { title: 'diagram', classes: ['DiagramModelNote', 'DiagramModelGroup', LEGEND_MODEL_NAME] },
 ];
 
+/** Archi's own line colour of the element or the connection line item. */
+const inbuiltLine = (item: string) =>
+  defaultLineColour(item === ELEMENT_LINE ? 'BusinessActor' : 'DiagramModelConnection');
+
 /** Archi's own fill colour of a class (`getInbuiltDefaultFillColor`): a legend's is a note's. */
 const inbuiltFill = (colourClass: string) =>
   defaultFillColour(colourClass === LEGEND_MODEL_NAME ? 'DiagramModelNote' : colourClass);
@@ -99,9 +103,7 @@ export function ColoursTab({
     if (item === ELEMENT_LINE || item === CONNECTION_LINE) {
       const own =
         item === ELEMENT_LINE ? defaults.elementLineColour : defaults.connectionLineColour;
-      const inbuilt = defaultLineColour(
-        item === ELEMENT_LINE ? 'BusinessActor' : 'DiagramModelConnection',
-      );
+      const inbuilt = inbuiltLine(item);
       return {
         colour: own ?? inbuilt,
         own: own !== null && own.toLowerCase() !== inbuilt,
@@ -114,16 +116,18 @@ export function ColoursTab({
       own: own !== undefined && own.toLowerCase() !== inbuilt,
     };
   };
-  /** The defaults with an item's colour, or Archi's for `null`. */
+  /**
+   * The defaults with an item's colour, or Archi's for `null`. Archi's own colour is stored as
+   * nothing, as Archi removes a preference at its default.
+   */
   const withColour = (item: string, colour: string | null): AppearanceDefaults => {
-    if (item === ELEMENT_LINE) {
-      return { ...defaults, elementLineColour: colour };
-    }
-    if (item === CONNECTION_LINE) {
-      return { ...defaults, connectionLineColour: colour };
+    if (item === ELEMENT_LINE || item === CONNECTION_LINE) {
+      const stored = colour === null || colour.toLowerCase() === inbuiltLine(item) ? null : colour;
+      return item === ELEMENT_LINE
+        ? { ...defaults, elementLineColour: stored }
+        : { ...defaults, connectionLineColour: stored };
     }
     const rest = without(defaults.fillColours, item);
-    // The inbuilt colour is stored as nothing, as Archi removes a preference at its default.
     return {
       ...defaults,
       fillColours:

@@ -336,6 +336,7 @@ export const en = {
       noExpression: '(no expression)',
       noItem: '(the folder holds no concepts or views of its own)',
       previewFailed: 'The preview could not be rendered.',
+      previewTooLong: 'No preview for an expression of more than {{max}} characters.',
     },
     tabs: {
       main: 'Main',

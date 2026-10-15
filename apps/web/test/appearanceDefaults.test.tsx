@@ -179,6 +179,14 @@ describe('the Colours tab (ColoursPreferencePage)', () => {
     fireEvent.click(derive);
     expect(await lastSent(sent, 3)).toEqual(setDefaults({ deriveElementLineColours: false }));
   });
+
+  it('stores Archi’s own line colour as nothing, so that Reset stays meaningful', async () => {
+    const sent = routes({ ...fixtures.model.appearance, elementLineColour: '#ff0000' });
+    await openTab('Colours');
+    fireEvent.doubleClick(await screen.findByRole('option', { name: 'Element line colour *' }));
+    pick('#5c5c5c');
+    expect(await lastSent(sent)).toEqual(setDefaults({ elementLineColour: null }));
+  });
 });
 
 describe('the Figures tab (DiagramFiguresPreferencePage)', () => {

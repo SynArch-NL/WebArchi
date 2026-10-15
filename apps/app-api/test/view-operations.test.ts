@@ -334,6 +334,28 @@ describe('addComponents', { timeout: 30_000 }, () => {
         400,
       ],
       [{ type: 'addComponents', components: [object('new'), object('new')] }, 'InvalidObject', 400],
+      // A restored object with a contained object without its class is refused, as an undo
+      // from a faulty client may send it.
+      [
+        {
+          type: 'restore',
+          targets: [{ kind: 'component', id: 'new' }],
+          objects: [
+            {
+              container: inView,
+              object: {
+                eClass: 'DiagramModelNote',
+                id: 'new',
+                bounds: { eClass: 'Bounds', x: 10, y: 10, width: 185, height: 80 },
+                features: [{ name: 'legend', value: 'display=15' }],
+              },
+            },
+          ],
+          targetPositions: {},
+        },
+        'InvalidObject',
+        400,
+      ],
       // A contained object without its class, such as a feature, is refused, not a failure.
       [
         {
