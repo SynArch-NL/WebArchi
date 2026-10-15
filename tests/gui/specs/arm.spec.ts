@@ -100,12 +100,14 @@ test('offers a relationship when an element moves into another, and none once th
   await treeRow(page, 'Archisurance', 1).click();
   const properties = page.getByRole('tabpanel', { name: 'Properties' });
   await properties.getByRole('tab', { name: 'ARM' }).click();
-  await properties
-    .getByRole('checkbox', {
-      name: 'Offer to create new relation when moving an element to a new parent element',
-    })
-    .click();
+  const offerOnMove = properties.getByRole('checkbox', {
+    name: 'Offer to create new relation when moving an element to a new parent element',
+  });
+  await offerOnMove.click();
   await expect(page.getByRole('button', { name: 'Undo ARM Settings' })).toBeVisible();
+  // The box shows the settings of the model as read, as the view editor uses them: once the model
+  // is read again after the change, the move no longer offers a relationship.
+  await expect(offerOnMove).not.toBeChecked();
   await dragTo(page, service, await insideHandleClaim(page));
   await expect(page.getByRole('button', { name: 'Undo Move/Resize' })).toBeVisible();
   await expect(dialog).toHaveCount(0);

@@ -41,7 +41,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Connections 
 
 ## Waiting for the user
 
-- **Merge pull request [#16](https://github.com/SynArch-NL/WebArchi/pull/16) (iteration 12)** once CI is green. The Claude review found nine points and the Codex review three; all are fixed (`commit-summary-iteration12-review-fixes.md`, `commit-summary-iteration12-codex-review-fixes.md`), answered, and resolved on GitHub.
+- **Merge pull request [#16](https://github.com/SynArch-NL/WebArchi/pull/16) (iteration 12)** once CI is green. The Claude review found nine points and the Codex review three; all are fixed (`commit-summary-iteration12-review-fixes.md`, `commit-summary-iteration12-codex-review-fixes.md`), answered, and resolved on GitHub. CI failed on `45898df` in two GUI tests that waited for the wrong moment; the tests are fixed (`commit-summary-iteration12-ci-fixes.md`).
 - **The reference exports are no longer needed.** Workset 3 of iteration 8 makes Archi's images of every view with Archi's command line. SVG exports made by hand are still welcome as an extra check of the geometry, in `packages/notation/test/fixtures/archi-exports/`.
 
 ## Next step

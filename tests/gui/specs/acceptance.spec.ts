@@ -7,7 +7,14 @@
 // checked afterwards, and the conflict of two sessions that bend the same connection. On a copy
 // of Archisurance that the tests import and delete again: never on the demo model.
 
-import { expect, test, type APIRequestContext, type Browser, type Page } from '@playwright/test';
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Browser,
+  type Page,
+  type Request,
+} from '@playwright/test';
 
 import {
   deleteModel,
@@ -201,6 +208,9 @@ test('edits a view: adds, moves, nests, resizes, orders, renames, and deletes, w
   page,
   request,
 }) => {
+  // The view is read again after every edit; a read that lands during the next gesture cancels
+  // that gesture (ADR-0008), so each gesture starts once no request is under way for a while.
+  const settled = quietOf(page);
   await openModel(page, modelId);
   // The view first: the tree is virtualised, and the open Actors folder pushes the Views down.
   await treeRow(page, 'Layered View', 3).dblclick();
@@ -212,25 +222,6 @@ test('edits a view: adds, moves, nests, resizes, orders, renames, and deletes, w
     throw new Error('The view has no box');
   }
   const undo = (label: string) => page.getByRole('button', { name: `Undo ${label}` });
-  // The view is read again after every edit; a read that lands during the next gesture cancels
-  // that gesture (ADR-0008), so each gesture starts once no request is under way for a while.
-  // (Playwright's `waitForLoadState('networkidle')` would not do: it answers at once once the
-  // page has loaded.)
-  let underWay = 0;
-  page.on('request', () => {
-    underWay += 1;
-  });
-  const done = () => {
-    underWay -= 1;
-  };
-  page.on('requestfinished', done);
-  page.on('requestfailed', done);
-  const settled = async () => {
-    for (let quiet = 0; quiet < 3;) {
-      await page.waitForTimeout(100);
-      quiet = underWay === 0 ? quiet + 1 : 0;
-    }
-  };
 
   // Add: a new Business Role from the palette, named at once; and Customer from the tree.
   await page
@@ -396,21 +387,25 @@ test('two sessions move the same object: the later move meets the conflict, and 
 /**
  * Waits until no request of a page has been under way for a while: the view is read again after
  * every edit, and a read that lands during the next gesture would cancel that gesture (ADR-0008).
+ * (Playwright's `waitForLoadState('networkidle')` would not do: it answers at once once the page
+ * has loaded.) Made before the page opens anything, so that it sees every request start. The
+ * requests are kept by identity, not counted: a request that started before would otherwise end
+ * below zero, and the page would never be quiet.
  */
 function quietOf(page: Page): () => Promise<void> {
-  let underWay = 0;
-  page.on('request', () => {
-    underWay += 1;
+  const underWay = new Set<Request>();
+  page.on('request', (started) => {
+    underWay.add(started);
   });
-  const done = () => {
-    underWay -= 1;
+  const done = (ended: Request) => {
+    underWay.delete(ended);
   };
   page.on('requestfinished', done);
   page.on('requestfailed', done);
   return async () => {
     for (let quiet = 0; quiet < 3;) {
       await page.waitForTimeout(100);
-      quiet = underWay === 0 ? quiet + 1 : 0;
+      quiet = underWay.size === 0 ? quiet + 1 : 0;
     }
   };
 }
@@ -428,11 +423,11 @@ test('edits the connections of a view: draws, bends, reconnects, inverts, the Ma
   page,
   request,
 }) => {
+  const settled = quietOf(page);
   await openModel(page, modelId);
   await treeRow(page, 'Layered View', 3).dblclick();
   const canvas = page.locator('[data-view="4056"] > svg');
   await expect(figureIn(page, 'Client')).toBeVisible();
-  const settled = quietOf(page);
   const undo = (label: string) => page.getByRole('button', { name: `Undo ${label}` });
   const tool = (name: string) =>
     page.getByRole('complementary', { name: 'Palette' }).getByRole('button', { name, exact: true });
