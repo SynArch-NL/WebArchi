@@ -132,3 +132,40 @@ describe('Position ▸ Reset Image Aspect Ratio (ResetAspectRatioAction)', () =>
     expect(reset(undefined)).toMatchObject({ disabled: true });
   });
 });
+
+describe('the clipboard group of the view menu (Cut, Copy, Paste, Paste Special)', () => {
+  const object: ViewMenuState['selected'] = [
+    { id: 'o', kind: 'object', concept: true, container: false },
+  ];
+  const enabled = (menuState: ViewMenuState) =>
+    Object.fromEntries(
+      viewMenu(menuState, t).flatMap((entry) =>
+        entry.kind === 'action' ? [[entry.id, entry.disabled !== true] as const] : [],
+      ),
+    );
+
+  it('follows Undo and Redo in Archi order, with their keys', () => {
+    const entries = viewMenu({ ...state(object), copy: true, paste: true }, t);
+    const actions = entries.flatMap((entry) => (entry.kind === 'action' ? [entry] : []));
+    const start = actions.findIndex((entry) => entry.id === 'cut');
+    expect(actions.slice(start, start + 4).map((entry) => [entry.label, entry.keys])).toEqual([
+      ['Cut', 'Ctrl+X'],
+      ['Copy', 'Ctrl+C'],
+      ['Paste', 'Ctrl+V'],
+      ['Paste Special', 'Ctrl+Shift+V'],
+    ]);
+  });
+
+  it('copies and cuts a selection with an object (CopyAction)', () => {
+    expect(enabled({ ...state(object), copy: true })).toMatchObject({ cut: true, copy: true });
+    expect(enabled({ ...state(object), copy: false })).toMatchObject({ cut: false, copy: false });
+  });
+
+  it('pastes when the clipboard holds a copy that the view can take (PasteAction)', () => {
+    expect(enabled({ ...state([]), paste: true })).toMatchObject({
+      paste: true,
+      pasteSpecial: true,
+    });
+    expect(enabled(state([]))).toMatchObject({ paste: false, pasteSpecial: false });
+  });
+});

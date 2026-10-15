@@ -130,6 +130,7 @@ import {
   conceptQuery,
   metamodelQuery,
   modelQuery,
+  readSnapshot,
   relationsQuery,
   treeQuery,
   uncancelled,
@@ -144,6 +145,7 @@ import { ClassIcon } from '../../icons.tsx';
 import { ContextMenu, type MenuEntry } from '../../menu/ContextMenu.tsx';
 import { useRevealInTree } from '../properties/sections.tsx';
 import { useDelete } from '../tree/removeAndDuplicate.tsx';
+import { heldCopy, holdCopyOf, setPasteOffset, useHeldCopy, whenCopied } from '../clipboard.ts';
 import { componentIn } from '../componentIn.ts';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import type { ActiveDiagram } from '../diagrams.ts';
@@ -151,6 +153,14 @@ import type { MenuProfile } from '../tree/treeMenu.ts';
 import { ArmDialog } from './ArmDialog.tsx';
 import { armOperations, armPlan, type ArmInput, type ArmObject, type ArmPlan } from './arm.ts';
 import { graphOf, matrixOf } from './connectionRules.ts';
+import {
+  canCopySelection,
+  canPasteInto,
+  cutTargets,
+  lastPasteSpecial,
+  pasteOf,
+  rememberPasteSpecial,
+} from './copyPaste.ts';
 import { conceptIn, connectRulesFor, drawnConnectionOperation, endIn } from './drawConnection.ts';
 import { ExportMenu } from './ExportMenu.tsx';
 import {
@@ -392,6 +402,18 @@ function ViewEditor({
   const profiles: readonly MenuProfile[] = model.data?.profiles ?? [];
   /** The new objects to select once the view that holds them is read. */
   const pendingSelect = useRef<readonly string[]>([]);
+  /** The copy that the clipboard holds, in this tab or another (clipboard.ts). */
+  const held = useHeldCopy();
+  /**
+   * The point last pressed in the view, in the view's coordinates, where the next paste puts the
+   * top left of the copy (PasteAction's mouse listener); a copy and a paste forget it.
+   */
+  const lastPress = useRef<Point | undefined>(undefined);
+  /** Paste Special's question, with the answer chosen so far. */
+  const [pasteSpecial, setPasteSpecial] = useState<'reference' | 'duplicate' | undefined>(
+    undefined,
+  );
+  const [clipboardFailure, setClipboardFailure] = useState<string | undefined>(undefined);
   const revealInTree = useRevealInTree();
   const host = useRef<HTMLDivElement>(null);
   const diagram = useRef<Diagram | undefined>(undefined);
@@ -1407,6 +1429,87 @@ function ViewEditor({
       return;
     }
     void runEdit(t('editing.labels.deleteFromView'), { type: 'delete', targets });
+  };
+
+  /** Selects new objects of an edit at once when the view shows them, or else once it does. */
+  const selectWhenShown = (ids: readonly string[]) => {
+    pendingSelect.current = ids;
+    const taken = shown.current;
+    if (taken !== undefined) {
+      sceneShown.current(taken);
+    }
+  };
+
+  /**
+   * Copy (CopyAction): the app-api reads the snapshot of the selection, which the clipboard keeps.
+   * It answers true when the copy is held.
+   */
+  const copySelection = async (): Promise<boolean> => {
+    const ids = diagram.current?.selection().ids ?? [];
+    if (!canCopySelection(latest.current.view, ids)) {
+      return false;
+    }
+    // The copy forgets the point pressed at once: a press after it, while the snapshot is read,
+    // is where the next paste goes.
+    lastPress.current = undefined;
+    try {
+      await holdCopyOf(readSnapshot(modelId, viewId, ids));
+      setClipboardFailure(undefined);
+      return true;
+    } catch (error: unknown) {
+      setClipboardFailure(error instanceof Error ? error.message : String(error));
+      return false;
+    }
+  };
+
+  /**
+   * Cut (CutAction): a copy, and then the selected objects leave the view with what is nested in
+   * or attached to them, as one "Cut" in the history.
+   */
+  const cutSelection = async () => {
+    const current = diagram.current;
+    if (current === undefined) {
+      return;
+    }
+    const figure = current.scene();
+    const ids = cutTargets(current.selection().ids, (id) =>
+      figure.objects.some((object) => object.id === id),
+    );
+    if (!(await copySelection())) {
+      return;
+    }
+    void runEdit(t('editing.labels.cut'), {
+      type: 'delete',
+      targets: ids.map((id) => ({
+        target: { kind: 'component' as const, id },
+        expected: versionOf(id),
+      })),
+    });
+  };
+
+  /**
+   * Paste and Paste Special (PasteAction, PasteSpecialAction): the copy held, at the point pressed
+   * or another 10 on, as one "Paste"; the pasted objects are selected.
+   */
+  const pasteHeld = async (special?: 'reference' | 'duplicate') => {
+    const pressed = lastPress.current;
+    lastPress.current = undefined;
+    await whenCopied();
+    const copy = heldCopy();
+    if (copy === undefined || !canPasteInto(copy, latest.current.view, modelId)) {
+      return;
+    }
+    const { operation, offset } = pasteOf(copy, viewId, pressed, special);
+    setPasteOffset(offset);
+    let pasted: readonly string[] = [];
+    void runEdit(t('editing.labels.paste'), operation, {
+      redone: () => {
+        selectWhenShown(pasted);
+      },
+    }).then((result) => {
+      pasted = result?.pasted ?? [];
+      selectWhenShown(pasted);
+    });
   };
 
   /**
@@ -2501,6 +2604,8 @@ function ViewEditor({
       undo: editing.state.undo,
       redo: editing.state.redo,
       grid,
+      copy: canCopySelection(latest.current.view, chosen.ids),
+      paste: canPasteInto(held, latest.current.view, modelId),
       invertible: invertibleRelationships().length > 0,
       router: diagram.current?.scene().router === 'manhattan' ? 'manhattan' : 'manual',
       aspectRatio: aspectRatioChanges().length > 0,
@@ -2535,6 +2640,22 @@ function ViewEditor({
         break;
       case 'redo':
         void editing.redo();
+        break;
+      case 'cut':
+        void cutSelection();
+        break;
+      case 'copy':
+        void copySelection();
+        break;
+      case 'paste':
+        void pasteHeld();
+        break;
+      case 'pasteSpecial':
+        void whenCopied().then(() => {
+          if (canPasteInto(heldCopy(), latest.current.view, modelId)) {
+            setPasteSpecial(lastPasteSpecial());
+          }
+        });
         break;
       case 'delete':
         deleteFromView();
@@ -2624,9 +2745,19 @@ function ViewEditor({
     if (current === undefined) {
       return;
     }
-    if ((event.ctrlKey || event.metaKey) && (event.key === 'a' || event.key === 'A')) {
+    const command = (event.ctrlKey || event.metaKey) && !event.altKey;
+    const key = event.key.toLowerCase();
+    if (command && key === 'a') {
       event.preventDefault();
       apply.current(current.selectAll());
+    } else if (command && (key === 'c' || key === 'x') && !event.shiftKey) {
+      event.preventDefault();
+      current.cancel();
+      void (key === 'c' ? copySelection() : cutSelection());
+    } else if (command && key === 'v') {
+      event.preventDefault();
+      current.cancel();
+      act(event.shiftKey ? 'pasteSpecial' : 'paste');
     } else if (event.key.startsWith('Arrow') && !event.altKey && !event.ctrlKey) {
       // The arrow keys move the selection by a pixel, or a grid step with Shift; the moves are
       // one change once the keys rest.
@@ -2726,6 +2857,11 @@ function ViewEditor({
           {t('views.exportFailed', { message: exportFailure })}
         </p>
       )}
+      {clipboardFailure === undefined ? null : (
+        <p role="alert" className={styles.message}>
+          {t('views.copyFailed', { message: clipboardFailure })}
+        </p>
+      )}
       {content.isError ? (
         <p role="alert" className={styles.message}>
           {t('views.failed', { message: content.error.message })}
@@ -2744,8 +2880,9 @@ function ViewEditor({
           aria-label={viewSelection?.label ?? t('views.loading')}
           data-view={viewId}
           tabIndex={0}
-          onPointerDown={() => {
+          onPointerDown={(event) => {
             host.current?.focus({ preventScroll: true });
+            lastPress.current = diagram.current?.pointAt({ x: event.clientX, y: event.clientY });
           }}
           onKeyDown={onKeyDown}
           onDragOver={(event) => {
@@ -2804,6 +2941,46 @@ function ViewEditor({
         />
       </div>
       {deleteDialog}
+      {pasteSpecial === undefined ? null : (
+        <ConfirmDialog
+          title={t('views.pasteSpecial.title')}
+          question={t('views.pasteSpecial.question')}
+          confirmLabel={t('views.pasteSpecial.paste')}
+          cancelLabel={t('views.pasteSpecial.cancel')}
+          onConfirm={() => {
+            rememberPasteSpecial(pasteSpecial);
+            setPasteSpecial(undefined);
+            void pasteHeld(pasteSpecial);
+          }}
+          onCancel={() => {
+            setPasteSpecial(undefined);
+          }}
+        >
+          <div
+            role="radiogroup"
+            aria-label={t('views.pasteSpecial.question')}
+            className={styles.choices}
+          >
+            {(['reference', 'duplicate'] as const).map((choice) => (
+              <label key={choice} className={styles.choice}>
+                <input
+                  type="radio"
+                  name="paste-special"
+                  checked={pasteSpecial === choice}
+                  onChange={() => {
+                    setPasteSpecial(choice);
+                  }}
+                />
+                {t(
+                  choice === 'reference'
+                    ? 'views.pasteSpecial.reference'
+                    : 'views.pasteSpecial.duplicate',
+                )}
+              </label>
+            ))}
+          </div>
+        </ConfirmDialog>
+      )}
       {magicMenu === undefined ? null : (
         <ContextMenu
           label={t('views.magic.menu')}

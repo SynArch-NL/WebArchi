@@ -70,6 +70,10 @@ export type TreePathResponse = GetResponse<'/api/models/{modelId}/tree-path/{obj
 export type LabelPreviewResponse =
   GetResponse<'/api/models/{modelId}/views/{viewId}/label-preview'>;
 export type ImagesResponse = GetResponse<'/api/models/{modelId}/images'>;
+/** The snapshot of a copy (Archi: CopySnapshot), as the snapshot read answers it. */
+export type CopySnapshot = Json<
+  paths['/api/models/{modelId}/views/{viewId}/snapshot']['post']['responses'][200]
+>;
 /** A relationship of "Model Relations", with its ends. */
 export type Relation = RelationsResponse['items'][number];
 export type ViewRef = ConceptViewsResponse['items'][number];

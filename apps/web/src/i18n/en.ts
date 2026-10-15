@@ -269,11 +269,23 @@ export const en = {
       select: 'Select',
       new: 'New',
     },
+    // Paste Special asks which of the values of Archi's preference "Paste Special behaviour"
+    // (DiagramPreferencePage_21 to _23) to apply, since WebArchi has no preferences dialog yet.
+    pasteSpecial: {
+      title: 'Paste Special',
+      question: 'How should the copied elements be pasted?',
+      reference: 'Always paste a reference to copied element',
+      duplicate: 'Always paste a duplicate of copied element',
+      paste: 'Paste',
+      cancel: 'Cancel',
+    },
+    copyFailed: 'The copy failed: {{message}}',
     // The context menu of a view (AbstractDiagramEditorContextMenuProvider).
     menu: {
       cut: 'Cut',
       copy: 'Copy',
       paste: 'Paste',
+      pasteSpecial: 'Paste Special',
       delete: 'Delete from View',
       deleteKeepChildren: 'Delete from View (keep children)',
       deleteFromModel: 'Delete from Model',
@@ -562,6 +574,9 @@ export const en = {
     },
     labels: {
       rename: 'Rename',
+      // CopySnapshot_0 and CutAction_1 of diagram/actions/messages.properties.
+      paste: 'Paste',
+      cut: 'Cut',
       setDocumentation: 'Change Documentation',
       setPurpose: 'Change Text',
       addProperty: 'New Property',

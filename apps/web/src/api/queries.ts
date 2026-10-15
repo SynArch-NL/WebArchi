@@ -238,6 +238,19 @@ export const componentLabelPreviewQuery = (
       ),
   });
 
+/**
+ * The snapshot of a selection in a view, which a copy keeps (Archi: CopySnapshot). A POST, since a
+ * selection can be longer than a URL holds; it changes nothing.
+ */
+export function readSnapshot(modelId: string, viewId: string, components: readonly string[]) {
+  return expectData(
+    api.POST('/api/models/{modelId}/views/{viewId}/snapshot', {
+      params: { path: { modelId, viewId } },
+      body: { components: [...components] },
+    }),
+  );
+}
+
 /** The label of a folder's first item with a label expression of the folder, for its preview. */
 export const folderLabelPreviewQuery = (modelId: string, folderId: string, expression: string) =>
   queryOptions({

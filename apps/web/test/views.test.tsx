@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import type { OperationRequest, OperationResult } from '@webarchi/app-api-client';
+import type { CopySnapshot, OperationRequest, OperationResult } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { IMAGE_LOAD_LIMIT_MS, imageUrl, viewImagesQuery } from '../src/api/queries.ts';
+import { clearCopy, heldCopy } from '../src/workbench/clipboard.ts';
 import { imageFileName } from '../src/workbench/views/exportView.ts';
 import { TREE_DRAG_FORMAT } from '../src/workbench/views/treeDrop.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
@@ -538,6 +539,7 @@ describe('the selection and the menu of a view', { timeout: 30_000 }, () => {
       'CutCtrl+X',
       'CopyCtrl+C',
       'PasteCtrl+V',
+      'Paste SpecialCtrl+Shift+V',
       'Delete from ViewDelete',
       'Delete from ModelShift+Delete',
       'RenameF2',
@@ -571,6 +573,7 @@ describe('the selection and the menu of a view', { timeout: 30_000 }, () => {
       'CutCtrl+X',
       'CopyCtrl+C',
       'PasteCtrl+V',
+      'Paste SpecialCtrl+Shift+V',
       'Delete from ViewDelete',
       'RenameF2',
       'Position▸',
@@ -1324,6 +1327,138 @@ describe('dropping objects of the tree on a view', { timeout: 30_000 }, () => {
       items: [{ id: '1337', kind: 'element', type: 'BusinessActor' }],
     });
     expect(dataTransfer.effectAllowed).toBe('copyMove');
+  });
+});
+
+describe('copying and pasting in a view', { timeout: 30_000 }, () => {
+  const canvasHost = () => {
+    const host = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (host === null) {
+      throw new Error('No view');
+    }
+    return host;
+  };
+  const done = (body: OperationRequest): OperationResult => ({
+    dryRun: false,
+    changed: true,
+    valid: true,
+    violations: [],
+    versions: [],
+    inverse: body.operation,
+    lastChange: { by: 'test', at: '2026-10-16T00:00:00.000Z', operation: body.operation.type },
+  });
+  /** The snapshot route, answering a copy of the component that shows Client. */
+  const snapshotRoute = () => {
+    const client = componentShowing('1337');
+    const snapshot: CopySnapshot = {
+      model: fixtures.MODEL_ID,
+      viewClass: 'ArchimateDiagramModel',
+      objects: [
+        {
+          eClass: 'DiagramModelArchimateObject',
+          id: client.id,
+          archimateElement: '1337',
+          bounds: { eClass: 'Bounds', ...client.bounds },
+        },
+      ],
+      connections: [],
+      concepts: [],
+      profiles: [],
+    };
+    const asked: unknown[] = [];
+    server.use(
+      http.post(`*/api/models/:modelId/views/${LAYERED}/snapshot`, async ({ request }) => {
+        asked.push(await request.json());
+        return HttpResponse.json(snapshot);
+      }),
+    );
+    return { client, snapshot, asked };
+  };
+
+  afterEach(() => {
+    clearCopy();
+    window.localStorage.clear();
+  });
+
+  it('copies the selection with Ctrl+C, and pastes it with Ctrl+V as one Paste, 10 further on', async () => {
+    await openLayeredView();
+    const { client, snapshot, asked } = snapshotRoute();
+    const sent = operationsRoute((body) => ({ ...done(body), pasted: ['pasted-client'] }));
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    fireEvent.keyDown(canvasHost(), { key: 'c', ctrlKey: true });
+    await waitFor(() => {
+      expect(heldCopy()?.snapshot).toEqual(snapshot);
+    });
+    expect(asked).toEqual([{ components: [client.id] }]);
+
+    fireEvent.keyDown(canvasHost(), { key: 'v', ctrlKey: true });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]).toEqual({
+      operation: { type: 'paste', view: LAYERED, snapshot, offset: { x: 10, y: 10 } },
+    });
+    expect(await screen.findByRole('button', { name: 'Undo Paste' })).toBeTruthy();
+    expect(heldCopy()?.offset).toEqual({ x: 10, y: 10 });
+  });
+
+  it('cuts with Ctrl+X: a copy, then the selected object leaves the view as one Cut', async () => {
+    await openLayeredView();
+    const { client, snapshot } = snapshotRoute();
+    const sent = operationsRoute(done);
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    fireEvent.keyDown(canvasHost(), { key: 'x', ctrlKey: true });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(heldCopy()?.snapshot).toEqual(snapshot);
+    expect(sent[0]).toEqual({
+      operation: {
+        type: 'delete',
+        targets: [
+          {
+            target: { kind: 'component', id: client.id },
+            expected: fixtures.views[LAYERED]?.versions[client.id],
+          },
+        ],
+      },
+    });
+    expect(await screen.findByRole('button', { name: 'Undo Cut' })).toBeTruthy();
+  });
+
+  it('asks Paste Special for a reference or a duplicate, and keeps the answer', async () => {
+    await openLayeredView();
+    snapshotRoute();
+    const sent = operationsRoute((body) => ({ ...done(body), pasted: [] }));
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    fireEvent.keyDown(canvasHost(), { key: 'c', ctrlKey: true });
+    await waitFor(() => {
+      expect(heldCopy()).toBeDefined();
+    });
+    fireEvent.keyDown(canvasHost(), { key: 'V', ctrlKey: true, shiftKey: true });
+    const dialog = await screen.findByRole('dialog', { name: 'Paste Special' });
+    const reference = within(dialog).getByRole('radio', {
+      name: 'Always paste a reference to copied element',
+    });
+    expect((reference as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(
+      within(dialog).getByRole('radio', { name: 'Always paste a duplicate of copied element' }),
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Paste' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toMatchObject({ type: 'paste', special: 'duplicate' });
+    expect(window.localStorage.getItem('webarchi.pasteSpecial')).toBe('duplicate');
   });
 });
 

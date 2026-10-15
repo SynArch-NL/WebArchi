@@ -1,12 +1,12 @@
 // The context menu of a view for its selection, in the order and with the groups of Archi's
 // diagram editor (archi-master/com.archimatetool.editor/src/com/archimatetool/editor/diagram/
 // AbstractDiagramEditorContextMenuProvider and ArchimateDiagramEditorContextMenuProvider):
-// Undo and Redo; Cut, Copy, Paste, Delete (from the view), Delete from Model, Delete from View
-// (keep children), and Delete Bendpoints, each of the last three only when it applies; Invert
-// Connection Direction when it applies, Rename, Select in Model Tree, and Select Objects of Same
-// Type; Order ▸; Position ▸; Connection Router ▸ (Manual, Manhattan); Properties. Every item is present with its key; the ones whose edit a later workset
-// of iteration 11 brings, or a later iteration (Cut, Copy, Paste, Select Objects of Same Type), are
-// disabled until then.
+// Undo and Redo; Cut, Copy, Paste, and Paste Special; Delete (from the view), Delete from Model,
+// Delete from View (keep children), and Delete Bendpoints, each of the last three only when it
+// applies; Invert Connection Direction when it applies, Rename, Select in Model Tree, and Select
+// Objects of Same Type; Order ▸; Position ▸; Connection Router ▸ (Manual, Manhattan); Properties.
+// Every item is present with its key; Select Objects of Same Type is disabled until its workset of
+// iteration 14 brings it.
 
 import type { GridSettings } from '@webarchi/diagram';
 import type { TFunction } from 'i18next';
@@ -20,6 +20,7 @@ export type ViewActionId =
   | 'cut'
   | 'copy'
   | 'paste'
+  | 'pasteSpecial'
   | 'delete'
   | 'deleteKeepChildren'
   | 'deleteFromModel'
@@ -66,6 +67,10 @@ export interface ViewMenuState {
     readonly first?: boolean;
     readonly last?: boolean;
   }[];
+  /** Whether Copy and Cut can copy the selection: it holds an object (CopyAction). */
+  readonly copy?: boolean;
+  /** Whether the clipboard holds a copy that this view can take (PasteAction). */
+  readonly paste?: boolean;
   /** The labels of the commands that Undo and Redo apply to, if any. */
   readonly undo: string | undefined;
   readonly redo: string | undefined;
@@ -87,11 +92,15 @@ export interface ViewMenuState {
 
 /**
  * The actions that the view carries out so far; the others are shown disabled until their
- * iteration brings them (Cut, Copy, Paste, and Select Objects of Same Type in iteration 14).
+ * workset brings them (Select Objects of Same Type in iteration 14).
  */
 const AVAILABLE: ReadonlySet<ViewActionId> = new Set<ViewActionId>([
   'undo',
   'redo',
+  'cut',
+  'copy',
+  'paste',
+  'pasteSpecial',
   'delete',
   'deleteKeepChildren',
   'deleteFromModel',
@@ -169,9 +178,13 @@ export function viewMenu(state: ViewMenuState, t: TFunction): MenuEntry[] {
       ),
     ],
     [
-      action('cut', t('views.menu.cut'), { keys: 'Ctrl+X', enabled: any }),
-      action('copy', t('views.menu.copy'), { keys: 'Ctrl+C', enabled: any }),
-      action('paste', t('views.menu.paste'), { keys: 'Ctrl+V', enabled: false }),
+      action('cut', t('views.menu.cut'), { keys: 'Ctrl+X', enabled: state.copy === true }),
+      action('copy', t('views.menu.copy'), { keys: 'Ctrl+C', enabled: state.copy === true }),
+      action('paste', t('views.menu.paste'), { keys: 'Ctrl+V', enabled: state.paste === true }),
+      action('pasteSpecial', t('views.menu.pasteSpecial'), {
+        keys: 'Ctrl+Shift+V',
+        enabled: state.paste === true,
+      }),
     ],
     [
       action('delete', t('views.menu.delete'), { keys: 'Delete', enabled: any }),
