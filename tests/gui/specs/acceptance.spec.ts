@@ -596,6 +596,7 @@ test('two sessions turn the same connection round: the later inversion meets the
   baseURL,
 }) => {
   const other = await secondSession(browser, baseURL);
+  const settled = quietOf(other);
   /** The names of the ends of Accept's trigger of Valuate, source first. */
   const ends = async () => {
     const response = await request.get(`/api/models/${modelId}/concepts/659`);
@@ -616,16 +617,11 @@ test('two sessions turn the same connection round: the later inversion meets the
       .click();
   };
   try {
-    // Both sessions show Accept triggering Valuate, with the connection selected.
+    // Both sessions show Accept triggering Valuate; neither has selected the connection yet.
     for (const session of [page, other]) {
       await openModel(session, modelId);
       await treeRow(session, 'Layered View', 3).dblclick();
       await expect(figureIn(session, 'Accept')).toBeVisible();
-      const middle = await middleOf(
-        session.locator('[data-view="4056"] > svg').locator('[data-id="4142"]'),
-      );
-      await session.mouse.click(middle.x, middle.y);
-      await expect(session.locator('[data-view="4056"] > svg [data-handle]')).toHaveCount(2);
     }
 
     // The first session turns it round.
@@ -635,13 +631,20 @@ test('two sessions turn the same connection round: the later inversion meets the
     ).toBeVisible();
     await expect.poll(ends).toEqual(['Valuate', 'Accept']);
 
-    // The second session's inversion, from the read that showed it the other way, meets the
-    // change instead of turning the relationship back.
+    // The second session selects it only now, in its view that still shows it the other way: its
+    // inversion meets the change instead of turning the relationship back.
     await invert(other);
     await expect(other.getByRole('region', { name: 'Messages' }).getByRole('alert')).toContainText(
       'Invert Connection Direction was not done: what it changes was changed since it was read, perhaps by someone else. The model has been read again.',
     );
     expect(await ends()).toEqual(['Valuate', 'Accept']);
+    // Read again, its view shows the new direction, which it may turn round.
+    await settled();
+    await invert(other);
+    await expect(
+      other.getByRole('button', { name: 'Undo Invert Connection Direction' }),
+    ).toBeVisible();
+    await expect.poll(ends).toEqual(['Accept', 'Valuate']);
   } finally {
     await other.context().close();
   }

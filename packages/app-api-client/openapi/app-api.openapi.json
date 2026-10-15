@@ -4280,7 +4280,7 @@
                             "type": "object"
                           },
                           {
-                            "description": "Sets the ends of connections and relationships exactly, with the places and bendpoints of the connections: the inverse of reconnect and invertRelationships. The ends of every relationship's connection show the relationship's ends (400 InvalidRelationship); a plain connection keeps a note, a group, or a view reference at an end (400 InvalidConnection); a relationship takes new ends only under the relationship rules. The inverse sets the ends back.",
+                            "description": "Sets the ends of connections and relationships exactly, with the places and bendpoints of the connections: the inverse of reconnect and invertRelationships. The ends of every relationship's connection show the relationship's ends (400 InvalidRelationship); a plain connection keeps a note, a group, or a view reference at an end (400 InvalidConnection); a relationship takes new ends only under the relationship rules, and is never an end of itself (400 InvalidRelationship). The inverse sets the ends back.",
                             "properties": {
                               "connections": {
                                 "description": "The connections with their new ends.",
@@ -5920,7 +5920,7 @@
                                   "type": "object"
                                 },
                                 {
-                                  "description": "Sets the ends of connections and relationships exactly, with the places and bendpoints of the connections: the inverse of reconnect and invertRelationships. The ends of every relationship's connection show the relationship's ends (400 InvalidRelationship); a plain connection keeps a note, a group, or a view reference at an end (400 InvalidConnection); a relationship takes new ends only under the relationship rules. The inverse sets the ends back.",
+                                  "description": "Sets the ends of connections and relationships exactly, with the places and bendpoints of the connections: the inverse of reconnect and invertRelationships. The ends of every relationship's connection show the relationship's ends (400 InvalidRelationship); a plain connection keeps a note, a group, or a view reference at an end (400 InvalidConnection); a relationship takes new ends only under the relationship rules, and is never an end of itself (400 InvalidRelationship). The inverse sets the ends back.",
                                   "properties": {
                                     "connections": {
                                       "description": "The connections with their new ends.",
@@ -7650,7 +7650,7 @@
                               "type": "object"
                             },
                             {
-                              "description": "Sets the ends of connections and relationships exactly, with the places and bendpoints of the connections: the inverse of reconnect and invertRelationships. The ends of every relationship's connection show the relationship's ends (400 InvalidRelationship); a plain connection keeps a note, a group, or a view reference at an end (400 InvalidConnection); a relationship takes new ends only under the relationship rules. The inverse sets the ends back.",
+                              "description": "Sets the ends of connections and relationships exactly, with the places and bendpoints of the connections: the inverse of reconnect and invertRelationships. The ends of every relationship's connection show the relationship's ends (400 InvalidRelationship); a plain connection keeps a note, a group, or a view reference at an end (400 InvalidConnection); a relationship takes new ends only under the relationship rules, and is never an end of itself (400 InvalidRelationship). The inverse sets the ends back.",
                               "properties": {
                                 "connections": {
                                   "description": "The connections with their new ends.",
@@ -9290,7 +9290,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Sets the ends of connections and relationships exactly, with the places and bendpoints of the connections: the inverse of reconnect and invertRelationships. The ends of every relationship's connection show the relationship's ends (400 InvalidRelationship); a plain connection keeps a note, a group, or a view reference at an end (400 InvalidConnection); a relationship takes new ends only under the relationship rules. The inverse sets the ends back.",
+                                    "description": "Sets the ends of connections and relationships exactly, with the places and bendpoints of the connections: the inverse of reconnect and invertRelationships. The ends of every relationship's connection show the relationship's ends (400 InvalidRelationship); a plain connection keeps a note, a group, or a view reference at an end (400 InvalidConnection); a relationship takes new ends only under the relationship rules, and is never an end of itself (400 InvalidRelationship). The inverse sets the ends back.",
                                     "properties": {
                                       "connections": {
                                         "description": "The connections with their new ends.",

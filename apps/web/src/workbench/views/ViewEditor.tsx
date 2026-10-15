@@ -109,11 +109,12 @@ import {
   modelQuery,
   relationsQuery,
   treeQuery,
+  uncancelled,
   viewImagesQuery,
   viewQuery,
 } from '../../api/queries.ts';
-import { useEditing } from '../../editing/EditingContext.tsx';
-import { applyOperation, readExpected } from '../../editing/operations.ts';
+import { invalidateModel, useEditing } from '../../editing/EditingContext.tsx';
+import { applyOperation, OperationFailure } from '../../editing/operations.ts';
 import { nameText } from '../../editing/text.ts';
 import { ConfirmDialog } from '../../dialog/ConfirmDialog.tsx';
 import { ClassIcon } from '../../icons.tsx';
@@ -564,12 +565,6 @@ function ViewEditor({
       if (selectedConnection !== undefined) {
         readRelationsOf(selectedConnection.sourceId);
         readRelationsOf(selectedConnection.targetId);
-        // Its relationship as shown, whose version Invert Connection Direction expects.
-        if (selectedConnection.relationshipId !== undefined) {
-          queries
-            .query(conceptQuery(modelId, selectedConnection.relationshipId))
-            .catch(() => undefined);
-        }
       }
     }
     const chosen = chosenIds.ids.flatMap((id): Selected[] => {
@@ -1498,15 +1493,20 @@ function ViewEditor({
 
   /**
    * The relationships of the selected connections that may be turned round
-   * (InvertConnectionAction: valid from the target to the source, with what the rules know).
+   * (InvertConnectionAction: valid from the target to the source, with what the rules know), each
+   * with its ends as the view shows them.
    */
-  const invertibleRelationships = (): string[] => {
+  const invertibleRelationships = (): {
+    readonly id: string;
+    readonly source: string;
+    readonly target: string;
+  }[] => {
     const current = diagram.current;
     if (current === undefined || matrix === undefined) {
       return [];
     }
     const scene = current.scene();
-    const ids = new Set<string>();
+    const shown = new Map<string, { id: string; source: string; target: string }>();
     for (const id of current.selection().ids) {
       const connection = scene.connections.find((each) => each.id === id);
       const relationship = connection?.relationshipId;
@@ -1520,10 +1520,10 @@ function ViewEditor({
         target !== undefined &&
         isValidRelationship(knownRelations([source.id, target.id]), target, source, type, matrix)
       ) {
-        ids.add(relationship);
+        shown.set(relationship, { id: relationship, source: source.id, target: target.id });
       }
     }
-    return [...ids];
+    return [...shown.values()];
   };
 
   /**
@@ -1546,9 +1546,12 @@ function ViewEditor({
   };
 
   /**
-   * Invert Connection Direction (InvertConnectionCommand). It expects the versions of the reads
-   * that showed the relationships, made when their connections were selected, so that a change
-   * by someone else since meets the conflict (ADR-0014); a relationship not read then is read now.
+   * Invert Connection Direction (InvertConnectionCommand). The relationships are read when it runs,
+   * and turned round only while their ends are those that the view shows: the direction that the
+   * user turns round is the one shown (ADR-0014). The edit expects the versions of that read, so a
+   * change after it meets the conflict at the app-api. A relationship that someone turned round or
+   * reconnected since the view was read is a conflict at once: nothing is done, and the model is
+   * read again.
    */
   const invertConnections = async () => {
     const relationships = invertibleRelationships();
@@ -1556,25 +1559,32 @@ function ViewEditor({
       return;
     }
     const label = t('editing.labels.invertConnection');
-    const shownVersion = (id: string) =>
-      queries.getQueryData(conceptQuery(modelId, id).queryKey)?.version;
-    const unread = relationships.filter((id) => shownVersion(id) === undefined);
     try {
-      const read =
-        unread.length === 0
-          ? []
-          : await readExpected(
-              modelId,
-              queries,
-              unread.map((id) => ({ id, kind: 'relationship' as const })),
-            );
-      const readVersion = (id: string) =>
-        read.find(({ target }) => target.kind !== 'model' && target.id === id)?.expected;
+      const read = await Promise.all(
+        relationships.map(({ id }) =>
+          uncancelled(() => queries.query({ ...conceptQuery(modelId, id), staleTime: 0 })),
+        ),
+      );
+      const changed = relationships.filter((shown, index) => {
+        const stored = read[index];
+        return stored?.source?.id !== shown.source || stored.target?.id !== shown.target;
+      });
+      if (changed.length > 0) {
+        editing.report(
+          label,
+          new OperationFailure(409, {
+            code: 'ConflictingChange',
+            message: `${changed.map(({ id }) => id).join(', ')} no longer runs as the view shows it`,
+          }),
+        );
+        invalidateModel(queries, modelId);
+        return;
+      }
       void runEdit(label, {
         type: 'invertRelationships',
-        targets: relationships.map((id) => ({
+        targets: relationships.map(({ id }, index) => ({
           target: { kind: 'concept' as const, id },
-          expected: shownVersion(id) ?? readVersion(id) ?? '',
+          expected: read[index]?.version ?? '',
         })),
       });
     } catch (error: unknown) {
@@ -1759,14 +1769,25 @@ function ViewEditor({
     current.cancel();
     // The version that the text was read at goes with the edit (ADR-0014): a change by someone
     // else before the commit conflicts, instead of being overwritten with the stale text. A
-    // component's version comes with the view; a concept's is read now, and a failed read shows
-    // when the edit is committed.
+    // component's version comes with the view. A concept is read now, and its version is taken
+    // only while its name is the one that the view shows: a name that someone changed since the
+    // view was read is a conflict at the commit, as for Invert Connection Direction. A failed read
+    // shows when the edit is committed.
+    const { target } = edit;
     const expected: Promise<string> =
-      edit.target.kind === 'component'
-        ? Promise.resolve(versionOf(edit.target.id))
-        : readExpected(modelId, queries, [
-            { id: edit.target.id, kind: edit.target.conceptKind },
-          ]).then(([first]) => first?.expected ?? '');
+      target.kind === 'component'
+        ? Promise.resolve(versionOf(target.id))
+        : uncancelled(() =>
+            queries.query({ ...conceptQuery(modelId, target.id), staleTime: 0 }),
+          ).then((read) => {
+            if (read.name !== edit.text) {
+              throw new OperationFailure(409, {
+                code: 'ConflictingChange',
+                message: `${target.id} no longer has the name that the view shows`,
+              });
+            }
+            return read.version;
+          });
     expected.catch(() => undefined);
     editingLabel.current = true;
     setLabelEdit({ ...edit, value: edit.text, expected });
@@ -1788,6 +1809,11 @@ function ViewEditor({
       },
       (error: unknown) => {
         editing.report(label, error);
+        // A conflict found before the edit was sent: the model is read again, as after one that
+        // the app-api answers.
+        if (error instanceof OperationFailure && error.status === 409) {
+          invalidateModel(queries, modelId);
+        }
       },
     );
   };

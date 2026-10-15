@@ -1537,10 +1537,47 @@ describe('direct editing in a view', { timeout: 30_000 }, () => {
       type: 'rename',
       target: { kind: 'concept', id: '1337' },
       name: 'Client Desk',
-      expected: 'v-1337',
+      expected: fixtures.concepts['1337']?.version,
     });
     expect(noEditor()).toBeNull();
     expect(await screen.findByRole('button', { name: 'Undo Rename' })).toBeTruthy();
+  });
+
+  it('does not overwrite a name that someone changed since the view was read: the commit meets the conflict', async () => {
+    await openLayeredView();
+    const sent = operationsRoute(done);
+    // Someone else renamed Client; the view still shows its old name.
+    const client = fixtures.concepts['1337'];
+    if (client === undefined) {
+      throw new Error('No Client in the fixtures');
+    }
+    server.use(
+      http.get('*/api/models/:modelId/concepts/1337', () =>
+        HttpResponse.json({
+          ...client,
+          name: 'Client Ltd',
+          label: 'Client Ltd',
+          version: 'theirs',
+        }),
+      ),
+    );
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).not.toBeUndefined();
+    });
+    clickLabel('Client');
+    await waitFor(() => {
+      expect(noEditor()).not.toBeNull();
+    });
+    expect(editor()).toHaveProperty('value', 'Client');
+    fireEvent.change(editor(), { target: { value: 'Client Desk' } });
+    fireEvent.keyDown(editor(), { key: 'Enter' });
+    expect(
+      await screen.findByText(
+        'Rename was not done: what it changes was changed since it was read, perhaps by someone else. The model has been read again.',
+      ),
+    ).toBeTruthy();
+    expect(sent).toHaveLength(0);
   });
 
   it("edits a group's own name with F2, cancels with Escape, and commits with the version of the view", async () => {
@@ -1675,18 +1712,16 @@ describe('the view after the Codex review', { timeout: 30_000 }, () => {
 
   it('commits an inline rename at the version read when the editor opened, not at a later one', async () => {
     await openLayeredView();
+    // Every read of Client answers a later version, as after someone else's changes.
     let reads = 0;
+    const client = fixtures.concepts['1337'];
+    if (client === undefined) {
+      throw new Error('No Client in the fixtures');
+    }
     server.use(
-      http.get('*/api/models/:modelId/versions', ({ request }) => {
+      http.get('*/api/models/:modelId/concepts/1337', () => {
         reads += 1;
-        const ids = new URL(request.url).searchParams.getAll('ids');
-        return HttpResponse.json({
-          items: ids.map((id) => ({
-            target: { kind: 'concept', id },
-            version: `v-${id}-${String(reads)}`,
-          })),
-          missing: [],
-        });
+        return HttpResponse.json({ ...client, version: `v-1337-${String(reads)}` });
       }),
     );
     const sent = operationsRoute((body) => ({
@@ -1702,18 +1737,23 @@ describe('the view after the Codex review', { timeout: 30_000 }, () => {
     await waitFor(() => {
       expect(heading()).toBe('Client (Business Actor)');
     });
+    const before = reads;
     fireEvent.keyDown(canvasHost(), { key: 'F2' });
     await waitFor(() => {
-      expect(reads).toBe(1);
+      expect(reads).toBe(before + 1);
     });
-    // Someone else's change in between would give a later version; the edit expects the first.
+    const opened = reads;
+    // Someone else's change in between would give a later version; the edit expects the one read
+    // when the editor opened.
     fireEvent.change(editor(), { target: { value: 'Buyer' } });
     fireEvent.keyDown(editor(), { key: 'Enter' });
     await waitFor(() => {
       expect(sent).toHaveLength(1);
     });
-    expect(sent[0]?.operation).toMatchObject({ type: 'rename', expected: 'v-1337-1' });
-    expect(reads).toBe(1);
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'rename',
+      expected: `v-1337-${String(opened)}`,
+    });
   });
 
   it('shows the scene as last read again when a move cannot be saved', async () => {

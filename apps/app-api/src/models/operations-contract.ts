@@ -892,8 +892,8 @@ export const SetConnectionEndsOperation = Type.Object(
       'of the connections: the inverse of reconnect and invertRelationships. The ends of every ' +
       "relationship's connection show the relationship's ends (400 InvalidRelationship); a " +
       'plain connection keeps a note, a group, or a view reference at an end (400 ' +
-      'InvalidConnection); a relationship takes new ends only under the relationship rules. ' +
-      'The inverse sets the ends back.',
+      'InvalidConnection); a relationship takes new ends only under the relationship rules, ' +
+      'and is never an end of itself (400 InvalidRelationship). The inverse sets the ends back.',
   },
 );
 

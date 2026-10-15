@@ -128,6 +128,11 @@ export interface MemoryHealthyDataOptions {
   readonly afterDryRun?: () => void;
   /** Runs before a dry run, after the reads of its change: a write of another client between. */
   readonly beforeDryRun?: () => Promise<void>;
+  /**
+   * Runs before every call is answered, with a copy of its request: a write of another client in
+   * the middle of the reads of an edit.
+   */
+  readonly beforeCall?: (request: Request) => Promise<void>;
 }
 
 export function memoryHealthyData(
@@ -184,6 +189,9 @@ export function memoryHealthyData(
       try {
         if (options.latencyMs !== undefined) {
           await new Promise((resolve) => setTimeout(resolve, options.latencyMs));
+        }
+        if (options.beforeCall !== undefined) {
+          await options.beforeCall(input instanceof Request ? input.clone() : new Request(input));
         }
         return await answer(input);
       } finally {

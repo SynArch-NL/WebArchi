@@ -2899,6 +2899,14 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
             `${describe(item.target)} is a ${object?.eClass ?? 'resource'}, not a relationship`,
           );
         }
+        // A relationship is no end of itself; the rules below leave it out of the graph as it
+        // moves, so they would not see it.
+        if (item.ends.source === item.target.id || item.ends.target === item.target.id) {
+          throw new OperationError(
+            'InvalidRelationship',
+            `${describe(item.target)} cannot be an end of itself`,
+          );
+        }
         relationshipEnds.set(item.target.id, item.ends);
         return {
           item,
@@ -3287,7 +3295,14 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       const moves = new Map([[target.id, withEnd(ends, operation.component)]]);
       const deletes: string[] = [];
       const affected = new Set<string>();
-      let relationship: { id: string; ends: { source: string; target: string } } | undefined;
+      /**
+       * Every component and relationship as read once: what decides its new ends, and the version
+       * that the edit expects of it, so that a change by someone else while the reconnect is built
+       * meets the conflict instead of being overwritten. The connection itself as checked above.
+       */
+      const reads = new Map<string, Snapshot>([[target.id, snap]]);
+      let relationship:
+        { id: string; ends: { source: string; target: string }; expected: string } | undefined;
       if (object.eClass === PLAIN_CONNECTION) {
         if (
           !isValidPlainConnection(
@@ -3311,19 +3326,17 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           );
         }
         const relationshipId = idField(object, 'archimateRelationship');
-        const stored = (await byIds(model, [relationshipId])).get(relationshipId);
-        const relationshipClass = classOf(stored?.triples ?? [])?.[0];
-        if (stored === undefined || relationshipClass === undefined) {
+        const stored = await snapshot(model, modelId, { kind: 'concept', id: relationshipId });
+        const relationshipClass = classOf(stored.own)?.[0];
+        if (relationshipClass === undefined) {
           throw new OperationError(
             'ObjectNotFound',
             `The model has no relationship ${relationshipId}`,
           );
         }
         const storedEnds = {
-          source:
-            refOf(model, valueIn(stored.triples, COMPONENT_PREDICATES.source) ?? '')?.id ?? '',
-          target:
-            refOf(model, valueIn(stored.triples, COMPONENT_PREDICATES.target) ?? '')?.id ?? '',
+          source: refOf(model, valueIn(stored.own, COMPONENT_PREDICATES.source) ?? '')?.id ?? '',
+          target: refOf(model, valueIn(stored.own, COMPONENT_PREDICATES.target) ?? '')?.id ?? '',
         };
         if (newConcept !== (isSource ? storedEnds.source : storedEnds.target)) {
           const next = withEnd(storedEnds, newConcept);
@@ -3334,7 +3347,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
             next.source,
             next.target,
           );
-          relationship = { id: relationshipId, ends: next };
+          relationship = { id: relationshipId, ends: next, expected: stored.version };
           // Every connection of the relationship follows: in this view to the new component, in
           // another view to the first component of the new concept, or out of that view.
           const [all, candidates] = await Promise.all([
@@ -3364,16 +3377,24 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
               firstIn.set(candidateView, { id, order });
             }
           }
-          for (const graph of all) {
-            const id = refOf(model, graph.subject)?.id;
-            if (id === undefined || graph.subject === snap.subject) {
-              continue;
-            }
+          const others = await Promise.all(
+            all.flatMap((graph) => {
+              const id = refOf(model, graph.subject)?.id;
+              return id === undefined || graph.subject === snap.subject
+                ? []
+                : [
+                    (async () =>
+                      [id, await snapshot(model, modelId, { kind: 'component', id })] as const)(),
+                  ];
+            }),
+          );
+          for (const [id, other] of others) {
+            reads.set(id, other);
             const connectionEnds = {
-              source: refOf(model, valueIn(graph.triples, RDF_TERMS.container) ?? '')?.id ?? '',
-              target: refOf(model, valueIn(graph.triples, CONNECTION_TARGET) ?? '')?.id ?? '',
+              source: refOf(model, valueIn(other.own, RDF_TERMS.container) ?? '')?.id ?? '',
+              target: refOf(model, valueIn(other.own, CONNECTION_TARGET) ?? '')?.id ?? '',
             };
-            const connectionView = viewOfChain(await ancestry(graph.subject, graph.triples));
+            const connectionView = viewOfChain(await ancestry(other.subject, other.own));
             if (connectionView === view) {
               moves.set(id, withEnd(connectionEnds, operation.component));
               continue;
@@ -3391,14 +3412,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           }
         }
       }
-      // The versions as read, and the bendpoints of a connection that becomes circular.
-      const reads = new Map(
-        await Promise.all(
-          [...moves.keys(), ...deletes].map(
-            async (id) => [id, await snapshot(model, modelId, { kind: 'component', id })] as const,
-          ),
-        ),
-      );
+      // The versions as read above, and the bendpoints of a connection that becomes circular.
       const connectionChanges: SetConnectionEndsOperation['connections'][number][] = [];
       for (const [id, next] of moves) {
         const read = reads.get(id);
@@ -3427,8 +3441,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           : [
               {
                 target: { kind: 'concept', id: relationship.id },
-                expected: (await snapshot(model, modelId, { kind: 'concept', id: relationship.id }))
-                  .version,
+                expected: relationship.expected,
                 ends: relationship.ends,
               },
             ];

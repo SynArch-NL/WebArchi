@@ -156,8 +156,8 @@ const objectIn = (viewId: string, id: string, element: string, x: number) => ({
  * An association R from the first goal to the second, shown in this view with two bendpoints, in
  * a view "v2" with both goals only, and in a view "v3" that also shows the third goal.
  */
-async function withRelationshipInThreeViews() {
-  const { app } = await operationsApp([['m1', model]]);
+async function withRelationshipInThreeViews(options: Parameters<typeof operationsApp>[1] = {}) {
+  const { app } = await operationsApp([['m1', model]], options);
   const third = String(componentIn(await readView(app), THIRD_GOAL)?.archimateElement);
   await apply(app, {
     type: 'createRelationship',
@@ -326,6 +326,67 @@ describe('reconnect (ReconnectDiagramConnectionCommand)', { timeout: 30_000 }, (
       target: { id: SECOND_GOAL_ELEMENT },
       version: relationshipBefore.version,
     });
+  });
+
+  it('meets the conflict when the relationship turns round while the reconnect is being built', async () => {
+    // Another client's write, once, when the reconnect looks up the relationship rules.
+    const interleaved: { write: (() => Promise<void>) | undefined } = { write: undefined };
+    const { app } = await withRelationshipInThreeViews({
+      beforeCall: async (request) => {
+        const write = interleaved.write;
+        if (write === undefined || !(await request.text()).includes('archimate#source')) {
+          return;
+        }
+        interleaved.write = undefined;
+        await write();
+      },
+    });
+    const before = await readView(app);
+    interleaved.write = async () => {
+      const inverted = await operate(app, {
+        type: 'invertRelationships',
+        targets: [{ target: concept('R'), expected: await versionOf(app, concept('R')) }],
+      });
+      expect(inverted.statusCode, inverted.body).toBe(200);
+    };
+    const response = await operate(app, {
+      type: 'reconnect',
+      target: component('conn-a'),
+      expected: before.versions['conn-a'] ?? '',
+      end: 'target',
+      component: THIRD_GOAL,
+    });
+    expect(interleaved.write).toBeUndefined();
+    expect(response.json<OperationErrorResponse>().code, response.body).toBe('ConflictingChange');
+    expect(response.statusCode).toBe(409);
+    // The other client's inversion stays.
+    expect(await readConcept(app, 'R')).toMatchObject({
+      source: { id: SECOND_GOAL_ELEMENT },
+      target: { id: GOAL_ELEMENT },
+    });
+  });
+
+  it('refuses to make a relationship an end of itself through another of its connections', async () => {
+    const { app } = await withRelationshipInThreeViews();
+    await apply(app, {
+      type: 'addComponents',
+      components: [
+        objectIn('v3', 'v3-goal-again', GOAL_ELEMENT, 820),
+        connection('conn-c2', 'v3-goal-again', 'v3-second', 'R'),
+      ],
+    });
+    await refused(
+      app,
+      {
+        type: 'reconnect',
+        target: component('conn-c'),
+        expected: await versionOf(app, component('conn-c')),
+        end: 'target',
+        component: 'conn-c2',
+      },
+      'InvalidRelationship',
+    );
+    expect(await readConcept(app, 'R')).toMatchObject({ target: { id: SECOND_GOAL_ELEMENT } });
   });
 
   it('moves only this connection to another object of the same concept', async () => {
@@ -549,6 +610,38 @@ describe('setConnectionEnds', { timeout: 30_000 }, () => {
       { type: 'setConnectionEnds', relationships: [], connections: [] },
       'InvalidObject',
     );
+  });
+
+  it('refuses a relationship as its own source or target', async () => {
+    const { app, third } = await withRelationshipInThreeViews();
+    // An association without connections, whose ends need no connection to be named.
+    await apply(app, {
+      type: 'createRelationship',
+      relationshipType: 'AssociationRelationship',
+      source: GOAL_ELEMENT,
+      target: third,
+      id: 'S',
+    });
+    for (const ends of [
+      { source: 'S', target: GOAL_ELEMENT },
+      { source: GOAL_ELEMENT, target: 'S' },
+    ]) {
+      await refused(
+        app,
+        {
+          type: 'setConnectionEnds',
+          relationships: [
+            { target: concept('S'), expected: await versionOf(app, concept('S')), ends },
+          ],
+          connections: [],
+        },
+        'InvalidRelationship',
+      );
+    }
+    expect(await readConcept(app, 'S')).toMatchObject({
+      source: { id: GOAL_ELEMENT },
+      target: { id: third },
+    });
   });
 });
 

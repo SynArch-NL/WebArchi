@@ -6,7 +6,7 @@ Last updated: 2026-10-15
 
 ## Current
 
-- **Iteration:** 12, connections, the Magic Connector, and ARM (phase C, milestone M2), started on 2026-10-14, all worksets done on 2026-10-15; pull request [#16](https://github.com/SynArch-NL/WebArchi/pull/16) is open with the Claude review and its fixes, and waits for the merge; the restore of a large delete was measured on its own and is as fast as in iteration 11 (`measurements/iteration12-restore.md`) ([development-plan.md](development-plan.md), its result of iteration 12)
+- **Iteration:** 12, connections, the Magic Connector, and ARM (phase C, milestone M2), started on 2026-10-14, all worksets done on 2026-10-15; pull request [#16](https://github.com/SynArch-NL/WebArchi/pull/16) is open with the Claude review, the Codex review, and the fixes of both, and waits for the merge; the restore of a large delete was measured on its own and is as fast as in iteration 11 (`measurements/iteration12-restore.md`) ([development-plan.md](development-plan.md), its result of iteration 12)
 - **Branch:** `iteration12`, from `main` at `fef021e` (2026-10-14, asked for by the user)
 - **HealthyData:** `main` `a7c0f3a` (since 2026-10-13: the schema alters a value column only when its type differs, HealthyData pull request #30), with pages of up to 1000 items, incremental validation, and a worker heap of 2048 MB in both stacks
 - **Preview:** install profile `demo` (Archisurance), since 2026-10-10 at the user's request
@@ -41,7 +41,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Connections 
 
 ## Waiting for the user
 
-- **Merge pull request [#16](https://github.com/SynArch-NL/WebArchi/pull/16) (iteration 12)** once CI is green. The Claude review found nine points; all are fixed (`9ef9aae`, `commit-summary-iteration12-review-fixes.md`), answered, and resolved on GitHub.
+- **Merge pull request [#16](https://github.com/SynArch-NL/WebArchi/pull/16) (iteration 12)** once CI is green. The Claude review found nine points and the Codex review three; all are fixed (`commit-summary-iteration12-review-fixes.md`, `commit-summary-iteration12-codex-review-fixes.md`), answered, and resolved on GitHub.
 - **The reference exports are no longer needed.** Workset 3 of iteration 8 makes Archi's images of every view with Archi's command line. SVG exports made by hand are still welcome as an extra check of the geometry, in `packages/notation/test/fixtures/archi-exports/`.
 
 ## Next step
