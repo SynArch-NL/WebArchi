@@ -21,7 +21,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The producti
 | --- | --- | --- | --- |
 | 1 | Refine iteration 14 into worksets: Archi's copy snapshot, paste, Paste Special, and clipboard, Generate View, find/replace, the select actions, Quick Add, and Copy As Image; the state of the app-api, the view editor, and the tree; the reads and operations with their inverses; and the choices where a web application differs from Archi's desktop | done | `commit-summary-iteration14-refinement.md` |
 | 2 | The rules in `core`, ported with Archi's tests: the copy snapshot (the top-level objects with their nested children, the connections between copied objects and to copied connections, the view's class), the paste's choice between references and copies, its names, offsets, and anchor (`CopySnapshot`, `CopySnapshotTests`); the find and replace rules and the order of a view's objects and of the tree (`AbstractFindReplaceProvider`, `DiagramEditorFindReplaceProvider`, `TreeModelViewerFindReplaceProvider`, and their tests); Select All, Select Objects of Same Type, and the targets of Select in Model Tree (`SelectAllActionTests`); the content of a generated view (`GenerateViewCommand`: the elements, the connections, the viewpoints of the dialog); and Quick Add's entries and filter (`NewElementHandler`) | done | `commit-summary-iteration14-rules.md` |
-| 3 | The snapshot read and the `paste` operation of the app-api: references or copies, new IDs, " (copy)", the default folders, specializations and images into another model, view references left out, the pasted objects in the answer, and the inverse; OpenAPI, 400/404/409 paths, the round trip, smoke steps, and the mutation measurements | todo | |
+| 3 | The snapshot read and the `paste` operation of the app-api: references or copies, new IDs, " (copy)", the default folders, specializations and images into another model, view references left out, the pasted objects in the answer, and the inverse; OpenAPI, 400/404/409 paths, the round trip, smoke steps, and the mutation measurements | done | `commit-summary-iteration14-paste.md` |
 | 4 | Copy, Cut, Paste, and Paste Special in the view: WebArchi's clipboard, shared by the browser's tabs, the menu entries and keys, the last point pressed and the steps of 10, the pasted objects selected, Cut as one "Cut", and Paste Special's question | todo | |
 | 5 | Generate View: the `generateView` operation with ELK's layered layout, no two objects overlapping, and its inverse; the dialog from the tree and the view (Ctrl+G), with the viewpoints and the remembered settings; the new view opened | todo | |
 | 6 | Find/replace: the find read of the tree in its order; the modeless dialog (Ctrl+F, and the menus of the tree and the view); Find, Find All, Replace, and Replace All in the tree and in a view, as `rename` and `setContent`, one compound for Replace All | todo | |
@@ -41,12 +41,18 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The producti
 
 ## Waiting for the user
 
+- **A paste of a whole view is over the mutation budget,** as the duplicate of a view is. A paste of one object takes 0.34 s on Archisurance and 0.46 s on the large model. A paste of the largest view takes 1.39 s and 1.60 s when it refers to the concepts, and 2.15 s and 2.79 s when it copies them, which writes about twice the triples. Nearly all of it is HealthyData's validation of the write, the cause that the user accepted for the duplicate of a view on 2026-10-12 ([measurements/iteration14-mutations.md](measurements/iteration14-mutations.md)). Is the same acceptance right for a large paste?
 - **An image of a legend from Archi 5.10.** Archi 5.5, which made the reference images, has no legends. Iteration 13 built legends from Archi's source and checks them by unit tests; an image of a legend from Archi 5.10 would let the drawing be compared with Archi's. Either install Archi 5.10 next to 5.5 (the agent may then draw the reference images with its command line), or allow the agent to download and install it.
 - **The reference exports are no longer needed.** Workset 3 of iteration 8 makes Archi's images of every view with Archi's command line. SVG exports made by hand are still welcome as an extra check of the geometry, in `packages/notation/test/fixtures/archi-exports/`.
 
 ## Next step
 
-Workset 3 of iteration 14: the snapshot read and the `paste` operation of the app-api, on the rules of `core` (`copySnapshot`, `pasteMakesCopies`, `nextPasteOffset`, `pastePlan`, `matchingProfile`). The read answers the snapshot of a selection with the concepts in full; the operation decides between references and copies from the stored model, adds the components and copied concepts in their default folders, maps or copies specializations and images into another model, and has an inverse. Extend `apps/app-api/test/copy-snapshot.test.ts` with the cases through the operation.
+Workset 4 of iteration 14: Copy, Cut, Paste, and Paste Special in the view.
+- **The clipboard:** WebArchi's own, kept in the browser's storage so that another tab can paste. A copy in a view replaces a cut in the tree.
+- **The actions:** the entries of the view's menu and Ctrl+C, Ctrl+X, Ctrl+V, and Ctrl+Shift+V. The snapshot read on a copy; the paste with `nextPasteOffset` from the last point pressed in the view, or the steps of 10. The pasted objects selected.
+- **Cut:** a snapshot and a Delete from View, as one "Cut".
+- **Paste Special:** the question between a reference and a duplicate, its last answer chosen.
+- **Tests:** the Playwright flow, with the export checked after it.
 
 ## Decisions taken
 

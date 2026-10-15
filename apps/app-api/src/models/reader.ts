@@ -27,6 +27,7 @@ import {
   armSettingsOf,
   compareLabels,
   compareTreeNodes,
+  copySnapshot,
   isSubtypeOf,
   LABEL_EXPRESSION,
   labelExpressionOf,
@@ -38,9 +39,12 @@ import {
   sortTreeNodes,
   treeLabel,
   type AppearanceDefaults,
+  type AnyArchimateConcept,
+  type AnyDiagramModel,
   type ArmSettings,
   type LabelContext,
   type ModelObject,
+  type Profile as ModelProfile,
 } from '@webarchi/core';
 import {
   ModelRdfError,
@@ -68,6 +72,7 @@ import {
 import { summaryOf } from './catalog.ts';
 import { CLASS_BY_IRI, OWNED_CLASSES } from './mapping.ts';
 import { markdownText } from './markdown-text.ts';
+import type { CopySnapshot } from './operations-contract.ts';
 import { storedVersion } from './versions.ts';
 import type {
   ArmSettings as ArmSettingsResponse,
@@ -191,6 +196,12 @@ export interface ModelReader {
   versions(modelId: string, ids: readonly string[]): Promise<VersionsResponse>;
   /** Where a folder, concept, or view is in the model tree. */
   treePath(modelId: string, objectId: string): Promise<TreePathResponse>;
+  /**
+   * The snapshot of a selection in a view, which a copy keeps (Archi: CopySnapshot): the
+   * top-level selected objects with everything nested in them, the connections between them, and
+   * the concepts and specializations they show, in full.
+   */
+  snapshot(modelId: string, viewId: string, components: readonly string[]): Promise<CopySnapshot>;
 }
 
 export interface ModelReaderOptions {
@@ -2169,6 +2180,53 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             }
           }
           return { values: [...values].sort(compareIgnoringCase) };
+        }),
+      ),
+
+    snapshot: (modelId, viewId, components) =>
+      guarded(() =>
+        consistent(modelId, async () => {
+          const model = modelIriOf(modelId);
+          const { object, referenceGraphs, profiles } = await loadView(model, modelId, viewId);
+          // The concepts in full: their own triples and what they contain (properties, features).
+          const conceptGraphs = referenceGraphs.filter((graph) =>
+            graph.triples.some(
+              (triple) =>
+                triple.predicate === RDF_TERMS.type &&
+                CLASS_BY_IRI.get(triple.object)?.[1].iriKind === 'concept',
+            ),
+          );
+          const subjects = conceptGraphs.map((graph) => graph.subject);
+          const contained = subjects.length === 0 ? [] : await contentsOf(subjects);
+          const concepts = new Map(
+            [
+              ...triplesToObjects(
+                toRdf([...triplesOf(conceptGraphs), ...triplesOf(contained)]),
+                model,
+                subjects,
+              ).values(),
+            ].map((concept) => [text(concept, 'id'), concept as unknown as AnyArchimateConcept]),
+          );
+          const byId = new Map(
+            [...profiles.values()].map((profile) => [
+              text(profile, 'id'),
+              profile as unknown as ModelProfile,
+            ]),
+          );
+          const snapshot = copySnapshot(
+            object as unknown as AnyDiagramModel,
+            components,
+            (id) => concepts.get(id),
+            (id) => byId.get(id),
+          );
+          return {
+            model: modelId,
+            viewClass: snapshot.viewClass,
+            objects: snapshot.objects.map((item) => fields(item as unknown as ModelObject)),
+            connections: snapshot.connections.map((item) => fields(item as unknown as ModelObject)),
+            concepts: snapshot.concepts.map((item) => fields(item as unknown as ModelObject)),
+            profiles: snapshot.profiles.map((item) => fields(item as unknown as ModelObject)),
+          };
         }),
       ),
 

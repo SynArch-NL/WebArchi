@@ -3,7 +3,8 @@
 // mutation budget (below 1 s), on an imported copy of Archisurance and on the largest generated
 // model within the capacity budget (about 197,000 triples). Includes a delete of the element with
 // the most relationships, the duplicate of the largest view and its delete, a compound of ten
-// renames, and the delete of each model. Not part of the smoke suite: the import of the large model
+// renames, the paste of the largest view into itself and into an empty view (iteration 14), and the
+// delete of each model. Not part of the smoke suite: the import of the large model
 // takes about a minute. Starts from a clean smoke stack, which is rebuilt afterwards:
 //
 //   pnpm stack:test:down && pnpm stack:test:up && pnpm measure:mutations
@@ -562,6 +563,85 @@ async function measureModel(label, modelId, model, times) {
         }),
     )),
   };
+
+  // Copy and paste (iteration 14): the snapshot of the largest view's objects, pasted into the
+  // view itself (copies of its concepts) and into an empty view (references to them).
+  const shown = await readJson(`${base}/views/${largestView.id}`);
+  const snapshots = [];
+  let snapshot;
+  for (let run = 0; run < times; run++) {
+    const read = await request('POST', `${base}/views/${largestView.id}/snapshot`, {
+      components: shown.view.children.map((child) => child.id),
+    });
+    if (read.status !== 200) {
+      throw new Error(`the snapshot answered HTTP ${read.status}: ${read.json?.code ?? ''}`);
+    }
+    snapshots.push(read.ms);
+    snapshot = read.json;
+  }
+  results.snapshot = { objects: largestView.objects, read: summary(snapshots) };
+  log(
+    `snapshot of a view of ${largestView.objects} objects: ${JSON.stringify(summary(snapshots))}`,
+  );
+  const paste = (view) => () =>
+    Promise.resolve({ type: 'paste', view, snapshot, offset: { x: 10, y: 10 } });
+  // The common case: one object of an element without children, pasted into its own view.
+  const leafOf = (items) => {
+    for (const item of items ?? []) {
+      if (item.eClass === 'DiagramModelArchimateObject' && (item.children ?? []).length === 0) {
+        return item;
+      }
+      const found = leafOf(item.children);
+      if (found !== undefined) {
+        return found;
+      }
+    }
+    return undefined;
+  };
+  const single = await request('POST', `${base}/views/${largestView.id}/snapshot`, {
+    components: [leafOf(shown.view.children).id],
+  });
+  if (single.status !== 200) {
+    throw new Error(`the snapshot of one object answered HTTP ${single.status}`);
+  }
+  results.pasteObject = await measure(modelId, 'paste of one object into its view', times, () =>
+    Promise.resolve({
+      type: 'paste',
+      view: largestView.id,
+      snapshot: single.json,
+      offset: { x: 10, y: 10 },
+    }),
+  );
+  results.pasteCopies = {
+    objects: largestView.objects,
+    connections: largestView.connections,
+    ...(await measure(
+      modelId,
+      `paste of a view of ${largestView.objects} objects into itself, copies`,
+      times,
+      paste(largestView.id),
+    )),
+  };
+  const tree = await readJson(`${base}/tree`);
+  const viewsFolder = tree.items.find((item) => item.folderType === 'diagrams');
+  const created = await request('POST', `${base}/operations`, {
+    operation: { type: 'createView', folder: viewsFolder.id, viewType: 'ArchimateDiagramModel' },
+  });
+  if (created.status !== 200) {
+    throw new Error(`the empty view answered HTTP ${created.status}`);
+  }
+  const empty = created.json.versions[0].target.id;
+  results.pasteReferences = {
+    objects: largestView.objects,
+    connections: largestView.connections,
+    ...(await measure(
+      modelId,
+      `paste of a view of ${largestView.objects} objects into an empty view, references`,
+      times,
+      paste(empty),
+    )),
+  };
+  await request('POST', `${base}/operations`, { operation: created.json.inverse });
   return results;
 }
 

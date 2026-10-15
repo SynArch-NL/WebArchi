@@ -21,6 +21,7 @@ import type { AppInstance } from '../src/app-instance.ts';
 import {
   SingleOperation,
   type ConceptTarget,
+  type CopySnapshot,
   type Operation,
   type OperationResult,
 } from '../src/models/operations-contract.ts';
@@ -454,6 +455,20 @@ const steps: ((app: AppInstance) => Promise<Operation>)[] = [
         { target: { kind: 'view', id: firstOf('ArchimateDiagramModel') } },
       ],
     }),
+  // A copy of the group with what it holds, pasted into its own view: copies of its concepts.
+  async (app) => {
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/models/m1/views/${GOAL_VIEW}/snapshot`,
+      payload: { components: [GROUP] },
+    });
+    return {
+      type: 'paste',
+      view: GOAL_VIEW,
+      snapshot: response.json<CopySnapshot>(),
+      offset: { x: 10, y: 10 },
+    };
+  },
   async (app) => ({
     type: 'compound',
     operations: [

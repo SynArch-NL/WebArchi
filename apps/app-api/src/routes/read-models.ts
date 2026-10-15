@@ -6,6 +6,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { AppInstance } from '../app-instance.ts';
 import { ErrorResponse, errorBody } from '../errors.ts';
 import { imageContentType } from '../models/image-types.ts';
+import { CopySnapshot, SnapshotRequest } from '../models/operations-contract.ts';
 import {
   ConceptDetails,
   ConceptParams,
@@ -237,6 +238,30 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     },
     (request, reply) =>
       answer(request, reply, () => reader.view(request.params.modelId, request.params.viewId)),
+  );
+
+  app.post(
+    '/api/models/:modelId/views/:viewId/snapshot',
+    {
+      schema: {
+        summary: 'The snapshot of a selection, for a copy',
+        description:
+          'What a copy of components of the view keeps (Archi: CopySnapshot): the selected ' +
+          'objects without a selected ancestor, each with everything nested in it and its ' +
+          'absolute place, every connection between the copied objects, and the concepts and ' +
+          'specializations they show, in full. The web keeps it and pastes it with the paste ' +
+          'operation. It is a POST because a selection can be longer than a URL holds; it reads ' +
+          'what the view read reads and changes nothing.',
+        tags: ['views'],
+        params: ViewParams,
+        body: SnapshotRequest,
+        response: { 200: CopySnapshot, 400: ErrorResponse, ...ERRORS },
+      },
+    },
+    (request, reply) =>
+      answer(request, reply, () =>
+        reader.snapshot(request.params.modelId, request.params.viewId, request.body.components),
+      ),
   );
 
   app.get(

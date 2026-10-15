@@ -377,6 +377,27 @@ describe('the snapshot', () => {
     expect(snapshotConceptIds(snapshot)).toEqual(['fd6f50fa', '440788c3', 'cf6fb437']);
     expect(snapshot.concepts.map((concept) => concept.name)).toEqual(['Business Role', 'BA1', '']);
     expect(snapshot.viewClass).toBe('ArchimateDiagramModel');
+    expect(snapshot.profiles).toEqual([]);
+  });
+
+  it('holds the specializations of its concepts, each once', () => {
+    const special = (id: string) =>
+      ({
+        ...conceptOf(id),
+        profiles: id === 'fd6f50fa' || id === '440788c3' ? ['p1'] : [],
+      }) as AnyArchimateConcept;
+    const profiles: Record<string, Profile> = {
+      p1: { eClass: 'Profile', id: 'p1', name: 'Special', conceptType: 'BusinessRole' } as Profile,
+      p2: { eClass: 'Profile', id: 'p2', name: 'Other', conceptType: 'BusinessActor' } as Profile,
+    };
+    const snapshot = copySnapshot(
+      testCopySnapshotView(),
+      ['bdb0dd69', '1245569a'],
+      special,
+      (id) => profiles[id],
+    );
+
+    expect(snapshot.profiles.map((profile) => profile.id)).toEqual(['p1']);
   });
 });
 

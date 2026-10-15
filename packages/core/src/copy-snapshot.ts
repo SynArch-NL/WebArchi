@@ -50,6 +50,8 @@ export interface CopySnapshot {
   readonly connections: readonly AnyDiagramModelConnection[];
   /** The concepts that the copied components show, as they were at the time of the copy. */
   readonly concepts: readonly AnyArchimateConcept[];
+  /** The specializations of those concepts, as they were, for a paste into another model. */
+  readonly profiles: readonly Profile[];
 }
 
 const fields = (value: unknown): Fields => value as Fields;
@@ -145,12 +147,14 @@ function withPlace(object: AnyDiagramModelObject, place: Point): AnyDiagramModel
  * The snapshot of a selection in a view (`CopySnapshot`): the selected objects without a selected
  * ancestor, each with all its nested children, and every connection between the copied objects,
  * whether selected or not, also to a copied connection. A selected connection with an end
- * outside the copy is left out. `concept` gives the concepts in full, as they are now.
+ * outside the copy is left out. `concept` gives the concepts in full, as they are now, and
+ * `profile` the specializations of the model, which a paste into another model needs.
  */
 export function copySnapshot(
   view: AnyDiagramModel,
   selected: readonly string[],
   concept: (id: string) => AnyArchimateConcept | undefined,
+  profile: (id: string) => Profile | undefined = () => undefined,
 ): CopySnapshot {
   const index = indexView(view);
   const chosen = new Set(selected);
@@ -219,13 +223,21 @@ export function copySnapshot(
   connections.forEach((connection) => {
     collect(fields(connection));
   });
+  const concepts = [...conceptIds]
+    .map(concept)
+    .filter((item): item is AnyArchimateConcept => item !== undefined);
+  const profileIds = new Set(
+    concepts.flatMap((item) => {
+      const ids = fields(item).profiles;
+      return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+    }),
+  );
   return {
     viewClass: view.eClass,
     objects,
     connections: connections.map(connectionWithoutConnections),
-    concepts: [...conceptIds]
-      .map(concept)
-      .filter((item): item is AnyArchimateConcept => item !== undefined),
+    concepts,
+    profiles: [...profileIds].map(profile).filter((item): item is Profile => item !== undefined),
   };
 }
 

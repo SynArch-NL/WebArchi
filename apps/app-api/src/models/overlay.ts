@@ -28,8 +28,12 @@ const PENDING = 'pending:';
 export interface Overlay {
   /** Reads through HealthyData, as if the pending change were applied. */
   readonly client: HealthyDataClient;
-  /** Adds a change, built against the reads of this overlay, to the pending change. */
-  apply(change: TripleChange): void;
+  /**
+   * Adds a change, built against the reads of this overlay, to the pending change. `created` names
+   * subjects that the change creates and HealthyData does not hold, such as the resources of a
+   * restore that found none of its objects stored: a later search needs no read of them.
+   */
+  apply(change: TripleChange, created?: Iterable<string>): void;
   /** The pending change as one transaction. */
   change(): TripleChange;
 }
@@ -150,7 +154,12 @@ export function overlayClient(client: HealthyDataClient): Overlay {
         ];
       },
     },
-    apply(change) {
+    apply(change, created = []) {
+      for (const subject of created) {
+        if (!graphs.has(subject)) {
+          graphs.set(subject, Promise.resolve([]));
+        }
+      }
       for (const id of change.deleteTripleIds) {
         if (id.startsWith(PENDING)) {
           inserted.delete(id);

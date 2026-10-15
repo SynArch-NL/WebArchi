@@ -2575,6 +2575,50 @@ export interface paths {
                       /** @enum {string} */
                       type: 'setAppearanceDefaults';
                     }
+                  | {
+                      /** @description How far the top-level objects move from where they were copied: the point pressed in the view less the top left of the copy, or 10 more for every paste without one (nextPasteOffset of @webarchi/core). */
+                      offset: {
+                        x: number;
+                        y: number;
+                      };
+                      /** @description A copy of diagram components, as Archi's CopySnapshot keeps it: frozen at the time of the copy, so that editing or deleting the originals does not change what a paste makes. */
+                      snapshot: {
+                        /** @description The concepts that the copied components show, in full, as they were at the time of the copy. */
+                        concepts: ({
+                          eClass: string;
+                        } & {
+                          [key: string]: unknown;
+                        })[];
+                        /** @description Every connection between the copied objects, selected or not, also to a copied connection, with the IDs of its ends; it holds no connections. */
+                        connections: ({
+                          eClass: string;
+                        } & {
+                          [key: string]: unknown;
+                        })[];
+                        /** @description The ID of the model copied from. */
+                        model: string;
+                        /** @description The top-level objects in the order of the view, each with all its nested children and its absolute place; the objects hold no connections. */
+                        objects: ({
+                          eClass: string;
+                        } & {
+                          [key: string]: unknown;
+                        })[];
+                        /** @description The specializations of those concepts, for a paste into another model. */
+                        profiles: ({
+                          eClass: string;
+                        } & {
+                          [key: string]: unknown;
+                        })[];
+                        /** @description The class of the view copied from; a paste goes into a view of the same class only. */
+                        viewClass: string;
+                      };
+                      /** @description Paste Special with one of the two values of Archi's preference: always a reference to the copied concepts (within the model), or always a duplicate of them. */
+                      special?: 'reference' | 'duplicate';
+                      /** @enum {string} */
+                      type: 'paste';
+                      /** @description An Archi ID, unique within its model. */
+                      view: string;
+                    }
                 )
               | {
                   /** @description The operations in their order; each sees the changes of the ones before it. */
@@ -3376,6 +3420,50 @@ export interface paths {
                         expected: string;
                         /** @enum {string} */
                         type: 'setAppearanceDefaults';
+                      }
+                    | {
+                        /** @description How far the top-level objects move from where they were copied: the point pressed in the view less the top left of the copy, or 10 more for every paste without one (nextPasteOffset of @webarchi/core). */
+                        offset: {
+                          x: number;
+                          y: number;
+                        };
+                        /** @description A copy of diagram components, as Archi's CopySnapshot keeps it: frozen at the time of the copy, so that editing or deleting the originals does not change what a paste makes. */
+                        snapshot: {
+                          /** @description The concepts that the copied components show, in full, as they were at the time of the copy. */
+                          concepts: ({
+                            eClass: string;
+                          } & {
+                            [key: string]: unknown;
+                          })[];
+                          /** @description Every connection between the copied objects, selected or not, also to a copied connection, with the IDs of its ends; it holds no connections. */
+                          connections: ({
+                            eClass: string;
+                          } & {
+                            [key: string]: unknown;
+                          })[];
+                          /** @description The ID of the model copied from. */
+                          model: string;
+                          /** @description The top-level objects in the order of the view, each with all its nested children and its absolute place; the objects hold no connections. */
+                          objects: ({
+                            eClass: string;
+                          } & {
+                            [key: string]: unknown;
+                          })[];
+                          /** @description The specializations of those concepts, for a paste into another model. */
+                          profiles: ({
+                            eClass: string;
+                          } & {
+                            [key: string]: unknown;
+                          })[];
+                          /** @description The class of the view copied from; a paste goes into a view of the same class only. */
+                          viewClass: string;
+                        };
+                        /** @description Paste Special with one of the two values of Archi's preference: always a reference to the copied concepts (within the model), or always a duplicate of them. */
+                        special?: 'reference' | 'duplicate';
+                        /** @enum {string} */
+                        type: 'paste';
+                        /** @description An Archi ID, unique within its model. */
+                        view: string;
                       }
                   )[];
                   /** @enum {string} */
@@ -4222,6 +4310,50 @@ export interface paths {
                         /** @enum {string} */
                         type: 'setAppearanceDefaults';
                       }
+                    | {
+                        /** @description How far the top-level objects move from where they were copied: the point pressed in the view less the top left of the copy, or 10 more for every paste without one (nextPasteOffset of @webarchi/core). */
+                        offset: {
+                          x: number;
+                          y: number;
+                        };
+                        /** @description A copy of diagram components, as Archi's CopySnapshot keeps it: frozen at the time of the copy, so that editing or deleting the originals does not change what a paste makes. */
+                        snapshot: {
+                          /** @description The concepts that the copied components show, in full, as they were at the time of the copy. */
+                          concepts: ({
+                            eClass: string;
+                          } & {
+                            [key: string]: unknown;
+                          })[];
+                          /** @description Every connection between the copied objects, selected or not, also to a copied connection, with the IDs of its ends; it holds no connections. */
+                          connections: ({
+                            eClass: string;
+                          } & {
+                            [key: string]: unknown;
+                          })[];
+                          /** @description The ID of the model copied from. */
+                          model: string;
+                          /** @description The top-level objects in the order of the view, each with all its nested children and its absolute place; the objects hold no connections. */
+                          objects: ({
+                            eClass: string;
+                          } & {
+                            [key: string]: unknown;
+                          })[];
+                          /** @description The specializations of those concepts, for a paste into another model. */
+                          profiles: ({
+                            eClass: string;
+                          } & {
+                            [key: string]: unknown;
+                          })[];
+                          /** @description The class of the view copied from; a paste goes into a view of the same class only. */
+                          viewClass: string;
+                        };
+                        /** @description Paste Special with one of the two values of Archi's preference: always a reference to the copied concepts (within the model), or always a duplicate of them. */
+                        special?: 'reference' | 'duplicate';
+                        /** @enum {string} */
+                        type: 'paste';
+                        /** @description An Archi ID, unique within its model. */
+                        view: string;
+                      }
                   )
                 | {
                     /** @description The operations in their order; each sees the changes of the ones before it. */
@@ -5024,6 +5156,50 @@ export interface paths {
                           /** @enum {string} */
                           type: 'setAppearanceDefaults';
                         }
+                      | {
+                          /** @description How far the top-level objects move from where they were copied: the point pressed in the view less the top left of the copy, or 10 more for every paste without one (nextPasteOffset of @webarchi/core). */
+                          offset: {
+                            x: number;
+                            y: number;
+                          };
+                          /** @description A copy of diagram components, as Archi's CopySnapshot keeps it: frozen at the time of the copy, so that editing or deleting the originals does not change what a paste makes. */
+                          snapshot: {
+                            /** @description The concepts that the copied components show, in full, as they were at the time of the copy. */
+                            concepts: ({
+                              eClass: string;
+                            } & {
+                              [key: string]: unknown;
+                            })[];
+                            /** @description Every connection between the copied objects, selected or not, also to a copied connection, with the IDs of its ends; it holds no connections. */
+                            connections: ({
+                              eClass: string;
+                            } & {
+                              [key: string]: unknown;
+                            })[];
+                            /** @description The ID of the model copied from. */
+                            model: string;
+                            /** @description The top-level objects in the order of the view, each with all its nested children and its absolute place; the objects hold no connections. */
+                            objects: ({
+                              eClass: string;
+                            } & {
+                              [key: string]: unknown;
+                            })[];
+                            /** @description The specializations of those concepts, for a paste into another model. */
+                            profiles: ({
+                              eClass: string;
+                            } & {
+                              [key: string]: unknown;
+                            })[];
+                            /** @description The class of the view copied from; a paste goes into a view of the same class only. */
+                            viewClass: string;
+                          };
+                          /** @description Paste Special with one of the two values of Archi's preference: always a reference to the copied concepts (within the model), or always a duplicate of them. */
+                          special?: 'reference' | 'duplicate';
+                          /** @enum {string} */
+                          type: 'paste';
+                          /** @description An Archi ID, unique within its model. */
+                          view: string;
+                        }
                     )[];
                     /** @enum {string} */
                     type: 'compound';
@@ -5037,6 +5213,8 @@ export interface paths {
                 /** @description The type of the operation, such as rename. */
                 operation: string;
               };
+              /** @description The top-level objects that a paste added, which the view selects. */
+              pasted?: string[];
               /** @description Whether the model after the operation conforms to the shapes. A write happens only when it does; a dry run reports it with the violations. */
               valid: boolean;
               /** @description The versions of the objects that the operation changed, after it. */
@@ -6699,6 +6877,158 @@ export interface paths {
     };
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/models/{modelId}/views/{viewId}/snapshot': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * The snapshot of a selection, for a copy
+     * @description What a copy of components of the view keeps (Archi: CopySnapshot): the selected objects without a selected ancestor, each with everything nested in it and its absolute place, every connection between the copied objects, and the concepts and specializations they show, in full. The web keeps it and pastes it with the paste operation. It is a POST because a selection can be longer than a URL holds; it reads what the view read reads and changes nothing.
+     */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The ID of a stored model, as the import answered it. */
+          modelId: string;
+          /** @description An Archi ID, unique within its model. */
+          viewId: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @description The selected diagram objects and connections of the view, by Archi ID. An object brings everything nested in it; IDs that the view does not have are left out. */
+            components: string[];
+          };
+        };
+      };
+      responses: {
+        /** @description A copy of diagram components, as Archi's CopySnapshot keeps it: frozen at the time of the copy, so that editing or deleting the originals does not change what a paste makes. */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description The concepts that the copied components show, in full, as they were at the time of the copy. */
+              concepts: ({
+                eClass: string;
+              } & {
+                [key: string]: unknown;
+              })[];
+              /** @description Every connection between the copied objects, selected or not, also to a copied connection, with the IDs of its ends; it holds no connections. */
+              connections: ({
+                eClass: string;
+              } & {
+                [key: string]: unknown;
+              })[];
+              /** @description The ID of the model copied from. */
+              model: string;
+              /** @description The top-level objects in the order of the view, each with all its nested children and its absolute place; the objects hold no connections. */
+              objects: ({
+                eClass: string;
+              } & {
+                [key: string]: unknown;
+              })[];
+              /** @description The specializations of those concepts, for a paste into another model. */
+              profiles: ({
+                eClass: string;
+              } & {
+                [key: string]: unknown;
+              })[];
+              /** @description The class of the view copied from; a paste goes into a view of the same class only. */
+              viewClass: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+      };
+    };
     delete?: never;
     options?: never;
     head?: never;
