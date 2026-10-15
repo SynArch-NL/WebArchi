@@ -1004,6 +1004,35 @@ At the start of an iteration, the contents are refined into worksets and recorde
   - **The reference tests:** `FormatPainterToolTests`, `FormatPainterInfoTests`, `LegendOptionsTests`, `FeatureOptionsTests`, `DiagramModelNoteTests` (legends), `NoteUIProviderTests`, `AllArchiMateElementUIProviderTests` and `AbstractGraphicalObjectUIProviderTests` (the exposed formats and defaults), `FigureImagePreviewFactoryTests`, `ArchimateDiagramModelFactoryTests`, `ColorFactoryTests`, `FontFactoryTests`, `DiagramModelObjectTests`, `DiagramModelArchimateObjectTests`, and `DiagramModelImageTests`. Archi has no tests of the property sections, the legend's layout, or Reset Image Aspect Ratio.
   - **The visual check:** a new reference model, formatted through the operations and exported, drawn by Archi 5.5's command line, and compared with the workbench as the other reference models are; legends need an image from Archi 5.10, which draws them (the README of the reference images).
   - **Not in this iteration:** uploading an image (iteration 15); a preferences dialog (backlog).
+- **Result (done 2026-10-15, twelve worksets, commit summaries `commit-summary-iteration13-*.md`):**
+  - **Delivered:**
+    - **The formatting rules in `core`, ported with Archi's tests** (workset 2): which component has which format (the UI providers' exposed features, `hasIcon`, `hasAlternateFigure`, a legend's hidden features), the values with their encodings, ranges, and defaults, fonts as SWT's `FontData` strings, the Format Painter's rules, the legend options, the defaults of a new component under the model's appearance defaults, and Reset Image Aspect Ratio.
+    - **The format operations** (workset 3): `setFormat`, `setLabelExpression` for components and folders, and `setAppearanceDefaults`, each with its inverse; `addComponents` checks the formats of new components; the label preview and the model's images as reads.
+    - **The Appearance tab** of objects (workset 4) and of connections and junctions (workset 5): Archi's colour chooser with Default and Derive from fill colour, gradients, opacities, line colours, widths, and styles, icon colour, text alignment and position, the font dialog with the font colour, border types, an image's border colour, Show Label, label position and offset, the lines and arrows of a plain connection, Hide arrowheads; a multi-selection as one undo step; the direct editor in the figure's font.
+    - **The Label tab** (workset 6): the expression with a preview of the label, for components and folders.
+    - **The Figure and Image tabs** (workset 7): the two figures as previews; Show Icon, the image source, an image of the model from its gallery, Remove Image, the position; Reset Image Aspect Ratio.
+    - **The Format Painter** (workset 8): the palette tool, empty or primed, with Archi's cursor in the source's colour.
+    - **Legends** (workset 9): drawn as Archi 5.10 draws them, with the fills of Archi's icon delegates; the Legend tool, the Legend tab, and Default Size fitted to the entries.
+    - **The model's appearance defaults** (workset 10): the Colours and Figures tabs of the model's properties, given to every new object and connection of the palette, the Magic Connector, a drawn connection, and a drop from the tree, with the size of the default figure.
+  - **Acceptance:**
+    - **The cases of Archi's tests:** `FormatPainterToolTests`, `FormatPainterInfoTests`, `LegendOptionsTests`, `FeatureOptionsTests`, the legend tests of `DiagramModelNoteTests`, `NoteUIProviderTests`, `AllArchiMateElementUIProviderTests`, `FigureImagePreviewFactoryTests`, `ArchimateDiagramModelFactoryTests`, `FontFactoryTests`, and `DiagramModelObjectTests` are translated and pass (workset 2 and later). `ColorFactoryTests` tests Archi's preferences, which WebArchi keeps in the model instead (`appearance-defaults.test.ts`).
+    - **Every formatting property survives the round trip and is displayed the same by Archi:** a new reference model, formatted through WebArchi's own operations and exported, is drawn by Archi 5.5's command line and compared with the workbench, as the other reference models are; all 38 views are within the tolerance (workset 11, [measurements/iteration08-archi-images.md](measurements/iteration08-archi-images.md)). After every Playwright flow of the iteration, the export passes Archi's checker.
+    - **Visual regression on the kitchen sink:** its views are unchanged to the hundredth, but for its Appearance view, whose legend Archi 5.5 draws as an empty note and WebArchi with its entries.
+    - **Playwright flows per tab and tool** (`formatting.spec.ts`, nine flows), and the conflict of two sessions on one format (`acceptance.spec.ts`, workset 11).
+    - **The mutation budget:** every format operation takes 0.19 to 0.40 s at the median on Archisurance and on the large model ([measurements/iteration13-mutations.md](measurements/iteration13-mutations.md)).
+  - **Findings that the refinement did not foresee:**
+    - **Default Size gave every object its class's default size.** Archi's figure default size is the image's for an image object and for an object that its image fills, and fits a container's children; Default Size and a size of -1 now share it (workset 9).
+    - **A component with a contained object without its class failed with 500;** the app-api now refuses it with 400 (workset 9).
+    - **New notes and groupings were centred** where Archi's factory aligns them to the left (workset 10).
+    - **A connection's label at its source or target sat on the wrong side of the line,** which the comparison with Archi's images of the formatting model showed; it is placed as draw2d's `ConnectionEndpointLocator` places it now (workset 11).
+    - **A legend's icons need the fills of each icon delegate,** not a rule for closed shapes (workset 9).
+  - **Deviations from Archi, recorded in the commit summaries:**
+    - the appearance defaults are the model's, given to new components as explicit values;
+    - the Label tab shows a preview;
+    - the Format Painter copies an image only within its model;
+    - a legend's custom labels and the defaults of new legends wait for the preferences dialog;
+    - the formatting actions of Archi's Edit menu wait for a menu bar.
+  - **Waiting for the user:** an image of legends from Archi 5.10, to compare their drawing with Archi's (`docs/todo.md`).
 
 #### Iteration 14: Copy, paste, generate view, and find (milestone M2)
 
