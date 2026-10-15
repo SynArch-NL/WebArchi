@@ -170,11 +170,19 @@ describe('views in the editor area', { timeout: 30_000 }, () => {
     expect(value('Line Width')).toBe('1');
     expect(screen.getByLabelText('Choose Line Colour')).toHaveProperty('disabled', true);
     expect(pressed('Text Position')).toBe('Top');
+    // The Figure and Image tabs are editable (iteration 13): the chosen figure, and the image's
+    // source and Show Icon as choices.
     openPropertyTab('figure');
-    expect(value('Figure Type:')).toBe('The box with an icon');
+    expect(
+      within(screen.getByRole('radiogroup', { name: 'Figure Type' }))
+        .getByRole('radio', { name: 'The box with an icon' })
+        .getAttribute('aria-checked'),
+    ).toBe('true');
     openPropertyTab('image');
-    expect(value('Image:')).toBe('(none)');
-    expect(value('Show Icon:')).toBe('If no image defined');
+    const choice = (name: string) =>
+      screen.getByRole<HTMLSelectElement>('combobox', { name }).value;
+    expect(choice('Image')).toBe('0');
+    expect(choice('Show Icon')).toBe('0');
   });
 
   it('shows a group with its own name, properties, appearance, and label', async () => {

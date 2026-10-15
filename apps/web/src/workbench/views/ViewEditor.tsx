@@ -52,6 +52,7 @@ import {
   defaultName,
   existingRelationshipsOfType,
   getViewpoint,
+  aspectRatioSize,
   isAllowedConcept,
   isValidConnection,
   isValidRelationship,
@@ -67,6 +68,7 @@ import {
   type RelationshipType,
 } from '@webarchi/core';
 import { labelEditOf, labelEditOperation, type LabelEdit } from './directEdit.ts';
+import { textMeasure } from './textMeasure.ts';
 import { alignedBounds, matchedBounds, reordered, type Alignment, type Match } from './position.ts';
 import type { Operation, ViewContent } from '@webarchi/app-api-client';
 import {
@@ -84,9 +86,7 @@ import {
   type Selection,
 } from '@webarchi/diagram';
 import {
-  APPROXIMATE_MEASURE,
   buildScene,
-  canvasMeasure,
   defaultSize,
   fontPixels,
   parseFont,
@@ -98,7 +98,6 @@ import {
   type Bounds,
   type SceneObject,
   type SceneView,
-  type TextMeasure,
   type ViewInput,
 } from '@webarchi/notation';
 import type { DockviewPanelApi, IDockviewPanelProps } from 'dockview-react';
@@ -292,16 +291,6 @@ function relativeTo(
     width: object.bounds.width,
     height: object.bounds.height,
   };
-}
-
-let measure: TextMeasure | undefined;
-/** Text is measured on a canvas, as Archi measures it with SWT; without one, approximately. */
-function textMeasure(): TextMeasure {
-  if (measure === undefined) {
-    const context = document.createElement('canvas').getContext('2d');
-    measure = context === null ? APPROXIMATE_MEASURE : canvasMeasure(context);
-  }
-  return measure;
 }
 
 type ViewConcept = ViewContent['concepts'][number];
@@ -1740,6 +1729,21 @@ function ViewEditor({
   };
 
   /** Default Size (Archi: DefaultEditPartSizeAction): the figure's default size for each object. */
+  /**
+   * The sizes that Reset Image Aspect Ratio gives the selected objects (ResetAspectRatioAction):
+   * an image object, or an object that its image fills, keeps its larger side and takes the
+   * image's ratio for the other, when they differ by more than 0.01.
+   */
+  const aspectRatioChanges = () =>
+    selectedObjects().objects.flatMap((object) => {
+      const image = object.drawing.image;
+      if (image === undefined || (object.eClass !== 'DiagramModelImage' && image.position !== 9)) {
+        return [];
+      }
+      const size = aspectRatioSize(object.bounds, image);
+      return size === undefined ? [] : [{ object, bounds: { ...object.bounds, ...size } }];
+    });
+
   const applyDefaultSize = () => {
     const { objects } = selectedObjects();
     const changes = objects.flatMap((object) => {
@@ -2299,6 +2303,7 @@ function ViewEditor({
       grid,
       invertible: invertibleRelationships().length > 0,
       router: diagram.current?.scene().router === 'manhattan' ? 'manhattan' : 'manual',
+      aspectRatio: aspectRatioChanges().length > 0,
     });
     setMenuAt(at);
   };
@@ -2373,6 +2378,9 @@ function ViewEditor({
         break;
       case 'defaultSize':
         applyDefaultSize();
+        break;
+      case 'resetAspectRatio':
+        setBoundsOf(t('views.menu.resetAspectRatio'), aspectRatioChanges());
         break;
       case 'rename': {
         // Once the menu has closed and given the focus back, so that the editor keeps it.

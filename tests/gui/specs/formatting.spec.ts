@@ -4,6 +4,8 @@
 // label in its figure's font. On a copy of Archisurance that each test imports and deletes again,
 // never on the demo model; the export of the formatted model passes Archi's checker.
 
+import { readFileSync } from 'node:fs';
+
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
 import {
@@ -249,4 +251,97 @@ test('sets a label expression with its preview, on an object and on a folder', a
   await expect(treeRow(page, 'Client', 4)).toBeVisible();
   await page.getByRole('button', { name: 'Undo Set expression' }).click();
   await expect.poll(async () => (await view()).labels[CLIENT]).toBeUndefined();
+});
+
+test('switches the figure of an object in the Figure tab', async ({ page, request }) => {
+  await figure(page, LAYERED, 'Client').click();
+  const properties = page.getByRole('tabpanel', { name: 'Properties' });
+  await properties.getByRole('tab', { name: 'Figure' }).click();
+  const figures = properties.getByRole('radiogroup', { name: 'Figure Type' });
+  await expect(figures.getByRole('radio', { name: 'The box with an icon' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await figures.getByRole('radio', { name: 'The figure of the element type' }).click();
+  await expect(page.getByRole('button', { name: 'Undo Figure Type' })).toBeVisible();
+  await expect.poll(async () => (await stored(request, CLIENT)).type).toBe(1);
+  await page.getByRole('button', { name: 'Undo Figure Type' }).click();
+  await expect.poll(async () => (await stored(request, CLIENT)).type).toBe(0);
+});
+
+const KITCHEN_SINK = new URL(
+  '../../../packages/archimate-io/test/fixtures/kitchen-sink/kitchen-sink.saved.archimate',
+  import.meta.url,
+);
+const APPEARANCE = 'id-view-appearance';
+
+test('chooses an image from the gallery, fills an object with it, and resets its aspect ratio', async ({
+  page,
+  request,
+}) => {
+  // The kitchen sink holds images; a copy is imported beside the copy of Archisurance.
+  test.setTimeout(120_000);
+  const imported = await request.post('/api/models/import?fileName=kitchen-sink.archimate', {
+    headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
+    data: readFileSync(KITCHEN_SINK),
+    timeout: 60_000,
+  });
+  expect(imported.status()).toBe(201);
+  const sink = ((await imported.json()) as { id: string }).id;
+  try {
+    await page.goto(`/#/models/${sink}/views/${APPEARANCE}`);
+    const canvas = viewCanvas(page, APPEARANCE);
+    const component = async (id: string) => {
+      const response = await request.get(`/api/models/${sink}/views/${APPEARANCE}`);
+      const content = (await response.json()) as { view: { children: Record<string, unknown>[] } };
+      return content.view.children.find((child) => child.id === id) ?? {};
+    };
+    const properties = page.getByRole('tabpanel', { name: 'Properties' });
+
+    // A business role without an image takes one of the model's images as its own.
+    await canvas.locator('[data-id="id-av-alpha"]').click({ position: { x: 10, y: 30 } });
+    await properties.getByRole('tab', { name: 'Image' }).click();
+    await expect(properties.getByRole('button', { name: 'Choose an image' })).toBeDisabled();
+    await properties.getByRole('combobox', { name: 'Image' }).selectOption('1');
+    await expect(page.getByRole('button', { name: 'Undo Image Source' })).toBeVisible();
+    await properties.getByRole('button', { name: 'Choose an image' }).click();
+    const gallery = page.getByRole('dialog', { name: 'My Images' });
+    await expect(gallery.getByRole('option')).toHaveCount(4);
+    // Archi gives every image a path of its own; the largest, the picture, comes last.
+    const picture = gallery.getByRole('option').last();
+    const path = await picture.getAttribute('aria-label');
+    await picture.click();
+    await gallery.getByRole('button', { name: 'OK' }).click();
+    await expect(page.getByRole('button', { name: 'Undo Set Image' })).toBeVisible();
+    expect((await component('id-av-alpha')).imagePath).toBe(path);
+
+    // An object whose image fills it takes the image's ratio from Position ▸.
+    const marker = canvas.locator('[data-id="id-av-custom-image"]');
+    await marker.click({ position: { x: 60, y: 45 } });
+    await properties.getByRole('combobox', { name: 'Position' }).selectOption('9');
+    await expect(page.getByRole('button', { name: 'Undo Icon Position' })).toBeVisible();
+    const before = (await component('id-av-custom-image')).bounds as {
+      width: number;
+      height: number;
+    };
+    await marker.click({ button: 'right', position: { x: 60, y: 45 } });
+    await page
+      .getByRole('menu', { name: 'View menu' })
+      .getByRole('menuitem', { name: /^Position/ })
+      .click();
+    await page
+      .getByRole('menu', { name: 'Position' })
+      .getByRole('menuitem', { name: 'Reset Image Aspect Ratio' })
+      .click();
+    await expect(page.getByRole('button', { name: 'Undo Reset Image Aspect Ratio' })).toBeVisible();
+    // The marker is square: the object keeps its width and takes it as its height.
+    const after = (await component('id-av-custom-image')).bounds as {
+      width: number;
+      height: number;
+    };
+    expect(after).toMatchObject({ width: before.width, height: before.width });
+    await exportPassesTheChecker(request, sink);
+  } finally {
+    await deleteModel(request, sink);
+  }
 });

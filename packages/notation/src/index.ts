@@ -11,3 +11,4 @@ export * from './manhattan.ts';
 export * from './scene.ts';
 export * from './svg.ts';
 export * from './text.ts';
+export * from './figure-preview.ts';

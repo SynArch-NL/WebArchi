@@ -20,7 +20,7 @@ import styles from './PropertiesPanel.module.css';
 import { Field } from './sections.tsx';
 
 /** A menu that opens below its button, as the drop-down arrow of Archi's choosers. */
-function MenuButton({
+export function MenuButton({
   label,
   entries,
   onChoose,

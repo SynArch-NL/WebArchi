@@ -103,3 +103,32 @@ describe('Connection Router in the view menu (ConnectionRouterAction)', () => {
     ).toEqual([false, true]);
   });
 });
+
+describe('Position ▸ Reset Image Aspect Ratio (ResetAspectRatioAction)', () => {
+  const position = (aspectRatio?: boolean) => {
+    const entry = viewMenu(
+      {
+        ...state([{ id: 'o', kind: 'object', concept: true, container: false }]),
+        ...(aspectRatio === undefined ? {} : { aspectRatio }),
+      },
+      t,
+    ).find((each) => each.kind === 'submenu' && each.id === 'position');
+    if (entry?.kind !== 'submenu') {
+      throw new Error('No Position menu');
+    }
+    return entry.entries;
+  };
+
+  it('follows Default Size, enabled only when it changes an object', () => {
+    const entries = position(true);
+    const items = entries.map((entry) => (entry.kind === 'separator' ? '-' : entry.label));
+    expect(items.slice(-2)).toEqual(['Default Size', 'Reset Image Aspect Ratio']);
+    const reset = (aspectRatio?: boolean) =>
+      position(aspectRatio).find(
+        (entry) => entry.kind === 'action' && entry.id === 'resetAspectRatio',
+      );
+    expect(reset(true)).toMatchObject({ disabled: false });
+    expect(reset(false)).toMatchObject({ disabled: true });
+    expect(reset(undefined)).toMatchObject({ disabled: true });
+  });
+});

@@ -63,7 +63,12 @@ test('shows the properties of a group pressed in a view, and the figure of a con
     page.getByRole('heading', { level: 2, name: 'Client (Business Actor)' }),
   ).toBeVisible();
   await propertiesTab(page, 'Figure').click();
-  await expect(page.getByLabel('Figure Type:')).toHaveValue('The box with an icon');
+  // The figure is chosen from the two previews (iteration 13).
+  await expect(
+    page
+      .getByRole('radiogroup', { name: 'Figure Type' })
+      .getByRole('radio', { name: 'The box with an icon' }),
+  ).toHaveAttribute('aria-checked', 'true');
 });
 
 test('keeps the selection while the background pans, and a click there selects the view', async ({

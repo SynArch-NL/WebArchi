@@ -78,3 +78,34 @@
   background: #fff;
   white-space: nowrap;
 }
+
+/* The image gallery: thumbnails that wrap, the chosen one outlined. */
+.gallery {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-height: 50vh;
+  margin-top: 8px;
+  overflow: auto;
+}
+
+.thumbnail {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid transparent;
+  border-radius: 4px;
+  padding: 2px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.thumbnail[aria-selected='true'] {
+  border-color: var(--color-accent);
+}
+
+.thumbnail img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}

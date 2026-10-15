@@ -503,3 +503,42 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+
+/* The two figures of the Figure tab side by side, the chosen one outlined in blue as in Archi. */
+.figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.figure {
+  border: 2px solid transparent;
+  padding: 2px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.figure[aria-checked='true'] {
+  border-color: #0000ff;
+}
+
+.figure img {
+  display: block;
+}
+
+/* The preview of an object's image (IconSection: 100 × 100, the image scaled and centred). */
+.imagePreview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100px;
+  height: 100px;
+  border: 1px solid var(--color-border);
+  background: #fff;
+}
+
+.imagePreview img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}

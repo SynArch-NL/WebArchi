@@ -85,6 +85,7 @@ export const queryKeys = {
   view: (modelId: string, viewId: string) => ['models', modelId, 'views', viewId] as const,
   images: (modelId: string, paths: readonly string[]) =>
     ['models', modelId, 'images', ...paths] as const,
+  imageList: (modelId: string) => ['models', modelId, 'image-list'] as const,
   treePath: (modelId: string, objectId: string) =>
     ['models', modelId, 'tree-path', objectId] as const,
   componentLabelPreview: (
@@ -314,6 +315,16 @@ export const viewImagesQuery = (modelId: string, paths: readonly string[]) =>
       );
     },
     staleTime: Number.POSITIVE_INFINITY,
+  });
+
+/** The images that a model holds, with their sizes, the smallest first: the image gallery. */
+export const modelImagesQuery = (modelId: string) =>
+  queryOptions({
+    queryKey: queryKeys.imageList(modelId),
+    queryFn: ({ signal }) =>
+      expectData(
+        api.GET('/api/models/{modelId}/images', { params: { path: { modelId } }, signal }),
+      ),
   });
 
 /** Where a folder, concept, or view is in the model tree. */

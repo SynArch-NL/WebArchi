@@ -10,14 +10,16 @@
 // Each tab shows only for the components that its sections' filters accept.
 
 import type { Operation, ViewContent } from '@webarchi/app-api-client';
-import { componentKindOf, hasLabelExpression } from '@webarchi/core';
+import { componentKindOf, hasAlternateFigure, hasFormat, hasLabelExpression } from '@webarchi/core';
 import type { TFunction } from 'i18next';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useEditing } from '../../editing/EditingContext.tsx';
 import { Appearance, type FormatSelection } from './formatSections.tsx';
+import { FigureTab, ImageChooser, ImageTab } from './figureImageSections.tsx';
 import { ComponentLabelTab } from './labelSection.tsx';
+import { useFormatEdit } from './formatSections.tsx';
 import { Documentation, PropertiesTable, TextField, TextValue } from './sections.tsx';
 
 export type ComponentTab = 'main' | 'properties' | 'appearance' | 'label' | 'figure' | 'image';
@@ -27,18 +29,6 @@ type Fields = Readonly<Record<string, unknown>>;
 const textOf = (object: Fields, key: string): string => {
   const value = object[key];
   return typeof value === 'string' ? value : '';
-};
-
-const numberOf = (object: Fields, key: string): number | undefined => {
-  const value = object[key];
-  return typeof value === 'number' ? value : undefined;
-};
-
-const featureOf = (object: Fields, name: string): string | undefined => {
-  const features = object.features;
-  return Array.isArray(features)
-    ? (features as Fields[]).find((feature) => feature.name === name)?.value?.toString()
-    : undefined;
 };
 
 /** A diagram component of a view and the view it is in, found by its ID. */
@@ -148,6 +138,44 @@ function ComponentDocumentation({
 }
 
 /** The tabs of a diagram component, as Archi's sections fill them for it. */
+/** The Main tab of an image object (DiagramModelImageSection): its image and documentation. */
+function ImageObjectMain({
+  selection,
+  version,
+  t,
+}: {
+  selection: FormatSelection;
+  version: string;
+  t: TFunction;
+}) {
+  const edit = useFormatEdit(selection);
+  const [first] = selection.components;
+  if (first === undefined) {
+    return null;
+  }
+  const path = textOf(first.component, 'imagePath');
+  return (
+    <>
+      <ImageChooser
+        label={t('properties.image.image')}
+        path={path === '' ? null : path}
+        onImage={(imagePath) => {
+          edit(t(imagePath === null ? 'editing.labels.clearImage' : 'editing.labels.setImage'), {
+            imagePath,
+          });
+        }}
+      />
+      <ComponentDocumentation
+        componentId={first.id}
+        field="documentation"
+        label={t('properties.documentation')}
+        text={textOf(first.component, 'documentation')}
+        version={version}
+      />
+    </>
+  );
+}
+
 /** The selected components of the view, the shown one first, with what each is. */
 export function formatSelection(content: ViewContent, ids: readonly string[]): FormatSelection {
   return {
@@ -182,15 +210,6 @@ export function componentTabs(
       each.id === textOf(component, 'archimateRelationship'),
   );
   const junction = concept?.type === 'Junction';
-  const iconic =
-    [
-      'DiagramModelArchimateObject',
-      'DiagramModelGroup',
-      'DiagramModelNote',
-      'DiagramModelReference',
-    ].includes(eClass) && !junction;
-  const choice = (key: string, value: number | undefined, fallback: number) =>
-    c(`${key}.${String(value ?? fallback)}`);
 
   const tabs: Partial<Record<ComponentTab, ReactNode>> = {
     appearance: <Appearance selection={selection} />,
@@ -234,9 +253,8 @@ export function componentTabs(
     );
     tabs.main = <TextValue label={c('referencedView')} value={referenced?.label ?? ''} />;
   } else if (eClass === 'DiagramModelImage') {
-    tabs.main = (
-      <TextValue label={c('image')} value={textOf(component, 'imagePath') || c('none')} />
-    );
+    // DiagramModelImageSection: the image, chosen from the model's images, and documentation.
+    tabs.main = <ImageObjectMain selection={selection} version={version} t={t} />;
   }
   if (
     concept === undefined &&
@@ -260,35 +278,24 @@ export function componentTabs(
       <ComponentLabelTab selection={selection} />
     ) : undefined;
   }
-  if (eClass === 'DiagramModelArchimateObject' && concept !== undefined && !junction) {
-    tabs.figure = (
-      <TextValue
-        label={c('figureType')}
-        value={c(`figureTypes.${String(numberOf(component, 'type') ?? 0)}`)}
-      />
-    );
+  if (selection.components.every(({ kind }) => hasAlternateFigure(kind))) {
+    tabs.figure = <FigureTab selection={selection} />;
   }
-  if (iconic) {
+  // The Image tab shows when each selected component has one of its sections.
+  if (
+    selection.components.every(({ kind }) =>
+      (['iconVisible', 'imageSource', 'imagePosition'] as const).some((name) =>
+        hasFormat(kind, name),
+      ),
+    )
+  ) {
     tabs.image = (
-      <>
-        {eClass === 'DiagramModelArchimateObject' ? (
-          <TextValue
-            label={c('imageSource')}
-            value={c(`imageSources.${featureOf(component, 'imageSource') === '1' ? '1' : '0'}`)}
-          />
-        ) : null}
-        <TextValue label={c('image')} value={textOf(component, 'imagePath') || c('none')} />
-        <TextValue
-          label={c('imagePosition')}
-          value={choice('imagePositions', numberOf(component, 'imagePosition'), 2)}
-        />
-        {eClass === 'DiagramModelArchimateObject' || eClass === 'DiagramModelReference' ? (
-          <TextValue
-            label={c('showIcon')}
-            value={c(`iconVisibility.${String(Number(featureOf(component, 'iconVisible') ?? 0))}`)}
-          />
-        ) : null}
-      </>
+      <ImageTab
+        selection={selection}
+        specializationImage={(conceptId) =>
+          content.concepts.find((each) => each.id === conceptId)?.specializationImage
+        }
+      />
     );
   }
   return tabs;
