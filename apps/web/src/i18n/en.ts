@@ -207,6 +207,39 @@ export const en = {
       },
     },
     labelEditor: 'Label',
+    // The ARM dialog (NewNestedRelationDialog, NewNestedRelationsDialog), with Archi's sentences of
+    // the relationships (ArchiLabelProvider.getRelationshipSentence).
+    arm: {
+      title: 'New Relationship',
+      titleSeveral: 'New Relationships',
+      heading: 'Nested Elements Relationship',
+      question:
+        "Select a relationship type if you wish to create a new relationship between '{{parent}}' and '{{child}}'.",
+      questionSeveral:
+        "Select a relationship type if you wish to create new relationships between '{{parent}}' and the following elements.",
+      relationships: 'Relationships',
+      child: 'Child Element',
+      relationship: 'Relationship',
+      relationshipOf: 'Relationship of {{child}}',
+      noRelationship: '(none)',
+      none: 'None',
+      ok: 'OK',
+      reverse: ' (reverse)',
+      option: '{{name}}{{reverse}}: {{sentence}}',
+      sentences: {
+        SpecializationRelationship: '{{source}} is a specialization of {{target}}',
+        CompositionRelationship: '{{source}} is composed of {{target}}',
+        AggregationRelationship: '{{source}} aggregates {{target}}',
+        TriggeringRelationship: '{{source}} triggers {{target}}',
+        FlowRelationship: '{{source}} flows to {{target}}',
+        AccessRelationship: '{{source}} accesses {{target}}',
+        AssociationRelationship: '{{source}} is associated to {{target}}',
+        AssignmentRelationship: '{{source}} is assigned to {{target}}',
+        RealizationRelationship: '{{source}} realizes {{target}}',
+        ServingRelationship: '{{source}} serves {{target}}',
+        InfluenceRelationship: '{{source}} influences {{target}}',
+      },
+    },
     // The warning of a reconnect that affects other views (ArchimateDiagramConnectionPolicy).
     reconnect: {
       title: 'Reconnect',
@@ -268,6 +301,7 @@ export const en = {
       properties: 'Properties',
       analysis: 'Analysis',
       appearance: 'Appearance',
+      arm: 'ARM',
       label: 'Label',
       figure: 'Figure',
       image: 'Image',
@@ -284,6 +318,20 @@ export const en = {
     junctionType: 'Type:',
     viewpoint: 'Viewpoint:',
     connectionRouter: 'Connection Router:',
+    // The ARM settings of a model (ConnectionsARMPreferencePage).
+    arm: {
+      title: 'Automatic Relationship Management',
+      useNestedConnections: 'Enable implicit connections in Views for nested elements',
+      createRelationWhenAddingNewElement:
+        'Offer to create new relation when creating new element from Palette',
+      createRelationWhenAddingModelTreeElement:
+        'Offer to create new relation when adding element from Model Tree',
+      createRelationWhenMovingElement:
+        'Offer to create new relation when moving an element to a new parent element',
+      newRelationsTypes: 'Relation types offered when creating new relations:',
+      newReverseRelationsTypes: 'Reverse relation types offered when creating new relations:',
+      hiddenRelationsTypes: 'Relation types to hide when elements are nested:',
+    },
     view: 'View',
     name: 'Name',
     value: 'Value',
@@ -437,6 +485,7 @@ export const en = {
       setJunctionType: 'Junction Type',
       setViewpoint: 'Viewpoint',
       setConnectionRouter: 'Connection Router',
+      setArmSettings: 'ARM Settings',
       setSpecialization: 'Set Specialization',
       setBounds: 'Move/Resize',
       createDiagramObject: 'Create Element',

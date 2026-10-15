@@ -27,6 +27,10 @@
 // - the Magic Connector draws from a concept to an existing object or connection, with a menu of
 //   the valid types both ways, or to empty space, a group, or a note, with menus of the
 //   relationships and the element types that a new element may be (MagicConnectionCreationTool);
+// - nesting element objects in an element's object, by a move, a new element of the palette, or
+//   a drop from the model tree, offers new relationships between them and adds the connections of
+//   hidden relationships that the view lacks, as the model's ARM settings say, in the same edit
+//   (CreateNestedArchimateConnectionsWithDialogCommand);
 // - a drag of an end of a selected connection moves it to another component, under the rules,
 //   after Archi's warning when other views are affected; Invert Connection Direction turns a
 //   relationship round in every view (ReconnectDiagramConnectionCommand, InvertConnectionCommand);
@@ -43,6 +47,7 @@ import {
   DEFAULT_ARM_SETTINGS,
   PLAIN_CONNECTION,
   createArchiId,
+  DEFAULT_NAMES,
   defaultFolderType,
   defaultName,
   existingRelationshipsOfType,
@@ -54,8 +59,11 @@ import {
   magicConnectorElementsFirst,
   magicConnectorRelationshipsFirst,
   magicConnectorTargetMenu,
+  offersNewRelationship,
+  type ArmOffer,
   type ConceptType,
   type ConnectionType,
+  type NestedRelationshipOption,
   type RelationshipType,
 } from '@webarchi/core';
 import { labelEditOf, labelEditOperation, type LabelEdit } from './directEdit.ts';
@@ -116,6 +124,8 @@ import { componentIn } from '../componentIn.ts';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import type { ActiveDiagram } from '../diagrams.ts';
 import type { MenuProfile } from '../tree/treeMenu.ts';
+import { ArmDialog } from './ArmDialog.tsx';
+import { armOperations, armPlan, type ArmInput, type ArmObject, type ArmPlan } from './arm.ts';
 import { graphOf, matrixOf } from './connectionRules.ts';
 import { conceptIn, connectRulesFor, drawnConnectionOperation, endIn } from './drawConnection.ts';
 import { ExportMenu } from './ExportMenu.tsx';
@@ -401,6 +411,14 @@ function ViewEditor({
     | undefined
   >(undefined);
   const [chosenRelationship, setChosenRelationship] = useState<string | undefined>(undefined);
+  /** The ARM dialog, with the answer. */
+  const [armQuestion, setArmQuestion] = useState<
+    | {
+        readonly plan: ArmPlan;
+        readonly answer: (chosen: ReadonlyMap<string, NestedRelationshipOption>) => void;
+      }
+    | undefined
+  >(undefined);
   /** Archi's warning before a reconnect that affects other views, with the answer. */
   const [reconnectQuestion, setReconnectQuestion] = useState<
     ((proceed: boolean) => void) | undefined
@@ -579,6 +597,116 @@ function ViewEditor({
   const apply = useRef(applySelection);
   apply.current = applySelection;
 
+  /** An object that shows an element, as ARM looks at it, with the name of the element. */
+  const armObjectOf = (object: SceneObject | undefined): ArmObject | undefined => {
+    if (object?.elementId === undefined || object.elementClass === undefined) {
+      return undefined;
+    }
+    const type = object.elementClass as ConceptType;
+    const name = latest.current.concepts.get(object.elementId)?.name ?? '';
+    return {
+      objectId: object.id,
+      concept: { id: object.elementId, type },
+      name: name === '' ? DEFAULT_NAMES[type] : name,
+    };
+  };
+
+  /**
+   * ARM for objects nested in an element's object (CreateNestedArchimateConnectionsWithDialogCommand):
+   * the relationships of the parent and the children are read, the dialog asks when it offers new
+   * relationships, and the operations of the chosen relationships and of the missing connections
+   * follow. Nothing when the model's settings do not offer it for this kind of nesting, or the
+   * relationships cannot be read; a new element has none yet.
+   */
+  const armFor = async (input: {
+    readonly offer: ArmOffer;
+    readonly parent: ArmObject | undefined;
+    readonly children: readonly ArmObject[];
+    /** The children whose elements are new, which have no relationships to read. */
+    readonly created?: ReadonlySet<string>;
+    readonly parentChildren: readonly string[];
+    readonly connections: ArmInput['connections'];
+  }): Promise<Operation[]> => {
+    const settings = model.data?.arm ?? DEFAULT_ARM_SETTINGS;
+    const { parent } = input;
+    if (
+      parent === undefined ||
+      input.children.length === 0 ||
+      matrix === undefined ||
+      !offersNewRelationship(settings, input.offer)
+    ) {
+      return [];
+    }
+    const read = [parent, ...input.children]
+      .map((each) => each.concept.id)
+      .filter((id) => input.created?.has(id) !== true);
+    try {
+      await Promise.all(read.map((id) => queries.query(relationsQuery(modelId, id))));
+    } catch {
+      return [];
+    }
+    const viewpoint = getViewpoint(textOf(latest.current.view ?? {}, 'viewpoint'));
+    const plan = armPlan({
+      settings,
+      offer: input.offer,
+      parent,
+      children: input.children,
+      parentChildren: input.parentChildren,
+      connections: input.connections,
+      graph: knownRelations(read),
+      matrix,
+      allowed: (type) => isAllowedConcept(viewpoint, type),
+    });
+    if (plan === undefined) {
+      return [];
+    }
+    const chosen =
+      plan.rows.length === 0
+        ? new Map<string, NestedRelationshipOption>()
+        : await new Promise<ReadonlyMap<string, NestedRelationshipOption>>((resolve) => {
+            setArmQuestion({ plan, answer: resolve });
+          });
+    return armOperations(plan, chosen, createArchiId);
+  };
+
+  /**
+   * ARM for the objects that a move nested in elements' objects (ArchimateContainerLayoutPolicy),
+   * a dialog for each parent.
+   */
+  const armOfMoves = async (
+    changed: Scene,
+    moves: readonly {
+      readonly target: { readonly id: string };
+      readonly container: { readonly kind: string; readonly id: string };
+    }[],
+  ): Promise<Operation[]> => {
+    const operations: Operation[] = [];
+    const parents = new Set(
+      moves.flatMap((move) => (move.container.kind === 'component' ? [move.container.id] : [])),
+    );
+    for (const parentId of parents) {
+      const children = moves.flatMap((move) => {
+        const child =
+          move.container.id === parentId
+            ? armObjectOf(changed.objects.find((object) => object.id === move.target.id))
+            : undefined;
+        return child === undefined ? [] : [child];
+      });
+      operations.push(
+        ...(await armFor({
+          offer: 'movedElement',
+          parent: armObjectOf(changed.objects.find((object) => object.id === parentId)),
+          children,
+          parentChildren: changed.objects
+            .filter((object) => object.parentId === parentId)
+            .map((object) => object.id),
+          connections: changed.connections,
+        })),
+      );
+    }
+    return operations;
+  };
+
   /**
    * A gesture that moved, resized, or nested objects, as one edit with the versions of the view as
    * read: a `reparentComponents` of the objects whose container changed and a `setBounds` of
@@ -690,14 +818,17 @@ function ViewEditor({
       }
       return;
     }
-    const operation: Operation =
-      operations.length === 1
-        ? single
-        : {
-            type: 'compound',
-            operations: operations as Extract<Operation, { type: 'compound' }>['operations'],
-          };
-    void editing.run(label, operation).then((result) => {
+    void (async () => {
+      // ARM for what the move nested in an element's object, in the same edit.
+      const all = [...operations, ...(await armOfMoves(changed, moves))];
+      const operation: Operation =
+        all.length === 1
+          ? single
+          : {
+              type: 'compound',
+              operations: all as Extract<Operation, { type: 'compound' }>['operations'],
+            };
+      const result = await editing.run(label, operation);
       // Refused or failed (also a 503 or a lost connection), and no later gesture since: the
       // engine shows the scene as last read again, until a read brings the truth.
       const current = diagram.current;
@@ -705,7 +836,7 @@ function ViewEditor({
       if (result === undefined && shown.current === changed && current && confirmed) {
         current.update(confirmed);
       }
-    });
+    })();
   };
   const edit = useRef(applyEdit);
   edit.current = applyEdit;
@@ -787,17 +918,51 @@ function ViewEditor({
         ],
       };
     }
-    pendingSelect.current = [id];
-    // Archi edits the name of a new object at once (EDIT_NAME_ON_NEW_OBJECT), not of a junction.
-    pendingEdit.current = elementType !== 'Junction';
-    void editing.run(t('editing.labels.createDiagramObject'), operation, {
-      redone: () => {
-        pendingSelect.current = [id];
-      },
-    });
     if (!keepTool) {
       setTool(SELECT_TOOL);
     }
+    void (async () => {
+      // ARM for a new element in an element's object (CreateDiagramArchimateObjectCommand), in
+      // the same edit.
+      const created = operation.type === 'compound' ? operation.operations[0] : undefined;
+      const nested =
+        created?.type === 'createElement' && created.id !== undefined && container !== undefined
+          ? await armFor({
+              offer: 'newElement',
+              parent: armObjectOf(container),
+              children: [
+                {
+                  objectId: id,
+                  concept: { id: created.id, type: created.elementType as ConceptType },
+                  name: DEFAULT_NAMES[created.elementType as ConceptType],
+                },
+              ],
+              created: new Set([created.id]),
+              parentChildren: [
+                ...figure.objects
+                  .filter((object) => object.parentId === container.id)
+                  .map((object) => object.id),
+                id,
+              ],
+              connections: figure.connections,
+            })
+          : [];
+      const all: Operation =
+        nested.length === 0 || operation.type !== 'compound'
+          ? operation
+          : {
+              ...operation,
+              operations: [...operation.operations, ...nested] as typeof operation.operations,
+            };
+      pendingSelect.current = [id];
+      // Archi edits the name of a new object at once (EDIT_NAME_ON_NEW_OBJECT), not of a junction.
+      pendingEdit.current = elementType !== 'Junction';
+      void editing.run(t('editing.labels.createDiagramObject'), all, {
+        redone: () => {
+          pendingSelect.current = [id];
+        },
+      });
+    })();
   };
   const create = useRef(createAt);
   create.current = createAt;
@@ -1696,8 +1861,81 @@ function ViewEditor({
     if (plan === undefined) {
       return;
     }
+    // ARM for the elements dropped into an element's object (ArchimateDNDEditPolicy), in the same
+    // edit: the dropped objects and the connections that the drop adds count.
+    const parent = armObjectOf(current.scene().objects.find((object) => object.id === containerId));
+    const added =
+      plan.operation.type === 'addComponents' && containerId !== undefined
+        ? plan.operation.components
+        : [];
+    const droppedObjects = added.flatMap(({ object }) =>
+      object.eClass === 'DiagramModelArchimateObject' &&
+      typeof object.id === 'string' &&
+      typeof object.archimateElement === 'string'
+        ? [{ objectId: object.id, elementId: object.archimateElement }]
+        : [],
+    );
+    let nested: Operation[] = [];
+    if (parent !== undefined && droppedObjects.length > 0) {
+      try {
+        const children = await Promise.all(
+          droppedObjects.map(async ({ objectId, elementId }): Promise<ArmObject> => {
+            const concept = await queries.query(conceptQuery(modelId, elementId));
+            const type = concept.type as ConceptType;
+            return {
+              objectId,
+              concept: { id: elementId, type },
+              name: concept.name === '' ? DEFAULT_NAMES[type] : concept.name,
+            };
+          }),
+        );
+        const droppedConnections = added.flatMap(({ object }) =>
+          object.eClass === 'DiagramModelArchimateConnection' &&
+          typeof object.id === 'string' &&
+          typeof object.source === 'string' &&
+          typeof object.target === 'string'
+            ? [
+                {
+                  id: object.id,
+                  sourceId: object.source,
+                  targetId: object.target,
+                  ...(typeof object.archimateRelationship === 'string'
+                    ? { relationshipId: object.archimateRelationship }
+                    : {}),
+                },
+              ]
+            : [],
+        );
+        nested = await armFor({
+          offer: 'modelTreeElement',
+          parent,
+          children,
+          parentChildren: [
+            ...current
+              .scene()
+              .objects.filter((object) => object.parentId === parent.objectId)
+              .map((object) => object.id),
+            ...droppedObjects.map((each) => each.objectId),
+          ],
+          connections: [...current.scene().connections, ...droppedConnections],
+        });
+      } catch (error: unknown) {
+        editing.report(label, error);
+        return;
+      }
+    }
+    const operation: Operation =
+      nested.length === 0
+        ? plan.operation
+        : {
+            type: 'compound',
+            operations: [plan.operation, ...nested] as Extract<
+              Operation,
+              { type: 'compound' }
+            >['operations'],
+          };
     pendingSelect.current = plan.objectIds;
-    void editing.run(label, plan.operation, {
+    void editing.run(label, operation, {
       redone: () => {
         pendingSelect.current = plan.objectIds;
       },
@@ -2295,6 +2533,15 @@ function ViewEditor({
             setTimeout(() => {
               magicClosed.current();
             }, 0);
+          }}
+        />
+      )}
+      {armQuestion === undefined ? null : (
+        <ArmDialog
+          plan={armQuestion.plan}
+          onDone={(chosen) => {
+            setArmQuestion(undefined);
+            armQuestion.answer(chosen);
           }}
         />
       )}

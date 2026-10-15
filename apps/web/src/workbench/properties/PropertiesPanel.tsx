@@ -1,7 +1,8 @@
 // The Properties panel, rebuilt after Archi's tabbed property sheet: a title with the icon and
 // text of the selection (PropertiesLabelProvider), and the tabs Main, Properties, and Analysis of
 // the editor's plugin.xml with the sections that apply to the selection (their `Filter`s):
-// - the model: name, file, and purpose (ArchimateModelSection); its properties;
+// - the model: name, file, and purpose (ArchimateModelSection); its properties; its ARM settings
+//   (ArmSettingsTab.tsx, Archi's preference page Connections ▸ ARM, kept per model);
 // - a folder: name and documentation (FolderSection); its properties;
 // - a concept: name, documentation, specialization, and what its type adds (access type,
 //   directed, strength, junction type); its properties; "Model Relations" and "Used in Views";
@@ -35,6 +36,7 @@ import {
 } from '../../api/queries.ts';
 import { ClassIcon } from '../../icons.tsx';
 import { useWorkbench, type Selected, type SelectedComponent } from '../WorkbenchContext.tsx';
+import { ArmSettingsTab } from './ArmSettingsTab.tsx';
 import { componentTabs, findComponent } from './componentSections.tsx';
 import styles from './PropertiesPanel.module.css';
 import { keepsName, useEditSelection, useRenameSelection } from './edits.ts';
@@ -50,7 +52,16 @@ import {
 } from './sections.tsx';
 
 /** The tabs in the order of Archi's property sheet. */
-const TABS = ['main', 'properties', 'analysis', 'appearance', 'label', 'figure', 'image'] as const;
+const TABS = [
+  'main',
+  'properties',
+  'analysis',
+  'appearance',
+  'label',
+  'figure',
+  'image',
+  'arm',
+] as const;
 
 type Tab = (typeof TABS)[number];
 
@@ -318,6 +329,7 @@ function useModelSheet(): SheetResult {
           </>
         ),
         properties: <PropertiesTab />,
+        arm: <ArmSettingsTab settings={data.arm} version={data.version} />,
       },
     };
   });

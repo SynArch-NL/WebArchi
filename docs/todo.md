@@ -28,7 +28,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Connections 
 | 7 | Bendpoints: the handles of a selected connection as Archi draws them, creating and moving one with the grid, deleting one by straightening the line, and Delete Bendpoints; none under Manhattan | done | `commit-summary-iteration12-bendpoints.md` |
 | 8 | Reconnecting and inverting: the end handles dragged to another object under the rules, the warning when other views are affected, and Invert Connection Direction | done | `commit-summary-iteration12-reconnect-invert.md` |
 | 9 | The router: Connection Router ▸ Manual and Manhattan in the context menu and the view's properties, and the fan of straight connections between the same ends (draw2d's FanRouter, rebuilt) checked against Archi's images | done | `commit-summary-iteration12-router.md` |
-| 10 | ARM: the dialog on a nesting, on a new element of the palette in an element, and on a drop from the tree into an element (one child or several), the missing connections of hidden relationships, and the ARM settings in the model's properties | pending | `commit-summary-iteration12-arm.md` |
+| 10 | ARM: the dialog on a nesting, on a new element of the palette in an element, and on a drop from the tree into an element (one child or several), the missing connections of hidden relationships, and the ARM settings in the model's properties | done | `commit-summary-iteration12-arm.md` |
 | 11 | The acceptance flows: draw, Magic Connector, bendpoints, reconnect, invert, router, and ARM in one Playwright flow with the export checked after it; the conflict of two browser sessions on one connection; the mutation measurements; the visual check; the golden images unchanged | pending | `commit-summary-iteration12-flows.md` |
 | 12 | Iteration close: plan update, the full smoke and GUI suites, acceptance, pull request with GitHub review | pending | `commit-summary-iteration12-close.md` |
 
@@ -45,7 +45,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Connections 
 
 ## Next step
 
-Workset 10: ARM: Archi's dialog on a nesting into an element (`CreateNestedArchimateConnectionsWithDialogCommand`): after a move into an element, a new element of the palette in an element, and a drop from the tree into an element (one child or several), the valid relationship types of the model's ARM settings from the parent to the child, as one compound with the nesting; the missing connections of hidden relationships; and the ARM settings in the model's properties (`setArmSettings`).
+Workset 11: the acceptance flows of iteration 12: drawing, the Magic Connector, bendpoints, reconnect, invert, the router, and ARM in one Playwright flow, with the export checked by Archi's checker after it; the conflict of two browser sessions on one connection (409 and a fresh read); the mutation measurements of the new operations against the budget; the visual check of the connections in the preview; the golden images unchanged.
 
 ## Decisions taken
 
