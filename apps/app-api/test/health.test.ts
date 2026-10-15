@@ -112,6 +112,7 @@ describe('GET /api/docs/openapi.json', () => {
       '/api/models/{modelId}/concepts/{conceptId}/views',
       '/api/models/{modelId}/views/{viewId}',
       '/api/models/{modelId}/views/{viewId}/label-preview',
+      '/api/models/{modelId}/tree/{folderId}/label-preview',
       '/api/models/{modelId}/images',
       '/api/models/{modelId}/image',
       '/api/models/{modelId}/search',

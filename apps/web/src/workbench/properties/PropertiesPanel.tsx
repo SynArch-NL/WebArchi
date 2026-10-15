@@ -40,6 +40,7 @@ import { ArmSettingsTab } from './ArmSettingsTab.tsx';
 import { componentTabs, findComponent, formatSelection } from './componentSections.tsx';
 import styles from './PropertiesPanel.module.css';
 import { keepsName, useEditSelection, useRenameSelection } from './edits.ts';
+import { FolderLabelTab } from './labelSection.tsx';
 import { PropertiesTab } from './PropertiesTab.tsx';
 import {
   CheckField,
@@ -387,6 +388,14 @@ function useFolderSheet(folderId: string): SheetResult {
           </>
         ),
         properties: <PropertiesTab />,
+        // A folder's label expression renders its contents in the model tree.
+        label: (
+          <FolderLabelTab
+            folderId={data.folder.id}
+            expression={data.labelExpression ?? ''}
+            version={data.version}
+          />
+        ),
       },
     };
   });

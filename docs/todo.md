@@ -24,7 +24,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The formats 
 | 3 | The format operations of the app-api: `setFormat` (the Appearance, Figure, Image, and Legend formats of components), `setLabelExpression` (components and folders), and `setAppearanceDefaults` (the model's, answered by the model's read model), each with its inverse; `addComponents` checks the formats of new components; the label preview and the model's images as reads; OpenAPI, 400/404/409 paths, the round trip, smoke steps, and the mutation measurements | done | `commit-summary-iteration13-operations.md` |
 | 4 | The Appearance tab of objects, editable: Archi's colour chooser (Default, Derive from fill colour), fill colour and gradient, fill opacity, line colour, width, opacity, and style, icon colour, text alignment and position, the font dialog with the font colour, the border types, and an image's border colour; a multi-selection as one undo step; the direct editor in the figure's font | done | `commit-summary-iteration13-appearance.md` |
 | 5 | The Appearance tab of connections and junctions: Show Label, Label Position, Label Offset, the line style with its arrows, the line colour and width, the text alignment, the font; Hide arrowheads of a junction | done | `commit-summary-iteration13-connection-appearance.md` |
-| 6 | The Label tab: the expression editor with a preview of the label, for components and folders; the view and the tree show the new labels | pending | |
+| 6 | The Label tab: the expression editor with a preview of the label, for components and folders; the view and the tree show the new labels | done | `commit-summary-iteration13-label.md` |
 | 7 | The Figure and Image tabs: the two figures as previews; Show Icon, the image source, an image of the model chosen from its gallery, Remove Image, and the position; Reset Image Aspect Ratio in Position ▸ | pending | |
 | 8 | The Format Painter: the palette tool, empty or primed, a click that takes a format and a click that paints it as one command, the cursor in the source's colour, and the double click that clears it | pending | |
 | 9 | Legends: the figure as Archi 5.10 draws it (`LegendFigure`, `LegendGraphics`), the Legend tool of the palette, the Legend tab, Default Size fitted to the entries, and the legend drawn again when the view changes | pending | |
@@ -47,7 +47,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The formats 
 
 ## Next step
 
-Workset 6 of iteration 13: the Label tab, with the preview of the label, for components and folders.
+Workset 7 of iteration 13: the Figure and Image tabs, and Reset Image Aspect Ratio.
 
 ## Decisions taken
 

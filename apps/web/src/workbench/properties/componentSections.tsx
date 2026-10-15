@@ -4,20 +4,21 @@
 //   (DiagramConnectionNameDocumentationSection), the content of a note (TextContentSection), the
 //   view of a reference, and the image of an image object (DiagramModelImageSection);
 // - Appearance: the formats of objects and connections, editable (formatSections.tsx, iteration 13);
-// - Label: LabelRendererSection; Figure: DiagramFigureTypeSection; Image: IconSection,
-//   ImageSourceSection, and IconVisibleSection, read-only until their worksets of iteration 13.
+// - Label: LabelRendererSection, editable with a preview (labelSection.tsx, iteration 13);
+// - Figure: DiagramFigureTypeSection; Image: IconSection, ImageSourceSection, and
+//   IconVisibleSection, read-only until their worksets of iteration 13.
 // Each tab shows only for the components that its sections' filters accept.
 
 import type { Operation, ViewContent } from '@webarchi/app-api-client';
-import { componentKindOf } from '@webarchi/core';
+import { componentKindOf, hasLabelExpression } from '@webarchi/core';
 import type { TFunction } from 'i18next';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useEditing } from '../../editing/EditingContext.tsx';
-import styles from './PropertiesPanel.module.css';
 import { Appearance, type FormatSelection } from './formatSections.tsx';
-import { Documentation, Field, PropertiesTable, TextField, TextValue } from './sections.tsx';
+import { ComponentLabelTab } from './labelSection.tsx';
+import { Documentation, PropertiesTable, TextField, TextValue } from './sections.tsx';
 
 export type ComponentTab = 'main' | 'properties' | 'appearance' | 'label' | 'figure' | 'image';
 
@@ -161,6 +162,7 @@ export function formatSelection(content: ViewContent, ids: readonly string[]): F
       return [{ id, component, kind: componentKindOf(component, conceptType) }];
     }),
     versions: content.versions,
+    viewId: content.view.id,
   };
 }
 
@@ -254,17 +256,9 @@ export function componentTabs(
     );
   }
   if (eClass !== 'DiagramModelImage' && !junction) {
-    tabs.label = (
-      <Field label={c('labelExpression')}>
-        <textarea
-          className={styles.input}
-          readOnly
-          aria-label={c('labelExpression')}
-          value={featureOf(component, 'labelExpression') ?? ''}
-          rows={4}
-        />
-      </Field>
-    );
+    tabs.label = selection.components.every(({ kind }) => hasLabelExpression(kind)) ? (
+      <ComponentLabelTab selection={selection} />
+    ) : undefined;
   }
   if (eClass === 'DiagramModelArchimateObject' && concept !== undefined && !junction) {
     tabs.figure = (

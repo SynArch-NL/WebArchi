@@ -68,6 +68,8 @@ export interface FormattedComponent {
 export interface FormatSelection {
   readonly components: readonly FormattedComponent[];
   readonly versions: Readonly<Record<string, string>>;
+  /** The view of the components. */
+  readonly viewId: string;
 }
 
 type SetFormat = Extract<Operation, { type: 'setFormat' }>;

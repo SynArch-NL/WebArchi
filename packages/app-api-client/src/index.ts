@@ -67,6 +67,9 @@ export type VersionsResponse = GetResponse<'/api/models/{modelId}/versions'>;
 /** The version of a folder, concept, or view, as an operation expects it. */
 export type ObjectVersion = VersionsResponse['items'][number];
 export type TreePathResponse = GetResponse<'/api/models/{modelId}/tree-path/{objectId}'>;
+export type LabelPreviewResponse =
+  GetResponse<'/api/models/{modelId}/views/{viewId}/label-preview'>;
+export type ImagesResponse = GetResponse<'/api/models/{modelId}/images'>;
 /** A relationship of "Model Relations", with its ends. */
 export type Relation = RelationsResponse['items'][number];
 export type ViewRef = ConceptViewsResponse['items'][number];

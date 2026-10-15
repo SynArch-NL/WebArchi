@@ -208,3 +208,45 @@ test('formats a connection in the Appearance tab', async ({ page, request }) => 
   expect(found[0]).toMatchObject({ textPosition: 2, lineColor: '#ff0000' });
   await exportPassesTheChecker(request, modelId);
 });
+
+test('sets a label expression with its preview, on an object and on a folder', async ({
+  page,
+  request,
+}) => {
+  await figure(page, LAYERED, 'Client').click();
+  const properties = page.getByRole('tabpanel', { name: 'Properties' });
+  await properties.getByRole('tab', { name: 'Label' }).click();
+  const field = properties.getByRole('textbox', { name: 'Label Expression' });
+  await field.fill('${name} (${type})');
+  // The preview renders the expression as the view will, before it is applied.
+  await expect(properties.getByRole('status', { name: 'Preview:' })).toHaveText(
+    'Client (Business Actor)',
+  );
+  await field.press('Control+Enter');
+  await expect(page.getByRole('button', { name: 'Undo Set expression' })).toBeVisible();
+  const view = async () =>
+    (await (await request.get(`/api/models/${modelId}/views/${LAYERED}`)).json()) as {
+      labels: Record<string, string>;
+    };
+  expect((await view()).labels[CLIENT]).toBe('Client (Business Actor)');
+  await expect(
+    viewCanvas(page, LAYERED).locator(`[data-id="${CLIENT}"]`).filter({ hasText: 'Business' }),
+  ).toHaveCount(1);
+
+  // A folder's expression renders the concepts in it in the model tree.
+  await treeRow(page, 'Business', 2).dblclick();
+  await treeRow(page, 'Actors', 3).click();
+  await properties.getByRole('tab', { name: 'Label' }).click();
+  await properties.getByRole('textbox', { name: 'Label Expression' }).fill('${name}!');
+  await expect(properties.getByText(/^Preview of /)).toBeVisible();
+  await properties.getByRole('textbox', { name: 'Label Expression' }).press('Control+Enter');
+  await expect(page.getByRole('button', { name: 'Undo Set expression' })).toBeVisible();
+  await treeRow(page, 'Actors', 3).dblclick();
+  await expect(treeRow(page, 'Client!', 4)).toBeVisible();
+  await exportPassesTheChecker(request, modelId);
+
+  await page.getByRole('button', { name: 'Undo Set expression' }).click();
+  await expect(treeRow(page, 'Client', 4)).toBeVisible();
+  await page.getByRole('button', { name: 'Undo Set expression' }).click();
+  await expect.poll(async () => (await view()).labels[CLIENT]).toBeUndefined();
+});

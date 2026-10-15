@@ -491,3 +491,15 @@
   background: var(--color-hover);
   font-weight: 600;
 }
+
+/* The preview of a label expression: the label as the view or tree would show it. */
+.preview {
+  display: block;
+  box-sizing: border-box;
+  min-height: 2em;
+  border: 1px dashed var(--color-border);
+  border-radius: 3px;
+  padding: 3px 6px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

@@ -451,6 +451,21 @@ describe('setLabelExpression', { timeout: 30_000 }, () => {
     });
     const response = await instance.inject({ url: `/api/models/m1/tree/${folder.id}` });
     expect(response.statusCode).toBe(200);
+    // The folder read answers its own expression, which renders the concepts in it and in the
+    // folders below it, such as Actors.
+    const read = response.json<{
+      labelExpression?: string;
+      items: { id: string; label: string }[];
+    }>();
+    expect(read.labelExpression).toBe('${name}!');
+    const actors = read.items.find((item) => item.label === 'Actors');
+    const inActors = (
+      await instance.inject({ url: `/api/models/m1/tree/${actors?.id ?? ''}` })
+    ).json<{ labelExpression?: string; items: { text: string }[] }>();
+    expect(inActors.labelExpression).toBeUndefined();
+    expect(inActors.items.length).toBeGreaterThan(0);
+    // The tree shows the rendered text of an item as its text.
+    expect(inActors.items.every((item) => item.text.endsWith('!'))).toBe(true);
   });
 
   it('refuses a junction, a legend, and an image object: 400 NotApplicable', async () => {
@@ -595,6 +610,39 @@ describe('the reads of the Label and Image tabs', { timeout: 30_000 }, () => {
     ).toBeUndefined();
     const missing = await instance.inject({
       url: `/api/models/m1/views/${VIEW}/label-preview?component=nothing&expression=x`,
+    });
+    expect(missing.statusCode).toBe(404);
+  });
+
+  it('renders a folder’s expression for its first item by name, as the tree would show it', async () => {
+    const instance = await app();
+    const folder = archisurance.folders.find((each) => each.type === 'business') as {
+      id: string;
+    };
+    const preview = async (expression: string) => {
+      const response = await instance.inject({
+        url: `/api/models/m1/tree/${folder.id}/label-preview?expression=${encodeURIComponent(expression)}`,
+      });
+      expect(response.statusCode, response.body).toBe(200);
+      return response.json<{ text: string | null; object?: { id: string; name: string } }>();
+    };
+    // The business folder of Archisurance holds folders only: no item to render.
+    expect(await preview('${name}!')).toEqual({ text: null });
+    const actors = (await instance.inject({ url: `/api/models/m1/tree/${folder.id}` }))
+      .json<{
+        items: { id: string; label: string; kind: string }[];
+      }>()
+      .items.find((item) => item.label === 'Actors');
+    expect(actors).toBeDefined();
+    const response = await instance.inject({
+      url: `/api/models/m1/tree/${actors?.id ?? ''}/label-preview?expression=${encodeURIComponent('[${name}] (${type})')}`,
+    });
+    expect(response.statusCode, response.body).toBe(200);
+    const result = response.json<{ text: string | null; object?: { name: string } }>();
+    expect(result.object?.name).toBeDefined();
+    expect(result.text).toBe(`[${result.object?.name ?? ''}] (Business Actor)`);
+    const missing = await instance.inject({
+      url: '/api/models/m1/tree/nothing/label-preview?expression=x',
     });
     expect(missing.statusCode).toBe(404);
   });

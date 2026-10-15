@@ -238,12 +238,30 @@ export const LabelPreviewResponse = Type.Object(
   {
     text: Type.Union([Type.String(), Type.Null()], {
       description:
-        'The label as the view would show it; null for an empty expression, when the figure ' +
-        'shows its own text.',
+        'The label as the view or the model tree would show it; null for an empty expression, ' +
+        'when the figure or item shows its own text, or for a folder without concepts or views.',
     }),
+    object: Type.Optional(
+      Type.Object(
+        { id: ArchiId, name: Type.String() },
+        { description: 'For a folder: the concept or view of the folder that the label is of.' },
+      ),
+    ),
   },
-  { description: 'The label of a component with a label expression, for the Label tab.' },
+  {
+    description:
+      'The label of a component or of the first item of a folder with a label expression, for ' +
+      'the Label tab.',
+  },
 );
+
+export const FolderLabelPreviewQuery = Type.Object({
+  expression: Type.String({
+    maxLength: 2000,
+    description: 'The label expression to render, such as ${name} (${type}).',
+  }),
+});
+export type FolderLabelPreviewQuery = Static<typeof FolderLabelPreviewQuery>;
 export type LabelPreviewResponse = Static<typeof LabelPreviewResponse>;
 
 export const ImagesResponse = Type.Object(
@@ -287,6 +305,13 @@ export const FolderResponse = Type.Object({
     description: "The folder's documentation; empty when it has none.",
   }),
   properties: Type.Array(KeyValue, { description: "The folder's user properties, in order." }),
+  labelExpression: Type.Optional(
+    Type.String({
+      description:
+        "The folder's own label expression, which renders its contents in the model tree; absent " +
+        'when it has none.',
+    }),
+  ),
   items: Type.Array(TreeNode, {
     description: "The contents of the folder, in the order of Archi's model tree.",
   }),

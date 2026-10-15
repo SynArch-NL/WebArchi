@@ -12928,6 +12928,10 @@
                       },
                       "type": "array"
                     },
+                    "labelExpression": {
+                      "description": "The folder's own label expression, which renders its contents in the model tree; absent when it has none.",
+                      "type": "string"
+                    },
                     "properties": {
                       "description": "The folder's user properties, in order.",
                       "items": {
@@ -13020,6 +13024,158 @@
           }
         },
         "summary": "One folder of the model tree with its contents",
+        "tags": ["model tree"]
+      }
+    },
+    "/api/models/{modelId}/tree/{folderId}/label-preview": {
+      "get": {
+        "description": "The label that the folder's first concept or view, by name, would show in the model tree with the expression as the label expression of the folder (Archi: TextRenderer), for the preview of the Label tab; it changes nothing.",
+        "parameters": [
+          {
+            "description": "The label expression to render, such as ${name} (${type}).",
+            "in": "query",
+            "name": "expression",
+            "required": true,
+            "schema": { "maxLength": 2000, "type": "string" }
+          },
+          {
+            "description": "The ID of a stored model, as the import answered it.",
+            "in": "path",
+            "name": "modelId",
+            "required": true,
+            "schema": { "maxLength": 200, "pattern": "^[A-Za-z0-9._~-]+$", "type": "string" }
+          },
+          {
+            "description": "An Archi ID, unique within its model.",
+            "in": "path",
+            "name": "folderId",
+            "required": true,
+            "schema": { "maxLength": 200, "minLength": 1, "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The label of a component or of the first item of a folder with a label expression, for the Label tab.",
+                  "properties": {
+                    "object": {
+                      "description": "For a folder: the concept or view of the folder that the label is of.",
+                      "properties": {
+                        "id": {
+                          "description": "An Archi ID, unique within its model.",
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "name": { "type": "string" }
+                      },
+                      "required": ["id", "name"],
+                      "type": "object"
+                    },
+                    "text": {
+                      "anyOf": [{ "type": "string" }, { "type": "null" }],
+                      "description": "The label as the view or the model tree would show it; null for an empty expression, when the figure or item shows its own text, or for a folder without concepts or views."
+                    }
+                  },
+                  "required": ["text"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The label of a component or of the first item of a folder with a label expression, for the Label tab."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "The label of a folder’s first item with a label expression",
         "tags": ["model tree"]
       }
     },
@@ -13405,11 +13561,25 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "The label of a component with a label expression, for the Label tab.",
+                  "description": "The label of a component or of the first item of a folder with a label expression, for the Label tab.",
                   "properties": {
+                    "object": {
+                      "description": "For a folder: the concept or view of the folder that the label is of.",
+                      "properties": {
+                        "id": {
+                          "description": "An Archi ID, unique within its model.",
+                          "maxLength": 200,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "name": { "type": "string" }
+                      },
+                      "required": ["id", "name"],
+                      "type": "object"
+                    },
                     "text": {
                       "anyOf": [{ "type": "string" }, { "type": "null" }],
-                      "description": "The label as the view would show it; null for an empty expression, when the figure shows its own text."
+                      "description": "The label as the view or the model tree would show it; null for an empty expression, when the figure or item shows its own text, or for a folder without concepts or views."
                     }
                   },
                   "required": ["text"],
@@ -13417,7 +13587,7 @@
                 }
               }
             },
-            "description": "The label of a component with a label expression, for the Label tab."
+            "description": "The label of a component or of the first item of a folder with a label expression, for the Label tab."
           },
           "400": {
             "content": {

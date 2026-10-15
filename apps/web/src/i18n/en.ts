@@ -296,6 +296,15 @@ export const en = {
     },
   },
   properties: {
+    // The Label tab (LabelRendererSection), with WebArchi's preview.
+    label: {
+      placeholder: 'Add an expression here',
+      preview: 'Preview:',
+      previewOf: 'Preview of {{name}}:',
+      noExpression: '(no expression)',
+      noItem: '(the folder holds no concepts or views of its own)',
+      previewFailed: 'The preview could not be rendered.',
+    },
     tabs: {
       main: 'Main',
       properties: 'Properties',
@@ -548,6 +557,7 @@ export const en = {
       textAlignment: 'Change Text Alignment',
       textPosition: 'Change Text Position',
       font: 'Change Font',
+      setExpression: 'Set expression',
       showLabel: 'Show Label',
       connectionTextPosition: 'Connection Text Position',
       connectionTextAnchor: 'Connection Text Anchor',

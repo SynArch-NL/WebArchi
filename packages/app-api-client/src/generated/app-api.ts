@@ -6113,6 +6113,8 @@ export interface paths {
                 /** @description For an ArchiMate view: its viewpoint. */
                 viewpoint?: string;
               }[];
+              /** @description The folder's own label expression, which renders its contents in the model tree; absent when it has none. */
+              labelExpression?: string;
               /** @description The folder's user properties, in order. */
               properties: {
                 key: string;
@@ -6120,6 +6122,134 @@ export interface paths {
               }[];
               /** @description The object's version (ADR-0014): an operation that changes the object sends it back as expected, and gets 409 ConflictingChange when the object has changed since. */
               version: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/models/{modelId}/tree/{folderId}/label-preview': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The label of a folder’s first item with a label expression
+     * @description The label that the folder's first concept or view, by name, would show in the model tree with the expression as the label expression of the folder (Archi: TextRenderer), for the preview of the Label tab; it changes nothing.
+     */
+    get: {
+      parameters: {
+        query: {
+          /** @description The label expression to render, such as ${name} (${type}). */
+          expression: string;
+        };
+        header?: never;
+        path: {
+          /** @description An Archi ID, unique within its model. */
+          folderId: string;
+          /** @description The ID of a stored model, as the import answered it. */
+          modelId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description The label of a component or of the first item of a folder with a label expression, for the Label tab. */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description For a folder: the concept or view of the folder that the label is of. */
+              object?: {
+                /** @description An Archi ID, unique within its model. */
+                id: string;
+                name: string;
+              };
+              /** @description The label as the view or the model tree would show it; null for an empty expression, when the figure or item shows its own text, or for a folder without concepts or views. */
+              text: string | null;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
             };
           };
         };
@@ -6475,14 +6605,20 @@ export interface paths {
       };
       requestBody?: never;
       responses: {
-        /** @description The label of a component with a label expression, for the Label tab. */
+        /** @description The label of a component or of the first item of a folder with a label expression, for the Label tab. */
         200: {
           headers: {
             [name: string]: unknown;
           };
           content: {
             'application/json': {
-              /** @description The label as the view would show it; null for an empty expression, when the figure shows its own text. */
+              /** @description For a folder: the concept or view of the folder that the label is of. */
+              object?: {
+                /** @description An Archi ID, unique within its model. */
+                id: string;
+                name: string;
+              };
+              /** @description The label as the view or the model tree would show it; null for an empty expression, when the figure or item shows its own text, or for a folder without concepts or views. */
               text: string | null;
             };
           };

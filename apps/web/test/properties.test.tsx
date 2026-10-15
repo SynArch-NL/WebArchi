@@ -104,7 +104,7 @@ describe('the properties panel', () => {
     );
   });
 
-  it('shows a folder: name and documentation, and its properties', async () => {
+  it('shows a folder: name and documentation, its properties, and its label expression', async () => {
     const actors = Object.values(fixtures.folders).find((each) => each.folder.name === 'Actors');
     if (actors === undefined) {
       throw new Error('No Actors folder in the fixtures');
@@ -113,9 +113,11 @@ describe('the properties panel', () => {
     expect(await screen.findByRole('heading', { name: 'Actors' })).toBeTruthy();
     expect(field('Name:')).toHaveProperty('value', 'Actors');
     expect(field('Documentation:')).toHaveProperty('value', actors.documentation);
+    // A folder's label expression renders its contents in the model tree (iteration 13).
     expect(screen.getAllByRole('tab').map((each) => each.textContent)).toEqual([
       'Main',
       'Properties',
+      'Label',
     ]);
   });
 

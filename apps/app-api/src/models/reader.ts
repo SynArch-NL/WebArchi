@@ -169,6 +169,15 @@ export interface ModelReader {
     componentId: string,
     expression: string,
   ): Promise<LabelPreviewResponse>;
+  /**
+   * The label that the first concept or view of a folder, by name, would show in the model tree
+   * with a label expression of the folder; `null` without one, or without such an item.
+   */
+  folderLabelPreview(
+    modelId: string,
+    folderId: string,
+    expression: string,
+  ): Promise<LabelPreviewResponse>;
   /** An image of the model, by its path in the archive (ADR-0007). */
   image(modelId: string, path: string): Promise<StoredImage>;
   /** The images of the model with their sizes, the smallest first. */
@@ -1416,6 +1425,9 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             }).node,
             documentation: text(folderObject, 'documentation'),
             properties,
+            ...(ownExpression === undefined || ownExpression === ''
+              ? {}
+              : { labelExpression: ownExpression }),
             version: storedVersion(folder, [...own, ...triplesOf(contained)]),
             items: sorted(
               children.flatMap((graph) => {
@@ -1746,6 +1758,48 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
               ? {}
               : await viewLabels(model, own, previewed, referenceGraphs, profiles);
           return { text: labels[componentId] ?? null };
+        }),
+      ),
+
+    folderLabelPreview: (modelId, folderId, expression) =>
+      guarded(() =>
+        consistent(modelId, async () => {
+          const model = modelIriOf(modelId);
+          const folder = resourceIri(model, 'folder', folderId);
+          const [own, contained, profiles] = await Promise.all([
+            subjectTriples(folder),
+            search([
+              { predicate: RDF_TERMS.container, objects: [iriObject(folder)] },
+              treeClassPattern,
+            ]),
+            profilesOf(model),
+          ]);
+          if (own.length === 0) {
+            await assertModel(model, modelId);
+            throw new ModelReadError('FolderNotFound', `No folder ${folderId} in model ${modelId}`);
+          }
+          const folderObject = shallow(model, [{ subject: folder, triples: own }]).get(folder);
+          // The concepts and views of the folder, the first by name as the tree sorts them.
+          const [first] = [...shallow(model, contained)]
+            .filter(([, object]) => kindOf(object.eClass) !== 'folder')
+            .sort(([, a], [, b]) => compareLabels(text(a, 'name'), text(b, 'name')));
+          if (first === undefined || folderObject === undefined) {
+            return { text: null };
+          }
+          const [iri, object] = first;
+          const item = { id: text(object, 'id'), name: text(object, 'name') };
+          if (expression === '') {
+            return { text: null, object: item };
+          }
+          const rendered = await folderRenderedTexts(
+            model,
+            new Map([first]),
+            () => expression,
+            new Map([[folder, folderObject]]),
+            (each) => (each === iri ? folder : undefined),
+            profiles.values(),
+          );
+          return { text: rendered.get(iri) ?? null, object: item };
         }),
       ),
 

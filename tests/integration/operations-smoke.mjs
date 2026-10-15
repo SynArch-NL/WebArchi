@@ -1404,6 +1404,21 @@ export async function operationsSmoke({
       );
       const images = await readJson(`${base}/images`);
       assert(Array.isArray(images.items), 'the images of the model are not a list');
+      // A folder's expression, previewed for its first item: the Actors of the Business folder.
+      const business = (await readJson(`${base}/tree`)).items.find(
+        (item) => item.folderType === 'business',
+      );
+      const actors = (await readJson(`${base}/tree/${business.id}`)).items.find(
+        (item) => item.label === 'Actors',
+      );
+      const folderPreview = await readJson(
+        `${base}/tree/${actors.id}/label-preview?expression=${encodeURIComponent('${name}!')}`,
+      );
+      assert(
+        typeof folderPreview.text === 'string' &&
+          folderPreview.text === `${folderPreview.object?.name ?? ''}!`,
+        `the folder's label preview answered ${JSON.stringify(folderPreview)}`,
+      );
 
       // What a component does not have, and what a format does not take.
       for (const [formats, id, code] of [
