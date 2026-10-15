@@ -251,11 +251,13 @@ export function ChoiceControl({
   label,
   value,
   options,
+  disabled = false,
   onValue,
 }: {
   label: string;
   value: number;
   options: readonly { readonly value: number; readonly label: string }[];
+  disabled?: boolean;
   onValue: (value: number) => void;
 }) {
   return (
@@ -263,6 +265,7 @@ export function ChoiceControl({
       <select
         className={styles.input}
         aria-label={label.replace(/:$/, '')}
+        disabled={disabled}
         value={String(value)}
         onChange={(event) => {
           const chosen = Number(event.currentTarget.value);

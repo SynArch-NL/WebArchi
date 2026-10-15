@@ -158,3 +158,53 @@ test('formats every selected object as one command', async ({ page, request }) =
   await expect.poll(async () => (await stored(request, CLIENT)).lineWidth).toBe(1);
   expect((await stored(request, INSURANT)).lineWidth).toBe(1);
 });
+
+test('formats a connection in the Appearance tab', async ({ page, request }) => {
+  // A new association from Client to Archisurance, selected once it is drawn.
+  const tool = page
+    .getByRole('complementary', { name: 'Palette' })
+    .getByRole('button', { name: 'Association relation', exact: true });
+  await tool.click();
+  const middle = async (text: string) => {
+    const box = await figure(page, LAYERED, text).boundingBox();
+    if (box === null) {
+      throw new Error(`${text} has no box`);
+    }
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const client = await middle('Client');
+  const archisurance = await middle('Archisurance');
+  await page.mouse.click(client.x, client.y);
+  await page.mouse.move(archisurance.x, archisurance.y, { steps: 4 });
+  await page.mouse.click(archisurance.x, archisurance.y);
+  await expect(page.getByRole('button', { name: 'Undo Create Connection' })).toBeVisible();
+
+  const properties = await appearance(page);
+  await expect(properties.getByRole('checkbox', { name: 'Show Label' })).toBeChecked();
+  await properties.getByRole('combobox', { name: 'Line Width' }).selectOption('3');
+  await expect(page.getByRole('button', { name: 'Undo Line Width' })).toBeVisible();
+  await properties.getByRole('combobox', { name: 'Label Position' }).selectOption('2');
+  await expect(page.getByRole('button', { name: 'Undo Connection Text Position' })).toBeVisible();
+  // The offset applies to a label in the middle only.
+  await expect(properties.getByRole('combobox', { name: 'Label Offset' })).toBeDisabled();
+  await properties.getByLabel('Choose Line Colour').fill('#ff0000');
+  await expect(page.getByRole('button', { name: 'Undo Line Colour' })).toBeVisible();
+
+  const response = await request.get(`/api/models/${modelId}/views/${LAYERED}`);
+  const content = (await response.json()) as { view: Record<string, unknown> };
+  const found: Record<string, unknown>[] = [];
+  const visit = (object: Record<string, unknown>) => {
+    for (const name of ['children', 'sourceConnections']) {
+      for (const child of (object[name] as Record<string, unknown>[] | undefined) ?? []) {
+        if (child.eClass === 'DiagramModelArchimateConnection' && child.lineWidth === 3) {
+          found.push(child);
+        }
+        visit(child);
+      }
+    }
+  };
+  visit(content.view);
+  expect(found).toHaveLength(1);
+  expect(found[0]).toMatchObject({ textPosition: 2, lineColor: '#ff0000' });
+  await exportPassesTheChecker(request, modelId);
+});

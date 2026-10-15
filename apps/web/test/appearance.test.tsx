@@ -261,3 +261,110 @@ describe('the Appearance tab of an object', () => {
     expect(screen.queryByLabelText('Choose Icon Colour')).toBeNull();
   });
 });
+
+describe('the Appearance tab of a connection', () => {
+  /** Client's assignment to Insurant in the Layered View. */
+  const assignment: Selected = {
+    id: '1381',
+    kind: 'relationship',
+    type: 'AssignmentRelationship',
+    label: 'Assignment relation (Client - Insurant)',
+    component: { viewId: LAYERED, id: '4140' },
+  };
+
+  it('shows the sections of a relationship’s connection in Archi’s order', async () => {
+    editingRoutes();
+    await openAppearance([assignment]);
+    await screen.findByRole('checkbox', { name: 'Show Label' });
+    const labels = [...document.querySelectorAll('[role="tabpanel"] span')]
+      .map((each) => each.textContent)
+      .filter((text) => text.endsWith(':'));
+    expect(labels).toEqual([
+      'Show Label:',
+      'Label Position:',
+      'Label Offset:',
+      'Line Colour:',
+      'Line Width:',
+      'Text Alignment:',
+      'Font:',
+      'Font Colour:',
+    ]);
+  });
+
+  it('applies the label, its position and offset, and the line', async () => {
+    const sent = editingRoutes();
+    await openAppearance([assignment]);
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Show Label' }));
+    expect(await lastSent(sent)).toEqual(setFormat('4140', { nameVisible: false }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Label Offset' }), {
+      target: { value: '17' },
+    });
+    expect(await lastSent(sent, 2)).toEqual(setFormat('4140', { textRelativePosition: 17 }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Label Position' }), {
+      target: { value: '0' },
+    });
+    expect(await lastSent(sent, 3)).toEqual(setFormat('4140', { textPosition: 0 }));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Line Width' }), {
+      target: { value: '2' },
+    });
+    expect(await lastSent(sent, 4)).toEqual(setFormat('4140', { lineWidth: 2 }));
+  });
+
+  it('composes the line style and arrows of a plain connection from the shown one', async () => {
+    // A note in the Layered View with a plain connection to Client's object, dashed with a filled
+    // head arrow.
+    const content = structuredClone(fixtures.views[LAYERED]);
+    if (content === undefined) {
+      throw new Error('No Layered View');
+    }
+    const view = content.view as unknown as { children: Record<string, unknown>[] };
+    view.children.push({
+      eClass: 'DiagramModelNote',
+      id: 'note-1',
+      content: 'A note',
+      features: [],
+      bounds: { eClass: 'Bounds', x: 900, y: 20, width: 185, height: 80 },
+      sourceConnections: [
+        {
+          eClass: 'DiagramModelConnection',
+          id: 'plain-1',
+          source: 'note-1',
+          target: '4071',
+          type: 2 | 1,
+          features: [],
+          bendpoints: [],
+        },
+      ],
+    });
+    const plainVersions = { ...content.versions, 'note-1': 'v-note', 'plain-1': 'v-plain' };
+    server.use(
+      http.get(`*/api/models/:modelId/views/${LAYERED}`, () =>
+        HttpResponse.json({ ...content, versions: plainVersions }),
+      ),
+    );
+    const sent = editingRoutes();
+    await openAppearance([
+      {
+        id: 'plain-1',
+        kind: 'component',
+        type: 'DiagramModelConnection',
+        label: 'Connection',
+        component: { viewId: LAYERED, id: 'plain-1' },
+      },
+    ]);
+    expect(await screen.findByRole('combobox', { name: 'Line Style' })).toHaveProperty(
+      'value',
+      '1',
+    );
+    fireEvent.change(screen.getByRole('combobox', { name: 'Tail Arrow' }), {
+      target: { value: '2' },
+    });
+    // Dashed, a filled head arrow, and now a hollow tail arrow.
+    expect(await lastSent(sent)).toEqual({
+      type: 'setFormat',
+      target: { kind: 'component', id: 'plain-1' },
+      formats: { connectionStyle: 2 | 1 | 32 },
+      expected: 'v-plain',
+    });
+  });
+});

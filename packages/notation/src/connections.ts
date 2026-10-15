@@ -181,6 +181,20 @@ export function lineConnectionType(type: number): LineConnectionType {
   };
 }
 
+/**
+ * The bits of a plain connection's type for its line style and arrows, as Archi's
+ * DiagramConnectionLineStyleSection writes them: one bit of the line, one of each end.
+ */
+export function lineConnectionTypeValue(type: LineConnectionType): number {
+  const end = (arrow: PlainArrow, filled: number, line: number, hollow: number) =>
+    arrow === 'fill' ? filled : arrow === 'line' ? line : arrow === 'hollow' ? hollow : 0;
+  return (
+    (type.lineStyle === 'dashed' ? LINE_DASHED : type.lineStyle === 'dotted' ? LINE_DOTTED : 0) |
+    end(type.source, ARROW_FILL_SOURCE, ARROW_LINE_SOURCE, ARROW_HOLLOW_SOURCE) |
+    end(type.target, ARROW_FILL_TARGET, ARROW_LINE_TARGET, ARROW_HOLLOW_TARGET)
+  );
+}
+
 const PLAIN_ARROWS: Readonly<Record<PlainArrow, Decoration | undefined>> = {
   fill: PLAIN_FILLED,
   line: PLAIN_LINE,

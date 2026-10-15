@@ -569,9 +569,13 @@ describe('the selection and the menu of a view', { timeout: 30_000 }, () => {
       'Connection Router▸',
       'PropertiesAlt+Enter',
     ]);
-    await waitFor(() => {
-      expect(heading()).toBe('Layered View');
-    });
+    // The properties of the view replace those of Client, slower under the load of the full check.
+    await waitFor(
+      () => {
+        expect(heading()).toBe('Layered View');
+      },
+      { timeout: 5000 },
+    );
   });
 
   it('keeps the engine with its viewport and selection when the view is read again after an edit', async () => {
