@@ -225,3 +225,26 @@ describe("the model tree's menu", () => {
     });
   });
 });
+
+describe('a choice of several in a menu', () => {
+  it('shows the chosen one with a dot, as a radio item', () => {
+    render(
+      <ContextMenu
+        at={{ x: 10, y: 10 }}
+        label="Router"
+        entries={[
+          { kind: 'action', id: 'manual', label: 'Manual', radio: true, checked: true },
+          { kind: 'action', id: 'manhattan', label: 'Manhattan', radio: true, checked: false },
+        ]}
+        onChoose={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    const manual = screen.getByRole('menuitemradio', { name: 'Manual' });
+    expect(manual.getAttribute('aria-checked')).toBe('true');
+    expect(manual.textContent).toContain('•');
+    expect(
+      screen.getByRole('menuitemradio', { name: 'Manhattan' }).getAttribute('aria-checked'),
+    ).toBe('false');
+  });
+});

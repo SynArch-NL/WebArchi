@@ -2,8 +2,9 @@
 // diagram editor (archi-master/com.archimatetool.editor/src/com/archimatetool/editor/diagram/
 // AbstractDiagramEditorContextMenuProvider and ArchimateDiagramEditorContextMenuProvider):
 // Undo and Redo; Cut, Copy, Paste, Delete (from the view), Delete from Model, Delete from View
-// (keep children), and Delete Bendpoints, each of the last three only when it applies; Rename, Select in Model Tree, and Select Objects of Same Type; Order ▸;
-// Position ▸; Properties. Every item is present with its key; the ones whose edit a later workset
+// (keep children), and Delete Bendpoints, each of the last three only when it applies; Invert
+// Connection Direction when it applies, Rename, Select in Model Tree, and Select Objects of Same
+// Type; Order ▸; Position ▸; Connection Router ▸ (Manual, Manhattan); Properties. Every item is present with its key; the ones whose edit a later workset
 // of iteration 11 brings, or a later iteration (Cut, Copy, Paste, Select Objects of Same Type), are
 // disabled until then.
 
@@ -44,6 +45,8 @@ export type ViewActionId =
   | 'snapToGrid'
   | 'gridVisible'
   | 'snapToGuides'
+  | 'routerManual'
+  | 'routerManhattan'
   | 'properties';
 
 /** The selection of the view, as far as the menu's enablement needs it. */
@@ -72,6 +75,8 @@ export interface ViewMenuState {
    * shown only then, before Rename).
    */
   readonly invertible?: boolean;
+  /** The router of the view's connections (ConnectionRouterAction); Manual when not given. */
+  readonly router?: 'manual' | 'manhattan';
 }
 
 /**
@@ -105,6 +110,8 @@ const AVAILABLE: ReadonlySet<ViewActionId> = new Set<ViewActionId>([
   'snapToGrid',
   'gridVisible',
   'snapToGuides',
+  'routerManual',
+  'routerManhattan',
   'properties',
 ]);
 
@@ -242,6 +249,31 @@ export function viewMenu(state: ViewMenuState, t: TFunction): MenuEntry[] {
           action('matchSize', t('views.menu.matchSize'), { enabled: several }),
           { kind: 'separator' },
           action('defaultSize', t('views.menu.defaultSize'), { keys: 'Ctrl+/', enabled: some }),
+        ],
+      },
+    ],
+    // Connection Router ▸, there also without a selection (GROUP_CONNECTIONS): the router of the
+    // view as radio items; Archi no longer offers the shortest path router.
+    [
+      {
+        kind: 'submenu',
+        id: 'connectionRouter',
+        label: t('views.menu.connectionRouter'),
+        entries: [
+          {
+            kind: 'action',
+            id: 'routerManual',
+            label: t('views.menu.routerManual'),
+            radio: true,
+            checked: state.router !== 'manhattan',
+          },
+          {
+            kind: 'action',
+            id: 'routerManhattan',
+            label: t('views.menu.routerManhattan'),
+            radio: true,
+            checked: state.router === 'manhattan',
+          },
         ],
       },
     ],

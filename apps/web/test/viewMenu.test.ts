@@ -68,3 +68,38 @@ describe('Invert Connection Direction in the view menu (InvertConnectionAction)'
     );
   });
 });
+
+describe('Connection Router in the view menu (ConnectionRouterAction)', () => {
+  const routerMenu = (menuState: ViewMenuState) => {
+    const entries = viewMenu(menuState, t);
+    const at = entries.findIndex(
+      (entry) => entry.kind === 'submenu' && entry.id === 'connectionRouter',
+    );
+    const entry = entries[at];
+    return { at, entries, submenu: entry?.kind === 'submenu' ? entry : undefined };
+  };
+
+  it('comes just before Properties, also without a selection, with Manual and Manhattan', () => {
+    const { at, entries, submenu } = routerMenu(state([]));
+    expect(submenu?.label).toBe('Connection Router');
+    const properties = entries.findIndex(
+      (entry) => entry.kind === 'action' && entry.id === 'properties',
+    );
+    expect(entries.slice(at + 1, properties)).toEqual([{ kind: 'separator' }]);
+    expect(
+      submenu?.entries.map((entry) =>
+        entry.kind === 'action' ? [entry.label, entry.radio, entry.checked] : entry.kind,
+      ),
+    ).toEqual([
+      ['Manual', true, true],
+      ['Manhattan', true, false],
+    ]);
+  });
+
+  it('checks Manhattan for a view under Manhattan', () => {
+    const { submenu } = routerMenu({ ...state([]), router: 'manhattan' });
+    expect(
+      submenu?.entries.map((entry) => (entry.kind === 'action' ? entry.checked : undefined)),
+    ).toEqual([false, true]);
+  });
+});

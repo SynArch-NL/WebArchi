@@ -339,7 +339,7 @@ Playwright's Chromium is installed once with `pnpm --filter @webarchi/gui-tests 
 
 ## Pixel comparison with Archi
 
-`pnpm compare:archi` (`tests/gui/compare/archi-images.spec.ts`) compares every view of Archisurance and the kitchen sink, as the workbench exports it as PNG, with the image that Archi 5.5 drew of it (`tests/gui/fixtures/archi-5.5/`, made with Archi's command line; see its README). It opens each view by its link (`#/models/<model>/views/<view>`), imports the kitchen sink into the smoke stack when it is missing, and writes `test-results/archi-images/report.md` with the share of the drawing that differs per view, and an image of the differences per view.
+`pnpm compare:archi` (`tests/gui/compare/archi-images.spec.ts`) compares every view of Archisurance, the kitchen sink, and the fan router's model (`packages/notation/test/fixtures/fan-router.archimate`: straight connections between the same ends), as the workbench exports it as PNG, with the image that Archi 5.5 drew of it (`tests/gui/fixtures/archi-5.5/`, made with Archi's command line; see its README). It opens each view by its link (`#/models/<model>/views/<view>`), imports the kitchen sink and the fan router's model into the smoke stack when they are missing, and writes `test-results/archi-images/report.md` with the share of the drawing that differs per view, and an image of the differences per view.
 
 ```bash
 pnpm stack:test:up && pnpm compare:archi

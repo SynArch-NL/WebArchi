@@ -284,6 +284,29 @@ describe('the Main tab', () => {
     });
   });
 
+  it('sets the connection router of a view in its Appearance tab (DiagramModelConnectionSection)', async () => {
+    const sent = editingRoutes();
+    renderPanel([
+      { id: '4056', kind: 'view', type: 'ArchimateDiagramModel', label: 'Layered View' },
+    ]);
+    await screen.findByRole('heading', { name: 'Layered View' });
+    fireEvent.click(screen.getByRole('tab', { name: 'Appearance' }));
+    await waitFor(() => {
+      expect(options('Connection Router:')).toEqual(['Manual', 'Manhattan']);
+    });
+    expect((field('Connection Router:') as HTMLSelectElement).value).toBe('0');
+    fireEvent.change(field('Connection Router:'), { target: { value: '2' } });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toEqual({
+      type: 'setConnectionRouter',
+      target: { kind: 'view', id: '4056' },
+      connectionRouterType: 2,
+      expected: fixtures.views['4056']?.version,
+    });
+  });
+
   it('renames several objects with the first at the version it was shown at, so that a change by someone else conflicts', async () => {
     // The versions route answers what is stored now: someone else changed Client since the panel
     // read it.

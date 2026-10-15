@@ -1,8 +1,9 @@
 // Drawing connections in a view (iteration 12): the relationship tools and the Connection tool of
 // the palette, click and click or a drag, Archi's question about an existing relationship, a
 // connection from an object to itself, and where a connection may not go; moving an end of a
-// connection and turning it round; on a copy of Archisurance that each test imports and deletes
-// again, never on the demo model.
+// connection and turning it round; the router of the view, and the fan of straight connections
+// between the same ends; on a copy of Archisurance that each test imports and deletes again,
+// never on the demo model.
 
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
@@ -336,6 +337,94 @@ test('moves the target of a connection after the warning for other views, and tu
     page.getByRole('button', { name: 'Redo Invert Connection Direction' }),
   ).toBeVisible();
   expect(await ends()).toEqual(['Accept', 'Valuate']);
+});
+
+test('switches the router of the view in its menu and its properties, each with its undo, and fans a second connection between the same ends', async ({
+  page,
+  request,
+}) => {
+  const canvas = viewCanvas(page, LAYERED);
+  const box = await canvas.boundingBox();
+  if (box === null) {
+    throw new Error('The view has no box');
+  }
+  // Below the groups, where nothing is drawn.
+  const empty = { x: box.x + 640, y: box.y + 150 };
+  const handle = (kind: 'create' | 'move') => canvas.locator(`[data-bendpoint="${kind}"]`);
+  const openRouter = async () => {
+    await page.mouse.click(empty.x, empty.y, { button: 'right' });
+    await page
+      .getByRole('menu', { name: 'View menu' })
+      .getByRole('menuitem', { name: /^Connection Router/ })
+      .click();
+    return page.getByRole('menu', { name: 'Connection Router' });
+  };
+  // Accept triggers Valuate, straight; selected, it has one creation handle.
+  const triggering = canvas.locator('[data-id="4142"]');
+  const selectTriggering = async () => {
+    const middle = await middleOf(triggering);
+    await page.mouse.click(middle.x, middle.y);
+  };
+  await selectTriggering();
+  await expect(handle('create')).toHaveCount(1);
+
+  // Connection Router ▸ Manhattan: no bendpoint handles under Manhattan.
+  let router = await openRouter();
+  await expect(router.getByRole('menuitemradio', { name: 'Manual' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await router.getByRole('menuitemradio', { name: 'Manhattan' }).click();
+  await expect(page.getByRole('button', { name: 'Undo Connection Router' })).toBeVisible();
+  // Once the view is read again under Manhattan, the connection has its ends only.
+  await selectTriggering();
+  await expect(canvas.locator('[data-handle]')).toHaveCount(2);
+  await expect(handle('create')).toHaveCount(0);
+  router = await openRouter();
+  await expect(router.getByRole('menuitemradio', { name: 'Manhattan' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Undo Connection Router' }).click();
+  await expect(page.getByRole('button', { name: 'Redo Connection Router' })).toBeVisible();
+
+  // The view's properties: Appearance, Connection Router.
+  await page.mouse.click(empty.x, empty.y);
+  const properties = page.getByRole('tabpanel', { name: 'Properties' });
+  await expect(properties.getByRole('heading', { level: 2, name: 'Layered View' })).toBeVisible();
+  await properties.getByRole('tab', { name: 'Appearance' }).click();
+  const field = properties.getByLabel('Connection Router:');
+  await expect(field).toHaveValue('0');
+  await field.selectOption({ label: 'Manhattan' });
+  await expect(page.getByRole('button', { name: 'Undo Connection Router' })).toBeVisible();
+  await expect(field).toHaveValue('2');
+  await page.getByRole('button', { name: 'Undo Connection Router' }).click();
+  await expect(field).toHaveValue('0');
+
+  // An association and then a flow from Client to Archisurance, far apart: the flow is the second
+  // of the fan and bends, with a creation handle on each of its segments and no move handle, as
+  // GEF's automatic bendpoints.
+  const before = await connections(page).count();
+  const client = await middleOf(figure(page, LAYERED, 'Client'));
+  const archisurance = await middleOf(figure(page, LAYERED, 'Archisurance'));
+  await tool(page, 'Association relation').click();
+  await page.mouse.click(client.x, client.y);
+  await page.mouse.click(archisurance.x, archisurance.y);
+  await expect(connections(page)).toHaveCount(before + 1);
+  await expect(handle('create')).toHaveCount(1);
+  await tool(page, 'Flow relation').click();
+  await page.mouse.click(client.x, client.y);
+  await page.mouse.click(archisurance.x, archisurance.y);
+  await expect(connections(page)).toHaveCount(before + 2);
+  await expect(handle('create')).toHaveCount(2);
+  await expect(handle('move')).toHaveCount(0);
+  // A drag of one makes the first bendpoint of the flow.
+  const creation = await middleOf(handle('create').first());
+  await drag(page, creation, { x: creation.x, y: creation.y + 50 });
+  await expect(page.getByRole('button', { name: 'Undo Create Bendpoint' })).toBeVisible();
+  await expect(handle('move')).toHaveCount(1);
+  await exportPassesTheChecker(request, modelId);
 });
 
 /** Drags from one point to another with the mouse, in steps. */

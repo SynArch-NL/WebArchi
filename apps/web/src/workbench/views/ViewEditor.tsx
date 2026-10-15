@@ -1338,6 +1338,25 @@ function ViewEditor({
     return [...ids];
   };
 
+  /**
+   * Connection Router ▸ Manual or Manhattan (ConnectionRouterAction, ConnectionRouterTypeCommand,
+   * "Connection Router"): the router of the view, expecting its version as read. Nothing happens
+   * for the router it has; the shortest path router that Archi no longer offers counts as Manual
+   * in the menu, and Manual replaces it.
+   */
+  const setConnectionRouter = (connectionRouterType: 0 | 2) => {
+    const stored = latest.current.view?.connectionRouterType;
+    if ((typeof stored === 'number' ? stored : 0) === connectionRouterType) {
+      return;
+    }
+    void editing.run(t('editing.labels.setConnectionRouter'), {
+      type: 'setConnectionRouter',
+      target: { kind: 'view', id: viewId },
+      connectionRouterType,
+      expected: versionOf(viewId),
+    });
+  };
+
   /** Invert Connection Direction (InvertConnectionCommand), with the relationships' versions. */
   const invertConnections = async () => {
     const relationships = invertibleRelationships();
@@ -1721,7 +1740,11 @@ function ViewEditor({
       return;
     }
     if (content.data !== undefined) {
-      versionsOfScene.current.set(scene, content.data.versions);
+      // The view's own version too, which Connection Router ▸ expects.
+      versionsOfScene.current.set(scene, {
+        ...content.data.versions,
+        [viewId]: content.data.version,
+      });
     }
     readScene.current = scene;
     const current = diagram.current;
@@ -1954,6 +1977,7 @@ function ViewEditor({
       redo: editing.state.redo,
       grid,
       invertible: invertibleRelationships().length > 0,
+      router: diagram.current?.scene().router === 'manhattan' ? 'manhattan' : 'manual',
     });
     setMenuAt(at);
   };
@@ -2000,6 +2024,12 @@ function ViewEditor({
         break;
       case 'invertConnection':
         void invertConnections();
+        break;
+      case 'routerManual':
+        setConnectionRouter(0);
+        break;
+      case 'routerManhattan':
+        setConnectionRouter(2);
         break;
       case 'bringToFront':
       case 'bringForward':

@@ -528,6 +528,7 @@ describe('the selection and the menu of a view', { timeout: 30_000 }, () => {
       'Select Objects of Same Type',
       'Order▸',
       'Position▸',
+      'Connection Router▸',
       'PropertiesAlt+Enter',
     ]);
     const item = (name: RegExp) => within(menu).getByRole('menuitem', { name });
@@ -556,6 +557,7 @@ describe('the selection and the menu of a view', { timeout: 30_000 }, () => {
       'Delete from ViewDelete',
       'RenameF2',
       'Position▸',
+      'Connection Router▸',
       'PropertiesAlt+Enter',
     ]);
     await waitFor(() => {
@@ -1911,6 +1913,46 @@ describe('a read of the view during a gesture', { timeout: 30_000 }, () => {
           },
         },
       ],
+    });
+  });
+});
+
+describe('the connection router of a view', { timeout: 30_000 }, () => {
+  it('sends Connection Router ▸ Manhattan with the version of the view, and nothing for Manual', async () => {
+    await openLayeredView();
+    const sent = operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [{ target: { kind: 'view', id: LAYERED }, version: 'routed' }],
+      inverse: body.operation,
+      lastChange: { by: 'test', at: '2026-10-15T00:00:00.000Z', operation: 'setConnectionRouter' },
+    }));
+    const svg = canvas();
+    if (svg === null) {
+      throw new Error('No canvas');
+    }
+    const openRouter = async () => {
+      fireEvent.contextMenu(svg, { clientX: -50, clientY: -50 });
+      const menu = await screen.findByRole('menu', { name: 'View menu' });
+      fireEvent.click(within(menu).getByRole('menuitem', { name: /^Connection Router/ }));
+      return screen.findByRole('menu', { name: 'Connection Router' });
+    };
+    // Manual is the router it has: choosing it sends nothing.
+    const router = await openRouter();
+    const manual = within(router).getByRole('menuitemradio', { name: 'Manual' });
+    expect(manual.getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(manual);
+    fireEvent.click(within(await openRouter()).getByRole('menuitemradio', { name: 'Manhattan' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toEqual({
+      type: 'setConnectionRouter',
+      target: { kind: 'view', id: LAYERED },
+      connectionRouterType: 2,
+      expected: fixtures.views[LAYERED]?.version,
     });
   });
 });

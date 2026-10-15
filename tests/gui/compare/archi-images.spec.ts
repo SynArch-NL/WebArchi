@@ -1,4 +1,5 @@
-// The pixel comparison with Archi: every view of Archisurance and the kitchen sink, exported as PNG
+// The pixel comparison with Archi: every view of Archisurance, the kitchen sink, and the fan
+// router's model (straight connections between the same ends), exported as PNG
 // at 100% by the workbench, against the image that Archi 5.5 made of it (fixtures/archi-5.5). It
 // writes a report with the share of differing pixels per view and an image of the differences,
 // and fails for a view above the tolerance that the user agreed on 2026-10-11: 10% of its drawing.
@@ -23,6 +24,11 @@ const KITCHEN_SINK = new URL(
   import.meta.url,
 );
 const KITCHEN_SINK_FILE = 'kitchen-sink.saved.archimate';
+const FAN_ROUTER = new URL(
+  '../../../packages/notation/test/fixtures/fan-router.archimate',
+  import.meta.url,
+);
+const FAN_ROUTER_FILE = 'fan-router.archimate';
 
 /** The share of differing pixels above which a view fails (agreed with the user, 2026-10-11). */
 const TOLERANCE =
@@ -47,18 +53,18 @@ interface Comparison {
   readonly share: number;
 }
 
-/** The ID of the stored kitchen sink, imported first when the smoke stack has none. */
-async function kitchenSinkId(page: Page): Promise<string> {
+/** The ID of a stored reference model, imported first when the smoke stack has none. */
+async function storedId(page: Page, file: URL, fileName: string): Promise<string> {
   const list = (await (await page.request.get('/api/models')).json()) as {
     items: { id: string; source?: string }[];
   };
-  const stored = list.items.find((item) => item.source === KITCHEN_SINK_FILE);
+  const stored = list.items.find((item) => item.source === fileName);
   if (stored !== undefined) {
     return stored.id;
   }
-  const response = await page.request.post(`/api/models/import?fileName=${KITCHEN_SINK_FILE}`, {
+  const response = await page.request.post(`/api/models/import?fileName=${fileName}`, {
     headers: { 'content-type': 'application/octet-stream' },
-    data: readFileSync(KITCHEN_SINK),
+    data: readFileSync(file),
     timeout: 120_000,
   });
   expect(response.ok(), await response.text()).toBe(true);
@@ -230,7 +236,8 @@ async function compare(page: Page, archi: Buffer, ours: Buffer) {
 
 const REFERENCES: readonly { model: string; modelId: (page: Page) => Promise<string> }[] = [
   { model: 'archisurance', modelId: () => Promise.resolve(DEMO_MODEL) },
-  { model: 'kitchen-sink', modelId: kitchenSinkId },
+  { model: 'kitchen-sink', modelId: (page) => storedId(page, KITCHEN_SINK, KITCHEN_SINK_FILE) },
+  { model: 'fan-router', modelId: (page) => storedId(page, FAN_ROUTER, FAN_ROUTER_FILE) },
 ];
 
 for (const reference of REFERENCES) {

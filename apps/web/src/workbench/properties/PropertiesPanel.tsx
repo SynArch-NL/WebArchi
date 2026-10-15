@@ -5,7 +5,8 @@
 // - a folder: name and documentation (FolderSection); its properties;
 // - a concept: name, documentation, specialization, and what its type adds (access type,
 //   directed, strength, junction type); its properties; "Model Relations" and "Used in Views";
-// - a view: name, documentation, and an ArchiMate view's viewpoint; its properties;
+// - a view: name, documentation, and an ArchiMate view's viewpoint; its properties; its
+//   connection router in the Appearance tab (DiagramModelConnectionSection);
 // - a diagram component selected in a view: the tabs Appearance, Label, Figure, and Image of its
 //   own (componentSections.tsx), beside those of its concept, or with its own Main and Properties
 //   when it has no concept (iteration 8).
@@ -429,9 +430,43 @@ function useViewSheet(viewId: string): SheetResult {
           </>
         ),
         properties: <PropertiesTab />,
+        appearance: <ConnectionRouterField value={view.connectionRouterType} version={version} />,
       },
     };
   });
+}
+
+/**
+ * The router of a view's connections (DiagramModelConnectionSection: "Connection Router:"):
+ * Manual or Manhattan, for every selected view. The shortest path router that Archi no longer
+ * offers shows as Manual.
+ */
+function ConnectionRouterField({ value, version }: { value: unknown; version: string }) {
+  const { t } = useTranslation();
+  const edit = useEditSelection();
+  return (
+    <SelectField
+      label={t('properties.connectionRouter')}
+      value={value === 2 ? '2' : '0'}
+      options={[
+        { value: '0', label: t('views.menu.routerManual') },
+        { value: '2', label: t('views.menu.routerManhattan') },
+      ]}
+      onChange={(chosen) => {
+        const connectionRouterType = chosen === '2' ? 2 : 0;
+        edit(t('editing.labels.setConnectionRouter'), version, ({ target, expected }) =>
+          target.kind === 'view'
+            ? {
+                type: 'setConnectionRouter',
+                target: { kind: 'view', id: target.id },
+                connectionRouterType,
+                expected,
+              }
+            : undefined,
+        );
+      }}
+    />
+  );
 }
 
 /**

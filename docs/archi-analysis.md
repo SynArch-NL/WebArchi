@@ -292,7 +292,7 @@ The results have three levels: Error, Warning, and Advice.
 - **Two variants per element type:** figure 0 (rectangle with a small icon) and figure 1 (the element's own shape).
 - **Connections:** decorations per relationship type (arrowheads, diamond, circle, dashes) in `diagram/figures/connections/`.
 - **Anchors:** `OrthogonalAnchor` and `LineConnectionAnchor` are Archi code (MIT), and can therefore be ported.
-- **Licence boundary:** `ChopboxAnchor`, `EllipseAnchor`, `ManhattanConnectionRouter`, `FanRouter`, `BendpointConnectionRouter`, and `RelativeBendpoint` come from Eclipse draw2d. That library is licensed under **EPL-2.0** and is not in this repository. That code is not copied. The behaviour (Manhattan routing, chopbox intersection) is implemented by us and tested against reference exports. The bendpoint formula is already in Archi's own MIT code (§4.3).
+- **Licence boundary:** `ChopboxAnchor`, `EllipseAnchor`, `ManhattanConnectionRouter`, `FanRouter`, `BendpointConnectionRouter`, and `RelativeBendpoint` come from Eclipse draw2d. That library is licensed under **EPL-2.0** and is not in this repository. That code is not copied. The behaviour (Manhattan routing, chopbox intersection, the fan of straight connections between the same ends) is implemented by us and tested against reference exports and Archi's images. The bendpoint formula is already in Archi's own MIT code (§4.3).
 
 ## 5. File formats and exchange
 

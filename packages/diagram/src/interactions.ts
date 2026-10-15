@@ -849,13 +849,16 @@ export interface BendpointHandle {
 /**
  * The bendpoint handles of a connection along its bendpoints (ExtendedBendpointEditPolicy): a
  * creation handle in the middle of every segment, a move handle at every bendpoint; none under
- * Manhattan, which draws no bendpoints.
+ * Manhattan, which draws no bendpoints. A connection without bendpoints that bends in a fan has a
+ * creation handle on every segment, each adding the first bendpoint, and no move handle (GEF's
+ * automatic bendpoints).
  */
 export function bendpointHandles(scene: Scene, connection: SceneConnection): BendpointHandle[] {
   if (scene.router === 'manhattan' || connection.hidden) {
     return [];
   }
   const { points } = connection;
+  const automatic = connection.bendpoints.length === 0;
   const handles: BendpointHandle[] = [];
   for (let index = 0; index + 1 < points.length; index++) {
     const from = points[index];
@@ -866,10 +869,10 @@ export function bendpointHandles(scene: Scene, connection: SceneConnection): Ben
     handles.push({
       connectionId: connection.id,
       kind: 'create',
-      index,
+      index: automatic ? 0 : index,
       at: { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 },
     });
-    if (index + 2 < points.length) {
+    if (!automatic && index + 2 < points.length) {
       handles.push({ connectionId: connection.id, kind: 'move', index, at: to });
     }
   }

@@ -27,7 +27,10 @@ import {
   type ViewInput,
   type ViewNode,
   bendpointFrom,
+  connectionLayerOrder,
   endReferences,
+  fanBend,
+  routeConnections,
   withBendpoints,
 } from '../src/index.ts';
 
@@ -812,5 +815,192 @@ describe('the bendpoints of a connection in a scene (ManualBendpointEditPolicy)'
     });
     // The objects stay the same.
     expect(bent.objects).toBe(plain.objects);
+  });
+});
+
+describe("the fan of straight connections between the same ends (draw2d's FanRouter)", () => {
+  // Archi's images of this model are tests/gui/fixtures/archi-5.5/fan-router.
+  const FAN_ROUTER = new URL('./fixtures/fan-router.archimate', import.meta.url);
+  const { model } = loadArchimateFile(new Uint8Array(readFileSync(FAN_ROUTER)));
+  const index = indexModel(model);
+  const concepts = conceptsOf(index);
+  const fans = buildScene(
+    index.byId.get('id-view-fans') as unknown as ViewInput,
+    concepts,
+    APPROXIMATE_MEASURE,
+  );
+  const routeOf = (result: Scene, id: string) => {
+    const connection = result.connections.find((each) => each.id === id);
+    if (connection === undefined) {
+      throw new Error(`No connection ${id}`);
+    }
+    return connection.points;
+  };
+  /** The bend of a fanned connection from the middle of its ends, or nothing for a straight one. */
+  const bendOf = (result: Scene, id: string) => {
+    const points = routeOf(result, id);
+    const [start, bend, end] = points;
+    if (points.length === 2) {
+      return undefined;
+    }
+    if (start === undefined || bend === undefined || end === undefined || points.length !== 3) {
+      throw new Error(`${id} is not fanned: ${JSON.stringify(points)}`);
+    }
+    return {
+      x: bend.x - Math.trunc((start.x + end.x) / 2),
+      y: bend.y - Math.trunc((start.y + end.y) / 2),
+    };
+  };
+
+  it('keeps the first straight and bends the others alternately up and down, east or west', () => {
+    expect(bendOf(fans, 'c1')).toBeUndefined();
+    expect(bendOf(fans, 'c2')).toEqual({ x: 0, y: -10 });
+    expect(bendOf(fans, 'c3')).toEqual({ x: 0, y: 10 });
+    // c4 runs from B back to A: its place counts in the same fan.
+    expect(bendOf(fans, 'c4')).toEqual({ x: 0, y: -20 });
+  });
+
+  it('bends to the right first for a connection to the south or the north', () => {
+    expect(bendOf(fans, 'c5')).toBeUndefined();
+    expect(bendOf(fans, 'c6')).toEqual({ x: 10, y: 0 });
+    // From K up to the middle of c1, a connection's anchor.
+    expect(bendOf(fans, 'c12')).toBeUndefined();
+    expect(bendOf(fans, 'c13')).toEqual({ x: 10, y: 0 });
+  });
+
+  it('bends a slanting fan square to its line, up and to the right first for a line to the south-east', () => {
+    expect(bendOf(fans, 'c7')).toBeUndefined();
+    const second = bendOf(fans, 'c9');
+    const third = bendOf(fans, 'c8');
+    expect(second?.x).toBeGreaterThan(0);
+    expect(second?.y).toBeLessThan(0);
+    expect(third?.x).toBeLessThan(0);
+    expect(third?.y).toBeGreaterThan(0);
+    for (const bend of [second, third]) {
+      expect(Math.hypot(bend?.x ?? 0, bend?.y ?? 0)).toBeGreaterThan(8.9);
+      expect(Math.hypot(bend?.x ?? 0, bend?.y ?? 0)).toBeLessThan(11);
+    }
+  });
+
+  it('fans at a junction and from a note too, and leaves out a connection with bendpoints', () => {
+    expect(bendOf(fans, 'c10')).toBeUndefined();
+    expect(bendOf(fans, 'c11')).toEqual({ x: 10, y: 0 });
+    expect(bendOf(fans, 'c17')).toBeUndefined();
+    expect(bendOf(fans, 'c18')).toEqual({ x: 10, y: 0 });
+    expect(routeOf(fans, 'c14')).toHaveLength(3);
+    expect(bendOf(fans, 'c15')).toBeUndefined();
+    expect(bendOf(fans, 'c16')).toEqual({ x: 0, y: -10 });
+  });
+
+  it('orders a fan as GEF adds the connections: the target connections of X in its own order', () => {
+    expect(bendOf(fans, 'cy2')).toBeUndefined();
+    expect(bendOf(fans, 'cy1')).toEqual({ x: 0, y: -10 });
+  });
+
+  it('has no fan under Manhattan', () => {
+    const manhattan = buildScene(
+      index.byId.get('id-view-fans-manhattan') as unknown as ViewInput,
+      concepts,
+      APPROXIMATE_MEASURE,
+    );
+    expect(routeOf(manhattan, 'm2')).toEqual(routeOf(manhattan, 'm1'));
+    expect(routeOf(manhattan, 'm3')).toEqual(routeOf(manhattan, 'm1'));
+  });
+
+  it('closes up when a connection of a fan gets bendpoints or is hidden', () => {
+    const bent = withBendpoints(fans, 'c2', [{ startX: 120, startY: 60, endX: -120, endY: 60 }]);
+    expect(bendOf(bent, 'c3')).toEqual({ x: 0, y: -10 });
+    expect(bendOf(bent, 'c4')).toEqual({ x: 0, y: 10 });
+    const hidden = routeConnections(
+      fans.objects,
+      fans.connections.map((each) => (each.id === 'c2' ? { ...each, hidden: true } : each)),
+      undefined,
+      fans.router,
+    );
+    const straight = routeOf(fans, 'c1')[0]?.y ?? 0;
+    expect(hidden.find((each) => each.id === 'c3')?.points[1]?.y).toBe(straight - 10);
+  });
+
+  it('bends square to the new line when an end moves, and what is attached follows', () => {
+    const moved = moveObject(fans, 'o-b', 0, 120);
+    const [start, end] = routeOf(moved, 'c1');
+    const bend = bendOf(moved, 'c2');
+    if (start === undefined || end === undefined || bend === undefined) {
+      throw new Error('c1 or c2 has no route');
+    }
+    const along = { x: end.x - start.x, y: end.y - start.y };
+    const cosine =
+      (bend.x * along.x + bend.y * along.y) /
+      (Math.hypot(bend.x, bend.y) * Math.hypot(along.x, along.y));
+    expect(Math.abs(cosine)).toBeLessThan(0.1);
+    expect(routeOf(moved, 'c12').at(-1)).not.toEqual(routeOf(fans, 'c12').at(-1));
+  });
+
+  it('bends nothing for the first place or a connection without length, and cuts toward zero', () => {
+    expect(fanBend({ x: 0, y: 0 }, { x: 100, y: 0 }, 1)).toBeUndefined();
+    expect(fanBend({ x: 5, y: 5 }, { x: 5, y: 5 }, 2)).toBeUndefined();
+    expect(fanBend({ x: 0, y: 0 }, { x: 100, y: 100 }, 2)).toEqual({ x: 57, y: 42 });
+    expect(fanBend({ x: 0, y: 0 }, { x: 100, y: 100 }, 3)).toEqual({ x: 42, y: 57 });
+  });
+});
+
+describe("the order of Archi's connection layer (GEF's AbstractGraphicalEditPart.refresh)", () => {
+  const plain = (id: string, source: string, target: string) => ({
+    eClass: 'DiagramModelConnection',
+    id,
+    source,
+    target,
+  });
+
+  it('adds the connections of a child before those of its parent, sources before targets', () => {
+    const order = connectionLayerOrder({
+      id: 'v',
+      children: [
+        {
+          eClass: 'DiagramModelGroup',
+          id: 'p',
+          sourceConnections: [plain('p-q', 'p', 'q'), plain('p-r', 'p', 'r')],
+          children: [
+            { eClass: 'DiagramModelGroup', id: 'q', sourceConnections: [plain('q-p', 'q', 'p')] },
+          ],
+        },
+        { eClass: 'DiagramModelGroup', id: 'r', sourceConnections: [plain('r-p', 'r', 'p')] },
+      ],
+    });
+    expect([...order.keys()]).toEqual(['q-p', 'p-q', 'p-r', 'r-p']);
+  });
+
+  it('takes the target connections in the order of their object, then those it does not list', () => {
+    const order = connectionLayerOrder({
+      id: 'v',
+      children: [
+        { eClass: 'DiagramModelGroup', id: 'x', targetConnections: ['y2'] },
+        {
+          eClass: 'DiagramModelGroup',
+          id: 'y',
+          sourceConnections: [plain('y1', 'y', 'x'), plain('y2', 'y', 'x'), plain('y3', 'y', 'x')],
+        },
+      ],
+    });
+    expect([...order.keys()]).toEqual(['y2', 'y1', 'y3']);
+  });
+
+  it('adds the connections of a connection once both its ends are there', () => {
+    const order = connectionLayerOrder({
+      id: 'v',
+      children: [
+        {
+          eClass: 'DiagramModelGroup',
+          id: 'a',
+          sourceConnections: [
+            { ...plain('c', 'a', 'b'), sourceConnections: [plain('c-z', 'c', 'z')] },
+          ],
+        },
+        { eClass: 'DiagramModelGroup', id: 'b' },
+        { eClass: 'DiagramModelGroup', id: 'z', sourceConnections: [plain('z-a', 'z', 'a')] },
+      ],
+    });
+    // z-a comes with the target connections of a; c-z once c has both its ends, at b.
+    expect([...order.keys()]).toEqual(['c', 'z-a', 'c-z']);
   });
 });

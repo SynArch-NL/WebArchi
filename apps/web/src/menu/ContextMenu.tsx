@@ -27,6 +27,11 @@ export interface MenuAction {
   readonly icon?: string;
   /** A setting that is on or off, shown with a check mark, as Archi's Snap to Grid. */
   readonly checked?: boolean;
+  /**
+   * One choice of several, the chosen one shown with a dot, as Archi's Connection Router ▸ Manual
+   * and Manhattan; with `checked`.
+   */
+  readonly radio?: boolean;
 }
 
 export interface MenuSubmenu {
@@ -258,7 +263,9 @@ function MenuList({
               }}
               role={
                 entry.kind === 'action' && entry.checked !== undefined
-                  ? 'menuitemcheckbox'
+                  ? entry.radio === true
+                    ? 'menuitemradio'
+                    : 'menuitemcheckbox'
                   : 'menuitem'
               }
               tabIndex={index === active ? 0 : -1}
@@ -286,7 +293,9 @@ function MenuList({
             >
               <span className={styles.icon} aria-hidden="true">
                 {entry.kind === 'action' && entry.checked === true
-                  ? '✓'
+                  ? entry.radio === true
+                    ? '•'
+                    : '✓'
                   : entry.icon !== undefined
                     ? icon?.(entry.icon)
                     : null}

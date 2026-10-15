@@ -253,6 +253,35 @@ describe('the bendpoints of a selected connection (ExtendedBendpointEditPolicy)'
     });
   });
 
+  it('gives a connection bent in a fan a creation handle on each segment that adds the first bendpoint', () => {
+    const assigned = (id: string) => ({
+      eClass: 'DiagramModelArchimateConnection',
+      id,
+      source: 'a',
+      target: 'r2',
+      archimateRelationship: 'assigned',
+    });
+    const fan = buildScene(
+      {
+        id: 'v',
+        children: [
+          element('a', 'actor', at(0, 0, 120, 55), {
+            sourceConnections: [assigned('f1'), assigned('f2')],
+          }),
+          element('r2', 'role', at(400, 0, 120, 55)),
+        ],
+      },
+      CONCEPTS,
+      APPROXIMATE_MEASURE,
+    );
+    const second = defined(fan.connections.find((each) => each.id === 'f2'));
+    expect(second.points).toHaveLength(3);
+    expect(bendpointHandles(fan, second).map((handle) => [handle.kind, handle.index])).toEqual([
+      ['create', 0],
+      ['create', 0],
+    ]);
+  });
+
   it('has none under Manhattan, nor on a hidden connection', () => {
     expect(bendpointHandles({ ...bent, router: 'manhattan' }, c1)).toEqual([]);
     expect(bendpointHandles(bent, { ...c1, hidden: true })).toEqual([]);

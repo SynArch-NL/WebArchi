@@ -1,6 +1,6 @@
 # The pixel comparison with Archi, iteration 8
 
-Every view of the two reference models, as the workbench exports it as PNG at 100%, against the image that Archi 5.5 drew of it. The acceptance of iteration 8 asks that the difference falls within an agreed tolerance for all views. This file keeps the measurement after each workset that changes the drawing.
+Every view of the reference models, as the workbench exports it as PNG at 100%, against the image that Archi 5.5 drew of it. The acceptance of iteration 8 asks that the difference falls within an agreed tolerance for all views. This file keeps the measurement after each workset that changes the drawing.
 
 ## Setup
 
@@ -396,3 +396,14 @@ Median 3.63%, largest 12.63%.
 | kitchen-sink | Elements: strategy (`id-view-strategy`) | 0, 0 | 1.30% |
 | kitchen-sink | Elements: technology (`id-view-technology`) | 0, 0 | 3.01% |
 | kitchen-sink | Viewpoint: Application Cooperation (`id-view-viewpoint`) | 0, 0 | 3.63% |
+
+### Iteration 12, workset 9, the fan router (2026-10-15)
+
+Straight connections between the same ends now fan out as draw2d's FanRouter spreads them. A third reference model, the fan router's (`packages/notation/test/fixtures/fan-router.archimate`), was drawn by the same Archi 5.5 and added to the comparison with its two views. Enlarged beside Archi's, every fan bends at the same pixels. The 32 views of the two reference models are unchanged to the hundredth, since none of them has two straight connections between the same ends.
+
+Median 3.32%, largest 12.63% (the sketch view, outside the tolerance).
+
+| Model | View | Shift | Differing share |
+| --- | --- | --- | ---: |
+| fan-router | Fans (`id-view-fans`) | 0, 0 | 4.70% |
+| fan-router | Fans under Manhattan (`id-view-fans-manhattan`) | 0, 0 | 1.58% |
