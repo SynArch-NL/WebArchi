@@ -22,3 +22,8 @@ export * from './legend-options.ts';
 export * from './formats.ts';
 export * from './format-painter.ts';
 export * from './appearance-defaults.ts';
+export * from './copy-snapshot.ts';
+export * from './find-replace.ts';
+export * from './generate-view.ts';
+export * from './select-actions.ts';
+export * from './quick-add.ts';

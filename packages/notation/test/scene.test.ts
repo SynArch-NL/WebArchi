@@ -660,6 +660,18 @@ describe('the three views of the spike, within 1 px of the model', () => {
       });
     });
   }
+
+  // Archi's SelectAllActionTests (archi-master/tests/com.archimatetool.editor.tests/src/com/
+  // archimatetool/editor/diagram/actions/): Select All on the Actor Cooperation View selects 47
+  // edit parts, every object, nested ones too, and every connection that can be selected. The
+  // diagram package's selectAll selects the scene's objects and its connections that are shown.
+  it('has the 47 components that Select All selects on the Actor Cooperation View', () => {
+    const view = index.byId.get('4165') as unknown as ViewInput;
+    const result = buildScene(view, concepts, APPROXIMATE_MEASURE);
+    const shown = result.connections.filter((connection) => !connection.hidden);
+
+    expect(result.objects.length + shown.length).toBe(47);
+  });
 });
 
 describe('the nested connections that are hidden (Archi DiagramModelUtilsNestedRelationsTests)', () => {
