@@ -3,6 +3,8 @@
 //   diagram/ArchimateDiagramModelFactory.java   the figure of a new element's object, and the
 //                                               colours of every new object and connection
 //   diagram/commands/AddDiagramModelReferenceCommand.java   the colours of a new view reference
+//   ui/factory/diagram/NoteUIProvider.java, GroupUIProvider.java,
+//   ui/factory/elements/GroupingUIProvider.java   the text alignment of a new note, group, grouping
 //   ui/ColorFactory.java                        setDefaultColors and the preference keys of the
 //                                               fill and line colours
 //   preferences/ColoursPreferencePage.java, DiagramFiguresPreferencePage.java,
@@ -20,6 +22,7 @@ import { ELEMENT_TYPES } from './generated/metamodel.ts';
 import {
   isFormattedConnection,
   isFormattedObject,
+  writeFormats,
   type ComponentKind,
   type Formats,
 } from './formats.ts';
@@ -224,4 +227,34 @@ export function newComponentFormats(kind: ComponentKind, defaults: AppearanceDef
     formats.lineColor = defaults.connectionLineColour.toLowerCase();
   }
   return formats;
+}
+
+/**
+ * The formats that Archi's factory gives a new component from its UI provider, whatever the
+ * model's defaults (`ArchimateDiagramModelFactory` with `getDefaultTextAlignment` and
+ * `getDefaultTextPosition` of `NoteUIProvider`, `GroupUIProvider`, and `GroupingUIProvider`): a
+ * note, a legend, a group, and a grouping are aligned to the left. The providers of elements and
+ * connections give the stored defaults (centre, top), which are stored as nothing.
+ */
+export function providerFormats(kind: ComponentKind): Formats {
+  const left =
+    kind.eClass === 'DiagramModelNote' ||
+    kind.eClass === 'DiagramModelGroup' ||
+    (kind.eClass === 'DiagramModelArchimateObject' && kind.conceptType === 'Grouping');
+  return left ? { textAlignment: 1 } : {};
+}
+
+/**
+ * A new component with the formats that Archi's factory gives it: its provider's
+ * (`providerFormats`), then the model's appearance defaults (`newComponentFormats`).
+ */
+export function newComponent<Component extends Readonly<Record<string, unknown>>>(
+  component: Component,
+  kind: ComponentKind,
+  defaults: AppearanceDefaults,
+): Component {
+  return writeFormats(component, kind, {
+    ...providerFormats(kind),
+    ...newComponentFormats(kind, defaults),
+  });
 }

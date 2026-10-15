@@ -555,3 +555,83 @@
   align-items: center;
   gap: 4px;
 }
+
+/* The model's appearance defaults: the colours tree with its buttons, and the figure choices. */
+.defaults {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.defaultsBody {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+
+.colourTree,
+.colourTree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.colourTree {
+  flex: 1;
+  border: 1px solid var(--color-border);
+  border-radius: 3px;
+  padding: 4px;
+  max-height: 320px;
+  overflow: auto;
+}
+
+.colourTree ul {
+  padding-left: 16px;
+}
+
+.colourItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  border-radius: 2px;
+  padding: 1px 4px;
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.colourItem[aria-selected='true'] {
+  background: var(--color-hover);
+}
+
+.colourSwatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--color-text);
+}
+
+.defaultsButtons {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.hiddenPicker {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.figureChoices {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}

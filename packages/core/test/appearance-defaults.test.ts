@@ -16,7 +16,9 @@ import {
   appearanceDefaultsProblem,
   colourClassOf,
   createObject,
+  newComponent,
   newComponentFormats,
+  providerFormats,
   withAppearanceDefaults,
   type AppearanceDefaults,
 } from '../src/index.ts';
@@ -161,5 +163,56 @@ describe('newComponentFormats (ArchimateDiagramModelFactory, ColorFactory.setDef
       lineColor: '#222222',
     });
     expect(newComponentFormats({ eClass: 'DiagramModelImage' }, custom)).toEqual({});
+  });
+});
+
+describe('providerFormats and newComponent (ArchimateDiagramModelFactory with the UI providers)', () => {
+  it('testGetNewObjectNote, testGetNewObjectGroup: a note, a legend, a group, and a grouping align to the left', () => {
+    expect(providerFormats({ eClass: 'DiagramModelNote' })).toEqual({ textAlignment: 1 });
+    expect(providerFormats({ eClass: 'DiagramModelNote', legend: true })).toEqual({
+      textAlignment: 1,
+    });
+    expect(providerFormats({ eClass: 'DiagramModelGroup' })).toEqual({ textAlignment: 1 });
+    expect(
+      providerFormats({ eClass: 'DiagramModelArchimateObject', conceptType: 'Grouping' }),
+    ).toEqual({ textAlignment: 1 });
+    // Elements and connections take the stored defaults: centre and top.
+    for (const kind of [
+      { eClass: 'DiagramModelArchimateObject', conceptType: 'BusinessActor' },
+      { eClass: 'DiagramModelArchimateConnection', conceptType: 'ServingRelationship' },
+      { eClass: 'DiagramModelReference' },
+      { eClass: 'DiagramModelImage' },
+    ]) {
+      expect(providerFormats(kind)).toEqual({});
+    }
+  });
+
+  it('writes both onto the new component, as the model stores them', () => {
+    const object = { eClass: 'DiagramModelArchimateObject', id: 'o', archimateElement: 'e' };
+    expect(
+      newComponent(
+        object,
+        { eClass: 'DiagramModelArchimateObject', conceptType: 'BusinessActor' },
+        custom,
+      ),
+    ).toEqual({
+      ...object,
+      type: 1,
+      fillColor: '#eeeeee',
+      lineColor: '#111111',
+      features: [{ eClass: 'Feature', name: 'deriveElementLineColor', value: 'false' }],
+    });
+    const note = { eClass: 'DiagramModelNote', id: 'n' };
+    expect(newComponent(note, { eClass: 'DiagramModelNote' }, DEFAULT_APPEARANCE_DEFAULTS)).toEqual(
+      { ...note, textAlignment: 1 },
+    );
+    // Archi's defaults leave an element's object as it is.
+    expect(
+      newComponent(
+        object,
+        { eClass: 'DiagramModelArchimateObject', conceptType: 'BusinessActor' },
+        DEFAULT_APPEARANCE_DEFAULTS,
+      ),
+    ).toEqual(object);
   });
 });

@@ -1048,6 +1048,71 @@ describe('the palette of a view', { timeout: 30_000 }, () => {
     ).toBe('true');
   });
 
+  it('gives a new object the model’s figure, colours, and size, and a note its left alignment', async () => {
+    window.localStorage.setItem(
+      GRID_KEY,
+      JSON.stringify({ size: 12, snap: false, visible: false, guides: false }),
+    );
+    // The model's appearance defaults: Business Function as its own figure, in a colour of its own.
+    server.use(
+      http.get('*/api/models/:modelId', () =>
+        HttpResponse.json({
+          ...fixtures.model,
+          appearance: {
+            ...fixtures.model.appearance,
+            fillColours: { BusinessFunction: '#abcdef' },
+            figures: { BusinessFunction: 1 },
+          },
+        }),
+      ),
+    );
+    await openLayeredView();
+    const sent = operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [],
+      inverse: body.operation,
+    }));
+    fireEvent.click(within(palette()).getByRole('button', { name: 'Business Function' }));
+    clickBackground(1500, 1500);
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    // Figure 1 of a function is a square of 55 (AbstractArchimateElementUIProvider).
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'compound',
+      operations: [
+        { type: 'createElement', elementType: 'BusinessFunction' },
+        {
+          type: 'addComponents',
+          components: [
+            {
+              object: {
+                type: 1,
+                fillColor: '#abcdef',
+                bounds: { x: 1500, y: 1500, width: 55, height: 55 },
+              },
+            },
+          ],
+        },
+      ],
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Undo Create Element' })).toBeTruthy();
+    });
+    fireEvent.click(within(palette()).getByRole('button', { name: 'Note' }));
+    clickBackground(1700, 1500);
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    expect(sent[1]?.operation).toMatchObject({
+      type: 'addComponents',
+      components: [{ object: { eClass: 'DiagramModelNote', textAlignment: 1 } }],
+    });
+  });
+
   it('creates a legend named Legend with the default options, 210 by 320', async () => {
     window.localStorage.setItem(
       GRID_KEY,

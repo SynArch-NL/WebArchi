@@ -70,9 +70,13 @@ import {
   type ConnectionType,
   type NestedRelationshipOption,
   type RelationshipType,
+  DEFAULT_APPEARANCE_DEFAULTS,
   DEFAULT_LEGEND_OPTIONS,
   LEGEND_FEATURE,
   legendOptionsString,
+  newComponent,
+  newComponentFormats,
+  type ComponentKind,
 } from '@webarchi/core';
 import { labelEditOf, labelEditOperation, type LabelEdit } from './directEdit.ts';
 import { textMeasure } from './textMeasure.ts';
@@ -500,6 +504,16 @@ function ViewEditor({
   // for them, so that a hidden connection does not show for a moment; without them, Archi's defaults.
   const arm = model.data?.arm ?? (model.isError ? DEFAULT_ARM_SETTINGS : undefined);
   const fillColours = model.data?.appearance.fillColours;
+  /** The model's appearance defaults, which new components get; Archi's until the model is read. */
+  const appearance = model.data?.appearance ?? DEFAULT_APPEARANCE_DEFAULTS;
+  /** The figure that a new object of an element class gets (DEFAULT_FIGURE_PREFIX). */
+  const newFigure = (elementType: string | undefined) =>
+    elementType === undefined
+      ? 0
+      : (newComponentFormats(
+          { eClass: 'DiagramModelArchimateObject', conceptType: elementType },
+          appearance,
+        ).figure ?? 0);
   const scene = useMemo(
     () =>
       content.data === undefined || images === undefined || arm === undefined
@@ -910,7 +924,7 @@ function ViewEditor({
         ? { width: creation.bounds.width, height: creation.bounds.height }
         : legend
           ? LEGEND_DEFAULT_SIZE
-          : defaultSize(eClass, elementType, 0);
+          : defaultSize(eClass, elementType, newFigure(elementType));
     const bounds = {
       x: creation.bounds.x - (container?.bounds.x ?? 0),
       y: creation.bounds.y - (container?.bounds.y ?? 0),
@@ -925,17 +939,19 @@ function ViewEditor({
     };
     let operation: Operation;
     if (tool.kind === 'object') {
-      // ArchimateDiagramModelFactory names a group, and aligns its text to the left; it names a
-      // legend "Legend", gives it the default options, and aligns it to the left as a note.
+      // ArchimateDiagramModelFactory names a group, and a legend "Legend" with the default
+      // options; the formats of the providers and the model's defaults follow (newComponent).
+      const kind: ComponentKind = legend
+        ? { eClass: tool.eClass, legend: true }
+        : { eClass: tool.eClass };
       const object =
         tool.eClass === 'DiagramModelGroup'
-          ? { eClass: tool.eClass, id, name: defaultName(tool.eClass), textAlignment: 1, bounds }
+          ? { eClass: tool.eClass, id, name: defaultName(tool.eClass), bounds }
           : legend
             ? {
                 eClass: tool.eClass,
                 id,
                 name: t('views.palette.legend'),
-                textAlignment: 1,
                 bounds,
                 features: [
                   {
@@ -946,7 +962,10 @@ function ViewEditor({
                 ],
               }
             : { eClass: tool.eClass, id, bounds };
-      operation = { type: 'addComponents', components: [{ ...place, object }] };
+      operation = {
+        type: 'addComponents',
+        components: [{ ...place, object: newComponent(object, kind, appearance) }],
+      };
     } else {
       const folderType = defaultFolderType(tool.elementType);
       const folder = tree.data?.items.find(
@@ -971,12 +990,16 @@ function ViewEditor({
             components: [
               {
                 ...place,
-                object: {
-                  eClass: 'DiagramModelArchimateObject',
-                  id,
-                  archimateElement: elementId,
-                  bounds,
-                },
+                object: newComponent(
+                  {
+                    eClass: 'DiagramModelArchimateObject',
+                    id,
+                    archimateElement: elementId,
+                    bounds,
+                  },
+                  { eClass: 'DiagramModelArchimateObject', conceptType: tool.elementType },
+                  appearance,
+                ),
               },
             ],
           },
@@ -1184,14 +1207,18 @@ function ViewEditor({
             }
           : { create: false, id: chosen };
     }
-    const operation = drawnConnectionOperation(scene, {
-      type: connectionType,
-      sourceId: drawn.sourceId,
-      targetId: drawn.targetId,
-      id,
-      ...(relationship === undefined ? {} : { relationship }),
-      ...(loop === undefined ? {} : { loop }),
-    });
+    const operation = drawnConnectionOperation(
+      scene,
+      {
+        type: connectionType,
+        sourceId: drawn.sourceId,
+        targetId: drawn.targetId,
+        id,
+        ...(relationship === undefined ? {} : { relationship }),
+        ...(loop === undefined ? {} : { loop }),
+      },
+      appearance,
+    );
     pendingSelect.current = [id];
     void runEdit(label, operation, {
       redone: () => {
@@ -1287,17 +1314,25 @@ function ViewEditor({
       relationship: createArchiId(),
       connection: createArchiId(),
     };
-    const operation = magicElementOperation(scene, {
-      sourceId: drawn.sourceId,
-      containerId: magicContainerAt(scene, drawn.at),
-      viewId,
-      at: drawn.at,
-      size: defaultSize('DiagramModelArchimateObject', choice.elementType, 0),
-      folder: folder.id,
-      elementType: choice.elementType,
-      relationshipType: choice.relationshipType,
-      ids,
-    });
+    const operation = magicElementOperation(
+      scene,
+      {
+        sourceId: drawn.sourceId,
+        containerId: magicContainerAt(scene, drawn.at),
+        viewId,
+        at: drawn.at,
+        size: defaultSize(
+          'DiagramModelArchimateObject',
+          choice.elementType,
+          newFigure(choice.elementType),
+        ),
+        folder: folder.id,
+        elementType: choice.elementType,
+        relationshipType: choice.relationshipType,
+        ids,
+      },
+      appearance,
+    );
     if (operation === undefined) {
       return;
     }
@@ -1997,6 +2032,7 @@ function ViewEditor({
       at,
       relationships,
       copy,
+      defaults: appearance,
     });
     if (plan === undefined) {
       return;

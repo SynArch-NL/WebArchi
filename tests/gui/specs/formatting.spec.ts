@@ -449,3 +449,81 @@ test('adds a legend of the view, sets its options in the Legend tab, and sizes i
   expect(((await legend()).bounds as { width: number }).width).toBeGreaterThan(140);
   await exportPassesTheChecker(request, modelId);
 });
+
+test('sets the model’s appearance defaults, which new objects of the palette take', async ({
+  page,
+  request,
+}) => {
+  const palette = page.getByRole('complementary', { name: 'Palette' });
+  const box = await viewCanvas(page, LAYERED).boundingBox();
+  if (box === null) {
+    throw new Error('The view has no box');
+  }
+  const model = async () =>
+    (
+      (await (await request.get(`/api/models/${modelId}`)).json()) as {
+        appearance: { fillColours: Record<string, string>; figures: Record<string, number> };
+      }
+    ).appearance;
+  /** The objects of the view, wherever they are, that show an element of a class. */
+  const objectsOf = async (elementType: string) => {
+    const response = await request.get(`/api/models/${modelId}/views/${LAYERED}`);
+    const content = (await response.json()) as {
+      view: Record<string, unknown>;
+      concepts: { id: string; type: string }[];
+    };
+    const ids = new Set(
+      content.concepts.filter((concept) => concept.type === elementType).map((each) => each.id),
+    );
+    const found: Record<string, unknown>[] = [];
+    const visit = (object: Record<string, unknown>) => {
+      for (const child of (object.children as Record<string, unknown>[] | undefined) ?? []) {
+        if (typeof child.archimateElement === 'string' && ids.has(child.archimateElement)) {
+          found.push(child);
+        }
+        visit(child);
+      }
+    };
+    visit(content.view);
+    return found;
+  };
+
+  // The Colours tab: Business Function in a colour of the model's.
+  await treeRow(page, 'Archisurance', 1).click();
+  const properties = page.getByRole('tabpanel', { name: 'Properties' });
+  await properties.getByRole('tab', { name: 'Colours' }).click();
+  await properties.getByText('Business elements', { exact: true }).click();
+  await properties.getByRole('option', { name: 'Business Function' }).click();
+  await properties
+    .getByLabel('Choose the colour of Business Function')
+    .evaluate((input: HTMLInputElement) => {
+      input.value = '#abcdef';
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  await expect(page.getByRole('button', { name: 'Undo Appearance Defaults' })).toBeVisible();
+  await expect
+    .poll(async () => (await model()).fillColours)
+    .toEqual({
+      BusinessFunction: '#abcdef',
+    });
+  await expect(properties.getByRole('option', { name: 'Business Function *' })).toBeVisible();
+
+  // The Figures tab: Business Function as its own figure.
+  await properties.getByRole('tab', { name: 'Figures' }).click();
+  await properties
+    .getByRole('radio', { name: 'Business Function: The figure of the element type' })
+    .click();
+  await expect.poll(async () => (await model()).figures).toEqual({ BusinessFunction: 1 });
+
+  // A new Business Function of the palette takes both, at the square size of its figure.
+  const before = (await objectsOf('BusinessFunction')).length;
+  await palette.getByRole('button', { name: 'Business Function' }).click();
+  await page.mouse.click(box.x + box.width - 160, box.y + box.height - 80);
+  await expect(page.getByRole('button', { name: 'Undo Create Element' })).toBeVisible();
+  await expect.poll(async () => (await objectsOf('BusinessFunction')).length).toBe(before + 1);
+  const created = (await objectsOf('BusinessFunction')).find(
+    (object) => object.fillColor === '#abcdef',
+  );
+  expect(created).toMatchObject({ type: 1, bounds: { width: 55, height: 55 } });
+  await exportPassesTheChecker(request, modelId);
+});

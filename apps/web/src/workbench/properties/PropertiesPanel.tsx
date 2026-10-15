@@ -37,6 +37,7 @@ import {
 import { ClassIcon } from '../../icons.tsx';
 import { useWorkbench, type Selected, type SelectedComponent } from '../WorkbenchContext.tsx';
 import { ArmSettingsTab } from './ArmSettingsTab.tsx';
+import { ColoursTab, FiguresTab } from './AppearanceDefaultsTabs.tsx';
 import { componentTabs, findComponent, formatSelection } from './componentSections.tsx';
 import styles from './PropertiesPanel.module.css';
 import { keepsName, useEditSelection, useRenameSelection } from './edits.ts';
@@ -63,6 +64,8 @@ const TABS = [
   'figure',
   'image',
   'arm',
+  'colours',
+  'figures',
 ] as const;
 
 type Tab = (typeof TABS)[number];
@@ -370,6 +373,8 @@ function useModelSheet(): SheetResult {
         ),
         properties: <PropertiesTab />,
         arm: <ArmSettingsTab settings={data.arm} version={data.version} />,
+        colours: <ColoursTab defaults={data.appearance} version={data.version} />,
+        figures: <FiguresTab defaults={data.appearance} version={data.version} />,
       },
     };
   });
