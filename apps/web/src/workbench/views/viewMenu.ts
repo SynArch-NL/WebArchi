@@ -1,14 +1,14 @@
 // The context menu of a view for its selection, in the order and with the groups of Archi's
 // diagram editor (archi-master/com.archimatetool.editor/src/com/archimatetool/editor/diagram/
 // AbstractDiagramEditorContextMenuProvider and ArchimateDiagramEditorContextMenuProvider):
-// Undo and Redo; Cut, Copy, Paste, and Paste Special; Delete (from the view), Delete from Model,
-// Delete from View (keep children), and Delete Bendpoints, each of the last three only when it
-// applies; Invert Connection Direction when it applies, Rename, Select in Model Tree, and Select
-// Objects of Same Type; Generate View For... when it applies; Order ▸; Position ▸; Connection
-// Router ▸ (Manual, Manhattan); Find/Replace...; Properties. Archi has Find/Replace... in its
-// Edit menu only; WebArchi has no menu bar (refinement of iteration 14).
-// Every item is present with its key; Select Objects of Same Type is disabled until its workset of
-// iteration 14 brings it.
+// Undo and Redo; Cut, Copy, Copy As Image to Clipboard, Paste, and Paste Special; Delete (from the
+// view), Delete from Model, Delete from View (keep children), and Delete Bendpoints, each of the
+// last three only when it applies; Invert Connection Direction when it applies, Rename, and Select
+// in Model Tree and Select Objects of Same Type, each when it applies; Generate View For... when it
+// applies; Order ▸; Position ▸; Connection Router ▸ (Manual, Manhattan); Find/Replace...;
+// Properties. Archi has Find/Replace... in its Edit menu only; WebArchi has no menu bar
+// (refinement of iteration 14). Copy As Image to Clipboard is disabled where the browser gives the
+// page no clipboard for images.
 
 import type { GridSettings } from '@webarchi/diagram';
 import type { TFunction } from 'i18next';
@@ -21,6 +21,7 @@ export type ViewActionId =
   | 'redo'
   | 'cut'
   | 'copy'
+  | 'copyAsImage'
   | 'paste'
   | 'pasteSpecial'
   | 'delete'
@@ -77,6 +78,13 @@ export interface ViewMenuState {
   readonly generate?: boolean;
   /** Whether the clipboard holds a copy that this view can take (PasteAction). */
   readonly paste?: boolean;
+  /** Whether the browser lets the page put an image on its clipboard (a secure context). */
+  readonly copyImage?: boolean;
+  /**
+   * Whether Select in Model Tree has something to select (SelectElementInTreeAction): a concept,
+   * the view of a view reference, or the view itself from its background.
+   */
+  readonly inTree?: boolean;
   /** The labels of the commands that Undo and Redo apply to, if any. */
   readonly undo: string | undefined;
   readonly redo: string | undefined;
@@ -96,15 +104,13 @@ export interface ViewMenuState {
   readonly aspectRatio?: boolean;
 }
 
-/**
- * The actions that the view carries out so far; the others are shown disabled until their
- * workset brings them (Select Objects of Same Type in iteration 14).
- */
+/** The actions that the view carries out; another would be shown disabled. */
 const AVAILABLE: ReadonlySet<ViewActionId> = new Set<ViewActionId>([
   'undo',
   'redo',
   'cut',
   'copy',
+  'copyAsImage',
   'paste',
   'pasteSpecial',
   'generateView',
@@ -115,6 +121,7 @@ const AVAILABLE: ReadonlySet<ViewActionId> = new Set<ViewActionId>([
   'invertConnection',
   'rename',
   'selectInTree',
+  'selectSameType',
   'bringToFront',
   'bringForward',
   'sendToBack',
@@ -144,6 +151,7 @@ export function viewMenu(state: ViewMenuState, t: TFunction): MenuEntry[] {
   const { selected } = state;
   const any = selected.length > 0;
   const concepts = selected.some((item) => item.concept);
+  const inTree = state.inTree ?? concepts;
   const objects = selected.filter((item) => item.kind === 'object');
   // ObjectPositionAction: something to move forward, or backward; GEF's AlignmentAction and
   // MatchSizeAction: two or more objects, one of them the primary selection.
@@ -188,6 +196,10 @@ export function viewMenu(state: ViewMenuState, t: TFunction): MenuEntry[] {
     [
       action('cut', t('views.menu.cut'), { keys: 'Ctrl+X', enabled: state.copy === true }),
       action('copy', t('views.menu.copy'), { keys: 'Ctrl+C', enabled: state.copy === true }),
+      action('copyAsImage', t('views.menu.copyAsImage'), {
+        keys: 'Ctrl+Shift+C',
+        enabled: state.copyImage === true,
+      }),
       action('paste', t('views.menu.paste'), { keys: 'Ctrl+V', enabled: state.paste === true }),
       action('pasteSpecial', t('views.menu.pasteSpecial'), {
         keys: 'Ctrl+Shift+V',
@@ -215,12 +227,9 @@ export function viewMenu(state: ViewMenuState, t: TFunction): MenuEntry[] {
         ? [action('invertConnection', t('views.menu.invertConnection'))]
         : []),
       action('rename', t('views.menu.rename'), { keys: 'F2', enabled: selected.length === 1 }),
-      ...(concepts
-        ? [
-            action('selectInTree', t('views.menu.selectInTree')),
-            action('selectSameType', t('views.menu.selectSameType')),
-          ]
-        : []),
+      // SelectElementInTreeAction and SelectSameObjectTypeAction, each shown when it applies.
+      ...(inTree ? [action('selectInTree', t('views.menu.selectInTree'))] : []),
+      ...(any ? [action('selectSameType', t('views.menu.selectSameType'))] : []),
     ],
     // GenerateViewAction, shown when it applies: a selected object shows an element.
     state.generate === true

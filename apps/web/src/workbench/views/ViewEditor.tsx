@@ -41,7 +41,13 @@
 //   (CreateDiagramArchimateConnectionWithDialogCommand), and the new connection is selected;
 // - building the scene and drawing it are timed in the browser's performance timeline
 //   (`webarchi:scene`, `webarchi:draw`), for the measurement of opening a view (pnpm measure:view);
-// - Ctrl+F and Find/Replace... open the Find/Replace dialog for the view (`viewFind.ts`).
+// - Ctrl+F and Find/Replace... open the Find/Replace dialog for the view (`viewFind.ts`);
+// - Select in Model Tree selects the concepts of the selected objects and connections, the views
+//   of view references, or the view itself from its background, all at once
+//   (SelectElementInTreeAction); Select Objects of Same Type selects every object and connection
+//   of a selected class (SelectSameObjectTypeAction);
+// - Copy As Image to Clipboard (Ctrl+Shift+C) puts the whole view at 100% as a PNG on the
+//   browser's clipboard (ExportAsImageToClipboardAction), where the page is a secure context.
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -78,6 +84,8 @@ import {
   legendOptionsString,
   newComponent,
   newComponentFormats,
+  modelTreeSelection,
+  sameTypeSelection,
   type AnyDiagramModel,
   type ComponentKind,
 } from '@webarchi/core';
@@ -175,6 +183,7 @@ import {
 } from './copyPaste.ts';
 import { conceptIn, connectRulesFor, drawnConnectionOperation, endIn } from './drawConnection.ts';
 import { ExportMenu } from './ExportMenu.tsx';
+import { canCopyImage, copyPngToClipboard } from './exportView.ts';
 import { useGenerateView, type GenerateElement } from './GenerateView.tsx';
 import {
   elementsFirstEntries,
@@ -723,6 +732,28 @@ function ViewEditor({
     modelId,
     run: (label, operation) => runEdit(label, operation),
   });
+
+  /**
+   * What Select in Model Tree selects for the view's selection (SelectElementInTreeAction): the
+   * view itself when nothing is selected, as its background is then.
+   */
+  const inTreeOf = (ids: readonly string[]): string[] => {
+    const stored = latest.current.view;
+    return stored === undefined
+      ? []
+      : modelTreeSelection(stored as unknown as AnyDiagramModel, ids.length === 0 ? [viewId] : ids);
+  };
+  /** Copy As Image to Clipboard: the whole view at 100%, whatever the selection and the zoom. */
+  const copyAsImage = () => {
+    const shownScene = diagram.current?.scene();
+    if (shownScene === undefined) {
+      return;
+    }
+    setExportFailure(undefined);
+    copyPngToClipboard(shownScene).catch((error: unknown) => {
+      setExportFailure(error instanceof Error ? error.message : String(error));
+    });
+  };
 
   /** An object that shows an element, as ARM looks at it, with the name of the element. */
   const armObjectOf = (object: SceneObject | undefined): ArmObject | undefined => {
@@ -2673,6 +2704,8 @@ function ViewEditor({
       redo: editing.state.redo,
       grid,
       copy: canCopySelection(latest.current.view, chosen.ids),
+      copyImage: canCopyImage(),
+      inTree: inTreeOf(chosen.ids).length > 0,
       generate: generateElements().some((element) => isElementType(element.type)),
       paste: canPasteInto(held, latest.current.view, modelId),
       invertible: invertibleRelationships().length > 0,
@@ -2718,6 +2751,9 @@ function ViewEditor({
         break;
       case 'copy':
         void copySelection();
+        break;
+      case 'copyAsImage':
+        copyAsImage();
         break;
       case 'paste':
         void pasteHeld();
@@ -2786,11 +2822,26 @@ function ViewEditor({
         break;
       }
       case 'selectInTree': {
-        const concept = selection.find(
-          (each) => each.kind === 'element' || each.kind === 'relationship',
+        const targets = inTreeOf(current?.selection().ids ?? []);
+        if (targets.length > 0) {
+          void revealInTree(targets).catch(() => undefined);
+        }
+        break;
+      }
+      case 'selectSameType': {
+        const stored = latest.current.view;
+        if (current === undefined || stored === undefined) {
+          break;
+        }
+        const same = sameTypeSelection(
+          stored as unknown as AnyDiagramModel,
+          current.selection().ids,
+          (id) => latest.current.concepts.get(id)?.type,
+          hiddenConnection,
         );
-        if (concept !== undefined) {
-          void revealInTree(concept.id).catch(() => undefined);
+        if (same.length > 0) {
+          current.select(same, current.selection().primary);
+          apply.current(current.selection());
         }
         break;
       }
@@ -2825,6 +2876,12 @@ function ViewEditor({
     if (command && key === 'a') {
       event.preventDefault();
       apply.current(current.selectAll());
+    } else if (command && key === 'c' && event.shiftKey) {
+      event.preventDefault();
+      current.cancel();
+      if (canCopyImage()) {
+        copyAsImage();
+      }
     } else if (command && (key === 'c' || key === 'x') && !event.shiftKey) {
       event.preventDefault();
       current.cancel();

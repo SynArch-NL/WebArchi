@@ -286,6 +286,8 @@ export const en = {
     menu: {
       cut: 'Cut',
       copy: 'Copy',
+      // ExportAsImageToClipboardAction_0 of diagram/actions/messages.properties.
+      copyAsImage: 'Copy As Image to Clipboard',
       paste: 'Paste',
       pasteSpecial: 'Paste Special',
       delete: 'Delete from View',

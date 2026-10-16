@@ -313,13 +313,22 @@ export function PropertiesTable({
   );
 }
 
-/** Shows an object in the model tree: its folders open, it is selected, and scrolled to. */
-export function useRevealInTree(): (id: string) => Promise<void> {
+/**
+ * Shows objects in the model tree: their folders open, they are selected, and the first is scrolled
+ * to.
+ */
+export function useRevealInTree(): (ids: string | readonly string[]) => Promise<void> {
   const { modelId, reveal } = useWorkbench();
   const client = useQueryClient();
-  return async (id) => {
-    const { path } = await uncancelled(() => client.query(treePathQuery(modelId, id)));
-    reveal(id, path);
+  return async (ids) => {
+    const all = typeof ids === 'string' ? [ids] : ids;
+    const paths = await Promise.all(
+      all.map((id) => uncancelled(() => client.query(treePathQuery(modelId, id)))),
+    );
+    const [first, ...others] = all.map((id, index) => ({ id, path: paths[index]?.path ?? [] }));
+    if (first !== undefined) {
+      reveal(first.id, first.path, others);
+    }
   };
 }
 

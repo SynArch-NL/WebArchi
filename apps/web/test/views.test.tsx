@@ -538,6 +538,7 @@ describe('the selection and the menu of a view', { timeout: 30_000 }, () => {
       'RedoCtrl+Y',
       'CutCtrl+X',
       'CopyCtrl+C',
+      'Copy As Image to ClipboardCtrl+Shift+C',
       'PasteCtrl+V',
       'Paste SpecialCtrl+Shift+V',
       'Delete from ViewDelete',
@@ -574,10 +575,12 @@ describe('the selection and the menu of a view', { timeout: 30_000 }, () => {
       'RedoCtrl+Y',
       'CutCtrl+X',
       'CopyCtrl+C',
+      'Copy As Image to ClipboardCtrl+Shift+C',
       'PasteCtrl+V',
       'Paste SpecialCtrl+Shift+V',
       'Delete from ViewDelete',
       'RenameF2',
+      'Select in Model Tree',
       'Position▸',
       'Connection Router▸',
       'Find/Replace...Ctrl+F',
@@ -1392,6 +1395,60 @@ describe('Generate View For...', { timeout: 30_000 }, () => {
     expect(JSON.parse(window.localStorage.getItem('webarchi.generateView') ?? '{}')).toEqual({
       viewpoint: 'organization',
       allConnections: true,
+    });
+  });
+});
+
+describe('the select actions of a view', { timeout: 30_000 }, () => {
+  /** Opens the view's menu at a point and chooses an item. */
+  async function choose(at: { clientX: number; clientY: number }, name: RegExp) {
+    const svg = canvas();
+    if (svg === null) {
+      throw new Error('No canvas');
+    }
+    fireEvent.contextMenu(svg, at);
+    const menu = await screen.findByRole('menu', { name: 'View menu' });
+    fireEvent.click(within(menu).getByRole('menuitem', { name }));
+  }
+
+  it('selects the concepts of every selected object in the model tree at once (SelectElementInTreeAction)', async () => {
+    // Insurant is in the folder of Client; the fixtures have the path of Client only.
+    server.use(
+      http.get('*/api/models/:modelId/tree-path/1368', () =>
+        HttpResponse.json({ id: '1368', kind: 'element', path: ['8c90fdfa', 'fa63373b'] }),
+      ),
+    );
+    await openLayeredView();
+    clickOn('Client');
+    const at = clickOn('Insurant', { ctrlKey: true });
+    await waitFor(() => {
+      expect(heading()).toBe('(Multiple Selection)');
+    });
+    await choose(at, /^Select in Model Tree/);
+    await waitFor(() => {
+      expect(row('Client').getAttribute('aria-selected')).toBe('true');
+    });
+    expect(row('Insurant').getAttribute('aria-selected')).toBe('true');
+
+    // From the background, the view itself.
+    await choose({ clientX: -50, clientY: -50 }, /^Select in Model Tree/);
+    await waitFor(() => {
+      expect(row('Layered View').getAttribute('aria-selected')).toBe('true');
+    });
+    expect(row('Client').getAttribute('aria-selected')).toBe('false');
+  });
+
+  it('selects every object of the same class (SelectSameObjectTypeAction)', async () => {
+    await openLayeredView();
+    const at = clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    await choose(at, /^Select Objects of Same Type/);
+    // Client and Archisurance, the two business actors of the view, each with its outline and
+    // handles.
+    await waitFor(() => {
+      expect(layer(3)).toHaveLength(18);
     });
   });
 });
