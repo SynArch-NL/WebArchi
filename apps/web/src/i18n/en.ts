@@ -333,6 +333,24 @@ export const en = {
   },
   // The managers of Archi's Tools menu (ProfilesManagerDialog, UserPropertiesManagerDialog).
   managers: {
+    properties: {
+      menu: 'Properties Manager',
+      title: 'Properties Manager',
+      message: 'Delete or Rename User Properties to change all occurrences in the Model.',
+      loading: 'Reading the properties…',
+      failed: 'The properties could not be read.',
+      none: 'The model has no user properties.',
+      property: 'Property',
+      newName: 'New Name',
+      used: '# Used',
+      newNameOf: 'New Name of {{key}}',
+      blank: '(blank)',
+      delete: 'Delete',
+      rename: 'Rename',
+      ok: 'OK',
+      cancel: 'Cancel',
+      label: 'Change Properties',
+    },
     specializations: {
       menu: 'Specializations Manager',
       open: 'Open Specializations Manager...',
@@ -473,6 +491,7 @@ export const en = {
       tools: 'Properties',
       new: 'New',
       newMultiple: 'New Multiple...',
+      manage: 'Manage...',
       remove: 'Remove',
       blank: '(blank)',
       multipleValues: '(multiple values)',

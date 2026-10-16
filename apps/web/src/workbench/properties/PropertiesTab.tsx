@@ -11,8 +11,9 @@
 //   Remove removes the selected rows;
 // - rows are moved by dragging them, and sorted by the Name header, for one object;
 // - several selected objects show the keys that all have (propertyRows.ts).
-// The table, its tools, and its context menu are one with Archi's; Manage... comes with the
-// Properties Manager of iteration 15.
+// The table, its tools, and its context menu are one with Archi's; Manage... opens the Properties
+// Manager (iteration 15). It edits the properties of the model, folders, concepts, views, and the
+// diagram components with properties of their own (a group, a note, an image, a plain connection).
 
 import { queryOptions, useQueries, useQuery, type UseQueryOptions } from '@tanstack/react-query';
 import type { Operation } from '@webarchi/app-api-client';
@@ -40,6 +41,7 @@ import { targetOf } from '../../editing/targets.ts';
 import { nameText } from '../../editing/text.ts';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
 import { componentIn } from '../componentIn.ts';
+import { openPropertiesManager } from '../managers.ts';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import styles from './PropertiesPanel.module.css';
 import {
@@ -563,6 +565,9 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
         >
           {t('properties.table.remove')}
         </button>
+        <button type="button" className={styles.tool} onClick={openPropertiesManager}>
+          {t('properties.table.manage')}
+        </button>
       </div>
       {menuAt === undefined ? null : (
         <ContextMenu
@@ -576,6 +581,8 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
               label: t('properties.table.remove'),
               disabled: chosen.length === 0,
             },
+            { kind: 'separator' },
+            { kind: 'action', id: 'manage', label: t('properties.table.manage') },
           ]}
           at={menuAt}
           onChoose={(id) => {
@@ -583,6 +590,8 @@ function PropertiesEditor({ owners }: { owners: readonly Owner[] }) {
               newRow();
             } else if (id === 'newMultiple') {
               setAdding(true);
+            } else if (id === 'manage') {
+              openPropertiesManager();
             } else {
               removeChosen();
             }

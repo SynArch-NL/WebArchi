@@ -12,7 +12,13 @@
 // Each tab shows only for the components that its sections' filters accept.
 
 import type { Operation, ViewContent } from '@webarchi/app-api-client';
-import { componentKindOf, hasAlternateFigure, hasFormat, hasLabelExpression } from '@webarchi/core';
+import {
+  componentKindOf,
+  hasAlternateFigure,
+  hasFormat,
+  hasLabelExpression,
+  isSubtypeOf,
+} from '@webarchi/core';
 import type { TFunction } from 'i18next';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -22,7 +28,8 @@ import { Appearance, type FormatSelection } from './formatSections.tsx';
 import { FigureTab, ImageChooser, ImageTab, useImageEdit } from './figureImageSections.tsx';
 import { ComponentLabelTab } from './labelSection.tsx';
 import { LegendTab } from './legendSection.tsx';
-import { Documentation, PropertiesTable, TextField, TextValue } from './sections.tsx';
+import { PropertiesTab } from './PropertiesTab.tsx';
+import { Documentation, TextField, TextValue } from './sections.tsx';
 
 export type ComponentTab =
   'main' | 'legend' | 'properties' | 'appearance' | 'label' | 'figure' | 'image';
@@ -260,22 +267,10 @@ export function componentTabs(
     // DiagramModelImageSection: the image, chosen from the model's images, and documentation.
     tabs.main = <ImageObjectMain selection={selection} version={version} t={t} />;
   }
-  if (
-    concept === undefined &&
-    eClass !== 'DiagramModelImage' &&
-    eClass !== 'DiagramModelReference'
-  ) {
-    const properties = Array.isArray(component.properties)
-      ? (component.properties as Fields[])
-      : [];
-    tabs.properties = (
-      <PropertiesTable
-        properties={properties.map((property) => ({
-          key: textOf(property, 'key'),
-          value: textOf(property, 'value'),
-        }))}
-      />
-    );
+  // A component with properties of its own (UserPropertiesSection): a group, a note, an image, or
+  // a plain connection; one that shows a concept has the concept's, and a view reference none.
+  if (concept === undefined && isSubtypeOf(eClass, 'Properties')) {
+    tabs.properties = <PropertiesTab />;
   }
   if (eClass !== 'DiagramModelImage' && !junction) {
     tabs.label = selection.components.every(({ kind }) => hasLabelExpression(kind)) ? (

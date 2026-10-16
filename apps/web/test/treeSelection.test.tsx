@@ -158,6 +158,7 @@ describe('the context menu of the model tree', { timeout: 20_000 }, () => {
       'DuplicateCtrl+D',
       'Rename...F2',
       'Generate View For...Ctrl+G',
+      'Properties Manager',
       'Specializations Manager',
       'Find/Replace...Ctrl+F',
       'PropertiesAlt+Enter',
@@ -190,6 +191,7 @@ describe('the context menu of the model tree', { timeout: 20_000 }, () => {
       'DuplicateCtrl+D',
       'Rename...F2',
       'Generate View For...Ctrl+G',
+      'Properties Manager',
       'Specializations Manager',
       'Find/Replace...Ctrl+F',
       'PropertiesAlt+Enter',
@@ -230,6 +232,7 @@ describe('the context menu of the model tree', { timeout: 20_000 }, () => {
       'Expand',
       'Rename...F2',
       'Generate View For...Ctrl+G',
+      'Properties Manager',
       'Specializations Manager',
       'Find/Replace...Ctrl+F',
       'PropertiesAlt+Enter',
@@ -246,7 +249,7 @@ describe('the context menu of the model tree', { timeout: 20_000 }, () => {
     expect(screen.queryByRole('treeitem', { name: 'Client' })).toBeNull();
 
     fireEvent.contextMenu(row('Business'));
-    fireEvent.click(screen.getByRole('menuitem', { name: /^Properties/ }));
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Properties Alt/ }));
     expect(showPanel).toHaveBeenCalledWith('properties');
   });
 });

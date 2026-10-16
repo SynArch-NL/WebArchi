@@ -496,3 +496,31 @@ describe('the Properties tab', { timeout: 20_000 }, () => {
     });
   });
 });
+
+describe('the Properties tab of a diagram component (iteration 15)', { timeout: 20_000 }, () => {
+  it("edits the properties of a group, which has properties of its own, as Archi's tab does", async () => {
+    const sent = editingRoutes();
+    const group: Selected = {
+      id: '4096',
+      kind: 'component',
+      type: 'DiagramModelGroup',
+      label: 'External Application Services',
+      component: { viewId: '4056', id: '4096' },
+    };
+    renderTab([group]);
+    await screen.findByRole('table', { name: 'User properties' });
+    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'addProperty',
+      target: { kind: 'component', id: '4096' },
+      key: '',
+      value: '',
+      expected: fixtures.views['4056']?.versions['4096'],
+    });
+    // Manage... opens the Properties Manager.
+    expect(screen.getByRole('button', { name: 'Manage...' })).toBeTruthy();
+  });
+});

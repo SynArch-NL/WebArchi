@@ -37,7 +37,7 @@ import { ClassIcon, MenuIcon } from '../../icons.tsx';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import { openFindReplace } from '../findReplace.ts';
-import { openSpecializationsManager } from '../managers.ts';
+import { openPropertiesManager, openSpecializationsManager } from '../managers.ts';
 import { useGenerateView } from '../views/GenerateView.tsx';
 import { useTreeFind } from './treeFind.ts';
 import type { Expected } from '../../editing/operations.ts';
@@ -609,6 +609,9 @@ export function TreeRows({
             return { id: data.id, type: data.type, label: item.getItemName() };
           }),
         );
+        break;
+      case 'propertiesManager':
+        openPropertiesManager();
         break;
       case 'specializationsManager':
         openSpecializationsManager();

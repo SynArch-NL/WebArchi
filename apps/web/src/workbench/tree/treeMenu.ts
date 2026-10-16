@@ -34,6 +34,7 @@ export type TreeActionId =
   | 'duplicate'
   | 'rename'
   | 'generateView'
+  | 'propertiesManager'
   | 'specializationsManager'
   | 'findReplace'
   | 'properties'
@@ -274,6 +275,7 @@ export function treeMenu(
     // Archi's Tools menu has its managers after Generate View For...; WebArchi has no menu bar
     // (refinement of iteration 15).
     groups.push([
+      { kind: 'action', id: 'propertiesManager', label: t('managers.properties.menu') },
       {
         kind: 'action',
         id: 'specializationsManager',
