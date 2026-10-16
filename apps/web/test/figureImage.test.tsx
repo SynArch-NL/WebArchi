@@ -3,7 +3,9 @@
 // The Figure and Image tabs (iteration 13, workset 7), as Archi's DiagramFigureTypeSection,
 // IconVisibleSection, ImageSourceSection, and IconSection edit: the figure of the selected objects
 // from its two previews, Show Icon, the image's source, an image chosen from the model's gallery
-// or removed, and its position; and the image of an image object on its Main tab.
+// or removed, and its position; and the image of an image object on its Main tab. And from
+// iteration 15: a new image from a file, dropped on the preview, or of another model, added in the
+// edit that shows it, and an unused image deleted in the gallery.
 
 import { focusManager } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
@@ -11,6 +13,7 @@ import type { OperationRequest } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { Notices } from '../src/editing/EditingControls.tsx';
 import { PropertiesPanel } from '../src/workbench/properties/PropertiesPanel.tsx';
 import {
   useWorkbench,
@@ -56,8 +59,8 @@ function routes() {
     http.get('*/api/models/:modelId/images', () =>
       HttpResponse.json({
         items: [
-          { path: 'images/small.png', bytes: 10 },
-          { path: 'images/large.svg', bytes: 900 },
+          { path: 'images/small.png', bytes: 10, used: true },
+          { path: 'images/large.svg', bytes: 900, used: true },
         ],
       }),
     ),
@@ -116,6 +119,7 @@ async function openTab(chosen: readonly Selected[], tab: string) {
     <WorkbenchProvider modelId={fixtures.MODEL_ID}>
       <Choose selection={chosen} />
       <PropertiesPanel />
+      <Notices />
     </WorkbenchProvider>,
   );
   act(() => {
@@ -187,7 +191,9 @@ describe('the Image tab', () => {
     await openTab([client], 'Image');
     fireEvent.click(await screen.findByRole('button', { name: 'Choose an image' }));
     const gallery = await screen.findByRole('dialog', { name: 'My Images' });
-    const images = await within(gallery).findAllByRole('option');
+    const images = await within(
+      await within(gallery).findByRole('listbox', { name: 'My Images' }),
+    ).findAllByRole('option');
     // The smallest first, the current image chosen.
     expect(images.map((each) => each.getAttribute('aria-label'))).toEqual([
       'images/small.png',
@@ -250,5 +256,161 @@ describe('the Image tab', () => {
     expect(await lastSent(sent)).toEqual(
       setFormat('image-1', { imagePath: 'images/small.png' }, 'v-image'),
     );
+  });
+});
+
+describe('a new image (iteration 15)', () => {
+  /** A PNG of one pixel. */
+  const PNG = Uint8Array.from(
+    atob(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+    ),
+    (character) => character.charCodeAt(0),
+  );
+
+  /**
+   * The operations sent, and the answer of a dry run of addImage: the path of the same bytes when
+   * `known` names one, or else the path asked for.
+   */
+  function uploads(known?: string) {
+    const sent: OperationRequest[] = [];
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const body = (await request.json()) as OperationRequest;
+        sent.push(body);
+        if (body.dryRun === true && body.operation.type === 'addImage') {
+          return HttpResponse.json({
+            ...recorded.renameResult,
+            dryRun: true,
+            changed: known === undefined,
+            versions: [],
+            image: known ?? body.operation.path,
+          });
+        }
+        return HttpResponse.json(recorded.renameResult);
+      }),
+      http.get('*/api/models/:modelId/images', ({ params }) =>
+        HttpResponse.json({
+          items:
+            params.modelId === fixtures.MODEL_ID
+              ? [
+                  { path: 'images/small.png', bytes: 10, used: true },
+                  { path: 'images/unused.png', bytes: 20, used: false },
+                ]
+              : [{ path: 'images/other.png', bytes: PNG.length, used: true }],
+        }),
+      ),
+      http.get('*/api/models/:modelId/image', () =>
+        HttpResponse.arrayBuffer(PNG.slice().buffer, { headers: { 'content-type': 'image/png' } }),
+      ),
+      http.get('*/api/models', () =>
+        HttpResponse.json({
+          items: [
+            ...fixtures.models.items,
+            {
+              id: 'other-model',
+              iri: 'https://synarch.nl/id/model/other-model',
+              name: 'Another model',
+            },
+          ],
+        }),
+      ),
+    );
+    return sent;
+  }
+
+  const imageFile = (bytes: Uint8Array, name: string) =>
+    new File([bytes.slice().buffer], name, { type: 'image/png' });
+
+  it('adds a file from "Open from File..." with the setting of the image, as one edit', async () => {
+    const sent = uploads();
+    withOwnImage();
+    await openTab([client], 'Image');
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose an image' }));
+    const gallery = await screen.findByRole('dialog', { name: 'My Images' });
+    // The open model first, then the library's other models, and "Open from File...".
+    const sources = within(gallery).getByRole('listbox', { name: 'Select' });
+    const names = within(sources)
+      .getAllByRole('option')
+      .map((each) => each.textContent);
+    await waitFor(() => {
+      expect(within(sources).getAllByRole('option')[0]?.textContent).toBe('Archisurance');
+    });
+    expect(names.at(-1)).toBe('Open from File...');
+    fireEvent.change(within(gallery).getByLabelText('Open from File...'), {
+      target: { files: [imageFile(PNG, 'Logo.PNG')] },
+    });
+    // A dry run tells the path; then one compound adds the image and shows it.
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    const [dryRun, edit] = sent;
+    expect(dryRun?.dryRun).toBe(true);
+    const add = dryRun?.operation as Extract<OperationRequest['operation'], { type: 'addImage' }>;
+    expect(add.path).toMatch(/^images\/_[A-Za-z0-9_-]{22}\.png$/);
+    expect(atob(add.data).length).toBe(PNG.length);
+    expect(edit?.operation).toEqual({
+      type: 'compound',
+      operations: [add, setFormat('4071', { imagePath: add.path })],
+    });
+  });
+
+  it('shows the image that the model holds already, without adding it again', async () => {
+    const sent = uploads('images/small.png');
+    withOwnImage();
+    await openTab([client], 'Image');
+    fireEvent.drop(await screen.findByTestId('image-preview'), {
+      dataTransfer: { files: [imageFile(PNG, 'copy.png')], types: ['Files'] },
+    });
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    expect(sent[1]?.operation).toEqual(setFormat('4071', { imagePath: 'images/small.png' }));
+  });
+
+  it('copies an image of another model of the library', async () => {
+    const sent = uploads();
+    withOwnImage();
+    await openTab([client], 'Image');
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose an image' }));
+    const gallery = await screen.findByRole('dialog', { name: 'My Images' });
+    const sources = within(gallery).getByRole('listbox', { name: 'Select' });
+    fireEvent.click(await within(sources).findByRole('option', { name: 'Another model' }));
+    fireEvent.doubleClick(await within(gallery).findByRole('option', { name: 'images/other.png' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(2);
+    });
+    expect(sent[1]?.operation.type).toBe('compound');
+  });
+
+  it('deletes an image that no object shows, and only such an image', async () => {
+    const sent = uploads();
+    withOwnImage();
+    await openTab([client], 'Image');
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose an image' }));
+    const gallery = await screen.findByRole('dialog', { name: 'My Images' });
+    const remove = within(gallery).getByRole('button', { name: 'Delete' });
+    // The current image is in use.
+    expect(remove).toHaveProperty('disabled', true);
+    fireEvent.click(
+      await within(gallery).findByRole('option', { name: 'images/unused.png (not used)' }),
+    );
+    expect(remove).toHaveProperty('disabled', false);
+    fireEvent.click(remove);
+    expect(await lastSent(sent)).toEqual({ type: 'deleteImage', path: 'images/unused.png' });
+  });
+
+  it('reports a file that is no image, and sends nothing', async () => {
+    const sent = uploads();
+    withOwnImage();
+    await openTab([client], 'Image');
+    fireEvent.drop(await screen.findByTestId('image-preview'), {
+      dataTransfer: {
+        files: [imageFile(new TextEncoder().encode('not an image'), 'notes.txt')],
+        types: ['Files'],
+      },
+    });
+    expect(await screen.findByText(/Not a supported image file/)).toBeTruthy();
+    expect(sent).toHaveLength(0);
   });
 });

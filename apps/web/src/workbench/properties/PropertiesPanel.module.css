@@ -543,6 +543,12 @@
   object-fit: contain;
 }
 
+/* The preview takes a dropped image file (IconSection). */
+.dropping {
+  outline: 2px dashed var(--color-accent);
+  outline-offset: 2px;
+}
+
 /* Two check boxes side by side, as the Legend tab's Elements and Relationships. */
 .checks {
   display: inline-flex;

@@ -8,8 +8,9 @@
 //   object shows, the image chosen from the model's images (IconSection, ImageChooserSection:
 //   "Choose..." with "Remove Image"; for an element only when its image is its own), and its
 //   position (IconSection).
-// The image chooser serves the Main tab of an image object too (DiagramModelImageSection).
-// Uploading an image waits for iteration 15.
+// The image chooser serves the Main tab of an image object too (DiagramModelImageSection). An
+// image is chosen from the gallery, a file, or another model's images, or dropped on the preview as
+// a file (iteration 15, imageChoice.ts).
 
 import { buildScene, sceneSvgDocument, figurePreviewView } from '@webarchi/notation';
 import { DEFAULT_NAMES, readFormat } from '@webarchi/core';
@@ -18,6 +19,8 @@ import { useTranslation } from 'react-i18next';
 
 import { imageUrl } from '../../api/queries.ts';
 import { ImageGalleryDialog } from '../../dialog/ImageGalleryDialog.tsx';
+import { useEditing } from '../../editing/EditingContext.tsx';
+import { fileBytes, imageEdit, type ImageChoice } from '../../editing/imageChoice.ts';
 import { textMeasure } from '../views/textMeasure.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import { ChoiceControl, MenuButton } from './formatControls.tsx';
@@ -91,71 +94,143 @@ export function FigureTab({ selection }: { selection: FormatSelection }) {
 }
 
 /**
- * The image of an object (ImageChooserSection): "Choose..." opens the gallery of the model's
- * images, and its menu removes the image.
+ * The image of an object (ImageChooserSection, IconSection): "Choose..." opens the gallery, and its
+ * menu removes the image; with a preview, the preview takes a dropped image file and opens the
+ * gallery with a double click, as Archi's does, when the image can be chosen.
  */
 export function ImageChooser({
   label,
   path,
   disabled = false,
+  preview,
   onImage,
 }: {
   label: string;
   path: string | null;
   disabled?: boolean;
-  onImage: (path: string | null) => void;
+  /** The image that the object shows, for a preview before the chooser (IconSection). */
+  preview?: { readonly shown: string | undefined };
+  onImage: (choice: ImageChoice | null) => void;
 }) {
   const { t } = useTranslation();
   const { modelId } = useWorkbench();
   const [open, setOpen] = useState(false);
+  const [dropping, setDropping] = useState(false);
   const c = (key: string) => (t as unknown as (key: string) => string)(`properties.image.${key}`);
   return (
-    <Field label={label}>
-      <span className={styles.colour}>
-        <button
-          type="button"
-          className={styles.fontButton}
-          disabled={disabled}
-          aria-label={c('chooseLabel')}
-          title={path ?? undefined}
-          onClick={() => {
-            setOpen(true);
-          }}
-        >
-          {c('choose')}
-        </button>
-        <MenuButton
-          label={c('imageMenu')}
-          entries={[
-            {
-              kind: 'action',
-              id: 'remove',
-              label: c('remove'),
-              disabled: disabled || path === null,
-            },
-          ]}
-          onChoose={() => {
-            onImage(null);
-          }}
-        />
-      </span>
-      {open ? (
-        <ImageGalleryDialog
-          modelId={modelId}
-          current={path}
-          onCancel={() => {
-            setOpen(false);
-          }}
-          onChoose={(chosen) => {
-            setOpen(false);
-            if (chosen !== path) {
-              onImage(chosen);
-            }
-          }}
-        />
-      ) : null}
-    </Field>
+    <>
+      {preview === undefined ? null : (
+        <Field label={c('preview')}>
+          <span
+            className={`${styles.imagePreview ?? ''} ${dropping ? (styles.dropping ?? '') : ''}`}
+            title={disabled ? undefined : c('previewHint')}
+            data-testid="image-preview"
+            onDoubleClick={() => {
+              if (!disabled) {
+                setOpen(true);
+              }
+            }}
+            onDragOver={(event) => {
+              if (!disabled && event.dataTransfer.types.includes('Files')) {
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'copy';
+                setDropping(true);
+              }
+            }}
+            onDragLeave={() => {
+              setDropping(false);
+            }}
+            onDrop={(event) => {
+              setDropping(false);
+              const [file] = event.dataTransfer.files;
+              if (disabled || file === undefined) {
+                return;
+              }
+              event.preventDefault();
+              void fileBytes(file).then((bytes) => {
+                onImage({ kind: 'file', fileName: file.name, bytes });
+              });
+            }}
+          >
+            {preview.shown === undefined ? null : (
+              <img src={imageUrl(modelId, preview.shown)} alt={preview.shown} draggable={false} />
+            )}
+          </span>
+        </Field>
+      )}
+      <Field label={label}>
+        <span className={styles.colour}>
+          <button
+            type="button"
+            className={styles.fontButton}
+            disabled={disabled}
+            aria-label={c('chooseLabel')}
+            title={path ?? undefined}
+            onClick={() => {
+              setOpen(true);
+            }}
+          >
+            {c('choose')}
+          </button>
+          <MenuButton
+            label={c('imageMenu')}
+            entries={[
+              {
+                kind: 'action',
+                id: 'remove',
+                label: c('remove'),
+                disabled: disabled || path === null,
+              },
+            ]}
+            onChoose={() => {
+              onImage(null);
+            }}
+          />
+        </span>
+        {open ? (
+          <ImageGalleryDialog
+            modelId={modelId}
+            current={path}
+            onCancel={() => {
+              setOpen(false);
+            }}
+            onChoose={(choice) => {
+              setOpen(false);
+              if (choice.kind !== 'stored' || choice.path !== path) {
+                onImage(choice);
+              }
+            }}
+          />
+        ) : null}
+      </Field>
+    </>
   );
+}
+
+/**
+ * The edit of the image of the selected objects: an image of the model, or a new one added in the
+ * same edit (imageChoice.ts); a file that cannot be an image is reported, as a refused edit is.
+ */
+export function useImageEdit(selection: FormatSelection): (choice: ImageChoice | null) => void {
+  const { t } = useTranslation();
+  const { modelId } = useWorkbench();
+  const { report } = useEditing();
+  const edit = useFormatEdit(selection);
+  return (choice) => {
+    if (choice === null) {
+      edit(t('editing.labels.clearImage'), { imagePath: null });
+      return;
+    }
+    const label = t('editing.labels.setImage');
+    imageEdit(modelId, choice).then(
+      ({ path, add }) => {
+        edit(label, { imagePath: path }, undefined, add === undefined ? [] : [add]);
+      },
+      (error: unknown) => {
+        report(label, error);
+      },
+    );
+  };
 }
 
 /** The Image tab of the selected objects. */
@@ -168,8 +243,8 @@ export function ImageTab({
   specializationImage: (conceptId: string) => string | undefined;
 }) {
   const { t } = useTranslation();
-  const { modelId } = useWorkbench();
   const edit = useFormatEdit(selection);
+  const editImage = useImageEdit(selection);
   const [first] = selection.components;
   if (first === undefined) {
     return null;
@@ -216,23 +291,13 @@ export function ImageTab({
         />
       ) : null}
       {has('imagePath') ? (
-        <>
-          <Field label={i('preview')}>
-            <span className={styles.imagePreview}>
-              {shown === undefined ? null : (
-                <img src={imageUrl(modelId, shown)} alt={shown} draggable={false} />
-              )}
-            </span>
-          </Field>
-          <ImageChooser
-            label={element ? i('customImage') : i('image')}
-            path={ownImage}
-            disabled={fromSpecialization}
-            onImage={(imagePath) => {
-              edit(label(imagePath === null ? 'clearImage' : 'setImage'), { imagePath });
-            }}
-          />
-        </>
+        <ImageChooser
+          label={element ? i('customImage') : i('image')}
+          path={ownImage}
+          disabled={fromSpecialization}
+          preview={{ shown }}
+          onImage={editImage}
+        />
       ) : null}
       {has('imagePosition') ? (
         <ChoiceControl

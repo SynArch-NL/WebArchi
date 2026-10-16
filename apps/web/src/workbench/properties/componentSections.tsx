@@ -19,10 +19,9 @@ import { useTranslation } from 'react-i18next';
 
 import { useEditing } from '../../editing/EditingContext.tsx';
 import { Appearance, type FormatSelection } from './formatSections.tsx';
-import { FigureTab, ImageChooser, ImageTab } from './figureImageSections.tsx';
+import { FigureTab, ImageChooser, ImageTab, useImageEdit } from './figureImageSections.tsx';
 import { ComponentLabelTab } from './labelSection.tsx';
 import { LegendTab } from './legendSection.tsx';
-import { useFormatEdit } from './formatSections.tsx';
 import { Documentation, PropertiesTable, TextField, TextValue } from './sections.tsx';
 
 export type ComponentTab =
@@ -152,7 +151,7 @@ function ImageObjectMain({
   version: string;
   t: TFunction;
 }) {
-  const edit = useFormatEdit(selection);
+  const editImage = useImageEdit(selection);
   const [first] = selection.components;
   if (first === undefined) {
     return null;
@@ -163,11 +162,7 @@ function ImageObjectMain({
       <ImageChooser
         label={t('properties.image.image')}
         path={path === '' ? null : path}
-        onImage={(imagePath) => {
-          edit(t(imagePath === null ? 'editing.labels.clearImage' : 'editing.labels.setImage'), {
-            imagePath,
-          });
-        }}
+        onImage={editImage}
       />
       <ComponentDocumentation
         componentId={first.id}

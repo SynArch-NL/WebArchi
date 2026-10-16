@@ -350,6 +350,14 @@ export const en = {
       noImages: 'The model holds no images.',
       ok: 'OK',
       cancel: 'Cancel',
+      select: 'Select',
+      thisModel: 'This model',
+      openFromFile: 'Open from File...',
+      unused: '(not used)',
+      unusedImage: '{{path}} (not used)',
+      delete: 'Delete',
+      deleteHint: 'Deletes the chosen image, which no object of the model shows',
+      previewHint: 'Drag an image onto here or double-click to select',
     },
     // The Label tab (LabelRendererSection), with WebArchi's preview.
     label: {
@@ -666,6 +674,7 @@ export const en = {
       imageSource: 'Image Source',
       setImage: 'Set Image',
       clearImage: 'Clear Image',
+      deleteImage: 'Delete Image',
       imagePosition: 'Icon Position',
       showLabel: 'Show Label',
       connectionTextPosition: 'Connection Text Position',
