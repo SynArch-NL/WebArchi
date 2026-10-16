@@ -26,7 +26,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The producti
 | 5 | Generate View: the `generateView` operation with ELK's layered layout, no two objects overlapping, and its inverse; the dialog from the tree and the view (Ctrl+G), with the viewpoints and the remembered settings; the new view opened | done | `commit-summary-iteration14-generate-view.md` |
 | 6 | Find/replace: the find read of the tree in its order; the modeless dialog (Ctrl+F, and the menus of the tree and the view); Find, Find All, Replace, and Replace All in the tree and in a view, as `rename` and `setContent`, one compound for Replace All | done | `commit-summary-iteration14-find-replace.md` |
 | 7 | The select actions and Copy As Image: Select in Model Tree for every selected object, Select Objects of Same Type, Select All checked against Archi's test, and the whole view as a PNG on the clipboard (Ctrl+Shift+C), disabled where the browser has no clipboard | done | `commit-summary-iteration14-select-actions.md` |
-| 8 | Quick Add: the popup at the pointer (Shift+A), its filter, and the new object in the container under the pointer through the palette's creation, with ARM and the name edited in place | todo | |
+| 8 | Quick Add: the popup at the pointer (Shift+A), its filter, and the new object in the container under the pointer through the palette's creation, with ARM and the name edited in place | done | `commit-summary-iteration14-quick-add.md` |
 | 9 | The acceptance: the cases of `CopySnapshotTests` through the operation; a paste into another model with copies under new IDs, their specializations, and their images; generated views without overlapping objects, over Archisurance and the large model; the Playwright flow of every feature with the export checked after it; the conflict of two browser sessions on a Replace All; the mutation measurements; the golden images | todo | |
 | 10 | Iteration close: plan update, the full smoke and GUI suites, acceptance, pull request with GitHub review | todo | |
 
@@ -46,10 +46,11 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The producti
 
 ## Next step
 
-Workset 8 of iteration 14: Quick Add.
-- **The popup** (Shift+A with the pointer over the view, Archi's `NewElementHandler`): at the pointer, with a filter and the entries of `quickAddEntries` of `core`: the element types in the palette's order that the viewpoint allows, a Junction, and Note, Group, and Legend. The filter matches as `quickAddMatch` does: a part of the name, `*` and `?`, and camel case.
-- **The new object** goes into the container under the pointer with its top left there, through the palette's creation: named in place, with ARM's question when it lands in an element, as one "Create Element".
-- **Tests:** component tests of the popup and its keys, and the Playwright flow on a copy of Archisurance with the export checked after it.
+Workset 9 of iteration 14: the acceptance.
+- **Through the operation:** the cases of `CopySnapshotTests` (with `testCopySnapshot.archimate`) through the snapshot read and `paste`; a paste into another model with copies under new IDs, their specializations, and their images.
+- **Generate View:** generated views without overlapping objects over Archisurance and the large model.
+- **Two sessions:** the conflict of two browser sessions on a Replace All (the second one's names are stale, so its compound fails as one 409 and changes nothing).
+- **The flows and measurements:** the Playwright flow of every feature with the export checked after it; the mutation measurements of the iteration; the golden images checked.
 
 ## Decisions taken
 

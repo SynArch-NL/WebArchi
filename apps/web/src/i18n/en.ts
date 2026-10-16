@@ -282,6 +282,11 @@ export const en = {
       cancel: 'Cancel',
     },
     copyFailed: 'The copy failed: {{message}}',
+    // Quick Add (command.name.16 of plugin.properties, NewElementHandler_0 of diagram/actions).
+    quickAdd: {
+      title: 'Quick Add New Element',
+      filter: 'Filter',
+    },
     // The context menu of a view (AbstractDiagramEditorContextMenuProvider).
     menu: {
       cut: 'Cut',

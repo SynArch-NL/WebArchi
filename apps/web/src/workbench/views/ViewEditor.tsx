@@ -47,7 +47,9 @@
 //   (SelectElementInTreeAction); Select Objects of Same Type selects every object and connection
 //   of a selected class (SelectSameObjectTypeAction);
 // - Copy As Image to Clipboard (Ctrl+Shift+C) puts the whole view at 100% as a PNG on the
-//   browser's clipboard (ExportAsImageToClipboardAction), where the page is a secure context.
+//   browser's clipboard (ExportAsImageToClipboardAction), where the page is a secure context;
+// - Shift+A with the pointer over an ArchiMate view opens Quick Add (`QuickAdd.tsx`), whose entry
+//   is created as the palette creates it, with its top left at the pointer.
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -88,6 +90,7 @@ import {
   sameTypeSelection,
   type AnyDiagramModel,
   type ComponentKind,
+  type QuickAddEntry,
 } from '@webarchi/core';
 import { labelEditOf, labelEditOperation, type LabelEdit } from './directEdit.ts';
 import { textMeasure } from './textMeasure.ts';
@@ -196,6 +199,7 @@ import {
   type MagicLabels,
 } from './magicConnector.ts';
 import { Palette, SELECT_TOOL, type PaletteTool } from './Palette.tsx';
+import { QuickAdd } from './QuickAdd.tsx';
 import { draggedObjects, dropPlan, TREE_DRAG_FORMAT, type KnownRelationship } from './treeDrop.ts';
 import styles from './ViewEditor.module.css';
 import { findSourceOf, useViewFind } from './viewFind.ts';
@@ -211,6 +215,14 @@ const modeOf = (tool: PaletteTool): DiagramMode =>
       : tool.kind === 'connection' || tool.kind === 'magic'
         ? 'connect'
         : 'create';
+
+/** The palette's tool that creates what an entry of Quick Add adds. */
+const quickAddTool = (entry: QuickAddEntry): PaletteTool =>
+  entry.kind === 'element'
+    ? { kind: 'element', elementType: entry.elementType }
+    : entry.kind === 'object'
+      ? { kind: 'object', eClass: entry.eClass }
+      : { kind: 'object', eClass: 'DiagramModelNote', legend: true };
 
 /** The zoom levels of the editor's steps. */
 const ZOOM_LEVELS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
@@ -438,6 +450,17 @@ function ViewEditor({
     undefined,
   );
   const [clipboardFailure, setClipboardFailure] = useState<string | undefined>(undefined);
+  /** The pointer over the view, in the window, for Quick Add; nothing when it is elsewhere. */
+  const pointer = useRef<{ x: number; y: number } | undefined>(undefined);
+  /** Quick Add's popup: where it opened, with the container and the point of the new object. */
+  const [quickAdd, setQuickAdd] = useState<
+    | {
+        readonly at: { readonly x: number; readonly y: number };
+        readonly containerId: string | undefined;
+        readonly point: Point;
+      }
+    | undefined
+  >(undefined);
   const revealInTree = useRevealInTree();
   const host = useRef<HTMLDivElement>(null);
   const diagram = useRef<Diagram | undefined>(undefined);
@@ -1006,18 +1029,18 @@ function ViewEditor({
    * (Archi: CreateDiagramObjectCommand, CreateDiagramArchimateObjectCommand); a new element is a
    * compound of createElement in the top-level folder of its class and addComponents. The new
    * object is selected once the view is read again; the tool returns to selection unless it is
-   * kept on.
+   * kept on. Quick Add creates with the tool of its entry (`used`).
    */
-  const createAt = (creation: Creation) => {
+  const createAt = (creation: Creation, used: PaletteTool = tool) => {
     const current = diagram.current;
-    if (current === undefined || (tool.kind !== 'object' && tool.kind !== 'element')) {
+    if (current === undefined || (used.kind !== 'object' && used.kind !== 'element')) {
       return;
     }
     const figure = current.scene();
     const container = figure.objects.find((object) => object.id === creation.containerId);
-    const elementType = tool.kind === 'element' ? tool.elementType : undefined;
-    const eClass = tool.kind === 'object' ? tool.eClass : 'DiagramModelArchimateObject';
-    const legend = tool.kind === 'object' && tool.legend === true;
+    const elementType = used.kind === 'element' ? used.elementType : undefined;
+    const eClass = used.kind === 'object' ? used.eClass : 'DiagramModelArchimateObject';
+    const legend = used.kind === 'object' && used.legend === true;
     const size =
       creation.bounds.width > 0
         ? { width: creation.bounds.width, height: creation.bounds.height }
@@ -1037,18 +1060,18 @@ function ViewEditor({
           : { kind: 'component' as const, id: container.id },
     };
     let operation: Operation;
-    if (tool.kind === 'object') {
+    if (used.kind === 'object') {
       // ArchimateDiagramModelFactory names a group, and a legend "Legend" with the default
       // options; the formats of the providers and the model's defaults follow (newComponent).
       const kind: ComponentKind = legend
-        ? { eClass: tool.eClass, legend: true }
-        : { eClass: tool.eClass };
+        ? { eClass: used.eClass, legend: true }
+        : { eClass: used.eClass };
       const object =
-        tool.eClass === 'DiagramModelGroup'
-          ? { eClass: tool.eClass, id, name: defaultName(tool.eClass), bounds }
+        used.eClass === 'DiagramModelGroup'
+          ? { eClass: used.eClass, id, name: defaultName(used.eClass), bounds }
           : legend
             ? {
-                eClass: tool.eClass,
+                eClass: used.eClass,
                 id,
                 name: t('views.palette.legend'),
                 bounds,
@@ -1060,13 +1083,13 @@ function ViewEditor({
                   },
                 ],
               }
-            : { eClass: tool.eClass, id, bounds };
+            : { eClass: used.eClass, id, bounds };
       operation = {
         type: 'addComponents',
         components: [{ ...place, object: newComponent(object, kind, appearance) }],
       };
     } else {
-      const folderType = defaultFolderType(tool.elementType);
+      const folderType = defaultFolderType(used.elementType);
       const folder = tree.data?.items.find(
         (item) => item.kind === 'folder' && item.folderType === folderType,
       );
@@ -1080,9 +1103,9 @@ function ViewEditor({
           {
             type: 'createElement',
             folder: folder.id,
-            elementType: tool.elementType,
+            elementType: used.elementType,
             id: elementId,
-            ...(tool.profile === undefined ? {} : { profile: tool.profile.id }),
+            ...(used.profile === undefined ? {} : { profile: used.profile.id }),
           },
           {
             type: 'addComponents',
@@ -1096,7 +1119,7 @@ function ViewEditor({
                     archimateElement: elementId,
                     bounds,
                   },
-                  { eClass: 'DiagramModelArchimateObject', conceptType: tool.elementType },
+                  { eClass: 'DiagramModelArchimateObject', conceptType: used.elementType },
                   appearance,
                 ),
               },
@@ -1105,7 +1128,7 @@ function ViewEditor({
         ],
       };
     }
-    if (!keepTool) {
+    if (used === tool && !keepTool) {
       setTool(SELECT_TOOL);
     }
     inOrder(async () => {
@@ -2890,6 +2913,31 @@ function ViewEditor({
       event.preventDefault();
       current.cancel();
       act('generateView');
+    } else if (
+      key === 'a' &&
+      event.shiftKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      tool.kind !== 'magic' &&
+      tool.kind !== 'connection'
+    ) {
+      // Quick Add (NewElementHandler), in an ArchiMate view with the pointer over it.
+      const at = pointer.current;
+      if (
+        at === undefined ||
+        textOf(latest.current.view ?? {}, 'eClass') !== 'ArchimateDiagramModel'
+      ) {
+        return;
+      }
+      event.preventDefault();
+      current.cancel();
+      const point = current.pointAt(at);
+      setQuickAdd({
+        at,
+        containerId: current.containerAt(at),
+        point: { x: Math.round(point.x), y: Math.round(point.y) },
+      });
     } else if (command && key === 'f' && !event.shiftKey) {
       event.preventDefault();
       current.cancel();
@@ -3024,6 +3072,12 @@ function ViewEditor({
             host.current?.focus({ preventScroll: true });
             lastPress.current = diagram.current?.pointAt({ x: event.clientX, y: event.clientY });
           }}
+          onPointerMove={(event) => {
+            pointer.current = { x: event.clientX, y: event.clientY };
+          }}
+          onPointerLeave={() => {
+            pointer.current = undefined;
+          }}
           onKeyDown={onKeyDown}
           onDragOver={(event) => {
             if (acceptsDrag(event)) {
@@ -3082,6 +3136,27 @@ function ViewEditor({
       </div>
       {deleteDialog}
       {generate.dialog}
+      {quickAdd === undefined ? null : (
+        <QuickAdd
+          at={quickAdd.at}
+          viewpoint={textOf(latest.current.view ?? {}, 'viewpoint') || undefined}
+          onChoose={(entry) => {
+            setQuickAdd(undefined);
+            host.current?.focus({ preventScroll: true });
+            create.current(
+              {
+                containerId: quickAdd.containerId,
+                bounds: { ...quickAdd.point, width: 0, height: 0 },
+              },
+              quickAddTool(entry),
+            );
+          }}
+          onClose={() => {
+            setQuickAdd(undefined);
+            host.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
       {pasteSpecial === undefined ? null : (
         <ConfirmDialog
           title={t('views.pasteSpecial.title')}

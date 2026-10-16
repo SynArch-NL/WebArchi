@@ -1453,6 +1453,131 @@ describe('the select actions of a view', { timeout: 30_000 }, () => {
   });
 });
 
+describe('Quick Add (NewElementHandler)', { timeout: 30_000 }, () => {
+  const host = () => {
+    const found = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (found === null) {
+      throw new Error('No view');
+    }
+    return found;
+  };
+  const done = (body: OperationRequest): OperationResult => ({
+    dryRun: false,
+    changed: true,
+    valid: true,
+    violations: [],
+    versions: [],
+    inverse: body.operation,
+    lastChange: { by: 'test', at: '2026-10-16T00:00:00.000Z', operation: body.operation.type },
+  });
+  /** Moves the pointer to a point of the view and presses Shift+A. */
+  async function quickAddAt(at: { clientX: number; clientY: number }) {
+    host().dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 1, ...at }));
+    fireEvent.keyDown(host(), { key: 'A', shiftKey: true });
+    return screen.findByRole('dialog', { name: 'Quick Add New Element' });
+  }
+  const options = (popup: HTMLElement) =>
+    within(popup)
+      .getAllByRole('option')
+      .map((option) => option.textContent);
+
+  it('filters the entries, and adds the only one left with Enter at the pointer', async () => {
+    await openLayeredView();
+    const sent = operationsRoute(done);
+    const popup = await quickAddAt({ clientX: -40, clientY: -40 });
+    // The Layered viewpoint allows every element; Note, Group, and Legend come last.
+    const all = options(popup);
+    expect(all.slice(0, 2)).toEqual(['Location', 'Grouping']);
+    expect(all.slice(-4)).toEqual(['Junction', 'Note', 'Group', 'Legend']);
+    const filter = within(popup).getByRole('textbox', { name: 'Filter' });
+    expect(document.activeElement).toBe(filter);
+    fireEvent.change(filter, { target: { value: 'BuAc' } });
+    expect(options(popup)).toEqual(['Business Actor']);
+    // The parts that the filter matches are bold.
+    expect(
+      [...within(popup).getByRole('option').querySelectorAll('b')].map((b) => b.textContent),
+    ).toEqual(['Bu', 'Ac']);
+    fireEvent.keyDown(filter, { key: 'Enter' });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(screen.queryByRole('dialog', { name: 'Quick Add New Element' })).toBeNull();
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'compound',
+      operations: [
+        { type: 'createElement', elementType: 'BusinessActor' },
+        {
+          type: 'addComponents',
+          components: [
+            {
+              container: { kind: 'view', id: LAYERED },
+              object: { eClass: 'DiagramModelArchimateObject', bounds: { x: -40, y: -40 } },
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('moves with the arrows round the list, and adds the chosen entry into the group under the pointer', async () => {
+    await openLayeredView();
+    const sent = operationsRoute(done);
+    const group = componentShowing('1337');
+    // Inside the group of External Roles and Actors, beside Client.
+    const popup = await quickAddAt({
+      clientX: group.parentBounds.x + 10,
+      clientY: group.parentBounds.y + 30,
+    });
+    const filter = within(popup).getByRole('textbox', { name: 'Filter' });
+    const list = within(popup).getByRole('listbox');
+    const chosen = () =>
+      within(popup)
+        .getAllByRole('option')
+        .find((option) => option.getAttribute('aria-selected') === 'true')?.textContent;
+    // Up from the filter is the last entry; up from the first is the filter again.
+    fireEvent.keyDown(filter, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(list);
+    expect(chosen()).toBe('Legend');
+    fireEvent.keyDown(list, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(filter);
+    fireEvent.change(filter, { target: { value: 'no' } });
+    fireEvent.keyDown(filter, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(list);
+    expect(chosen()).toBe(options(popup)[0]);
+    const note = options(popup).indexOf('Note');
+    for (let step = 0; step < note; step++) {
+      fireEvent.keyDown(list, { key: 'ArrowDown' });
+    }
+    expect(chosen()).toBe('Note');
+    fireEvent.keyDown(list, { key: 'Enter' });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'addComponents',
+      components: [
+        {
+          container: { kind: 'component' },
+          object: { eClass: 'DiagramModelNote', bounds: { x: 10, y: 30 } },
+        },
+      ],
+    });
+  });
+
+  it('closes with Escape, and opens only with the pointer over the view', async () => {
+    await openLayeredView();
+    const popup = await quickAddAt({ clientX: -40, clientY: -40 });
+    fireEvent.keyDown(within(popup).getByRole('textbox', { name: 'Filter' }), { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Quick Add New Element' })).toBeNull();
+    // React's onPointerLeave comes from pointerout to an element outside.
+    host().dispatchEvent(
+      new PointerEvent('pointerout', { bubbles: true, pointerId: 1, relatedTarget: document.body }),
+    );
+    fireEvent.keyDown(host(), { key: 'A', shiftKey: true });
+    expect(screen.queryByRole('dialog', { name: 'Quick Add New Element' })).toBeNull();
+  });
+});
+
 describe('copying and pasting in a view', { timeout: 30_000 }, () => {
   const canvasHost = () => {
     const host = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
