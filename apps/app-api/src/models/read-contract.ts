@@ -530,6 +530,56 @@ export const SearchResponse = Type.Object({
 });
 export type SearchResponse = Static<typeof SearchResponse>;
 
+export const FindQuery = Type.Object({
+  text: Type.String({ minLength: 1, maxLength: 500, description: 'The text to find.' }),
+  matchCase: Type.Optional(Flag),
+  wholeWord: Type.Optional(Flag),
+  folders: Type.Optional(Flag),
+  relations: Type.Optional(Flag),
+  from: Type.Optional(
+    Type.String({
+      maxLength: 200,
+      description:
+        "The selection's first object, by Archi ID, or the model's ID: the next match is the " +
+        'first one after it in the order of the tree, or before it with backward. Without it, ' +
+        'the first or the last match; with an empty value, no next match.',
+    }),
+  ),
+  backward: Type.Optional(Flag),
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: MAX_SEARCH_LIMIT })),
+});
+export type FindQuery = Static<typeof FindQuery>;
+
+export const FindMatch = Type.Object({
+  id: Type.String({ description: "The Archi ID, or the model's ID for the model." }),
+  kind: Type.Union([
+    Type.Literal('model'),
+    Type.Literal('folder'),
+    Type.Literal('element'),
+    Type.Literal('relationship'),
+    Type.Literal('view'),
+  ]),
+  type: Type.String(),
+  name: Type.String({ description: 'The stored name, which the find searches.' }),
+  text: Type.String({ description: 'The text of the node in the model tree.' }),
+  folderType: Type.Optional(Type.String()),
+  path: Type.Array(Type.String(), {
+    description: 'The IDs of the folders above the node, from the top-level folder down.',
+  }),
+});
+export type FindMatch = Static<typeof FindMatch>;
+
+export const FindResponse = Type.Object({
+  matches: Type.Array(FindMatch, {
+    description:
+      'The nodes whose name holds the text, at most the limit, in the order of the model tree ' +
+      'from the model down: what Find All selects and Replace All renames.',
+  }),
+  total: Type.Integer({ minimum: 0, description: 'How many nodes match in all.' }),
+  next: Type.Optional(FindMatch),
+});
+export type FindResponse = Static<typeof FindResponse>;
+
 export const PropertyKeysResponse = Type.Object({
   keys: Type.Array(Type.String(), {
     description:

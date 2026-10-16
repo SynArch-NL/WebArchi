@@ -2758,6 +2758,277 @@
         "tags": ["models"]
       }
     },
+    "/api/models/{modelId}/find": {
+      "get": {
+        "description": "The nodes of the model tree whose name holds the text, as Archi's find in the tree matches them (TreeModelViewerFindReplaceProvider): a literal text, with Case Sensitive and Whole Word; the model, elements, and views; user folders with folders and relationships with relations. They come in the order of the tree from the model down, collapsed folders too, with the next one after an object, which does not wrap around. It only reads.",
+        "parameters": [
+          {
+            "description": "The text to find.",
+            "in": "query",
+            "name": "text",
+            "required": true,
+            "schema": { "maxLength": 500, "minLength": 1, "type": "string" }
+          },
+          {
+            "in": "query",
+            "name": "matchCase",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                { "enum": ["true"], "type": "string" },
+                { "enum": ["false"], "type": "string" }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "wholeWord",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                { "enum": ["true"], "type": "string" },
+                { "enum": ["false"], "type": "string" }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "folders",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                { "enum": ["true"], "type": "string" },
+                { "enum": ["false"], "type": "string" }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "relations",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                { "enum": ["true"], "type": "string" },
+                { "enum": ["false"], "type": "string" }
+              ]
+            }
+          },
+          {
+            "description": "The selection's first object, by Archi ID, or the model's ID: the next match is the first one after it in the order of the tree, or before it with backward. Without it, the first or the last match; with an empty value, no next match.",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": { "maxLength": 200, "type": "string" }
+          },
+          {
+            "in": "query",
+            "name": "backward",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                { "enum": ["true"], "type": "string" },
+                { "enum": ["false"], "type": "string" }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": { "maximum": 5000, "minimum": 1, "type": "integer" }
+          },
+          {
+            "description": "The ID of a stored model, as the import answered it.",
+            "in": "path",
+            "name": "modelId",
+            "required": true,
+            "schema": { "maxLength": 200, "pattern": "^[A-Za-z0-9._~-]+$", "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "matches": {
+                      "description": "The nodes whose name holds the text, at most the limit, in the order of the model tree from the model down: what Find All selects and Replace All renames.",
+                      "items": {
+                        "properties": {
+                          "folderType": { "type": "string" },
+                          "id": {
+                            "description": "The Archi ID, or the model's ID for the model.",
+                            "type": "string"
+                          },
+                          "kind": {
+                            "anyOf": [
+                              { "enum": ["model"], "type": "string" },
+                              { "enum": ["folder"], "type": "string" },
+                              { "enum": ["element"], "type": "string" },
+                              { "enum": ["relationship"], "type": "string" },
+                              { "enum": ["view"], "type": "string" }
+                            ]
+                          },
+                          "name": {
+                            "description": "The stored name, which the find searches.",
+                            "type": "string"
+                          },
+                          "path": {
+                            "description": "The IDs of the folders above the node, from the top-level folder down.",
+                            "items": { "type": "string" },
+                            "type": "array"
+                          },
+                          "text": {
+                            "description": "The text of the node in the model tree.",
+                            "type": "string"
+                          },
+                          "type": { "type": "string" }
+                        },
+                        "required": ["id", "kind", "type", "name", "text", "path"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next": {
+                      "properties": {
+                        "folderType": { "type": "string" },
+                        "id": {
+                          "description": "The Archi ID, or the model's ID for the model.",
+                          "type": "string"
+                        },
+                        "kind": {
+                          "anyOf": [
+                            { "enum": ["model"], "type": "string" },
+                            { "enum": ["folder"], "type": "string" },
+                            { "enum": ["element"], "type": "string" },
+                            { "enum": ["relationship"], "type": "string" },
+                            { "enum": ["view"], "type": "string" }
+                          ]
+                        },
+                        "name": {
+                          "description": "The stored name, which the find searches.",
+                          "type": "string"
+                        },
+                        "path": {
+                          "description": "The IDs of the folders above the node, from the top-level folder down.",
+                          "items": { "type": "string" },
+                          "type": "array"
+                        },
+                        "text": {
+                          "description": "The text of the node in the model tree.",
+                          "type": "string"
+                        },
+                        "type": { "type": "string" }
+                      },
+                      "required": ["id", "kind", "type", "name", "text", "path"],
+                      "type": "object"
+                    },
+                    "total": {
+                      "description": "How many nodes match in all.",
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": ["matches", "total"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Find in the model tree (Archi's Find/Replace)",
+        "tags": ["model tree"]
+      }
+    },
     "/api/models/{modelId}/image": {
       "get": {
         "description": "The bytes of an image that the model holds (ADR-0007), by its path, for the figures and specializations that show it. The bytes at a path never change: a model ID is new for every import, and Archi gives every new image a path of its own. The demo model keeps its ID across installations, but its file holds no images.",

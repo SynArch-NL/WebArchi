@@ -11,6 +11,8 @@ import {
   ConceptDetails,
   ConceptParams,
   ConceptViewsResponse,
+  FindQuery,
+  FindResponse,
   FolderParams,
   FolderResponse,
   ImageQuery,
@@ -391,6 +393,41 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
       answer(request, reply, () =>
         reader.search(request.params.modelId, searchCriteria(request.query)),
       ),
+  );
+
+  app.get(
+    '/api/models/:modelId/find',
+    {
+      schema: {
+        summary: "Find in the model tree (Archi's Find/Replace)",
+        description:
+          "The nodes of the model tree whose name holds the text, as Archi's find in the tree " +
+          'matches them (TreeModelViewerFindReplaceProvider): a literal text, with Case ' +
+          'Sensitive and Whole Word; the model, elements, and views; user folders with folders ' +
+          'and relationships with relations. They come in the order of the tree from the model ' +
+          'down, collapsed folders too, with the next one after an object, which does not wrap ' +
+          'around. It only reads.',
+        tags: ['model tree'],
+        params: ModelParams,
+        querystring: FindQuery,
+        response: { 200: FindResponse, 400: ErrorResponse, ...ERRORS },
+      },
+    },
+    (request, reply) => {
+      const { query } = request;
+      return answer(request, reply, () =>
+        reader.find(request.params.modelId, {
+          text: query.text,
+          matchCase: query.matchCase === 'true',
+          wholeWord: query.wholeWord === 'true',
+          folders: query.folders === 'true',
+          relations: query.relations === 'true',
+          from: query.from === undefined ? undefined : query.from === '' ? null : query.from,
+          backward: query.backward === 'true',
+          ...(query.limit === undefined ? {} : { limit: query.limit }),
+        }),
+      );
+    },
   );
 
   app.get(

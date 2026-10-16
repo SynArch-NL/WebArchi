@@ -28,6 +28,8 @@ import {
   compareLabels,
   compareTreeNodes,
   copySnapshot,
+  findNext,
+  matchesInTree,
   isSubtypeOf,
   LABEL_EXPRESSION,
   labelExpressionOf,
@@ -79,6 +81,8 @@ import type {
   ConceptDetails,
   ConceptRef,
   ConceptViewsResponse,
+  FindMatch,
+  FindResponse,
   FolderResponse,
   ImagesResponse,
   LabelPreviewResponse,
@@ -136,6 +140,23 @@ export interface StoredImage {
 }
 
 /** The criteria of the search, as Archi's `SearchFilter` has them. */
+/** The criteria of a find: those of the dialog, and where Find Next starts. */
+export interface FindCriteria {
+  readonly text: string;
+  readonly matchCase: boolean;
+  readonly wholeWord: boolean;
+  readonly folders: boolean;
+  readonly relations: boolean;
+  /**
+   * The object to search on from, the selection's first: the next match after it in the order
+   * of the tree, or before it backward; undefined starts at the first or last; null asks for no
+   * next match.
+   */
+  readonly from: string | undefined | null;
+  readonly backward: boolean;
+  readonly limit?: number;
+}
+
 export interface SearchCriteria {
   readonly text?: string;
   /** Where to find the text; without it, the name. */
@@ -188,6 +209,11 @@ export interface ModelReader {
   /** The images of the model with their sizes, the smallest first. */
   images(modelId: string): Promise<ImagesResponse>;
   search(modelId: string, criteria: SearchCriteria): Promise<SearchResponse>;
+  /**
+   * Archi's find in the model tree (TreeModelViewerFindReplaceProvider): the names that hold a
+   * text, in the order of the tree from the model down, and the next one after an object.
+   */
+  find(modelId: string, criteria: FindCriteria): Promise<FindResponse>;
   /** The keys of the user properties in the model, to filter the search on. */
   propertyKeys(modelId: string): Promise<PropertyKeysResponse>;
   /** The values used with a property key in the model, to suggest when a value is edited. */
@@ -580,6 +606,103 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
       }),
     );
     return new Map(flags);
+  }
+
+  /** The folder that holds an object of the tree, and the folders above it from the top down. */
+  function folderPaths(
+    objects: ReadonlyMap<string, ModelObject>,
+    graphBySubject: ReadonlyMap<string, SubjectGraph>,
+  ) {
+    const folderOf = (iri: string): string | undefined => {
+      const graph = graphBySubject.get(iri);
+      const container = graph === undefined ? undefined : valueOf(graph, RDF_TERMS.container);
+      return container !== undefined && objects.get(container)?.eClass === 'Folder'
+        ? container
+        : undefined;
+    };
+    const pathOf = (iri: string): string[] => {
+      const path: string[] = [];
+      for (let folder = folderOf(iri); folder !== undefined; folder = folderOf(folder)) {
+        if (path.includes(folder)) {
+          break;
+        }
+        path.unshift(folder);
+      }
+      return path;
+    };
+    return { folderOf, pathOf };
+  }
+
+  /**
+   * The nodes in the order of the model tree: each folder's contents in Archi's order
+   * (`compareTreeNodes`, then by ID), depth first, from the top-level folders down.
+   */
+  function treeOrder(
+    nodes: ReadonlyMap<string, ReturnType<typeof treeNode>>,
+    folderOf: (iri: string) => string | undefined,
+  ): string[] {
+    const nodeOf = (iri: string) => {
+      const node = nodes.get(iri);
+      if (node === undefined) {
+        throw new Error(`No tree node for ${iri}`);
+      }
+      return node;
+    };
+    const contents = new Map<string | undefined, string[]>();
+    for (const iri of nodes.keys()) {
+      const parent = folderOf(iri);
+      const list = contents.get(parent);
+      if (list === undefined) {
+        contents.set(parent, [iri]);
+      } else {
+        list.push(iri);
+      }
+    }
+    const order: string[] = [];
+    const visited = new Set<string>();
+    const visit = (parent: string | undefined) => {
+      const children = (contents.get(parent) ?? [])
+        .filter((iri) => !visited.has(iri))
+        .sort((a, b) => {
+          const [nodeA, nodeB] = [nodeOf(a), nodeOf(b)];
+          return (
+            compareTreeNodes(nodeA.key, nodeB.key) ||
+            (nodeA.node.id < nodeB.node.id ? -1 : nodeA.node.id > nodeB.node.id ? 1 : 0)
+          );
+        });
+      for (const iri of children) {
+        visited.add(iri);
+        order.push(iri);
+        visit(iri);
+      }
+    };
+    visit(undefined);
+    return order;
+  }
+
+  /** Every object of the model tree but the model: its folders, concepts, and views, by class. */
+  function treeGroups(types: ReadonlySet<string> = new Set(), views = true): string[][] {
+    const groups: string[][] = [];
+    if (types.size > 0) {
+      groups.push([...types]);
+    } else {
+      const categorised = new Set<string>();
+      for (const category of ELEMENT_CATEGORIES) {
+        groups.push([...category.elementTypes]);
+        category.elementTypes.forEach((type) => categorised.add(type));
+      }
+      const others = ELEMENT_TYPES.filter((type) => !categorised.has(type));
+      if (others.length > 0) {
+        groups.push([...others]);
+      }
+      // Most concepts of a large model are relationships: one group per type.
+      groups.push(...RELATIONSHIP_TYPES.map((type) => [type]));
+    }
+    if (types.size === 0 || views) {
+      groups.push(VIEW_CLASSES);
+    }
+    groups.push(['Folder']);
+    return groups;
   }
 
   /** The objects of resources without what they contain, by IRI. */
@@ -1849,27 +1972,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         const filter = filterOf(criteria);
         return consistent(modelId, async () => {
           const model = modelIriOf(modelId);
-          const types = filter.types;
-          const groups: string[][] = [];
-          if (types.size > 0) {
-            groups.push([...types]);
-          } else {
-            const categorised = new Set<string>();
-            for (const category of ELEMENT_CATEGORIES) {
-              groups.push([...category.elementTypes]);
-              category.elementTypes.forEach((type) => categorised.add(type));
-            }
-            const others = ELEMENT_TYPES.filter((type) => !categorised.has(type));
-            if (others.length > 0) {
-              groups.push([...others]);
-            }
-            // Most concepts of a large model are relationships: one group per type.
-            groups.push(...RELATIONSHIP_TYPES.map((type) => [type]));
-          }
-          if (types.size === 0 || filter.views) {
-            groups.push(VIEW_CLASSES);
-          }
-          groups.push(['Folder']);
+          const groups = treeGroups(filter.types, filter.views);
           const byType = (classes: readonly string[]) =>
             search([
               { predicate: RDF_TERMS.model, objects: [iriObject(model)] },
@@ -1915,23 +2018,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           );
 
           // The folders above each match, from the top-level folder down.
-          const folderOf = (iri: string): string | undefined => {
-            const graph = graphBySubject.get(iri);
-            const container = graph === undefined ? undefined : valueOf(graph, RDF_TERMS.container);
-            return container !== undefined && objects.get(container)?.eClass === 'Folder'
-              ? container
-              : undefined;
-          };
-          const pathOf = (iri: string): string[] => {
-            const path: string[] = [];
-            for (let folder = folderOf(iri); folder !== undefined; folder = folderOf(folder)) {
-              if (path.includes(folder)) {
-                break;
-              }
-              path.unshift(folder);
-            }
-            return path;
-          };
+          const { folderOf, pathOf } = folderPaths(objects, graphBySubject);
 
           const labels = new Map(
             [...objects.values()].map((object) => [text(object, 'id'), endOf(object)]),
@@ -2015,35 +2102,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             }
             return node;
           };
-          const contents = new Map<string | undefined, string[]>();
-          for (const iri of nodes.keys()) {
-            const parent = folderOf(iri);
-            const list = contents.get(parent);
-            if (list === undefined) {
-              contents.set(parent, [iri]);
-            } else {
-              list.push(iri);
-            }
-          }
-          const order: string[] = [];
-          const visited = new Set<string>();
-          const visit = (parent: string | undefined) => {
-            const children = (contents.get(parent) ?? [])
-              .filter((iri) => !visited.has(iri))
-              .sort((a, b) => {
-                const [nodeA, nodeB] = [nodeOf(a), nodeOf(b)];
-                return (
-                  compareTreeNodes(nodeA.key, nodeB.key) ||
-                  (nodeA.node.id < nodeB.node.id ? -1 : nodeA.node.id > nodeB.node.id ? 1 : 0)
-                );
-              });
-            for (const iri of children) {
-              visited.add(iri);
-              order.push(iri);
-              visit(iri);
-            }
-          };
-          visit(undefined);
+          const order = treeOrder(nodes, folderOf);
 
           const ordered = order.filter((iri) => matchedIris.has(iri));
           // At most the limit, the first in this order. The folders of the tree that shows them:
@@ -2066,6 +2125,131 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           };
         });
       }),
+
+    find: (modelId, criteria) =>
+      guarded(() =>
+        consistent(modelId, async () => {
+          const model = modelIriOf(modelId);
+          const [own, groupGraphs, profiles] = await Promise.all([
+            subjectTriples(model),
+            Promise.all(
+              treeGroups().map((classes) =>
+                search([
+                  { predicate: RDF_TERMS.model, objects: [iriObject(model)] },
+                  {
+                    predicate: RDF_TERMS.type,
+                    objects: classes.map((name) => iriObject(classIri(name))),
+                  },
+                ]),
+              ),
+            ),
+            profilesOf(model),
+          ]);
+          if (!isModel(own)) {
+            throw new ModelReadError('ModelNotFound', `No model ${modelId} is stored`);
+          }
+          const graphs = groupGraphs.flat();
+          const objects = shallow(model, graphs);
+          const graphBySubject = new Map(graphs.map((graph) => [graph.subject, graph]));
+          const { folderOf, pathOf } = folderPaths(objects, graphBySubject);
+          // Every node of the tree, with the texts that order it.
+          const folderIris = [...objects]
+            .filter(([, object]) => object.eClass === 'Folder')
+            .map(([iri]) => iri);
+          const expressions = expressionsAmong(await featuresOf(folderIris));
+          const nearestExpression = (iri: string): string | undefined => {
+            const visited = new Set<string>();
+            for (let folder = folderOf(iri); folder !== undefined; folder = folderOf(folder)) {
+              if (visited.has(folder)) {
+                return undefined;
+              }
+              visited.add(folder);
+              if (expressions.has(folder)) {
+                return expressions.get(folder);
+              }
+            }
+            return undefined;
+          };
+          const rendered =
+            expressions.size === 0
+              ? undefined
+              : await folderRenderedTexts(
+                  model,
+                  new Map([...objects].filter(([, object]) => object.eClass !== 'Folder')),
+                  nearestExpression,
+                  new Map(
+                    folderIris.flatMap((iri) => {
+                      const folder = objects.get(iri);
+                      return folder === undefined ? [] : [[iri, folder] as const];
+                    }),
+                  ),
+                  folderOf,
+                  profiles.values(),
+                  undefined,
+                );
+          const context: NodeContext = {
+            labels: new Map(
+              [...objects.values()].map((object) => [text(object, 'id'), endOf(object)]),
+            ),
+            profiles: profileNames(profiles),
+            ...(rendered === undefined ? {} : { rendered }),
+          };
+          const nodes = new Map<string, ReturnType<typeof treeNode>>();
+          for (const [iri, object] of objects) {
+            const graph = graphBySubject.get(iri) ?? { subject: iri, triples: [] };
+            nodes.set(iri, treeNode(iri, object, positionOf(graph), context));
+          }
+          // The model first, then its tree, as Archi's find walks the tree from the model down.
+          const summary = summaryOf(modelId, model, own);
+          const candidates: FindMatch[] = [
+            {
+              id: modelId,
+              kind: 'model',
+              type: 'ArchimateModel',
+              name: summary.name,
+              text: summary.name,
+              path: [],
+            },
+            ...treeOrder(nodes, folderOf).flatMap((iri): FindMatch[] => {
+              const node = nodes.get(iri)?.node;
+              return node === undefined
+                ? []
+                : [
+                    {
+                      id: node.id,
+                      kind: node.kind,
+                      type: node.type,
+                      name: node.name,
+                      text: node.text,
+                      ...(node.folderType === undefined ? {} : { folderType: node.folderType }),
+                      path: pathOf(iri).map((folder) => archiIdOf(model, folder) ?? ''),
+                    },
+                  ];
+            }),
+          ];
+          const options = {
+            caseSensitive: criteria.matchCase,
+            wholeWord: criteria.wholeWord,
+            includeFolders: criteria.folders,
+            includeRelations: criteria.relations,
+          };
+          const matches = (candidate: FindMatch) =>
+            matchesInTree(candidate, criteria.text, options);
+          const all = candidates.filter(matches);
+          const next =
+            criteria.from === null
+              ? undefined
+              : findNext(candidates, matches, criteria.from, {
+                  forward: !criteria.backward,
+                  wrap: false,
+                });
+          return {
+            matches: all.slice(0, criteria.limit ?? DEFAULT_SEARCH_LIMIT),
+            total: all.length,
+            ...(next === undefined ? {} : { next }),
+          };
+        }),
+      ),
 
     treePath: (modelId, objectId) =>
       guarded(() =>

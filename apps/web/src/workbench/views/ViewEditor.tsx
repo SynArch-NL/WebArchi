@@ -40,7 +40,8 @@
 //   Archi's question whether to show it or create another
 //   (CreateDiagramArchimateConnectionWithDialogCommand), and the new connection is selected;
 // - building the scene and drawing it are timed in the browser's performance timeline
-//   (`webarchi:scene`, `webarchi:draw`), for the measurement of opening a view (pnpm measure:view).
+//   (`webarchi:scene`, `webarchi:draw`), for the measurement of opening a view (pnpm measure:view);
+// - Ctrl+F and Find/Replace... open the Find/Replace dialog for the view (`viewFind.ts`).
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -77,6 +78,7 @@ import {
   legendOptionsString,
   newComponent,
   newComponentFormats,
+  type AnyDiagramModel,
   type ComponentKind,
 } from '@webarchi/core';
 import { labelEditOf, labelEditOperation, type LabelEdit } from './directEdit.ts';
@@ -124,7 +126,15 @@ import {
   type ViewInput,
 } from '@webarchi/notation';
 import type { DockviewPanelApi, IDockviewPanelProps } from 'dockview-react';
-import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type KeyboardEvent,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -148,6 +158,7 @@ import { useRevealInTree } from '../properties/sections.tsx';
 import { useDelete } from '../tree/removeAndDuplicate.tsx';
 import { heldCopy, holdCopyOf, setPasteOffset, useHeldCopy, whenCopied } from '../clipboard.ts';
 import { componentIn } from '../componentIn.ts';
+import { openFindReplace } from '../findReplace.ts';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import type { ActiveDiagram } from '../diagrams.ts';
 import type { MenuProfile } from '../tree/treeMenu.ts';
@@ -178,6 +189,7 @@ import {
 import { Palette, SELECT_TOOL, type PaletteTool } from './Palette.tsx';
 import { draggedObjects, dropPlan, TREE_DRAG_FORMAT, type KnownRelationship } from './treeDrop.ts';
 import styles from './ViewEditor.module.css';
+import { findSourceOf, useViewFind } from './viewFind.ts';
 import { viewMenu, type ViewActionId, type ViewMenuState } from './viewMenu.ts';
 
 /** The engine's mode for a tool of the palette: a connection tool connects, another creates. */
@@ -680,6 +692,37 @@ function ViewEditor({
   };
   const apply = useRef(applySelection);
   apply.current = applySelection;
+
+  // Find/Replace in this view (DiagramEditorFindReplaceProvider).
+  const findOwner = `view:${useId()}`;
+  const hiddenConnection = (id: string) =>
+    diagram.current?.scene().connections.find((each) => each.id === id)?.hidden === true;
+  useViewFind(findOwner, {
+    shown: () =>
+      content.data === undefined
+        ? undefined
+        : {
+            view: content.data.view as unknown as AnyDiagramModel,
+            source: findSourceOf(content.data, hiddenConnection),
+          },
+    readAgain: () =>
+      uncancelled(() => queries.query({ ...viewQuery(modelId, viewId), staleTime: 0 })),
+    hidden: hiddenConnection,
+    selection: () => diagram.current?.selection().ids ?? [],
+    select: (ids) => {
+      const current = diagram.current;
+      if (current === undefined) {
+        return;
+      }
+      current.select(ids);
+      if (ids[0] !== undefined) {
+        current.reveal(ids[0]);
+      }
+      apply.current(current.selection());
+    },
+    modelId,
+    run: (label, operation) => runEdit(label, operation),
+  });
 
   /** An object that shows an element, as ARM looks at it, with the name of the element. */
   const armObjectOf = (object: SceneObject | undefined): ArmObject | undefined => {
@@ -2760,6 +2803,9 @@ function ViewEditor({
       case 'snapToGuides':
         setGrid((current) => ({ ...current, guides: !current.guides }));
         break;
+      case 'findReplace':
+        openFindReplace(findOwner);
+        break;
       case 'properties':
         workbench.showPanel('properties');
         break;
@@ -2787,6 +2833,10 @@ function ViewEditor({
       event.preventDefault();
       current.cancel();
       act('generateView');
+    } else if (command && key === 'f' && !event.shiftKey) {
+      event.preventDefault();
+      current.cancel();
+      act('findReplace');
     } else if (command && key === 'v') {
       event.preventDefault();
       current.cancel();

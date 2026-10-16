@@ -20,6 +20,7 @@ import { getViewpoint } from '@webarchi/core';
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -35,7 +36,9 @@ import { ConfirmDialog } from '../../dialog/ConfirmDialog.tsx';
 import { ClassIcon } from '../../icons.tsx';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
+import { openFindReplace } from '../findReplace.ts';
 import { useGenerateView } from '../views/GenerateView.tsx';
+import { useTreeFind } from './treeFind.ts';
 import type { Expected } from '../../editing/operations.ts';
 import { useCreate, type CreateIn } from './create.ts';
 import { canMove, pasteable, placedOf, useMove, useTreeClipboard } from './move.tsx';
@@ -340,6 +343,8 @@ export function useReveal(
     readonly holds: (id: string) => boolean;
     readonly setExpandedItems: Dispatch<SetStateAction<string[]>>;
     readonly selectOnly: (id: string) => void;
+    /** Selects several items, the first in focus; a reveal of more than one item takes it. */
+    readonly selectItems?: (ids: readonly string[]) => void;
     readonly virtualizer: RefObject<RowVirtualizer | undefined>;
   },
 ): void {
@@ -354,10 +359,20 @@ export function useReveal(
     if (!options.inSight || !options.holds(revealed.id)) {
       return;
     }
+    const others = (revealed.others ?? []).filter((other) => options.holds(other.id));
     options.setExpandedItems((expanded) => [
-      ...new Set([...expanded, MODEL_ITEM, ...revealed.path]),
+      ...new Set([
+        ...expanded,
+        MODEL_ITEM,
+        ...revealed.path,
+        ...others.flatMap((other) => other.path),
+      ]),
     ]);
-    options.selectOnly(revealed.id);
+    if (others.length > 0 && options.selectItems !== undefined) {
+      options.selectItems([revealed.id, ...others.map((other) => other.id)]);
+    } else {
+      options.selectOnly(revealed.id);
+    }
     pendingScroll.current = revealed.id;
     // A new request has a new serial.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -419,6 +434,8 @@ export function TreeRows({
   const move = useMove();
   const remove = useDelete();
   const generate = useGenerateView();
+  const findOwner = `tree:${useId()}`;
+  useTreeFind(findOwner, () => selectedItems().map((item) => item.getItemData()));
   const duplicate = useDuplicate(treeState.selectItems);
   const viewpoint =
     activeView?.viewpoint === undefined ? undefined : getViewpoint(activeView.viewpoint);
@@ -591,6 +608,9 @@ export function TreeRows({
           }),
         );
         break;
+      case 'findReplace':
+        openFindReplace(findOwner);
+        break;
       case 'properties':
         showPanel('properties');
         break;
@@ -643,6 +663,8 @@ export function TreeRows({
       act('duplicate');
     } else if (event.key.toLowerCase() === 'g' && control && !event.shiftKey) {
       act('generateView');
+    } else if (event.key.toLowerCase() === 'f' && control && !event.shiftKey) {
+      act('findReplace');
     } else if (event.key.toLowerCase() === 'x' && control && !event.shiftKey) {
       act('cut');
     } else if (event.key.toLowerCase() === 'v' && control && !event.shiftKey) {

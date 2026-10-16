@@ -2,7 +2,7 @@
 
 The single source for the current state of work. Updated at the start and end of every workset (see `AGENTS.md`). To resume after an interruption: read this file, check `git status`, and continue with the next step.
 
-Last updated: 2026-10-15
+Last updated: 2026-10-16
 
 ## Current
 
@@ -24,7 +24,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The producti
 | 3 | The snapshot read and the `paste` operation of the app-api: references or copies, new IDs, " (copy)", the default folders, specializations and images into another model, view references left out, the pasted objects in the answer, and the inverse; OpenAPI, 400/404/409 paths, the round trip, smoke steps, and the mutation measurements | done | `commit-summary-iteration14-paste.md` |
 | 4 | Copy, Cut, Paste, and Paste Special in the view: WebArchi's clipboard, shared by the browser's tabs, the menu entries and keys, the last point pressed and the steps of 10, the pasted objects selected, Cut as one "Cut", and Paste Special's question | done | `commit-summary-iteration14-copy-paste.md` |
 | 5 | Generate View: the `generateView` operation with ELK's layered layout, no two objects overlapping, and its inverse; the dialog from the tree and the view (Ctrl+G), with the viewpoints and the remembered settings; the new view opened | done | `commit-summary-iteration14-generate-view.md` |
-| 6 | Find/replace: the find read of the tree in its order; the modeless dialog (Ctrl+F, and the menus of the tree and the view); Find, Find All, Replace, and Replace All in the tree and in a view, as `rename` and `setContent`, one compound for Replace All | todo | |
+| 6 | Find/replace: the find read of the tree in its order; the modeless dialog (Ctrl+F, and the menus of the tree and the view); Find, Find All, Replace, and Replace All in the tree and in a view, as `rename` and `setContent`, one compound for Replace All | done | `commit-summary-iteration14-find-replace.md` |
 | 7 | The select actions and Copy As Image: Select in Model Tree for every selected object, Select Objects of Same Type, Select All checked against Archi's test, and the whole view as a PNG on the clipboard (Ctrl+Shift+C), disabled where the browser has no clipboard | todo | |
 | 8 | Quick Add: the popup at the pointer (Shift+A), its filter, and the new object in the container under the pointer through the palette's creation, with ARM and the name edited in place | todo | |
 | 9 | The acceptance: the cases of `CopySnapshotTests` through the operation; a paste into another model with copies under new IDs, their specializations, and their images; generated views without overlapping objects, over Archisurance and the large model; the Playwright flow of every feature with the export checked after it; the conflict of two browser sessions on a Replace All; the mutation measurements; the golden images | todo | |
@@ -35,7 +35,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The producti
 - the clipboard is WebArchi's own, kept in the browser so that another tab can paste into another model; it lasts until the next Copy or Cut, where Archi's is lost when anything else is copied;
 - Paste Special asks which of the two values of Archi's preference to apply (a reference or a duplicate), with the last answer chosen, since WebArchi has no preferences dialog yet (decided by the user, 2026-10-16);
 - a pasted object takes the position it had when it was copied, and a concept that no longer exists is copied, also under Paste Special's "reference";
-- find/replace searches the open model, Whole Word applies to Replace too (decided by the user, 2026-10-16), and Find/Replace... is in the menus of the tree and the view, since WebArchi has no Edit menu;
+- find/replace searches the open model, Whole Word applies to Replace too (decided by the user, 2026-10-16), and Find/Replace... is in the menus of the tree and the view, since WebArchi has no Edit menu; the dialog acts on the part from which it was opened last, and Replace All changes at most 1000 names, the limit of one compound edit (workset 6);
 - Generate View lays the view out with ELK's layered algorithm (`elkjs` 0.12.0, EPL-2.0, used unmodified as a library in the app-api; its addition approved by the user, 2026-10-16), where Archi places the elements in fixed columns;
 - Copy As Image is disabled where the page is not a secure context, such as the preview over the local network; the Export menu saves the image there.
 
@@ -46,12 +46,12 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The producti
 
 ## Next step
 
-Workset 6 of iteration 14: find/replace.
-- **The read:** the find read of the model tree, in the tree's order, as the reader orders the search, with the rules of `find-replace.ts` (`matchesInTree`, `findNext`). Its tests take the cases of `TreeModelViewerFindReplaceProviderTests` on `testFindReplace.archimate` and Archisurance (Director, Customer).
-- **The dialog:** modeless, opened with Ctrl+F and from the menus of the tree and the view. It has Find, Replace With, Forward or Backward, Case Sensitive, Whole Word, Include Folders, and Include Relations, with Find, Find All, Replace, and Replace All.
-- **A view** is searched in the client with `viewFindCandidates`.
-- **Replace** is `rename` or `setContent`, with one compound for Replace All.
-- **Tests:** the Playwright flow, and the conflict of two sessions on a Replace All (workset 9).
+Workset 7 of iteration 14: the select actions and Copy As Image.
+- **Select in Model Tree:** the concepts of every selected object and connection, the views of view references, and the view itself from the background, all at once (`modelTreeSelection` of `core`; the tree's reveal takes several items since workset 6).
+- **Select Objects of Same Type:** every object and connection of the view of a selected class, nested ones too, when there is more than one (`sameTypeSelection`); the view's menu enables it.
+- **Select All:** checked against `SelectAllActionTests` in the view.
+- **Copy As Image to Clipboard** (Ctrl+Shift+C, after Copy in the view's menu): the whole view at 100% with a margin of 10 as a PNG on the browser's clipboard, disabled outside a secure context, where the Export menu saves the image.
+- **Tests:** unit and component tests, the menu lists, and the Playwright flow.
 
 ## Decisions taken
 

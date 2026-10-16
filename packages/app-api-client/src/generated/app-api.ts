@@ -1512,6 +1512,161 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/models/{modelId}/find': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Find in the model tree (Archi's Find/Replace)
+     * @description The nodes of the model tree whose name holds the text, as Archi's find in the tree matches them (TreeModelViewerFindReplaceProvider): a literal text, with Case Sensitive and Whole Word; the model, elements, and views; user folders with folders and relationships with relations. They come in the order of the tree from the model down, collapsed folders too, with the next one after an object, which does not wrap around. It only reads.
+     */
+    get: {
+      parameters: {
+        query: {
+          backward?: 'true' | 'false';
+          folders?: 'true' | 'false';
+          /** @description The selection's first object, by Archi ID, or the model's ID: the next match is the first one after it in the order of the tree, or before it with backward. Without it, the first or the last match; with an empty value, no next match. */
+          from?: string;
+          limit?: number;
+          matchCase?: 'true' | 'false';
+          relations?: 'true' | 'false';
+          /** @description The text to find. */
+          text: string;
+          wholeWord?: 'true' | 'false';
+        };
+        header?: never;
+        path: {
+          /** @description The ID of a stored model, as the import answered it. */
+          modelId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description The nodes whose name holds the text, at most the limit, in the order of the model tree from the model down: what Find All selects and Replace All renames. */
+              matches: {
+                folderType?: string;
+                /** @description The Archi ID, or the model's ID for the model. */
+                id: string;
+                kind: 'model' | 'folder' | 'element' | 'relationship' | 'view';
+                /** @description The stored name, which the find searches. */
+                name: string;
+                /** @description The IDs of the folders above the node, from the top-level folder down. */
+                path: string[];
+                /** @description The text of the node in the model tree. */
+                text: string;
+                type: string;
+              }[];
+              next?: {
+                folderType?: string;
+                /** @description The Archi ID, or the model's ID for the model. */
+                id: string;
+                kind: 'model' | 'folder' | 'element' | 'relationship' | 'view';
+                /** @description The stored name, which the find searches. */
+                name: string;
+                /** @description The IDs of the folders above the node, from the top-level folder down. */
+                path: string[];
+                /** @description The text of the node in the model tree. */
+                text: string;
+                type: string;
+              };
+              /** @description How many nodes match in all. */
+              total: number;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/models/{modelId}/image': {
     parameters: {
       query?: never;

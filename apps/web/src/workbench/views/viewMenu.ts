@@ -5,7 +5,8 @@
 // Delete from View (keep children), and Delete Bendpoints, each of the last three only when it
 // applies; Invert Connection Direction when it applies, Rename, Select in Model Tree, and Select
 // Objects of Same Type; Generate View For... when it applies; Order ▸; Position ▸; Connection
-// Router ▸ (Manual, Manhattan); Properties.
+// Router ▸ (Manual, Manhattan); Find/Replace...; Properties. Archi has Find/Replace... in its
+// Edit menu only; WebArchi has no menu bar (refinement of iteration 14).
 // Every item is present with its key; Select Objects of Same Type is disabled until its workset of
 // iteration 14 brings it.
 
@@ -51,6 +52,7 @@ export type ViewActionId =
   | 'snapToGuides'
   | 'routerManual'
   | 'routerManhattan'
+  | 'findReplace'
   | 'properties';
 
 /** The selection of the view, as far as the menu's enablement needs it. */
@@ -133,6 +135,7 @@ const AVAILABLE: ReadonlySet<ViewActionId> = new Set<ViewActionId>([
   'snapToGuides',
   'routerManual',
   'routerManhattan',
+  'findReplace',
   'properties',
 ]);
 
@@ -309,6 +312,7 @@ export function viewMenu(state: ViewMenuState, t: TFunction): MenuEntry[] {
         ],
       },
     ],
+    [action('findReplace', t('findReplace.menu'), { keys: 'Ctrl+F' })],
     [action('properties', t('views.menu.properties'), { keys: 'Alt+Enter' })],
   ];
   const entries: MenuEntry[] = [];

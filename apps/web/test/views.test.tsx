@@ -549,6 +549,7 @@ describe('the selection and the menu of a view', { timeout: 30_000 }, () => {
       'Order▸',
       'Position▸',
       'Connection Router▸',
+      'Find/Replace...Ctrl+F',
       'PropertiesAlt+Enter',
     ]);
     const item = (name: RegExp) => within(menu).getByRole('menuitem', { name });
@@ -579,6 +580,7 @@ describe('the selection and the menu of a view', { timeout: 30_000 }, () => {
       'RenameF2',
       'Position▸',
       'Connection Router▸',
+      'Find/Replace...Ctrl+F',
       'PropertiesAlt+Enter',
     ]);
     // The properties of the view replace those of Client, slower under the load of the full check.

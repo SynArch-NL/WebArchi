@@ -145,7 +145,7 @@ function FilteredRows({
     selected !== undefined && data.has(selected.id) ? selected.id : MODEL_ITEM,
     false,
   );
-  const { state, setFocusedItem, setSelectedItems, selectOnly } = treeState;
+  const { state, setFocusedItem, setSelectedItems, selectOnly, selectItems } = treeState;
   const { virtualizer, scrollToItem } = useScrollToItem();
   const { open, question } = useOpenItems();
   const drag = useTreeDrag(useMove());
@@ -181,6 +181,7 @@ function FilteredRows({
     holds: (id) => data.has(id),
     setExpandedItems,
     selectOnly,
+    selectItems,
     virtualizer,
   });
   useSelection(tree, state, (item) => {

@@ -79,13 +79,23 @@ describe('Connection Router in the view menu (ConnectionRouterAction)', () => {
     return { at, entries, submenu: entry?.kind === 'submenu' ? entry : undefined };
   };
 
-  it('comes just before Properties, also without a selection, with Manual and Manhattan', () => {
+  it('comes just before Find/Replace and Properties, also without a selection, with Manual and Manhattan', () => {
     const { at, entries, submenu } = routerMenu(state([]));
     expect(submenu?.label).toBe('Connection Router');
     const properties = entries.findIndex(
       (entry) => entry.kind === 'action' && entry.id === 'properties',
     );
-    expect(entries.slice(at + 1, properties)).toEqual([{ kind: 'separator' }]);
+    expect(entries.slice(at + 1, properties)).toEqual([
+      { kind: 'separator' },
+      {
+        kind: 'action',
+        id: 'findReplace',
+        label: 'Find/Replace...',
+        keys: 'Ctrl+F',
+        disabled: false,
+      },
+      { kind: 'separator' },
+    ]);
     expect(
       submenu?.entries.map((entry) =>
         entry.kind === 'action' ? [entry.label, entry.radio, entry.checked] : entry.kind,

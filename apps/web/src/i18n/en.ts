@@ -580,6 +580,8 @@ export const en = {
       rename: 'Rename',
       // GenerateViewCommand_0 of tools/messages.properties.
       generateView: 'Generate View',
+      // DiagramEditorFindReplaceProvider_0 of diagram/messages.properties.
+      replaceText: 'Replace Text',
       // CopySnapshot_0 and CutAction_1 of diagram/actions/messages.properties.
       paste: 'Paste',
       cut: 'Cut',
@@ -676,6 +678,29 @@ export const en = {
   dialog: {
     yes: 'Yes',
     no: 'No',
+  },
+  // Find/Replace (FindReplaceDialog_0 to _18 of ui/findreplace/messages.properties).
+  findReplace: {
+    title: 'Find/Replace',
+    find: 'Find:',
+    replaceWith: 'Replace With:',
+    direction: 'Direction',
+    forward: 'Forward',
+    backward: 'Backward',
+    options: 'Options',
+    caseSensitive: 'Case Sensitive',
+    wholeWord: 'Whole Word',
+    includeFolders: 'Include Folders',
+    includeRelations: 'Include Relations',
+    findButton: 'Find',
+    findAll: 'Find All',
+    replace: 'Replace',
+    replaceAll: 'Replace All',
+    close: 'Close',
+    notFound: 'Not Found',
+    failed: 'Failed: {{message}}',
+    tooMany: 'Replace All changes at most {{limit}} names at once; {{total}} match.',
+    menu: 'Find/Replace...',
   },
   // The dialog of Generate View For... (GenerateViewDialog_0 to _6 of tools/messages.properties).
   generateView: {

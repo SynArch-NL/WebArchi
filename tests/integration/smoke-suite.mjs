@@ -236,6 +236,7 @@ await step('app-api publishes its OpenAPI contract', async () => {
     '/api/models/{modelId}/views/{viewId}',
     '/api/models/{modelId}/image',
     '/api/models/{modelId}/search',
+    '/api/models/{modelId}/find',
     '/api/models/{modelId}/operations',
   ]) {
     assert(path in (json.paths ?? {}), `OpenAPI lacks ${path}`);

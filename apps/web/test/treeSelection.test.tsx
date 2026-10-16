@@ -158,6 +158,7 @@ describe('the context menu of the model tree', { timeout: 20_000 }, () => {
       'DuplicateCtrl+D',
       'Rename...F2',
       'Generate View For...Ctrl+G',
+      'Find/Replace...Ctrl+F',
       'PropertiesAlt+Enter',
     ]);
     fireEvent.keyDown(menu, { key: 'Escape' });
@@ -188,6 +189,7 @@ describe('the context menu of the model tree', { timeout: 20_000 }, () => {
       'DuplicateCtrl+D',
       'Rename...F2',
       'Generate View For...Ctrl+G',
+      'Find/Replace...Ctrl+F',
       'PropertiesAlt+Enter',
     ]);
     fireEvent.click(within(menu).getByRole('menuitem', { name: /^Open View/ }));
@@ -226,6 +228,7 @@ describe('the context menu of the model tree', { timeout: 20_000 }, () => {
       'Expand',
       'Rename...F2',
       'Generate View For...Ctrl+G',
+      'Find/Replace...Ctrl+F',
       'PropertiesAlt+Enter',
     ]);
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Expand' }));

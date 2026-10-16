@@ -238,6 +238,45 @@ export const componentLabelPreviewQuery = (
       ),
   });
 
+/** The options of a find, as the find read takes them. */
+export interface FindOptions {
+  readonly text: string;
+  readonly caseSensitive: boolean;
+  readonly wholeWord: boolean;
+  readonly includeFolders: boolean;
+  readonly includeRelations: boolean;
+  readonly forward: boolean;
+}
+
+const flag = (value: boolean) => (value ? ('true' as const) : ('false' as const));
+
+/**
+ * Archi's find in the model tree, read when the dialog asks: the matches in the order of the tree
+ * and the next one from `from` (the first selected object; undefined for none, null for no next).
+ */
+export function findInModel(
+  modelId: string,
+  options: FindOptions,
+  from: string | undefined | null,
+) {
+  return expectData(
+    api.GET('/api/models/{modelId}/find', {
+      params: {
+        path: { modelId },
+        query: {
+          text: options.text,
+          matchCase: flag(options.caseSensitive),
+          wholeWord: flag(options.wholeWord),
+          folders: flag(options.includeFolders),
+          relations: flag(options.includeRelations),
+          backward: flag(!options.forward),
+          ...(from === undefined ? {} : { from: from ?? '' }),
+        },
+      },
+    }),
+  );
+}
+
 /**
  * The snapshot of a selection in a view, which a copy keeps (Archi: CopySnapshot). A POST, since a
  * selection can be longer than a URL holds; it changes nothing.

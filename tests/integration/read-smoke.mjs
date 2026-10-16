@@ -667,6 +667,59 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
       return `${actual.length} matches in ${calls} calls, ${regex.json.matches.length} by regular expression`;
     });
 
+    await step(`the find of ${label} answers its matches in the order of the tree`, async () => {
+      // Find/Replace in the model tree (iteration 14): the model, then the nodes of the tree depth
+      // first; folders only with Include Folders and when they are user folders, relationships
+      // only with Include Relations.
+      const order = [];
+      const walk = (nodes) => {
+        for (const node of nodes) {
+          order.push(node);
+          if (node.kind === 'folder') {
+            walk(expectedContents(index.byId.get(node.id), index));
+          }
+        }
+      };
+      walk(model.folders.map((folder) => expectedNode(folder, index)));
+      const holds = (name) => name.toLowerCase().includes('a');
+      const expected = (options) => [
+        ...(holds(str(model, 'name')) ? [id] : []),
+        ...order
+          .filter((node) =>
+            node.kind === 'folder'
+              ? options.folders && node.folderType === 'user'
+              : node.kind !== 'relationship' || options.relations,
+          )
+          .filter((node) => holds(node.name))
+          .map((node) => node.id),
+      ];
+      const ids = (matches) => matches.map((match) => match.id);
+      const plain = await read(`/api/models/${id}/find?text=a`);
+      const plainExpected = expected({ folders: false, relations: false });
+      assert(
+        plain.json.total === plainExpected.length,
+        `the find counted ${plain.json.total}, not ${plainExpected.length}`,
+      );
+      assert(
+        same(ids(plain.json.matches), plainExpected.slice(0, 1000)),
+        'the matches are not those of the tree, in its order',
+      );
+      assert(plain.json.next?.id === plainExpected[0], 'the next match is not the first');
+
+      // With folders and relations, from the first match on, and backward from it: none before.
+      const first = encodeURIComponent(plainExpected[0] ?? id);
+      const all = await read(
+        `/api/models/${id}/find?text=a&folders=true&relations=true&from=${first}`,
+      );
+      const allExpected = expected({ folders: true, relations: true });
+      assert(all.json.total === allExpected.length, `the find of all counted ${all.json.total}`);
+      const after = allExpected[allExpected.indexOf(plainExpected[0] ?? id) + 1];
+      assert(all.json.next?.id === after, 'the next match after the first differs');
+      const back = await read(`/api/models/${id}/find?text=a&backward=true&from=${first}`);
+      assert(back.json.next === undefined, 'the find went back before the first match');
+      return `${plain.json.total} matches, ${all.json.total} with folders and relations, in ${plain.calls} calls`;
+    });
+
     await step(`the property keys of ${label} are those of its file`, async () => {
       // Every user property in the model, wherever it is: Archi lists the keys of all of them.
       const keys = new Set();

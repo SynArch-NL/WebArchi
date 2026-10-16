@@ -64,7 +64,7 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
   const client = useQueryClient();
   const [expandedItems, setExpandedItems] = useState<string[]>([MODEL_ITEM]);
   const treeState = useTreeState(MODEL_ITEM, true);
-  const { state, setFocusedItem, setSelectedItems, selectOnly, prune } = treeState;
+  const { state, setFocusedItem, setSelectedItems, selectOnly, selectItems, prune } = treeState;
   const [failed, setFailed] = useState<Readonly<Record<string, string>>>({});
   const { virtualizer, scrollToItem } = useScrollToItem();
   const { open, question } = useOpenItems();
@@ -240,6 +240,7 @@ export function ModelTree({ hidden = false }: { hidden?: boolean }) {
     holds: () => true,
     setExpandedItems,
     selectOnly,
+    selectItems,
     virtualizer,
   });
   useSelection(tree, state);
