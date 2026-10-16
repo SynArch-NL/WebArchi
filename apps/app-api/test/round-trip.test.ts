@@ -82,6 +82,12 @@ const PNG = Uint8Array.from(
   ),
 );
 
+/** The version of a specialization, from the versions route. */
+async function profileVersion(app: AppInstance, id: string): Promise<string> {
+  const response = await app.inject({ url: `/api/models/m1/versions?ids=${id}` });
+  return response.json<{ items: { version: string }[] }>().items[0]?.version ?? '';
+}
+
 /** The types of the contract: every single operation, and the compound. */
 const CONTRACT_TYPES = [
   ...SingleOperation.anyOf.map((schema) => schema.properties.type.const),
@@ -274,6 +280,40 @@ const steps: ((app: AppInstance) => Promise<Operation>)[] = [
       path: SVG_PATH,
       data: Buffer.from(SVG).toString('base64'),
     }),
+  // Specializations: one created with the SVG image, renamed, given to the actor, and one
+  // created and deleted again.
+  () =>
+    Promise.resolve({
+      type: 'createProfile',
+      id: 'id-profile',
+      name: 'Supplier',
+      conceptType: 'BusinessActor',
+      imagePath: SVG_PATH,
+    }),
+  async (app) => ({
+    type: 'setProfile',
+    target: { kind: 'profile', id: 'id-profile' },
+    name: 'Client',
+    expected: await profileVersion(app, 'id-profile'),
+  }),
+  async (app) => ({
+    type: 'setSpecialization',
+    target: actor,
+    profile: 'id-profile',
+    expected: await versionOf(app, actor),
+  }),
+  () =>
+    Promise.resolve({
+      type: 'createProfile',
+      id: 'id-gone',
+      name: 'Gone',
+      conceptType: 'Node',
+    }),
+  async (app) => ({
+    type: 'deleteProfile',
+    target: { kind: 'profile', id: 'id-gone' },
+    expected: await profileVersion(app, 'id-gone'),
+  }),
   // The formats of a component, a label expression, and the model's appearance defaults.
   async (app) => ({
     type: 'setFormat',

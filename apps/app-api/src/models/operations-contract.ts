@@ -51,6 +51,18 @@ export const Target = Type.Union([ModelTarget, ObjectTarget], {
 });
 export type Target = Static<typeof Target>;
 
+export const ProfileTarget = Type.Object(
+  { kind: Type.Literal('profile'), id: ArchiId },
+  { description: 'A specialization (profile) of the model, by its Archi ID.' },
+);
+export type ProfileTarget = Static<typeof ProfileTarget>;
+
+/** Every object whose version an operation answers or expects. */
+export const VersionedTarget = Type.Union([ModelTarget, ObjectTarget, ProfileTarget], {
+  description: 'An object with a version: the model, an object of it, or a specialization.',
+});
+export type VersionedTarget = Static<typeof VersionedTarget>;
+
 const Expected = Type.String({
   description:
     'The version of the target as the client read it. When the stored object has another ' +
@@ -1288,6 +1300,109 @@ export const DeleteImageOperation = Type.Object(
 );
 export type DeleteImageOperation = Static<typeof DeleteImageOperation>;
 
+const ProfileName = Type.String({
+  maxLength: 10_000,
+  description:
+    'The name: not blank, and no other specialization of the concept type has it, compared ' +
+    'without case (400 InvalidName).',
+});
+
+const ProfileConceptType = Type.String({
+  minLength: 1,
+  maxLength: 200,
+  description:
+    'The class that it specializes: an element type, Junction included, or a relationship type ' +
+    '(400 UnknownType otherwise).',
+});
+
+const ProfileImage = Type.String({
+  minLength: 1,
+  maxLength: 1000,
+  description:
+    'Its image, an image that the model holds (404 ObjectNotFound otherwise); only the ' +
+    'specializations of elements other than Junction have one (400 NotApplicable).',
+});
+
+export const CreateProfileOperation = Type.Object(
+  {
+    type: Type.Literal('createProfile'),
+    id: ArchiId,
+    name: ProfileName,
+    conceptType: ProfileConceptType,
+    imagePath: Type.Optional(ProfileImage),
+    specialization: Type.Optional(
+      Type.Boolean({ description: "Archi's flag of a specialization; true without it." }),
+    ),
+    features: Type.Optional(
+      Type.Array(Type.Object({ name: Type.String(), value: Type.String() }), {
+        maxItems: 1000,
+        description: 'Its features, as the inverse of a delete gives them back.',
+      }),
+    ),
+    position: Type.Optional(
+      Type.Integer({
+        minimum: 0,
+        description:
+          "Its place in the model's list of specializations, as stored, which the inverse of a " +
+          'delete gives; at the end without it. A place that another specialization has is 400 ' +
+          'InvalidIndex.',
+      }),
+    ),
+    concepts: Type.Optional(
+      Type.Array(Type.Object({ id: ArchiId, expected: Expected }), {
+        maxItems: 100_000,
+        description:
+          'Concepts that take the specialization, each of its concept type (400 NotApplicable ' +
+          'otherwise) and of the version expected: the inverse of a delete gives it back to them.',
+      }),
+    ),
+  },
+  {
+    description:
+      "Creates a specialization at the end of the model's list, as Archi's Specializations " +
+      'Manager adds one (ProfilesManagerDialog, AddListMemberCommand). The ID comes from the ' +
+      'client; one that the model has is 409 ObjectExists. The inverse deletes it.',
+  },
+);
+export type CreateProfileOperation = Static<typeof CreateProfileOperation>;
+
+export const SetProfileOperation = Type.Object(
+  {
+    type: Type.Literal('setProfile'),
+    target: ProfileTarget,
+    name: Type.Optional(ProfileName),
+    conceptType: Type.Optional(ProfileConceptType),
+    imagePath: Type.Optional(
+      Type.Union([ProfileImage, Type.Null()], { description: 'Its image; null removes it.' }),
+    ),
+    expected: Expected,
+  },
+  {
+    description:
+      "Changes a specialization's name, concept type, or image, as Archi's Specializations " +
+      'Manager does (ProfilesManagerDialog, ChangeProfileCommand): the concept type of a ' +
+      'specialization that a concept has does not change (400 ProfileInUse), and a type without ' +
+      'images takes the image away (400 NotApplicable while it keeps one). The inverse sets the ' +
+      'old values.',
+  },
+);
+export type SetProfileOperation = Static<typeof SetProfileOperation>;
+
+export const DeleteProfileOperation = Type.Object(
+  {
+    type: Type.Literal('deleteProfile'),
+    target: ProfileTarget,
+    expected: Expected,
+  },
+  {
+    description:
+      "Deletes a specialization, as Archi's Specializations Manager does (DeleteProfileCommand): " +
+      'the concepts that have it lose it first. The inverse creates it again at its place and ' +
+      'gives it back to them.',
+  },
+);
+export type DeleteProfileOperation = Static<typeof DeleteProfileOperation>;
+
 export const SingleOperation = Type.Union(
   [
     RenameOperation,
@@ -1331,6 +1446,9 @@ export const SingleOperation = Type.Union(
     GenerateViewOperation,
     AddImageOperation,
     DeleteImageOperation,
+    CreateProfileOperation,
+    SetProfileOperation,
+    DeleteProfileOperation,
   ],
   { description: 'One edit of a model.' },
 );
@@ -1395,7 +1513,7 @@ export const DeleteImpact = Type.Object(
   { description: 'What a delete takes along.' },
 );
 
-export const TargetVersion = Type.Object({ target: Target, version: Version });
+export const TargetVersion = Type.Object({ target: VersionedTarget, version: Version });
 export type TargetVersion = Static<typeof TargetVersion>;
 
 export const OperationResult = Type.Object(
@@ -1464,7 +1582,7 @@ export type SetConnectionEndsOperation = Static<typeof SetConnectionEndsOperatio
 export type SetArmSettingsOperation = Static<typeof SetArmSettingsOperation>;
 
 export const Conflict = Type.Object({
-  target: Target,
+  target: VersionedTarget,
   expected: Type.String({ description: 'The version that the operation expected.' }),
   version: Type.String({ description: 'The version that the object has now.' }),
 });

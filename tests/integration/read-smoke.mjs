@@ -12,6 +12,7 @@ import {
   labelContext,
   labelExpressionOf,
   normaliseLineBreaks,
+  profilesUsage,
   relationshipTreeText,
   renderLabel,
   renderLabelExpression,
@@ -604,6 +605,48 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
       );
       return `${images.size} images, at most ${maxCalls} call each`;
     });
+
+    await step(
+      `the specializations of ${label} read as in its file, with their usage`,
+      async () => {
+        const { json, calls } = await read(`/api/models/${id}/profiles`);
+        const usage = profilesUsage(model);
+        const expected = model.profiles.map((profile) => [
+          profile.id,
+          profile.name,
+          profile.conceptType ?? '',
+          profile.imagePath ?? '',
+          (usage.get(profile.id) ?? []).length,
+        ]);
+        const actual = json.items.map((item) => [
+          item.id,
+          item.name,
+          item.conceptType,
+          item.imagePath ?? '',
+          item.usage,
+        ]);
+        assert(
+          JSON.stringify(actual) === JSON.stringify(expected),
+          `the specializations read ${JSON.stringify(actual)}, not ${JSON.stringify(expected)}`,
+        );
+        // Their versions equal those that the versions route answers.
+        if (json.items.length > 0) {
+          const ids = json.items.map((item) => `ids=${encodeURIComponent(item.id)}`).join('&');
+          const versions = await read(`/api/models/${id}/versions?${ids}`);
+          assert(
+            versions.json.items.every(
+              (item, index) =>
+                item.target.kind === 'profile' && item.version === json.items[index].version,
+            ),
+            'the versions route answers the specializations differently from their read',
+          );
+        }
+        // The specializations, their features, and their concepts, besides the check of the read.
+        const bound = READ_CHECK_CALLS + 3;
+        assert(calls <= bound, `the specializations took ${calls} calls, more than ${bound}`);
+        return `${json.items.length} specializations in ${calls} calls`;
+      },
+    );
 
     await step(`the search of ${label} finds names as Archi does`, async () => {
       const { json, calls } = await read(`/api/models/${id}/search?text=a`);

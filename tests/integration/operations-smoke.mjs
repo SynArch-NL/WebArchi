@@ -1650,6 +1650,92 @@ export async function operationsSmoke({
   );
 
   await step(
+    'app-api manages specializations: creates one, renames it, gives it to a concept, refuses what Archi refuses, deletes it, and undoes',
+    async () => {
+      const timings = [];
+      const ok = async (operation) => {
+        const { response, json, durationMs } = await operate(operation);
+        assert(
+          response.status === 200,
+          `${operation.type} answered HTTP ${response.status}: ${json.code ?? ''} ${json.message ?? ''}`,
+        );
+        timings.push(`${operation.type} ${Math.round(durationMs)} ms`);
+        return json;
+      };
+      const refused = async (operation, code) => {
+        const { response, json } = await operate(operation);
+        assert(
+          response.status === 400 && json.code === code,
+          `${operation.type} answered HTTP ${response.status} ${json.code ?? ''}, not 400 ${code}`,
+        );
+      };
+      const profiles = async () => (await readJson(`${base}/profiles`)).items;
+      const target = { kind: 'profile', id: 'smoke-profile' };
+      const startActor = (await concept()).version;
+      const startCount = (await profiles()).length;
+
+      const created = await ok({
+        type: 'createProfile',
+        id: target.id,
+        name: 'Customer',
+        conceptType: actor.eClass,
+      });
+      await refused(
+        { type: 'createProfile', id: 'smoke-twin', name: 'CUSTOMER', conceptType: actor.eClass },
+        'InvalidName',
+      );
+      const renamed = await ok({
+        type: 'setProfile',
+        target,
+        name: 'Client',
+        expected: created.versions[0].version,
+      });
+      const given = await ok({
+        type: 'setSpecialization',
+        target: actorTarget,
+        profile: target.id,
+        expected: startActor,
+      });
+      const listed = await profiles();
+      const entry = listed.find((item) => item.id === target.id);
+      assert(
+        listed.length === startCount + 1 &&
+          entry?.name === 'Client' &&
+          entry.usage === 1 &&
+          entry.version === renamed.versions[0].version,
+        `the specializations read ${JSON.stringify(entry)}`,
+      );
+      await refused(
+        { type: 'setProfile', target, conceptType: 'BusinessRole', expected: entry.version },
+        'ProfileInUse',
+      );
+      // The delete takes it from the actor; its inverse gives it back, at the actor's version.
+      const deleted = await ok({ type: 'deleteProfile', target, expected: entry.version });
+      assert(
+        (await concept()).specializations.length === 0,
+        'the actor kept the deleted specialization',
+      );
+      const restored = await ok(deleted.inverse);
+      const actorAfter = await concept();
+      assert(
+        actorAfter.specializations.map((item) => item.id).join() === target.id &&
+          actorAfter.version === given.versions[0].version,
+        'the inverse of the delete did not give the actor its specialization back',
+      );
+      // Undo in reverse order: the specialization, the rename, and the creation.
+      await ok(given.inverse);
+      await ok({ ...renamed.inverse, expected: restored.versions[0].version });
+      const last = (await profiles()).find((item) => item.id === target.id);
+      await ok({ type: 'deleteProfile', target, expected: last.version });
+      assert(
+        (await profiles()).length === startCount && (await concept()).version === startActor,
+        'the model did not come back to where it was',
+      );
+      return timings.join(', ');
+    },
+  );
+
+  await step(
     'app-api adds images, keeps their bytes once, shows one on a group, refuses to delete it, exports it, and undoes',
     async () => {
       const pngPath = 'images/_smokeSmokeSmokeSmokeSmo.png';

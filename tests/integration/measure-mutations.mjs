@@ -4,9 +4,10 @@
 // model within the capacity budget (about 197,000 triples). Includes a delete of the element with
 // the most relationships, the duplicate of the largest view and its delete, a compound of ten
 // renames, the paste of the largest view into itself and into an empty view, a generated view for
-// the element with the most relationships (iteration 14), images added and deleted
-// (iteration 15), and the delete of each model. Not part of the smoke suite: the import of the large model
-// takes about a minute. Starts from a clean smoke stack, which is rebuilt afterwards:
+// the element with the most relationships (iteration 14), specializations and images added,
+// changed, and deleted (iteration 15), and the delete of each model. Not part of the smoke suite:
+// the import of the large model takes about a minute. Starts from a clean smoke stack, which is
+// rebuilt afterwards:
 //
 //   pnpm stack:test:down && pnpm stack:test:up && pnpm measure:mutations
 //
@@ -712,6 +713,76 @@ async function measureModel(label, modelId, model, times) {
     )),
   };
   await request('POST', `${base}/operations`, { operation: created.json.inverse });
+
+  // Specializations (iteration 15): one created and deleted by its inverse, one renamed, and the
+  // delete of one that the twenty elements of the most common type have, which its inverse gives
+  // back to them.
+  const byType = new Map();
+  for (const element of elements) {
+    byType.set(element.type, [...(byType.get(element.type) ?? []), element.id]);
+  }
+  const [commonType, ofType] = [...byType].sort((a, b) => b[1].length - a[1].length)[0];
+  const profileVersion = async (id) =>
+    (await readJson(`${base}/versions?ids=${encodeURIComponent(id)}`)).items[0].version;
+  results.createProfile = await measure(modelId, 'createProfile', times, () =>
+    Promise.resolve({
+      type: 'createProfile',
+      id: 'id-measured-profile',
+      name: 'Measured',
+      conceptType: commonType,
+    }),
+  );
+  const shared = await request('POST', `${base}/operations`, {
+    operation: {
+      type: 'createProfile',
+      id: 'id-measured-shared',
+      name: 'Shared',
+      conceptType: commonType,
+    },
+  });
+  results.setProfile = await measure(modelId, 'setProfile (rename)', times, async (run) => ({
+    type: 'setProfile',
+    target: { kind: 'profile', id: 'id-measured-shared' },
+    name: `Shared ${run}`,
+    expected: await profileVersion('id-measured-shared'),
+  }));
+  const given = ofType.slice(0, 20);
+  const gave = await request('POST', `${base}/operations`, {
+    operation: {
+      type: 'compound',
+      operations: await Promise.all(
+        given.map(async (id) => ({
+          type: 'setSpecialization',
+          target: concept(id),
+          profile: 'id-measured-shared',
+          expected: await version('concept', id),
+        })),
+      ),
+    },
+  });
+  if (gave.status !== 200) {
+    throw new Error(`giving the specialization answered HTTP ${gave.status}`);
+  }
+  results.deleteProfile = {
+    concepts: given.length,
+    ...(await measure(
+      modelId,
+      `deleteProfile of a specialization of ${given.length} elements`,
+      times,
+      async () => ({
+        type: 'deleteProfile',
+        target: { kind: 'profile', id: 'id-measured-shared' },
+        expected: await profileVersion('id-measured-shared'),
+      }),
+    )),
+  };
+  await request('POST', `${base}/operations`, { operation: gave.json.inverse });
+  await request('POST', `${base}/operations`, {
+    operation: {
+      ...shared.json.inverse,
+      expected: await profileVersion('id-measured-shared'),
+    },
+  });
 
   // Images (iteration 15): an image of Archi's tests, an SVG image, and the largest image that a
   // model stores (2 MiB, decision K), each added and deleted by its inverse.

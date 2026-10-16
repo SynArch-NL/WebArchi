@@ -46,6 +46,8 @@ export const OPERATION_ERROR_STATUS: Readonly<
   InvalidFormat: 400,
   UnsupportedImage: 400,
   ImageInUse: 400,
+  InvalidName: 400,
+  ProfileInUse: 400,
   ImageTooLarge: 413,
   MetamodelUnavailable: 503,
   ObjectExists: 409,

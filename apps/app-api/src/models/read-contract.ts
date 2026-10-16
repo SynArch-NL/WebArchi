@@ -284,6 +284,39 @@ export const ImagesResponse = Type.Object(
 );
 export type ImagesResponse = Static<typeof ImagesResponse>;
 
+export const ProfilesResponse = Type.Object(
+  {
+    items: Type.Array(
+      Type.Object({
+        id: Type.String(),
+        name: Type.String(),
+        conceptType: Type.String({
+          description: 'The class it specializes, such as BusinessActor.',
+        }),
+        imagePath: Type.Optional(
+          Type.String({ description: 'Its image, as a path for the image route.' }),
+        ),
+        specialization: Type.Boolean({
+          description:
+            "Archi's flag of a specialization; a profile without it is not offered to concepts.",
+        }),
+        usage: Type.Integer({
+          minimum: 0,
+          description: "How many concepts have it, as the manager's Instances column shows.",
+        }),
+        version: Version,
+      }),
+      { description: 'The specializations, in the order of the model.' },
+    ),
+  },
+  {
+    description:
+      "The specializations of a model with their usage and versions, for Archi's Specializations " +
+      'Manager (ProfilesManagerDialog).',
+  },
+);
+export type ProfilesResponse = Static<typeof ProfilesResponse>;
+
 export const ModelDetails = Type.Object(
   {
     ...ModelSummary.properties,
@@ -603,7 +636,8 @@ export const VersionsQuery = Type.Object({
     minItems: 1,
     maxItems: MAX_VERSION_IDS,
     description:
-      'The Archi IDs of folders, concepts, views, and diagram components, as a repeated ' +
+      'The Archi IDs of folders, concepts, views, diagram components, and specializations, as a ' +
+      'repeated ' +
       'parameter (ids=a&ids=b). A client keeps the query short, as proxies limit the length of ' +
       'a URL.',
   }),
@@ -619,6 +653,7 @@ export const ObjectVersion = Type.Object(
           Type.Literal('concept'),
           Type.Literal('view'),
           Type.Literal('component'),
+          Type.Literal('profile'),
         ]),
         id: Type.String(),
       },
@@ -631,7 +666,10 @@ export const ObjectVersion = Type.Object(
         'from it, as a replace does, expects that version (empty when the object has none).',
     }),
   },
-  { description: 'The version and the name of a folder, concept, view, or diagram component.' },
+  {
+    description:
+      'The version and the name of a folder, concept, view, diagram component, or specialization.',
+  },
 );
 export type ObjectVersion = Static<typeof ObjectVersion>;
 
@@ -641,7 +679,8 @@ export const VersionsResponse = Type.Object({
   }),
   missing: Type.Array(Type.String(), {
     description:
-      'The IDs of the request that name no folder, concept, view, or component of the model, such as an ' +
+      'The IDs of the request that name no folder, concept, view, component, or specialization ' +
+      'of the model, such as an ' +
       'object deleted since it was read.',
   }),
 });

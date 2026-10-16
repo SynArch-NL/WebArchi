@@ -87,6 +87,7 @@ import type {
   FindResponse,
   FolderResponse,
   ImagesResponse,
+  ProfilesResponse,
   LabelPreviewResponse,
   KeyValue,
   LastChange,
@@ -210,6 +211,8 @@ export interface ModelReader {
   image(modelId: string, path: string): Promise<StoredImage>;
   /** The images of the model with their sizes, the smallest first. */
   images(modelId: string): Promise<ImagesResponse>;
+  /** The specializations of the model in its order, with their usage and versions. */
+  profiles(modelId: string): Promise<ProfilesResponse>;
   search(modelId: string, criteria: SearchCriteria): Promise<SearchResponse>;
   /**
    * Archi's find in the model tree (TreeModelViewerFindReplaceProvider): the names that hold a
@@ -334,6 +337,7 @@ const PREDICATES = {
   value: predicateOf('Property.value'),
   featureName: predicateOf('Feature.name'),
   featureValue: predicateOf('Feature.value'),
+  profile: predicateOf('Profiles.profiles'),
 };
 
 function classIri(className: string): string {
@@ -1987,6 +1991,68 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
         }),
       ),
 
+    profiles: (modelId) =>
+      guarded(() =>
+        consistent(modelId, async () => {
+          const model = modelIriOf(modelId);
+          const graphs = await search([
+            { predicate: RDF_TERMS.model, objects: [iriObject(model)] },
+            { predicate: RDF_TERMS.type, objects: [iriObject(classIri('Profile'))] },
+          ]);
+          if (graphs.length === 0) {
+            await assertModel(model, modelId);
+            return { items: [] };
+          }
+          const subjects = graphs.map((graph) => graph.subject);
+          // What the specializations own (their features), and the concepts that have them
+          // (ArchimateModelUtils.findProfilesUsage).
+          const [owned, users] = await Promise.all([
+            searchByObjects(
+              [{ predicate: RDF_TERMS.type, objects: OWNED_CLASSES.map(iriObject) }],
+              RDF_TERMS.container,
+              subjects.map(iriObject),
+            ),
+            searchByObjects(
+              [{ predicate: RDF_TERMS.model, objects: [iriObject(model)] }],
+              PREDICATES.profile,
+              subjects.map(iriObject),
+            ),
+          ]);
+          const usage = new Map<string, number>();
+          for (const triple of triplesOf(users)) {
+            if (triple.predicate === PREDICATES.profile) {
+              usage.set(triple.object, (usage.get(triple.object) ?? 0) + 1);
+            }
+          }
+          const ownedTriples = triplesOf(owned);
+          const objects = shallow(model, graphs);
+          const positionOf = (graph: SubjectGraph) =>
+            Number(valueOf(graph, RDF_TERMS.position) ?? Number.MAX_SAFE_INTEGER);
+          const items = [...graphs]
+            .sort((a, b) => positionOf(a) - positionOf(b))
+            .flatMap((graph) => {
+              const object = objects.get(graph.subject);
+              if (object === undefined) {
+                return [];
+              }
+              const imagePath = text(object, 'imagePath');
+              return [
+                {
+                  id: text(object, 'id'),
+                  name: text(object, 'name'),
+                  conceptType: text(object, 'conceptType'),
+                  ...(imagePath === '' ? {} : { imagePath }),
+                  specialization:
+                    (object as unknown as { specialization?: unknown }).specialization !== false,
+                  usage: usage.get(graph.subject) ?? 0,
+                  version: storedVersion(graph.subject, [...graph.triples, ...ownedTriples]),
+                },
+              ];
+            });
+          return { items };
+        }),
+      ),
+
     search: (modelId, criteria) =>
       guarded(() => {
         // Criteria that are refused cost no call.
@@ -2496,14 +2562,20 @@ const MAX_SUGGESTIONS = 20_000;
 type VersionKind = VersionsResponse['items'][number]['target']['kind'];
 
 /**
- * Whether a resource is a folder, concept, view, or diagram component, the objects that an
- * operation versions.
+ * Whether a resource is a folder, concept, view, diagram component, or specialization, the objects
+ * that an operation versions.
  */
 function versionKindOf(graph: SubjectGraph): VersionKind | undefined {
   for (const triple of graph.triples) {
     if (triple.predicate === RDF_TERMS.type) {
       const kind = CLASS_BY_IRI.get(triple.object)?.[1].iriKind;
-      if (kind === 'folder' || kind === 'concept' || kind === 'view' || kind === 'component') {
+      if (
+        kind === 'folder' ||
+        kind === 'concept' ||
+        kind === 'view' ||
+        kind === 'component' ||
+        kind === 'profile'
+      ) {
         return kind;
       }
     }

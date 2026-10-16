@@ -1214,9 +1214,23 @@
                                 },
                                 "required": ["kind", "id"],
                                 "type": "object"
+                              },
+                              {
+                                "description": "A specialization (profile) of the model, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": { "enum": ["profile"], "type": "string" }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
                               }
                             ],
-                            "description": "The object that an operation changes."
+                            "description": "An object with a version: the model, an object of it, or a specialization."
                           },
                           "version": {
                             "description": "The version that the object has now.",
@@ -1301,9 +1315,23 @@
                                 },
                                 "required": ["kind", "id"],
                                 "type": "object"
+                              },
+                              {
+                                "description": "A specialization (profile) of the model, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": { "enum": ["profile"], "type": "string" }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
                               }
                             ],
-                            "description": "The object that an operation changes."
+                            "description": "An object with a version: the model, an object of it, or a specialization."
                           },
                           "version": {
                             "description": "The version that the object has now.",
@@ -1388,9 +1416,23 @@
                                 },
                                 "required": ["kind", "id"],
                                 "type": "object"
+                              },
+                              {
+                                "description": "A specialization (profile) of the model, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": { "enum": ["profile"], "type": "string" }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
                               }
                             ],
-                            "description": "The object that an operation changes."
+                            "description": "An object with a version: the model, an object of it, or a specialization."
                           },
                           "version": {
                             "description": "The version that the object has now.",
@@ -1475,9 +1517,23 @@
                                 },
                                 "required": ["kind", "id"],
                                 "type": "object"
+                              },
+                              {
+                                "description": "A specialization (profile) of the model, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": { "enum": ["profile"], "type": "string" }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
                               }
                             ],
-                            "description": "The object that an operation changes."
+                            "description": "An object with a version: the model, an object of it, or a specialization."
                           },
                           "version": {
                             "description": "The version that the object has now.",
@@ -1562,9 +1618,23 @@
                                 },
                                 "required": ["kind", "id"],
                                 "type": "object"
+                              },
+                              {
+                                "description": "A specialization (profile) of the model, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": { "enum": ["profile"], "type": "string" }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
                               }
                             ],
-                            "description": "The object that an operation changes."
+                            "description": "An object with a version: the model, an object of it, or a specialization."
                           },
                           "version": {
                             "description": "The version that the object has now.",
@@ -1649,9 +1719,23 @@
                                 },
                                 "required": ["kind", "id"],
                                 "type": "object"
+                              },
+                              {
+                                "description": "A specialization (profile) of the model, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": { "enum": ["profile"], "type": "string" }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
                               }
                             ],
-                            "description": "The object that an operation changes."
+                            "description": "An object with a version: the model, an object of it, or a specialization."
                           },
                           "version": {
                             "description": "The version that the object has now.",
@@ -1736,9 +1820,23 @@
                                 },
                                 "required": ["kind", "id"],
                                 "type": "object"
+                              },
+                              {
+                                "description": "A specialization (profile) of the model, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": { "enum": ["profile"], "type": "string" }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
                               }
                             ],
-                            "description": "The object that an operation changes."
+                            "description": "An object with a version: the model, an object of it, or a specialization."
                           },
                           "version": {
                             "description": "The version that the object has now.",
@@ -5507,6 +5605,155 @@
                             },
                             "required": ["type", "path"],
                             "type": "object"
+                          },
+                          {
+                            "description": "Creates a specialization at the end of the model's list, as Archi's Specializations Manager adds one (ProfilesManagerDialog, AddListMemberCommand). The ID comes from the client; one that the model has is 409 ObjectExists. The inverse deletes it.",
+                            "properties": {
+                              "conceptType": {
+                                "description": "The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise).",
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "concepts": {
+                                "description": "Concepts that take the specialization, each of its concept type (400 NotApplicable otherwise) and of the version expected: the inverse of a delete gives it back to them.",
+                                "items": {
+                                  "properties": {
+                                    "expected": {
+                                      "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                      "type": "string"
+                                    },
+                                    "id": {
+                                      "description": "An Archi ID, unique within its model.",
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["id", "expected"],
+                                  "type": "object"
+                                },
+                                "maxItems": 100000,
+                                "type": "array"
+                              },
+                              "features": {
+                                "description": "Its features, as the inverse of a delete gives them back.",
+                                "items": {
+                                  "properties": {
+                                    "name": { "type": "string" },
+                                    "value": { "type": "string" }
+                                  },
+                                  "required": ["name", "value"],
+                                  "type": "object"
+                                },
+                                "maxItems": 1000,
+                                "type": "array"
+                              },
+                              "id": {
+                                "description": "An Archi ID, unique within its model.",
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "imagePath": {
+                                "description": "Its image, an image that the model holds (404 ObjectNotFound otherwise); only the specializations of elements other than Junction have one (400 NotApplicable).",
+                                "maxLength": 1000,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "name": {
+                                "description": "The name: not blank, and no other specialization of the concept type has it, compared without case (400 InvalidName).",
+                                "maxLength": 10000,
+                                "type": "string"
+                              },
+                              "position": {
+                                "description": "Its place in the model's list of specializations, as stored, which the inverse of a delete gives; at the end without it. A place that another specialization has is 400 InvalidIndex.",
+                                "minimum": 0,
+                                "type": "integer"
+                              },
+                              "specialization": {
+                                "description": "Archi's flag of a specialization; true without it.",
+                                "type": "boolean"
+                              },
+                              "type": { "enum": ["createProfile"], "type": "string" }
+                            },
+                            "required": ["type", "id", "name", "conceptType"],
+                            "type": "object"
+                          },
+                          {
+                            "description": "Changes a specialization's name, concept type, or image, as Archi's Specializations Manager does (ProfilesManagerDialog, ChangeProfileCommand): the concept type of a specialization that a concept has does not change (400 ProfileInUse), and a type without images takes the image away (400 NotApplicable while it keeps one). The inverse sets the old values.",
+                            "properties": {
+                              "conceptType": {
+                                "description": "The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise).",
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "expected": {
+                                "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                "type": "string"
+                              },
+                              "imagePath": {
+                                "anyOf": [
+                                  {
+                                    "description": "Its image, an image that the model holds (404 ObjectNotFound otherwise); only the specializations of elements other than Junction have one (400 NotApplicable).",
+                                    "maxLength": 1000,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  { "type": "null" }
+                                ],
+                                "description": "Its image; null removes it."
+                              },
+                              "name": {
+                                "description": "The name: not blank, and no other specialization of the concept type has it, compared without case (400 InvalidName).",
+                                "maxLength": 10000,
+                                "type": "string"
+                              },
+                              "target": {
+                                "description": "A specialization (profile) of the model, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": { "enum": ["profile"], "type": "string" }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              },
+                              "type": { "enum": ["setProfile"], "type": "string" }
+                            },
+                            "required": ["type", "target", "expected"],
+                            "type": "object"
+                          },
+                          {
+                            "description": "Deletes a specialization, as Archi's Specializations Manager does (DeleteProfileCommand): the concepts that have it lose it first. The inverse creates it again at its place and gives it back to them.",
+                            "properties": {
+                              "expected": {
+                                "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                "type": "string"
+                              },
+                              "target": {
+                                "description": "A specialization (profile) of the model, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": { "enum": ["profile"], "type": "string" }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
+                              },
+                              "type": { "enum": ["deleteProfile"], "type": "string" }
+                            },
+                            "required": ["type", "target", "expected"],
+                            "type": "object"
                           }
                         ],
                         "description": "One edit of a model."
@@ -7699,6 +7946,155 @@
                                     "type": { "enum": ["deleteImage"], "type": "string" }
                                   },
                                   "required": ["type", "path"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "Creates a specialization at the end of the model's list, as Archi's Specializations Manager adds one (ProfilesManagerDialog, AddListMemberCommand). The ID comes from the client; one that the model has is 409 ObjectExists. The inverse deletes it.",
+                                  "properties": {
+                                    "conceptType": {
+                                      "description": "The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise).",
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "concepts": {
+                                      "description": "Concepts that take the specialization, each of its concept type (400 NotApplicable otherwise) and of the version expected: the inverse of a delete gives it back to them.",
+                                      "items": {
+                                        "properties": {
+                                          "expected": {
+                                            "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                            "type": "string"
+                                          },
+                                          "id": {
+                                            "description": "An Archi ID, unique within its model.",
+                                            "maxLength": 200,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": ["id", "expected"],
+                                        "type": "object"
+                                      },
+                                      "maxItems": 100000,
+                                      "type": "array"
+                                    },
+                                    "features": {
+                                      "description": "Its features, as the inverse of a delete gives them back.",
+                                      "items": {
+                                        "properties": {
+                                          "name": { "type": "string" },
+                                          "value": { "type": "string" }
+                                        },
+                                        "required": ["name", "value"],
+                                        "type": "object"
+                                      },
+                                      "maxItems": 1000,
+                                      "type": "array"
+                                    },
+                                    "id": {
+                                      "description": "An Archi ID, unique within its model.",
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "imagePath": {
+                                      "description": "Its image, an image that the model holds (404 ObjectNotFound otherwise); only the specializations of elements other than Junction have one (400 NotApplicable).",
+                                      "maxLength": 1000,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "name": {
+                                      "description": "The name: not blank, and no other specialization of the concept type has it, compared without case (400 InvalidName).",
+                                      "maxLength": 10000,
+                                      "type": "string"
+                                    },
+                                    "position": {
+                                      "description": "Its place in the model's list of specializations, as stored, which the inverse of a delete gives; at the end without it. A place that another specialization has is 400 InvalidIndex.",
+                                      "minimum": 0,
+                                      "type": "integer"
+                                    },
+                                    "specialization": {
+                                      "description": "Archi's flag of a specialization; true without it.",
+                                      "type": "boolean"
+                                    },
+                                    "type": { "enum": ["createProfile"], "type": "string" }
+                                  },
+                                  "required": ["type", "id", "name", "conceptType"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "Changes a specialization's name, concept type, or image, as Archi's Specializations Manager does (ProfilesManagerDialog, ChangeProfileCommand): the concept type of a specialization that a concept has does not change (400 ProfileInUse), and a type without images takes the image away (400 NotApplicable while it keeps one). The inverse sets the old values.",
+                                  "properties": {
+                                    "conceptType": {
+                                      "description": "The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise).",
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "expected": {
+                                      "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                      "type": "string"
+                                    },
+                                    "imagePath": {
+                                      "anyOf": [
+                                        {
+                                          "description": "Its image, an image that the model holds (404 ObjectNotFound otherwise); only the specializations of elements other than Junction have one (400 NotApplicable).",
+                                          "maxLength": 1000,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        { "type": "null" }
+                                      ],
+                                      "description": "Its image; null removes it."
+                                    },
+                                    "name": {
+                                      "description": "The name: not blank, and no other specialization of the concept type has it, compared without case (400 InvalidName).",
+                                      "maxLength": 10000,
+                                      "type": "string"
+                                    },
+                                    "target": {
+                                      "description": "A specialization (profile) of the model, by its Archi ID.",
+                                      "properties": {
+                                        "id": {
+                                          "description": "An Archi ID, unique within its model.",
+                                          "maxLength": 200,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": { "enum": ["profile"], "type": "string" }
+                                      },
+                                      "required": ["kind", "id"],
+                                      "type": "object"
+                                    },
+                                    "type": { "enum": ["setProfile"], "type": "string" }
+                                  },
+                                  "required": ["type", "target", "expected"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "Deletes a specialization, as Archi's Specializations Manager does (DeleteProfileCommand): the concepts that have it lose it first. The inverse creates it again at its place and gives it back to them.",
+                                  "properties": {
+                                    "expected": {
+                                      "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                      "type": "string"
+                                    },
+                                    "target": {
+                                      "description": "A specialization (profile) of the model, by its Archi ID.",
+                                      "properties": {
+                                        "id": {
+                                          "description": "An Archi ID, unique within its model.",
+                                          "maxLength": 200,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "kind": { "enum": ["profile"], "type": "string" }
+                                      },
+                                      "required": ["kind", "id"],
+                                      "type": "object"
+                                    },
+                                    "type": { "enum": ["deleteProfile"], "type": "string" }
+                                  },
+                                  "required": ["type", "target", "expected"],
                                   "type": "object"
                                 }
                               ],
@@ -9987,6 +10383,155 @@
                               },
                               "required": ["type", "path"],
                               "type": "object"
+                            },
+                            {
+                              "description": "Creates a specialization at the end of the model's list, as Archi's Specializations Manager adds one (ProfilesManagerDialog, AddListMemberCommand). The ID comes from the client; one that the model has is 409 ObjectExists. The inverse deletes it.",
+                              "properties": {
+                                "conceptType": {
+                                  "description": "The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise).",
+                                  "maxLength": 200,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "concepts": {
+                                  "description": "Concepts that take the specialization, each of its concept type (400 NotApplicable otherwise) and of the version expected: the inverse of a delete gives it back to them.",
+                                  "items": {
+                                    "properties": {
+                                      "expected": {
+                                        "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                        "type": "string"
+                                      },
+                                      "id": {
+                                        "description": "An Archi ID, unique within its model.",
+                                        "maxLength": 200,
+                                        "minLength": 1,
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": ["id", "expected"],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 100000,
+                                  "type": "array"
+                                },
+                                "features": {
+                                  "description": "Its features, as the inverse of a delete gives them back.",
+                                  "items": {
+                                    "properties": {
+                                      "name": { "type": "string" },
+                                      "value": { "type": "string" }
+                                    },
+                                    "required": ["name", "value"],
+                                    "type": "object"
+                                  },
+                                  "maxItems": 1000,
+                                  "type": "array"
+                                },
+                                "id": {
+                                  "description": "An Archi ID, unique within its model.",
+                                  "maxLength": 200,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "imagePath": {
+                                  "description": "Its image, an image that the model holds (404 ObjectNotFound otherwise); only the specializations of elements other than Junction have one (400 NotApplicable).",
+                                  "maxLength": 1000,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "description": "The name: not blank, and no other specialization of the concept type has it, compared without case (400 InvalidName).",
+                                  "maxLength": 10000,
+                                  "type": "string"
+                                },
+                                "position": {
+                                  "description": "Its place in the model's list of specializations, as stored, which the inverse of a delete gives; at the end without it. A place that another specialization has is 400 InvalidIndex.",
+                                  "minimum": 0,
+                                  "type": "integer"
+                                },
+                                "specialization": {
+                                  "description": "Archi's flag of a specialization; true without it.",
+                                  "type": "boolean"
+                                },
+                                "type": { "enum": ["createProfile"], "type": "string" }
+                              },
+                              "required": ["type", "id", "name", "conceptType"],
+                              "type": "object"
+                            },
+                            {
+                              "description": "Changes a specialization's name, concept type, or image, as Archi's Specializations Manager does (ProfilesManagerDialog, ChangeProfileCommand): the concept type of a specialization that a concept has does not change (400 ProfileInUse), and a type without images takes the image away (400 NotApplicable while it keeps one). The inverse sets the old values.",
+                              "properties": {
+                                "conceptType": {
+                                  "description": "The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise).",
+                                  "maxLength": 200,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "expected": {
+                                  "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                  "type": "string"
+                                },
+                                "imagePath": {
+                                  "anyOf": [
+                                    {
+                                      "description": "Its image, an image that the model holds (404 ObjectNotFound otherwise); only the specializations of elements other than Junction have one (400 NotApplicable).",
+                                      "maxLength": 1000,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    { "type": "null" }
+                                  ],
+                                  "description": "Its image; null removes it."
+                                },
+                                "name": {
+                                  "description": "The name: not blank, and no other specialization of the concept type has it, compared without case (400 InvalidName).",
+                                  "maxLength": 10000,
+                                  "type": "string"
+                                },
+                                "target": {
+                                  "description": "A specialization (profile) of the model, by its Archi ID.",
+                                  "properties": {
+                                    "id": {
+                                      "description": "An Archi ID, unique within its model.",
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "kind": { "enum": ["profile"], "type": "string" }
+                                  },
+                                  "required": ["kind", "id"],
+                                  "type": "object"
+                                },
+                                "type": { "enum": ["setProfile"], "type": "string" }
+                              },
+                              "required": ["type", "target", "expected"],
+                              "type": "object"
+                            },
+                            {
+                              "description": "Deletes a specialization, as Archi's Specializations Manager does (DeleteProfileCommand): the concepts that have it lose it first. The inverse creates it again at its place and gives it back to them.",
+                              "properties": {
+                                "expected": {
+                                  "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                  "type": "string"
+                                },
+                                "target": {
+                                  "description": "A specialization (profile) of the model, by its Archi ID.",
+                                  "properties": {
+                                    "id": {
+                                      "description": "An Archi ID, unique within its model.",
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "kind": { "enum": ["profile"], "type": "string" }
+                                  },
+                                  "required": ["kind", "id"],
+                                  "type": "object"
+                                },
+                                "type": { "enum": ["deleteProfile"], "type": "string" }
+                              },
+                              "required": ["type", "target", "expected"],
+                              "type": "object"
                             }
                           ],
                           "description": "One edit of a model."
@@ -12191,6 +12736,155 @@
                                     },
                                     "required": ["type", "path"],
                                     "type": "object"
+                                  },
+                                  {
+                                    "description": "Creates a specialization at the end of the model's list, as Archi's Specializations Manager adds one (ProfilesManagerDialog, AddListMemberCommand). The ID comes from the client; one that the model has is 409 ObjectExists. The inverse deletes it.",
+                                    "properties": {
+                                      "conceptType": {
+                                        "description": "The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise).",
+                                        "maxLength": 200,
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "concepts": {
+                                        "description": "Concepts that take the specialization, each of its concept type (400 NotApplicable otherwise) and of the version expected: the inverse of a delete gives it back to them.",
+                                        "items": {
+                                          "properties": {
+                                            "expected": {
+                                              "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                              "type": "string"
+                                            },
+                                            "id": {
+                                              "description": "An Archi ID, unique within its model.",
+                                              "maxLength": 200,
+                                              "minLength": 1,
+                                              "type": "string"
+                                            }
+                                          },
+                                          "required": ["id", "expected"],
+                                          "type": "object"
+                                        },
+                                        "maxItems": 100000,
+                                        "type": "array"
+                                      },
+                                      "features": {
+                                        "description": "Its features, as the inverse of a delete gives them back.",
+                                        "items": {
+                                          "properties": {
+                                            "name": { "type": "string" },
+                                            "value": { "type": "string" }
+                                          },
+                                          "required": ["name", "value"],
+                                          "type": "object"
+                                        },
+                                        "maxItems": 1000,
+                                        "type": "array"
+                                      },
+                                      "id": {
+                                        "description": "An Archi ID, unique within its model.",
+                                        "maxLength": 200,
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "imagePath": {
+                                        "description": "Its image, an image that the model holds (404 ObjectNotFound otherwise); only the specializations of elements other than Junction have one (400 NotApplicable).",
+                                        "maxLength": 1000,
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "name": {
+                                        "description": "The name: not blank, and no other specialization of the concept type has it, compared without case (400 InvalidName).",
+                                        "maxLength": 10000,
+                                        "type": "string"
+                                      },
+                                      "position": {
+                                        "description": "Its place in the model's list of specializations, as stored, which the inverse of a delete gives; at the end without it. A place that another specialization has is 400 InvalidIndex.",
+                                        "minimum": 0,
+                                        "type": "integer"
+                                      },
+                                      "specialization": {
+                                        "description": "Archi's flag of a specialization; true without it.",
+                                        "type": "boolean"
+                                      },
+                                      "type": { "enum": ["createProfile"], "type": "string" }
+                                    },
+                                    "required": ["type", "id", "name", "conceptType"],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "description": "Changes a specialization's name, concept type, or image, as Archi's Specializations Manager does (ProfilesManagerDialog, ChangeProfileCommand): the concept type of a specialization that a concept has does not change (400 ProfileInUse), and a type without images takes the image away (400 NotApplicable while it keeps one). The inverse sets the old values.",
+                                    "properties": {
+                                      "conceptType": {
+                                        "description": "The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise).",
+                                        "maxLength": 200,
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "expected": {
+                                        "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                        "type": "string"
+                                      },
+                                      "imagePath": {
+                                        "anyOf": [
+                                          {
+                                            "description": "Its image, an image that the model holds (404 ObjectNotFound otherwise); only the specializations of elements other than Junction have one (400 NotApplicable).",
+                                            "maxLength": 1000,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          },
+                                          { "type": "null" }
+                                        ],
+                                        "description": "Its image; null removes it."
+                                      },
+                                      "name": {
+                                        "description": "The name: not blank, and no other specialization of the concept type has it, compared without case (400 InvalidName).",
+                                        "maxLength": 10000,
+                                        "type": "string"
+                                      },
+                                      "target": {
+                                        "description": "A specialization (profile) of the model, by its Archi ID.",
+                                        "properties": {
+                                          "id": {
+                                            "description": "An Archi ID, unique within its model.",
+                                            "maxLength": 200,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          },
+                                          "kind": { "enum": ["profile"], "type": "string" }
+                                        },
+                                        "required": ["kind", "id"],
+                                        "type": "object"
+                                      },
+                                      "type": { "enum": ["setProfile"], "type": "string" }
+                                    },
+                                    "required": ["type", "target", "expected"],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "description": "Deletes a specialization, as Archi's Specializations Manager does (DeleteProfileCommand): the concepts that have it lose it first. The inverse creates it again at its place and gives it back to them.",
+                                    "properties": {
+                                      "expected": {
+                                        "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
+                                        "type": "string"
+                                      },
+                                      "target": {
+                                        "description": "A specialization (profile) of the model, by its Archi ID.",
+                                        "properties": {
+                                          "id": {
+                                            "description": "An Archi ID, unique within its model.",
+                                            "maxLength": 200,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          },
+                                          "kind": { "enum": ["profile"], "type": "string" }
+                                        },
+                                        "required": ["kind", "id"],
+                                        "type": "object"
+                                      },
+                                      "type": { "enum": ["deleteProfile"], "type": "string" }
+                                    },
+                                    "required": ["type", "target", "expected"],
+                                    "type": "object"
                                   }
                                 ],
                                 "description": "One edit of a model."
@@ -12266,9 +12960,23 @@
                                 },
                                 "required": ["kind", "id"],
                                 "type": "object"
+                              },
+                              {
+                                "description": "A specialization (profile) of the model, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": { "enum": ["profile"], "type": "string" }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
                               }
                             ],
-                            "description": "The object that an operation changes."
+                            "description": "An object with a version: the model, an object of it, or a specialization."
                           },
                           "version": {
                             "description": "The object's version (ADR-0014): an operation that changes the object sends it back as expected, and gets 409 ConflictingChange when the object has changed since.",
@@ -12348,9 +13056,23 @@
                                 },
                                 "required": ["kind", "id"],
                                 "type": "object"
+                              },
+                              {
+                                "description": "A specialization (profile) of the model, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": { "enum": ["profile"], "type": "string" }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
                               }
                             ],
-                            "description": "The object that an operation changes."
+                            "description": "An object with a version: the model, an object of it, or a specialization."
                           },
                           "version": {
                             "description": "The version that the object has now.",
@@ -12435,9 +13157,23 @@
                                 },
                                 "required": ["kind", "id"],
                                 "type": "object"
+                              },
+                              {
+                                "description": "A specialization (profile) of the model, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": { "enum": ["profile"], "type": "string" }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
                               }
                             ],
-                            "description": "The object that an operation changes."
+                            "description": "An object with a version: the model, an object of it, or a specialization."
                           },
                           "version": {
                             "description": "The version that the object has now.",
@@ -12522,9 +13258,23 @@
                                 },
                                 "required": ["kind", "id"],
                                 "type": "object"
+                              },
+                              {
+                                "description": "A specialization (profile) of the model, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": { "enum": ["profile"], "type": "string" }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
                               }
                             ],
-                            "description": "The object that an operation changes."
+                            "description": "An object with a version: the model, an object of it, or a specialization."
                           },
                           "version": {
                             "description": "The version that the object has now.",
@@ -12609,9 +13359,23 @@
                                 },
                                 "required": ["kind", "id"],
                                 "type": "object"
+                              },
+                              {
+                                "description": "A specialization (profile) of the model, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": { "enum": ["profile"], "type": "string" }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
                               }
                             ],
-                            "description": "The object that an operation changes."
+                            "description": "An object with a version: the model, an object of it, or a specialization."
                           },
                           "version": {
                             "description": "The version that the object has now.",
@@ -12696,9 +13460,23 @@
                                 },
                                 "required": ["kind", "id"],
                                 "type": "object"
+                              },
+                              {
+                                "description": "A specialization (profile) of the model, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": { "enum": ["profile"], "type": "string" }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
                               }
                             ],
-                            "description": "The object that an operation changes."
+                            "description": "An object with a version: the model, an object of it, or a specialization."
                           },
                           "version": {
                             "description": "The version that the object has now.",
@@ -12783,9 +13561,23 @@
                                 },
                                 "required": ["kind", "id"],
                                 "type": "object"
+                              },
+                              {
+                                "description": "A specialization (profile) of the model, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": { "enum": ["profile"], "type": "string" }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
                               }
                             ],
-                            "description": "The object that an operation changes."
+                            "description": "An object with a version: the model, an object of it, or a specialization."
                           },
                           "version": {
                             "description": "The version that the object has now.",
@@ -12870,9 +13662,23 @@
                                 },
                                 "required": ["kind", "id"],
                                 "type": "object"
+                              },
+                              {
+                                "description": "A specialization (profile) of the model, by its Archi ID.",
+                                "properties": {
+                                  "id": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "kind": { "enum": ["profile"], "type": "string" }
+                                },
+                                "required": ["kind", "id"],
+                                "type": "object"
                               }
                             ],
-                            "description": "The object that an operation changes."
+                            "description": "An object with a version: the model, an object of it, or a specialization."
                           },
                           "version": {
                             "description": "The version that the object has now.",
@@ -12913,6 +13719,144 @@
           }
         },
         "summary": "Edit a model",
+        "tags": ["models"]
+      }
+    },
+    "/api/models/{modelId}/profiles": {
+      "get": {
+        "description": "Every specialization (profile) of the model in its order, with its image, how many concepts have it, and its version, for Archi's Specializations Manager (ProfilesManagerDialog).",
+        "parameters": [
+          {
+            "description": "The ID of a stored model, as the import answered it.",
+            "in": "path",
+            "name": "modelId",
+            "required": true,
+            "schema": { "maxLength": 200, "pattern": "^[A-Za-z0-9._~-]+$", "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "The specializations of a model with their usage and versions, for Archi's Specializations Manager (ProfilesManagerDialog).",
+                  "properties": {
+                    "items": {
+                      "description": "The specializations, in the order of the model.",
+                      "items": {
+                        "properties": {
+                          "conceptType": {
+                            "description": "The class it specializes, such as BusinessActor.",
+                            "type": "string"
+                          },
+                          "id": { "type": "string" },
+                          "imagePath": {
+                            "description": "Its image, as a path for the image route.",
+                            "type": "string"
+                          },
+                          "name": { "type": "string" },
+                          "specialization": {
+                            "description": "Archi's flag of a specialization; a profile without it is not offered to concepts.",
+                            "type": "boolean"
+                          },
+                          "usage": {
+                            "description": "How many concepts have it, as the manager's Instances column shows.",
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "version": {
+                            "description": "The object's version (ADR-0014): an operation that changes the object sends it back as expected, and gets 409 ConflictingChange when the object has changed since.",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "name",
+                          "conceptType",
+                          "specialization",
+                          "usage",
+                          "version"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": ["items"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The specializations of a model with their usage and versions, for Archi's Specializations Manager (ProfilesManagerDialog)."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "The specializations of a model",
         "tags": ["models"]
       }
     },
@@ -14192,10 +15136,10 @@
     },
     "/api/models/{modelId}/versions": {
       "get": {
-        "description": "The versions of folders, concepts, views, and diagram components by their Archi IDs, for an edit of a selection that names them as expected (ADR-0014), such as a move or a delete from the model tree, whose nodes carry no version. IDs that name no such object are missing.",
+        "description": "The versions of folders, concepts, views, diagram components, and specializations by their Archi IDs, for an edit of a selection that names them as expected (ADR-0014), such as a move or a delete from the model tree, whose nodes carry no version. IDs that name no such object are missing.",
         "parameters": [
           {
-            "description": "The Archi IDs of folders, concepts, views, and diagram components, as a repeated parameter (ids=a&ids=b). A client keeps the query short, as proxies limit the length of a URL.",
+            "description": "The Archi IDs of folders, concepts, views, diagram components, and specializations, as a repeated parameter (ids=a&ids=b). A client keeps the query short, as proxies limit the length of a URL.",
             "in": "query",
             "name": "ids",
             "required": true,
@@ -14228,7 +15172,7 @@
                     "items": {
                       "description": "The versions of the objects that the model has, in the order of the request.",
                       "items": {
-                        "description": "The version and the name of a folder, concept, view, or diagram component.",
+                        "description": "The version and the name of a folder, concept, view, diagram component, or specialization.",
                         "properties": {
                           "name": {
                             "description": "The stored name, from the same read as the version: an edit that derives a new name from it, as a replace does, expects that version (empty when the object has none).",
@@ -14243,7 +15187,8 @@
                                   { "enum": ["folder"], "type": "string" },
                                   { "enum": ["concept"], "type": "string" },
                                   { "enum": ["view"], "type": "string" },
-                                  { "enum": ["component"], "type": "string" }
+                                  { "enum": ["component"], "type": "string" },
+                                  { "enum": ["profile"], "type": "string" }
                                 ]
                               }
                             },
@@ -14261,7 +15206,7 @@
                       "type": "array"
                     },
                     "missing": {
-                      "description": "The IDs of the request that name no folder, concept, view, or component of the model, such as an object deleted since it was read.",
+                      "description": "The IDs of the request that name no folder, concept, view, component, or specialization of the model, such as an object deleted since it was read.",
                       "items": { "type": "string" },
                       "type": "array"
                     }

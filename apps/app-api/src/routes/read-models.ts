@@ -19,6 +19,7 @@ import {
   ImageResponse,
   FolderLabelPreviewQuery,
   ImagesResponse,
+  ProfilesResponse,
   LabelPreviewQuery,
   LabelPreviewResponse,
   ModelDetails,
@@ -334,6 +335,23 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
   );
 
   app.get(
+    '/api/models/:modelId/profiles',
+    {
+      schema: {
+        summary: 'The specializations of a model',
+        description:
+          'Every specialization (profile) of the model in its order, with its image, how many ' +
+          "concepts have it, and its version, for Archi's Specializations Manager " +
+          '(ProfilesManagerDialog).',
+        tags: ['models'],
+        params: ModelParams,
+        response: { 200: ProfilesResponse, ...ERRORS },
+      },
+    },
+    (request, reply) => answer(request, reply, () => reader.profiles(request.params.modelId)),
+  );
+
+  app.get(
     '/api/models/:modelId/image',
     {
       schema: {
@@ -491,7 +509,8 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
       schema: {
         summary: 'The versions of a selection of objects',
         description:
-          'The versions of folders, concepts, views, and diagram components by their Archi IDs, ' +
+          'The versions of folders, concepts, views, diagram components, and specializations by ' +
+          'their Archi IDs, ' +
           'for an edit of a selection that names them as expected (ADR-0014), such as a move or ' +
           'a delete from the model tree, whose nodes carry no version. IDs that name no such ' +
           'object are missing.',

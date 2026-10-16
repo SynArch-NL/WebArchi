@@ -708,7 +708,7 @@ export interface paths {
               conflicts?: {
                 /** @description The version that the operation expected. */
                 expected: string;
-                /** @description The object that an operation changes. */
+                /** @description An object with a version: the model, an object of it, or a specialization. */
                 target:
                   | {
                       /** @enum {string} */
@@ -718,6 +718,12 @@ export interface paths {
                       /** @description An Archi ID, unique within its model. */
                       id: string;
                       kind: 'folder' | 'concept' | 'view' | 'component';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      /** @enum {string} */
+                      kind: 'profile';
                     };
                 /** @description The version that the object has now. */
                 version: string;
@@ -752,7 +758,7 @@ export interface paths {
               conflicts?: {
                 /** @description The version that the operation expected. */
                 expected: string;
-                /** @description The object that an operation changes. */
+                /** @description An object with a version: the model, an object of it, or a specialization. */
                 target:
                   | {
                       /** @enum {string} */
@@ -762,6 +768,12 @@ export interface paths {
                       /** @description An Archi ID, unique within its model. */
                       id: string;
                       kind: 'folder' | 'concept' | 'view' | 'component';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      /** @enum {string} */
+                      kind: 'profile';
                     };
                 /** @description The version that the object has now. */
                 version: string;
@@ -796,7 +808,7 @@ export interface paths {
               conflicts?: {
                 /** @description The version that the operation expected. */
                 expected: string;
-                /** @description The object that an operation changes. */
+                /** @description An object with a version: the model, an object of it, or a specialization. */
                 target:
                   | {
                       /** @enum {string} */
@@ -806,6 +818,12 @@ export interface paths {
                       /** @description An Archi ID, unique within its model. */
                       id: string;
                       kind: 'folder' | 'concept' | 'view' | 'component';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      /** @enum {string} */
+                      kind: 'profile';
                     };
                 /** @description The version that the object has now. */
                 version: string;
@@ -840,7 +858,7 @@ export interface paths {
               conflicts?: {
                 /** @description The version that the operation expected. */
                 expected: string;
-                /** @description The object that an operation changes. */
+                /** @description An object with a version: the model, an object of it, or a specialization. */
                 target:
                   | {
                       /** @enum {string} */
@@ -850,6 +868,12 @@ export interface paths {
                       /** @description An Archi ID, unique within its model. */
                       id: string;
                       kind: 'folder' | 'concept' | 'view' | 'component';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      /** @enum {string} */
+                      kind: 'profile';
                     };
                 /** @description The version that the object has now. */
                 version: string;
@@ -884,7 +908,7 @@ export interface paths {
               conflicts?: {
                 /** @description The version that the operation expected. */
                 expected: string;
-                /** @description The object that an operation changes. */
+                /** @description An object with a version: the model, an object of it, or a specialization. */
                 target:
                   | {
                       /** @enum {string} */
@@ -894,6 +918,12 @@ export interface paths {
                       /** @description An Archi ID, unique within its model. */
                       id: string;
                       kind: 'folder' | 'concept' | 'view' | 'component';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      /** @enum {string} */
+                      kind: 'profile';
                     };
                 /** @description The version that the object has now. */
                 version: string;
@@ -928,7 +958,7 @@ export interface paths {
               conflicts?: {
                 /** @description The version that the operation expected. */
                 expected: string;
-                /** @description The object that an operation changes. */
+                /** @description An object with a version: the model, an object of it, or a specialization. */
                 target:
                   | {
                       /** @enum {string} */
@@ -938,6 +968,12 @@ export interface paths {
                       /** @description An Archi ID, unique within its model. */
                       id: string;
                       kind: 'folder' | 'concept' | 'view' | 'component';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      /** @enum {string} */
+                      kind: 'profile';
                     };
                 /** @description The version that the object has now. */
                 version: string;
@@ -972,7 +1008,7 @@ export interface paths {
               conflicts?: {
                 /** @description The version that the operation expected. */
                 expected: string;
-                /** @description The object that an operation changes. */
+                /** @description An object with a version: the model, an object of it, or a specialization. */
                 target:
                   | {
                       /** @enum {string} */
@@ -982,6 +1018,12 @@ export interface paths {
                       /** @description An Archi ID, unique within its model. */
                       id: string;
                       kind: 'folder' | 'concept' | 'view' | 'component';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      /** @enum {string} */
+                      kind: 'profile';
                     };
                 /** @description The version that the object has now. */
                 version: string;
@@ -2804,6 +2846,66 @@ export interface paths {
                       /** @enum {string} */
                       type: 'deleteImage';
                     }
+                  | {
+                      /** @description Concepts that take the specialization, each of its concept type (400 NotApplicable otherwise) and of the version expected: the inverse of a delete gives it back to them. */
+                      concepts?: {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description An Archi ID, unique within its model. */
+                        id: string;
+                      }[];
+                      /** @description The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise). */
+                      conceptType: string;
+                      /** @description Its features, as the inverse of a delete gives them back. */
+                      features?: {
+                        name: string;
+                        value: string;
+                      }[];
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      /** @description Its image, an image that the model holds (404 ObjectNotFound otherwise); only the specializations of elements other than Junction have one (400 NotApplicable). */
+                      imagePath?: string;
+                      /** @description The name: not blank, and no other specialization of the concept type has it, compared without case (400 InvalidName). */
+                      name: string;
+                      /** @description Its place in the model's list of specializations, as stored, which the inverse of a delete gives; at the end without it. A place that another specialization has is 400 InvalidIndex. */
+                      position?: number;
+                      /** @description Archi's flag of a specialization; true without it. */
+                      specialization?: boolean;
+                      /** @enum {string} */
+                      type: 'createProfile';
+                    }
+                  | {
+                      /** @description The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise). */
+                      conceptType?: string;
+                      /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                      expected: string;
+                      /** @description Its image; null removes it. */
+                      imagePath?: string | null;
+                      /** @description The name: not blank, and no other specialization of the concept type has it, compared without case (400 InvalidName). */
+                      name?: string;
+                      /** @description A specialization (profile) of the model, by its Archi ID. */
+                      target: {
+                        /** @description An Archi ID, unique within its model. */
+                        id: string;
+                        /** @enum {string} */
+                        kind: 'profile';
+                      };
+                      /** @enum {string} */
+                      type: 'setProfile';
+                    }
+                  | {
+                      /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                      expected: string;
+                      /** @description A specialization (profile) of the model, by its Archi ID. */
+                      target: {
+                        /** @description An Archi ID, unique within its model. */
+                        id: string;
+                        /** @enum {string} */
+                        kind: 'profile';
+                      };
+                      /** @enum {string} */
+                      type: 'deleteProfile';
+                    }
                 )
               | {
                   /** @description The operations in their order; each sees the changes of the ones before it. */
@@ -3677,6 +3779,66 @@ export interface paths {
                         path: string;
                         /** @enum {string} */
                         type: 'deleteImage';
+                      }
+                    | {
+                        /** @description Concepts that take the specialization, each of its concept type (400 NotApplicable otherwise) and of the version expected: the inverse of a delete gives it back to them. */
+                        concepts?: {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                        }[];
+                        /** @description The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise). */
+                        conceptType: string;
+                        /** @description Its features, as the inverse of a delete gives them back. */
+                        features?: {
+                          name: string;
+                          value: string;
+                        }[];
+                        /** @description An Archi ID, unique within its model. */
+                        id: string;
+                        /** @description Its image, an image that the model holds (404 ObjectNotFound otherwise); only the specializations of elements other than Junction have one (400 NotApplicable). */
+                        imagePath?: string;
+                        /** @description The name: not blank, and no other specialization of the concept type has it, compared without case (400 InvalidName). */
+                        name: string;
+                        /** @description Its place in the model's list of specializations, as stored, which the inverse of a delete gives; at the end without it. A place that another specialization has is 400 InvalidIndex. */
+                        position?: number;
+                        /** @description Archi's flag of a specialization; true without it. */
+                        specialization?: boolean;
+                        /** @enum {string} */
+                        type: 'createProfile';
+                      }
+                    | {
+                        /** @description The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise). */
+                        conceptType?: string;
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description Its image; null removes it. */
+                        imagePath?: string | null;
+                        /** @description The name: not blank, and no other specialization of the concept type has it, compared without case (400 InvalidName). */
+                        name?: string;
+                        /** @description A specialization (profile) of the model, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'profile';
+                        };
+                        /** @enum {string} */
+                        type: 'setProfile';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description A specialization (profile) of the model, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'profile';
+                        };
+                        /** @enum {string} */
+                        type: 'deleteProfile';
                       }
                   )[];
                   /** @enum {string} */
@@ -4597,6 +4759,66 @@ export interface paths {
                         /** @enum {string} */
                         type: 'deleteImage';
                       }
+                    | {
+                        /** @description Concepts that take the specialization, each of its concept type (400 NotApplicable otherwise) and of the version expected: the inverse of a delete gives it back to them. */
+                        concepts?: {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                        }[];
+                        /** @description The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise). */
+                        conceptType: string;
+                        /** @description Its features, as the inverse of a delete gives them back. */
+                        features?: {
+                          name: string;
+                          value: string;
+                        }[];
+                        /** @description An Archi ID, unique within its model. */
+                        id: string;
+                        /** @description Its image, an image that the model holds (404 ObjectNotFound otherwise); only the specializations of elements other than Junction have one (400 NotApplicable). */
+                        imagePath?: string;
+                        /** @description The name: not blank, and no other specialization of the concept type has it, compared without case (400 InvalidName). */
+                        name: string;
+                        /** @description Its place in the model's list of specializations, as stored, which the inverse of a delete gives; at the end without it. A place that another specialization has is 400 InvalidIndex. */
+                        position?: number;
+                        /** @description Archi's flag of a specialization; true without it. */
+                        specialization?: boolean;
+                        /** @enum {string} */
+                        type: 'createProfile';
+                      }
+                    | {
+                        /** @description The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise). */
+                        conceptType?: string;
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description Its image; null removes it. */
+                        imagePath?: string | null;
+                        /** @description The name: not blank, and no other specialization of the concept type has it, compared without case (400 InvalidName). */
+                        name?: string;
+                        /** @description A specialization (profile) of the model, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'profile';
+                        };
+                        /** @enum {string} */
+                        type: 'setProfile';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description A specialization (profile) of the model, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'profile';
+                        };
+                        /** @enum {string} */
+                        type: 'deleteProfile';
+                      }
                   )
                 | {
                     /** @description The operations in their order; each sees the changes of the ones before it. */
@@ -5471,6 +5693,66 @@ export interface paths {
                           /** @enum {string} */
                           type: 'deleteImage';
                         }
+                      | {
+                          /** @description Concepts that take the specialization, each of its concept type (400 NotApplicable otherwise) and of the version expected: the inverse of a delete gives it back to them. */
+                          concepts?: {
+                            /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                            expected: string;
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                          }[];
+                          /** @description The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise). */
+                          conceptType: string;
+                          /** @description Its features, as the inverse of a delete gives them back. */
+                          features?: {
+                            name: string;
+                            value: string;
+                          }[];
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @description Its image, an image that the model holds (404 ObjectNotFound otherwise); only the specializations of elements other than Junction have one (400 NotApplicable). */
+                          imagePath?: string;
+                          /** @description The name: not blank, and no other specialization of the concept type has it, compared without case (400 InvalidName). */
+                          name: string;
+                          /** @description Its place in the model's list of specializations, as stored, which the inverse of a delete gives; at the end without it. A place that another specialization has is 400 InvalidIndex. */
+                          position?: number;
+                          /** @description Archi's flag of a specialization; true without it. */
+                          specialization?: boolean;
+                          /** @enum {string} */
+                          type: 'createProfile';
+                        }
+                      | {
+                          /** @description The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise). */
+                          conceptType?: string;
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description Its image; null removes it. */
+                          imagePath?: string | null;
+                          /** @description The name: not blank, and no other specialization of the concept type has it, compared without case (400 InvalidName). */
+                          name?: string;
+                          /** @description A specialization (profile) of the model, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'profile';
+                          };
+                          /** @enum {string} */
+                          type: 'setProfile';
+                        }
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description A specialization (profile) of the model, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'profile';
+                          };
+                          /** @enum {string} */
+                          type: 'deleteProfile';
+                        }
                     )[];
                     /** @enum {string} */
                     type: 'compound';
@@ -5490,7 +5772,7 @@ export interface paths {
               valid: boolean;
               /** @description The versions of the objects that the operation changed, after it. */
               versions: {
-                /** @description The object that an operation changes. */
+                /** @description An object with a version: the model, an object of it, or a specialization. */
                 target:
                   | {
                       /** @enum {string} */
@@ -5500,6 +5782,12 @@ export interface paths {
                       /** @description An Archi ID, unique within its model. */
                       id: string;
                       kind: 'folder' | 'concept' | 'view' | 'component';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      /** @enum {string} */
+                      kind: 'profile';
                     };
                 /** @description The object's version (ADR-0014): an operation that changes the object sends it back as expected, and gets 409 ConflictingChange when the object has changed since. */
                 version: string;
@@ -5528,7 +5816,7 @@ export interface paths {
               conflicts?: {
                 /** @description The version that the operation expected. */
                 expected: string;
-                /** @description The object that an operation changes. */
+                /** @description An object with a version: the model, an object of it, or a specialization. */
                 target:
                   | {
                       /** @enum {string} */
@@ -5538,6 +5826,12 @@ export interface paths {
                       /** @description An Archi ID, unique within its model. */
                       id: string;
                       kind: 'folder' | 'concept' | 'view' | 'component';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      /** @enum {string} */
+                      kind: 'profile';
                     };
                 /** @description The version that the object has now. */
                 version: string;
@@ -5572,7 +5866,7 @@ export interface paths {
               conflicts?: {
                 /** @description The version that the operation expected. */
                 expected: string;
-                /** @description The object that an operation changes. */
+                /** @description An object with a version: the model, an object of it, or a specialization. */
                 target:
                   | {
                       /** @enum {string} */
@@ -5582,6 +5876,12 @@ export interface paths {
                       /** @description An Archi ID, unique within its model. */
                       id: string;
                       kind: 'folder' | 'concept' | 'view' | 'component';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      /** @enum {string} */
+                      kind: 'profile';
                     };
                 /** @description The version that the object has now. */
                 version: string;
@@ -5616,7 +5916,7 @@ export interface paths {
               conflicts?: {
                 /** @description The version that the operation expected. */
                 expected: string;
-                /** @description The object that an operation changes. */
+                /** @description An object with a version: the model, an object of it, or a specialization. */
                 target:
                   | {
                       /** @enum {string} */
@@ -5626,6 +5926,12 @@ export interface paths {
                       /** @description An Archi ID, unique within its model. */
                       id: string;
                       kind: 'folder' | 'concept' | 'view' | 'component';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      /** @enum {string} */
+                      kind: 'profile';
                     };
                 /** @description The version that the object has now. */
                 version: string;
@@ -5660,7 +5966,7 @@ export interface paths {
               conflicts?: {
                 /** @description The version that the operation expected. */
                 expected: string;
-                /** @description The object that an operation changes. */
+                /** @description An object with a version: the model, an object of it, or a specialization. */
                 target:
                   | {
                       /** @enum {string} */
@@ -5670,6 +5976,12 @@ export interface paths {
                       /** @description An Archi ID, unique within its model. */
                       id: string;
                       kind: 'folder' | 'concept' | 'view' | 'component';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      /** @enum {string} */
+                      kind: 'profile';
                     };
                 /** @description The version that the object has now. */
                 version: string;
@@ -5704,7 +6016,7 @@ export interface paths {
               conflicts?: {
                 /** @description The version that the operation expected. */
                 expected: string;
-                /** @description The object that an operation changes. */
+                /** @description An object with a version: the model, an object of it, or a specialization. */
                 target:
                   | {
                       /** @enum {string} */
@@ -5714,6 +6026,12 @@ export interface paths {
                       /** @description An Archi ID, unique within its model. */
                       id: string;
                       kind: 'folder' | 'concept' | 'view' | 'component';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      /** @enum {string} */
+                      kind: 'profile';
                     };
                 /** @description The version that the object has now. */
                 version: string;
@@ -5748,7 +6066,7 @@ export interface paths {
               conflicts?: {
                 /** @description The version that the operation expected. */
                 expected: string;
-                /** @description The object that an operation changes. */
+                /** @description An object with a version: the model, an object of it, or a specialization. */
                 target:
                   | {
                       /** @enum {string} */
@@ -5758,6 +6076,12 @@ export interface paths {
                       /** @description An Archi ID, unique within its model. */
                       id: string;
                       kind: 'folder' | 'concept' | 'view' | 'component';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      /** @enum {string} */
+                      kind: 'profile';
                     };
                 /** @description The version that the object has now. */
                 version: string;
@@ -5792,7 +6116,7 @@ export interface paths {
               conflicts?: {
                 /** @description The version that the operation expected. */
                 expected: string;
-                /** @description The object that an operation changes. */
+                /** @description An object with a version: the model, an object of it, or a specialization. */
                 target:
                   | {
                       /** @enum {string} */
@@ -5802,6 +6126,12 @@ export interface paths {
                       /** @description An Archi ID, unique within its model. */
                       id: string;
                       kind: 'folder' | 'concept' | 'view' | 'component';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      /** @enum {string} */
+                      kind: 'profile';
                     };
                 /** @description The version that the object has now. */
                 version: string;
@@ -5825,6 +6155,118 @@ export interface paths {
         };
       };
     };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/models/{modelId}/profiles': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The specializations of a model
+     * @description Every specialization (profile) of the model in its order, with its image, how many concepts have it, and its version, for Archi's Specializations Manager (ProfilesManagerDialog).
+     */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The ID of a stored model, as the import answered it. */
+          modelId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description The specializations of a model with their usage and versions, for Archi's Specializations Manager (ProfilesManagerDialog). */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description The specializations, in the order of the model. */
+              items: {
+                /** @description The class it specializes, such as BusinessActor. */
+                conceptType: string;
+                id: string;
+                /** @description Its image, as a path for the image route. */
+                imagePath?: string;
+                name: string;
+                /** @description Archi's flag of a specialization; a profile without it is not offered to concepts. */
+                specialization: boolean;
+                /** @description How many concepts have it, as the manager's Instances column shows. */
+                usage: number;
+                /** @description The object's version (ADR-0014): an operation that changes the object sends it back as expected, and gets 409 ConflictingChange when the object has changed since. */
+                version: string;
+              }[];
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -6775,12 +7217,12 @@ export interface paths {
     };
     /**
      * The versions of a selection of objects
-     * @description The versions of folders, concepts, views, and diagram components by their Archi IDs, for an edit of a selection that names them as expected (ADR-0014), such as a move or a delete from the model tree, whose nodes carry no version. IDs that name no such object are missing.
+     * @description The versions of folders, concepts, views, diagram components, and specializations by their Archi IDs, for an edit of a selection that names them as expected (ADR-0014), such as a move or a delete from the model tree, whose nodes carry no version. IDs that name no such object are missing.
      */
     get: {
       parameters: {
         query: {
-          /** @description The Archi IDs of folders, concepts, views, and diagram components, as a repeated parameter (ids=a&ids=b). A client keeps the query short, as proxies limit the length of a URL. */
+          /** @description The Archi IDs of folders, concepts, views, diagram components, and specializations, as a repeated parameter (ids=a&ids=b). A client keeps the query short, as proxies limit the length of a URL. */
           ids: string[];
         };
         header?: never;
@@ -6806,12 +7248,12 @@ export interface paths {
                 /** @description The object, as an operation names it. */
                 target: {
                   id: string;
-                  kind: 'folder' | 'concept' | 'view' | 'component';
+                  kind: 'folder' | 'concept' | 'view' | 'component' | 'profile';
                 };
                 /** @description The object's version (ADR-0014): an operation that changes the object sends it back as expected, and gets 409 ConflictingChange when the object has changed since. */
                 version: string;
               }[];
-              /** @description The IDs of the request that name no folder, concept, view, or component of the model, such as an object deleted since it was read. */
+              /** @description The IDs of the request that name no folder, concept, view, component, or specialization of the model, such as an object deleted since it was read. */
               missing: string[];
             };
           };

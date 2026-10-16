@@ -7,6 +7,9 @@ import type { Operation } from '@webarchi/app-api-client';
 /** The object that an operation changes, as the contract names it. */
 export type Target = Extract<Operation, { type: 'rename' }>['target'];
 
+/** Every object with a version: a target, or a specialization of the model. */
+export type VersionedTarget = Target | Extract<Operation, { type: 'setProfile' }>['target'];
+
 /** An object of the model as the workbench selects it. */
 export interface Addressable {
   readonly id: string;
