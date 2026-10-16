@@ -172,6 +172,7 @@ import type {
   Target,
   TargetVersion,
 } from './operations-contract.ts';
+import { isOperation } from './operations-contract.ts';
 import type { LastChange } from './read-contract.ts';
 import { copyObject } from './duplicate.ts';
 import { layeredLayout } from './layout.ts';
@@ -387,6 +388,47 @@ function assertXmlTexts(value: unknown, where: string): void {
     for (const [name, item] of Object.entries(value)) {
       assertXmlTexts(item, `${where}.${name}`);
     }
+  }
+}
+
+/**
+ * Refuses an edit whose inverse the route could not answer, before anything is written: a stored
+ * value that the contract does not take would otherwise leave the edit stored without an undo.
+ */
+function assertInverse(built: { readonly inverse: Operation }): void {
+  if (!isOperation(built.inverse)) {
+    throw new OperationError(
+      'StoredModelInvalid',
+      `The ${built.inverse.type} that would undo this edit does not fit the operations contract`,
+    );
+  }
+}
+
+/**
+ * An operation of a compound with the path of each new image that an addImage before it found
+ * under another path: the model held the same bytes already, as when another session stored them
+ * after a dry run told the path (ADR-0007).
+ */
+function withImagePaths(
+  operation: SingleOperation,
+  moved: ReadonlyMap<string, string>,
+): SingleOperation {
+  const path = (value: string | null | undefined) =>
+    value === null || value === undefined ? undefined : moved.get(value);
+  switch (operation.type) {
+    case 'setFormat': {
+      const found = path(operation.formats.imagePath);
+      return found === undefined
+        ? operation
+        : { ...operation, formats: { ...operation.formats, imagePath: found } };
+    }
+    case 'createProfile':
+    case 'setProfile': {
+      const found = path(operation.imagePath);
+      return found === undefined ? operation : { ...operation, imagePath: found };
+    }
+    default:
+      return operation;
   }
 }
 
@@ -1889,8 +1931,14 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
         throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
       }
-      checkConceptType(operation.conceptType);
+      // A restore puts back what was stored, which an imported model may hold although a new
+      // specialization could not be (a blank or shared name, no concept type).
+      const restore = operation.restore === true;
+      if (!restore) {
+        checkConceptType(operation.conceptType);
+      }
       assertXmlText(operation.name, 'name');
+      assertXmlText(operation.conceptType, 'concept type');
       for (const feature of operation.features ?? []) {
         assertXmlText(feature.name, 'feature name');
         assertXmlText(feature.value, 'feature value');
@@ -1907,11 +1955,13 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         throw new OperationError('ObjectExists', `The model has an object ${operation.id} already`);
       }
       const others = profiles.map(profileOf);
-      if (!isValidProfileName(others, operation.name, operation.conceptType)) {
+      if (!restore && !isValidProfileName(others, operation.name, operation.conceptType)) {
         throw invalidName(operation.conceptType);
       }
       if (operation.imagePath !== undefined) {
-        checkProfileImage(operation.conceptType);
+        if (!restore) {
+          checkProfileImage(operation.conceptType);
+        }
         await checkImage(model, operation.imagePath);
       }
       if (
@@ -1929,7 +1979,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         ...createObject('Profile', {
           id: operation.id,
           name: operation.name,
-          conceptType: operation.conceptType,
+          ...(operation.conceptType === '' ? {} : { conceptType: operation.conceptType }),
           specialization: operation.specialization ?? true,
           features: (operation.features ?? []).map((feature) =>
             createObject('Feature', { name: feature.name, value: feature.value }),
@@ -1949,7 +1999,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           throw new OperationError('ObjectNotFound', `The model has no concept ${id}`);
         }
         const [className] = classOf(graph.triples) ?? [];
-        if (className !== operation.conceptType) {
+        if (!restore && className !== operation.conceptType) {
           throw new OperationError(
             'NotApplicable',
             `The concept ${id} is a ${className ?? 'resource'}, not a ${operation.conceptType}`,
@@ -2013,11 +2063,16 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
             ? current.imagePath
             : (operation.imagePath ?? undefined),
       };
+      // A restore puts back what was stored, as the inverse of a change does (see createProfile).
+      const restore = operation.restore === true;
       if (operation.name !== undefined) {
         assertXmlText(operation.name, 'name');
       }
       if (next.conceptType !== current.conceptType) {
-        checkConceptType(next.conceptType);
+        if (!restore) {
+          checkConceptType(next.conceptType);
+        }
+        assertXmlText(next.conceptType, 'concept type');
         const users = await conceptsWithProfile(model, stored.subject);
         if (users.length > 0) {
           throw new OperationError(
@@ -2026,7 +2081,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           );
         }
       }
-      if (next.name !== current.name || next.conceptType !== current.conceptType) {
+      if (!restore && (next.name !== current.name || next.conceptType !== current.conceptType)) {
         const others = (await profilesOfModel(model))
           .map(profileOf)
           .filter((profile) => profile.subject !== stored.subject);
@@ -2035,16 +2090,20 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         }
       }
       if (next.imagePath !== undefined) {
-        checkProfileImage(next.conceptType);
+        if (!restore) {
+          checkProfileImage(next.conceptType);
+        }
         if (next.imagePath !== current.imagePath) {
           await checkImage(model, next.imagePath);
         }
       }
-      const changed: Record<string, unknown> = {
-        ...object,
-        name: next.name,
-        conceptType: next.conceptType,
-      };
+      const changed: Record<string, unknown> = { ...object, name: next.name };
+      // A specialization without a concept type stays without one, rather than taking ''.
+      if (next.conceptType === '') {
+        delete changed.conceptType;
+      } else {
+        changed.conceptType = next.conceptType;
+      }
       if (next.imagePath === undefined) {
         delete changed.imagePath;
       } else {
@@ -2070,6 +2129,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         ...(operation.conceptType === undefined ? {} : { conceptType: current.conceptType }),
         ...(operation.imagePath === undefined ? {} : { imagePath: current.imagePath ?? null }),
         expected: version,
+        restore: true,
       };
       const versions = [{ target, version }];
       if (set.deleteIds.length === 0 && set.insert.length === 0) {
@@ -2142,6 +2202,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           ...(object.specialization === false ? { specialization: false } : {}),
           ...(features.length === 0 ? {} : { features }),
           position: Number(position ?? 0),
+          restore: true,
           ...(taken.versions.length === 0
             ? {}
             : {
@@ -5631,8 +5692,15 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     const builder = builderFor(overlay.client);
     const inverses: SingleOperation[] = [];
     const versions = new Map<string, TargetVersion>();
-    for (const item of operation.operations) {
+    // The paths of new images that the model held already under another path when the compound
+    // ran, as when another session stored the same bytes after a dry run told the path.
+    const moved = new Map<string, string>();
+    for (const original of operation.operations) {
+      const item = withImagePaths(original, moved);
       const built = await builder.build(model, modelId, item, at);
+      if (item.type === 'addImage' && built.image !== undefined && built.image !== item.path) {
+        moved.set(item.path, built.image);
+      }
       if (built.change !== undefined) {
         overlay.apply(built.change);
       }
@@ -5707,6 +5775,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       const { operation } = request;
       const at = now().toISOString();
       const first = await build(model, modelId, operation, at);
+      assertInverse(first);
       if (request.dryRun === true) {
         const check =
           first.change === undefined
@@ -5743,6 +5812,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         await store.change(async (attempt) => {
           if (attempt > 1) {
             latest = await build(model, modelId, operation, at);
+            assertInverse(latest);
           }
           return latest.change;
         });

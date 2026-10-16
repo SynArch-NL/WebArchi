@@ -5628,9 +5628,8 @@
                             "description": "Creates a specialization at the end of the model's list, as Archi's Specializations Manager adds one (ProfilesManagerDialog, AddListMemberCommand). The ID comes from the client; one that the model has is 409 ObjectExists. The inverse deletes it.",
                             "properties": {
                               "conceptType": {
-                                "description": "The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise).",
+                                "description": "The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise); '' for none, which only a restore gives, as an imported model may hold a specialization without a concept type.",
                                 "maxLength": 200,
-                                "minLength": 1,
                                 "type": "string"
                               },
                               "concepts": {
@@ -5689,6 +5688,10 @@
                                 "minimum": 0,
                                 "type": "integer"
                               },
+                              "restore": {
+                                "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.",
+                                "type": "boolean"
+                              },
                               "specialization": {
                                 "description": "Archi's flag of a specialization; true without it.",
                                 "type": "boolean"
@@ -5699,12 +5702,11 @@
                             "type": "object"
                           },
                           {
-                            "description": "Changes a specialization's name, concept type, or image, as Archi's Specializations Manager does (ProfilesManagerDialog, ChangeProfileCommand): the concept type of a specialization that a concept has does not change (400 ProfileInUse), and a type without images takes the image away (400 NotApplicable while it keeps one). The inverse sets the old values.",
+                            "description": "Changes a specialization's name, concept type, or image, as Archi's Specializations Manager does (ProfilesManagerDialog, ChangeProfileCommand): the concept type of a specialization that a concept has does not change (400 ProfileInUse), and a type without images takes the image away (400 NotApplicable while it keeps one). The inverse sets the old values back (restore).",
                             "properties": {
                               "conceptType": {
-                                "description": "The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise).",
+                                "description": "The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise); '' for none, which only a restore gives, as an imported model may hold a specialization without a concept type.",
                                 "maxLength": 200,
-                                "minLength": 1,
                                 "type": "string"
                               },
                               "expected": {
@@ -5728,6 +5730,10 @@
                                 "maxLength": 10000,
                                 "type": "string"
                               },
+                              "restore": {
+                                "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.",
+                                "type": "boolean"
+                              },
                               "target": {
                                 "description": "A specialization (profile) of the model, by its Archi ID.",
                                 "properties": {
@@ -5748,7 +5754,7 @@
                             "type": "object"
                           },
                           {
-                            "description": "Deletes a specialization, as Archi's Specializations Manager does (DeleteProfileCommand): the concepts that have it lose it first. The inverse creates it again at its place and gives it back to them.",
+                            "description": "Deletes a specialization, as Archi's Specializations Manager does (DeleteProfileCommand): the concepts that have it lose it first. The inverse creates it again at its place, as it was (restore), and gives it back to them.",
                             "properties": {
                               "expected": {
                                 "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
@@ -8077,9 +8083,8 @@
                                   "description": "Creates a specialization at the end of the model's list, as Archi's Specializations Manager adds one (ProfilesManagerDialog, AddListMemberCommand). The ID comes from the client; one that the model has is 409 ObjectExists. The inverse deletes it.",
                                   "properties": {
                                     "conceptType": {
-                                      "description": "The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise).",
+                                      "description": "The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise); '' for none, which only a restore gives, as an imported model may hold a specialization without a concept type.",
                                       "maxLength": 200,
-                                      "minLength": 1,
                                       "type": "string"
                                     },
                                     "concepts": {
@@ -8138,6 +8143,10 @@
                                       "minimum": 0,
                                       "type": "integer"
                                     },
+                                    "restore": {
+                                      "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.",
+                                      "type": "boolean"
+                                    },
                                     "specialization": {
                                       "description": "Archi's flag of a specialization; true without it.",
                                       "type": "boolean"
@@ -8148,12 +8157,11 @@
                                   "type": "object"
                                 },
                                 {
-                                  "description": "Changes a specialization's name, concept type, or image, as Archi's Specializations Manager does (ProfilesManagerDialog, ChangeProfileCommand): the concept type of a specialization that a concept has does not change (400 ProfileInUse), and a type without images takes the image away (400 NotApplicable while it keeps one). The inverse sets the old values.",
+                                  "description": "Changes a specialization's name, concept type, or image, as Archi's Specializations Manager does (ProfilesManagerDialog, ChangeProfileCommand): the concept type of a specialization that a concept has does not change (400 ProfileInUse), and a type without images takes the image away (400 NotApplicable while it keeps one). The inverse sets the old values back (restore).",
                                   "properties": {
                                     "conceptType": {
-                                      "description": "The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise).",
+                                      "description": "The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise); '' for none, which only a restore gives, as an imported model may hold a specialization without a concept type.",
                                       "maxLength": 200,
-                                      "minLength": 1,
                                       "type": "string"
                                     },
                                     "expected": {
@@ -8177,6 +8185,10 @@
                                       "maxLength": 10000,
                                       "type": "string"
                                     },
+                                    "restore": {
+                                      "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.",
+                                      "type": "boolean"
+                                    },
                                     "target": {
                                       "description": "A specialization (profile) of the model, by its Archi ID.",
                                       "properties": {
@@ -8197,7 +8209,7 @@
                                   "type": "object"
                                 },
                                 {
-                                  "description": "Deletes a specialization, as Archi's Specializations Manager does (DeleteProfileCommand): the concepts that have it lose it first. The inverse creates it again at its place and gives it back to them.",
+                                  "description": "Deletes a specialization, as Archi's Specializations Manager does (DeleteProfileCommand): the concepts that have it lose it first. The inverse creates it again at its place, as it was (restore), and gives it back to them.",
                                   "properties": {
                                     "expected": {
                                       "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
@@ -10620,9 +10632,8 @@
                               "description": "Creates a specialization at the end of the model's list, as Archi's Specializations Manager adds one (ProfilesManagerDialog, AddListMemberCommand). The ID comes from the client; one that the model has is 409 ObjectExists. The inverse deletes it.",
                               "properties": {
                                 "conceptType": {
-                                  "description": "The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise).",
+                                  "description": "The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise); '' for none, which only a restore gives, as an imported model may hold a specialization without a concept type.",
                                   "maxLength": 200,
-                                  "minLength": 1,
                                   "type": "string"
                                 },
                                 "concepts": {
@@ -10681,6 +10692,10 @@
                                   "minimum": 0,
                                   "type": "integer"
                                 },
+                                "restore": {
+                                  "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.",
+                                  "type": "boolean"
+                                },
                                 "specialization": {
                                   "description": "Archi's flag of a specialization; true without it.",
                                   "type": "boolean"
@@ -10691,12 +10706,11 @@
                               "type": "object"
                             },
                             {
-                              "description": "Changes a specialization's name, concept type, or image, as Archi's Specializations Manager does (ProfilesManagerDialog, ChangeProfileCommand): the concept type of a specialization that a concept has does not change (400 ProfileInUse), and a type without images takes the image away (400 NotApplicable while it keeps one). The inverse sets the old values.",
+                              "description": "Changes a specialization's name, concept type, or image, as Archi's Specializations Manager does (ProfilesManagerDialog, ChangeProfileCommand): the concept type of a specialization that a concept has does not change (400 ProfileInUse), and a type without images takes the image away (400 NotApplicable while it keeps one). The inverse sets the old values back (restore).",
                               "properties": {
                                 "conceptType": {
-                                  "description": "The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise).",
+                                  "description": "The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise); '' for none, which only a restore gives, as an imported model may hold a specialization without a concept type.",
                                   "maxLength": 200,
-                                  "minLength": 1,
                                   "type": "string"
                                 },
                                 "expected": {
@@ -10720,6 +10734,10 @@
                                   "maxLength": 10000,
                                   "type": "string"
                                 },
+                                "restore": {
+                                  "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.",
+                                  "type": "boolean"
+                                },
                                 "target": {
                                   "description": "A specialization (profile) of the model, by its Archi ID.",
                                   "properties": {
@@ -10740,7 +10758,7 @@
                               "type": "object"
                             },
                             {
-                              "description": "Deletes a specialization, as Archi's Specializations Manager does (DeleteProfileCommand): the concepts that have it lose it first. The inverse creates it again at its place and gives it back to them.",
+                              "description": "Deletes a specialization, as Archi's Specializations Manager does (DeleteProfileCommand): the concepts that have it lose it first. The inverse creates it again at its place, as it was (restore), and gives it back to them.",
                               "properties": {
                                 "expected": {
                                   "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",
@@ -13080,9 +13098,8 @@
                                     "description": "Creates a specialization at the end of the model's list, as Archi's Specializations Manager adds one (ProfilesManagerDialog, AddListMemberCommand). The ID comes from the client; one that the model has is 409 ObjectExists. The inverse deletes it.",
                                     "properties": {
                                       "conceptType": {
-                                        "description": "The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise).",
+                                        "description": "The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise); '' for none, which only a restore gives, as an imported model may hold a specialization without a concept type.",
                                         "maxLength": 200,
-                                        "minLength": 1,
                                         "type": "string"
                                       },
                                       "concepts": {
@@ -13141,6 +13158,10 @@
                                         "minimum": 0,
                                         "type": "integer"
                                       },
+                                      "restore": {
+                                        "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.",
+                                        "type": "boolean"
+                                      },
                                       "specialization": {
                                         "description": "Archi's flag of a specialization; true without it.",
                                         "type": "boolean"
@@ -13151,12 +13172,11 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Changes a specialization's name, concept type, or image, as Archi's Specializations Manager does (ProfilesManagerDialog, ChangeProfileCommand): the concept type of a specialization that a concept has does not change (400 ProfileInUse), and a type without images takes the image away (400 NotApplicable while it keeps one). The inverse sets the old values.",
+                                    "description": "Changes a specialization's name, concept type, or image, as Archi's Specializations Manager does (ProfilesManagerDialog, ChangeProfileCommand): the concept type of a specialization that a concept has does not change (400 ProfileInUse), and a type without images takes the image away (400 NotApplicable while it keeps one). The inverse sets the old values back (restore).",
                                     "properties": {
                                       "conceptType": {
-                                        "description": "The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise).",
+                                        "description": "The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise); '' for none, which only a restore gives, as an imported model may hold a specialization without a concept type.",
                                         "maxLength": 200,
-                                        "minLength": 1,
                                         "type": "string"
                                       },
                                       "expected": {
@@ -13180,6 +13200,10 @@
                                         "maxLength": 10000,
                                         "type": "string"
                                       },
+                                      "restore": {
+                                        "description": "Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type.",
+                                        "type": "boolean"
+                                      },
                                       "target": {
                                         "description": "A specialization (profile) of the model, by its Archi ID.",
                                         "properties": {
@@ -13200,7 +13224,7 @@
                                     "type": "object"
                                   },
                                   {
-                                    "description": "Deletes a specialization, as Archi's Specializations Manager does (DeleteProfileCommand): the concepts that have it lose it first. The inverse creates it again at its place and gives it back to them.",
+                                    "description": "Deletes a specialization, as Archi's Specializations Manager does (DeleteProfileCommand): the concepts that have it lose it first. The inverse creates it again at its place, as it was (restore), and gives it back to them.",
                                     "properties": {
                                       "expected": {
                                         "description": "The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing.",

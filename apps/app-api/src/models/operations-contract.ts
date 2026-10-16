@@ -3,6 +3,7 @@
 // source for validation, OpenAPI, and the TypeScript types.
 
 import { Type, type Static } from 'typebox';
+import { Compile } from 'typebox/compile';
 
 import { ErrorResponse } from '../errors.ts';
 import { Violation } from './contract.ts';
@@ -1311,11 +1312,11 @@ const ProfileName = Type.String({
 });
 
 const ProfileConceptType = Type.String({
-  minLength: 1,
   maxLength: 200,
   description:
     'The class that it specializes: an element type, Junction included, or a relationship type ' +
-    '(400 UnknownType otherwise).',
+    "(400 UnknownType otherwise); '' for none, which only a restore gives, as an imported " +
+    'model may hold a specialization without a concept type.',
 });
 
 const ProfileImage = Type.String({
@@ -1360,6 +1361,15 @@ export const CreateProfileOperation = Type.Object(
           'inverse of a delete gives it back to them.',
       }),
     ),
+    restore: Type.Optional(
+      Type.Boolean({
+        description:
+          'Puts a specialization back as it was stored, as an inverse does: without the checks ' +
+          'of its name, its concept type, its image, and the classes of its concepts, since an ' +
+          'imported model may hold a specialization that a new one could not be, such as one ' +
+          'with a blank or a shared name or without a concept type.',
+      }),
+    ),
   },
   {
     description:
@@ -1380,6 +1390,15 @@ export const SetProfileOperation = Type.Object(
       Type.Union([ProfileImage, Type.Null()], { description: 'Its image; null removes it.' }),
     ),
     expected: Expected,
+    restore: Type.Optional(
+      Type.Boolean({
+        description:
+          'Puts a specialization back as it was stored, as an inverse does: without the checks ' +
+          'of its name, its concept type, its image, and the classes of its concepts, since an ' +
+          'imported model may hold a specialization that a new one could not be, such as one ' +
+          'with a blank or a shared name or without a concept type.',
+      }),
+    ),
   },
   {
     description:
@@ -1387,7 +1406,7 @@ export const SetProfileOperation = Type.Object(
       'Manager does (ProfilesManagerDialog, ChangeProfileCommand): the concept type of a ' +
       'specialization that a concept has does not change (400 ProfileInUse), and a type without ' +
       'images takes the image away (400 NotApplicable while it keeps one). The inverse sets the ' +
-      'old values.',
+      'old values back (restore).',
   },
 );
 export type SetProfileOperation = Static<typeof SetProfileOperation>;
@@ -1401,8 +1420,8 @@ export const DeleteProfileOperation = Type.Object(
   {
     description:
       "Deletes a specialization, as Archi's Specializations Manager does (DeleteProfileCommand): " +
-      'the concepts that have it lose it first. The inverse creates it again at its place and ' +
-      'gives it back to them.',
+      'the concepts that have it lose it first. The inverse creates it again at its place, as ' +
+      'it was (restore), and gives it back to them.',
   },
 );
 export type DeleteProfileOperation = Static<typeof DeleteProfileOperation>;
@@ -1520,6 +1539,18 @@ export const CompoundOperation = Type.Object(
 export const Operation = Type.Union([SingleOperation, CompoundOperation], {
   description: 'An edit of a model (ADR-0014).',
 });
+
+let operationCheck: { Check(value: unknown): boolean } | undefined;
+
+/**
+ * Whether a value is an operation of the contract, as the route's answer takes an inverse: an
+ * operation checks its inverse with it before it writes anything, so that no edit is stored without
+ * an undo that the client can send back.
+ */
+export function isOperation(value: unknown): boolean {
+  operationCheck ??= Compile(Operation);
+  return operationCheck.Check(value);
+}
 export type Operation = Static<typeof Operation>;
 export type SingleOperation = Static<typeof SingleOperation>;
 export type CompoundOperation = Static<typeof CompoundOperation>;

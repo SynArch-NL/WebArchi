@@ -11,8 +11,8 @@
 //   a double click also lets choose;
 // - OK applies every change as one "Change Specializations" (the app-api's compound of
 //   createProfile, setProfile, and deleteProfile, with the addImage of a new image first), against
-//   the specializations that the manager read when it opened; Cancel changes nothing, so its gallery
-//   has no Delete;
+//   the specializations that the manager read when it opened, once every image chosen is read and
+//   its path known; Cancel changes nothing, so its gallery has no Delete;
 // - a row is selected by a click, or when the focus comes into it by the keyboard.
 
 import { useQuery } from '@tanstack/react-query';
@@ -171,6 +171,8 @@ export function SpecializationsManager({
   const [focusName, setFocusName] = useState<string | undefined>(undefined);
   const [newImages, setNewImages] = useState<ReadonlyMap<string, AddImage>>(new Map());
   const [gallery, setGallery] = useState(false);
+  // The images chosen whose file is still read or whose path a dry run still tells: OK waits.
+  const [choosing, setChoosing] = useState(0);
   const [asking, setAsking] = useState(false);
   const c = (key: string, values?: Record<string, string>) =>
     (t as unknown as (key: string, values?: Record<string, string>) => string)(
@@ -262,6 +264,9 @@ export function SpecializationsManager({
     return add === undefined ? imageUrl(modelId, path) : imageSource(add);
   };
   const apply = () => {
+    if (choosing > 0) {
+      return;
+    }
     const operations = managerOperations(all, stored, newImages);
     onClose();
     const [only] = operations;
@@ -384,6 +389,8 @@ export function SpecializationsManager({
                           }
                         }}
                       >
+                        {/* An imported specialization may have no concept type. */}
+                        {row.conceptType === '' ? <option value="" /> : null}
                         {TYPES.map(({ type, name }) => (
                           <option key={type} value={type}>
                             {name}
@@ -449,7 +456,7 @@ export function SpecializationsManager({
         <button
           type="button"
           className={dialogStyles.button}
-          disabled={rows === undefined}
+          disabled={rows === undefined || choosing > 0}
           onClick={apply}
         >
           {c('ok')}
@@ -484,22 +491,27 @@ export function SpecializationsManager({
           }}
           onChoose={(choice) => {
             setGallery(false);
-            imageEdit(modelId, choice).then(
-              ({ path, add }) => {
-                // The same bytes chosen again keep the path of the new image that has them.
-                const same =
-                  add === undefined
-                    ? undefined
-                    : [...newImages].find(([, each]) => each.data === add.data)?.[0];
-                if (add !== undefined && same === undefined) {
-                  setNewImages((current) => new Map([...current, [path, add]]));
-                }
-                setImage(same ?? path);
-              },
-              (error: unknown) => {
-                report(c('chooseImage'), error);
-              },
-            );
+            setChoosing((count) => count + 1);
+            void imageEdit(modelId, choice)
+              .then(
+                ({ path, add }) => {
+                  // The same bytes chosen again keep the path of the new image that has them.
+                  const same =
+                    add === undefined
+                      ? undefined
+                      : [...newImages].find(([, each]) => each.data === add.data)?.[0];
+                  if (add !== undefined && same === undefined) {
+                    setNewImages((current) => new Map([...current, [path, add]]));
+                  }
+                  setImage(same ?? path);
+                },
+                (error: unknown) => {
+                  report(c('chooseImage'), error);
+                },
+              )
+              .finally(() => {
+                setChoosing((count) => count - 1);
+              });
           }}
         />
       ) : null}

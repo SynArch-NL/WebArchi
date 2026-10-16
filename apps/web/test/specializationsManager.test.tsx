@@ -308,6 +308,87 @@ describe('the Specializations Manager', () => {
     ]);
   });
 
+  it('waits with OK until the image chosen is read and its path known', async () => {
+    const sent = routes();
+    // The dry run of the image answers only when the test lets it.
+    let answer: () => void = () => undefined;
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const body = (await request.json()) as OperationRequest;
+        sent.push(body);
+        if (body.dryRun === true) {
+          await answered;
+        }
+        return HttpResponse.json({
+          ...recorded.renameResult,
+          ...(body.operation.type === 'addImage' ? { image: body.operation.path } : {}),
+        });
+      }),
+    );
+    const dialog = await open();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'New' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Image menu' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Choose Image...' }));
+    const gallery = await screen.findByRole('dialog', { name: 'My Images' });
+    const png = Uint8Array.from(
+      atob(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+      ),
+      (character) => character.charCodeAt(0),
+    );
+    fireEvent.change(within(gallery).getByLabelText('Open from File...'), {
+      target: { files: [new File([png.slice().buffer], 'logo.png', { type: 'image/png' })] },
+    });
+    await waitFor(() => {
+      expect(sent.some((each) => each.dryRun === true)).toBe(true);
+    });
+    const ok = within(dialog).getByRole('button', { name: 'OK' });
+    expect(ok).toHaveProperty('disabled', true);
+    fireEvent.click(ok);
+    expect(sent.filter((each) => each.dryRun !== true)).toHaveLength(0);
+    answer();
+    await waitFor(() => {
+      expect(ok).toHaveProperty('disabled', false);
+    });
+    fireEvent.click(ok);
+    await waitFor(() => {
+      expect(sent.filter((each) => each.dryRun !== true)).toHaveLength(1);
+    });
+    const edit = sent.find((each) => each.dryRun !== true)?.operation as Extract<
+      OperationRequest['operation'],
+      { type: 'compound' }
+    >;
+    const [add, create] = edit.operations;
+    expect(add?.type).toBe('addImage');
+    expect(create).toMatchObject({
+      type: 'createProfile',
+      name: 'Specialization 1',
+      imagePath: (add as { path: string }).path,
+    });
+  });
+
+  it('shows no type for an imported specialization without one', async () => {
+    routes();
+    server.use(
+      http.get('*/api/models/:modelId/profiles', () =>
+        HttpResponse.json({
+          items: [
+            ...ITEMS,
+            { ...ITEMS[0], id: 'p-free', name: 'Free', conceptType: '', version: 'v-free' },
+          ],
+        }),
+      ),
+    );
+    const dialog = await open();
+    expect(within(row(dialog, 'Free')).getByRole<HTMLSelectElement>('combobox').value).toBe('');
+    expect(within(row(dialog, 'Partner')).getByRole<HTMLSelectElement>('combobox').value).toBe(
+      'BusinessActor',
+    );
+  });
+
   it('selects the row that the focus comes into by the keyboard', async () => {
     routes();
     const dialog = await open();

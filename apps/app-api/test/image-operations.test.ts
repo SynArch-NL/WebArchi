@@ -286,6 +286,43 @@ describe('Set Image with a new file', { timeout: 30_000 }, () => {
     expect(view.body).not.toContain(NEW_PNG);
   });
 
+  it('shows the image under the path that the model holds when another session stored the same bytes after the dry run', async () => {
+    const instance = await app();
+    // The dry run tells a new path; then another session stores the same bytes elsewhere.
+    const told = await ok(instance, addImage(NEW_PNG, IMG_3), true);
+    expect(told.image).toBe(NEW_PNG);
+    await ok(instance, addImage(STORED, IMG_3));
+    const profileImage = 'images/_profileProfileProfilePro.png';
+    const result = await ok(instance, {
+      type: 'compound',
+      operations: [
+        addImage(NEW_PNG, IMG_3) as Extract<Operation, { type: 'addImage' }>,
+        (await setImage(instance, NEW_PNG)) as Extract<Operation, { type: 'setFormat' }>,
+        addImage(profileImage, IMG_3) as Extract<Operation, { type: 'addImage' }>,
+        {
+          type: 'createProfile',
+          id: 'p-logo',
+          name: 'Logo',
+          conceptType: 'BusinessActor',
+          imagePath: profileImage,
+        },
+      ],
+    });
+    expect(result.changed).toBe(true);
+    // Both take the path of the stored bytes, and no other image is added.
+    expect(await images(instance)).toEqual([{ path: STORED, bytes: IMG_3.length, used: true }]);
+    const view = await instance.inject({ url: `/api/models/m1/views/${VIEW}` });
+    expect(view.body).toContain(STORED);
+    expect(view.body).not.toContain(NEW_PNG);
+    const profiles = await instance.inject({ url: '/api/models/m1/profiles' });
+    expect(profiles.json<{ items: { id: string; imagePath?: string }[] }>().items).toContainEqual(
+      expect.objectContaining({ id: 'p-logo', imagePath: STORED }),
+    );
+    // The undo takes the edits away and leaves the other session's image.
+    await ok(instance, result.inverse);
+    expect(await images(instance)).toEqual([{ path: STORED, bytes: IMG_3.length, used: false }]);
+  });
+
   it('takes the image that a dry run found when the model holds its bytes', async () => {
     const instance = await app(new Map([[STORED, IMG_2]]));
     const found = await ok(instance, addImage(NEW_PNG, Uint8Array.from(IMG_2)), true);

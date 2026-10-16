@@ -515,6 +515,120 @@ describe("the Specializations Manager's changes", { timeout: 30_000 }, () => {
     expect(await profiles(instance)).toEqual(start);
   });
 
+  it('puts back an imported specialization with a blank name or without a concept type', async () => {
+    // Archi's checker and the import take both; a new specialization could be neither.
+    const model = testModel() as unknown as {
+      profiles: Record<string, unknown>[];
+    } & ArchimateModel;
+    model.profiles.push(
+      {
+        eClass: 'Profile',
+        id: 'p-blank',
+        name: '',
+        conceptType: 'BusinessActor',
+        specialization: true,
+        features: [],
+      },
+      {
+        eClass: 'Profile',
+        id: 'p-untyped',
+        name: 'Unrestricted',
+        specialization: true,
+        features: [],
+      },
+      {
+        eClass: 'Profile',
+        id: 'p-shared',
+        name: 'customer',
+        conceptType: 'BusinessActor',
+        specialization: true,
+        features: [],
+      },
+    );
+    const { app: instance } = await operationsApp([['m1', model]], {
+      images: { m1: new Map([[IMAGE_PATH, IMAGE]]) },
+    });
+    const exported = async () =>
+      new Uint8Array((await instance.inject({ url: '/api/models/m1/export' })).rawPayload);
+    const before = await exported();
+    expect(loadArchimateFile(before).modelCheck).toEqual([]);
+    const start = await profiles(instance);
+    for (const id of ['p-blank', 'p-untyped', 'p-shared']) {
+      const deleted = await ok(instance, {
+        type: 'deleteProfile',
+        target: profile(id),
+        expected: await versionOfProfile(instance, id),
+      });
+      expect(deleted.inverse, id).toMatchObject({ type: 'createProfile', restore: true });
+      await ok(instance, deleted.inverse);
+    }
+    expect(await profiles(instance)).toEqual(start);
+    expect(await exported()).toEqual(before);
+    // A change of each, and its undo, give the stored values back too.
+    for (const [id, change] of [
+      ['p-blank', { name: 'Named' }],
+      ['p-untyped', { conceptType: 'Node' }],
+      ['p-shared', { name: 'Other' }],
+    ] as const) {
+      const changed = await ok(instance, {
+        type: 'setProfile',
+        target: profile(id),
+        ...change,
+        expected: await versionOfProfile(instance, id),
+      });
+      await ok(instance, changed.inverse);
+    }
+    expect(await profiles(instance)).toEqual(start);
+    expect(await exported()).toEqual(before);
+    // Without a restore, a new specialization is still checked.
+    expect(
+      await refused(
+        instance,
+        { type: 'createProfile', id: 'p-x', name: 'X', conceptType: '' },
+        400,
+      ),
+    ).toBe('UnknownType');
+    expect(
+      await refused(
+        instance,
+        { type: 'createProfile', id: 'p-x', name: ' ', conceptType: 'BusinessActor' },
+        400,
+      ),
+    ).toBe('InvalidName');
+  });
+
+  it('refuses an edit whose undo the contract would not take, and writes nothing', async () => {
+    // An imported concept type longer than the contract takes: the delete could not answer its
+    // inverse, so it is refused before anything is written.
+    const model = testModel() as unknown as {
+      profiles: Record<string, unknown>[];
+    } & ArchimateModel;
+    model.profiles.push({
+      eClass: 'Profile',
+      id: 'p-long',
+      name: 'Long',
+      conceptType: 'X'.repeat(300),
+      specialization: true,
+      features: [],
+    });
+    const { app: instance } = await operationsApp([['m1', model]], {
+      images: { m1: new Map([[IMAGE_PATH, IMAGE]]) },
+    });
+    const start = await profiles(instance);
+    expect(
+      await refused(
+        instance,
+        {
+          type: 'deleteProfile',
+          target: profile('p-long'),
+          expected: await versionOfProfile(instance, 'p-long'),
+        },
+        500,
+      ),
+    ).toBe('StoredModelInvalid');
+    expect(await profiles(instance)).toEqual(start);
+  });
+
   it('exports the specialization with its image, which counts as used', async () => {
     const instance = await app();
     const exported = await instance.inject({ url: '/api/models/m1/export' });

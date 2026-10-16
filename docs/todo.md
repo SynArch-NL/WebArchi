@@ -50,7 +50,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Managing a m
 
 ## Next step
 
-Pull request [#19](https://github.com/SynArch-NL/WebArchi/pull/19) (`iteration15` to `main`) is reviewed by Claude on GitHub (26 findings), and the fixes of all of them are on the branch (`commit-summary-iteration15-review-fixes.md`), with a reply on each comment. The merge is the user's, with green CI. After the merge: the refinement of iteration 16 (the validator), on a new branch that the user asks for.
+Pull request [#19](https://github.com/SynArch-NL/WebArchi/pull/19) (`iteration15` to `main`) is reviewed by Claude on GitHub (26 findings) and by Codex (three P2 findings), and the fixes of all of them are on the branch (`commit-summary-iteration15-review-fixes.md`, `commit-summary-iteration15-codex-review-fixes.md`), with a reply on each comment. The merge is the user's, with green CI. After the merge: the refinement of iteration 16 (the validator), on a new branch that the user asks for.
 
 ## Decisions taken
 

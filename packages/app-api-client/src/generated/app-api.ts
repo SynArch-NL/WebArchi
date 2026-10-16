@@ -2866,7 +2866,7 @@ export interface paths {
                         /** @description An Archi ID, unique within its model. */
                         id: string;
                       }[];
-                      /** @description The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise). */
+                      /** @description The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise); '' for none, which only a restore gives, as an imported model may hold a specialization without a concept type. */
                       conceptType: string;
                       /** @description Its features, as the inverse of a delete gives them back. */
                       features?: {
@@ -2881,13 +2881,15 @@ export interface paths {
                       name: string;
                       /** @description Its place in the model's list of specializations, as stored, which the inverse of a delete gives; at the end without it. A place that another specialization has is 400 InvalidIndex. */
                       position?: number;
+                      /** @description Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type. */
+                      restore?: boolean;
                       /** @description Archi's flag of a specialization; true without it. */
                       specialization?: boolean;
                       /** @enum {string} */
                       type: 'createProfile';
                     }
                   | {
-                      /** @description The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise). */
+                      /** @description The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise); '' for none, which only a restore gives, as an imported model may hold a specialization without a concept type. */
                       conceptType?: string;
                       /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
                       expected: string;
@@ -2895,6 +2897,8 @@ export interface paths {
                       imagePath?: string | null;
                       /** @description The name: not blank, and no other specialization of the concept type has it, compared without case (400 InvalidName). */
                       name?: string;
+                      /** @description Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type. */
+                      restore?: boolean;
                       /** @description A specialization (profile) of the model, by its Archi ID. */
                       target: {
                         /** @description An Archi ID, unique within its model. */
@@ -3838,7 +3842,7 @@ export interface paths {
                           /** @description An Archi ID, unique within its model. */
                           id: string;
                         }[];
-                        /** @description The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise). */
+                        /** @description The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise); '' for none, which only a restore gives, as an imported model may hold a specialization without a concept type. */
                         conceptType: string;
                         /** @description Its features, as the inverse of a delete gives them back. */
                         features?: {
@@ -3853,13 +3857,15 @@ export interface paths {
                         name: string;
                         /** @description Its place in the model's list of specializations, as stored, which the inverse of a delete gives; at the end without it. A place that another specialization has is 400 InvalidIndex. */
                         position?: number;
+                        /** @description Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type. */
+                        restore?: boolean;
                         /** @description Archi's flag of a specialization; true without it. */
                         specialization?: boolean;
                         /** @enum {string} */
                         type: 'createProfile';
                       }
                     | {
-                        /** @description The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise). */
+                        /** @description The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise); '' for none, which only a restore gives, as an imported model may hold a specialization without a concept type. */
                         conceptType?: string;
                         /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
                         expected: string;
@@ -3867,6 +3873,8 @@ export interface paths {
                         imagePath?: string | null;
                         /** @description The name: not blank, and no other specialization of the concept type has it, compared without case (400 InvalidName). */
                         name?: string;
+                        /** @description Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type. */
+                        restore?: boolean;
                         /** @description A specialization (profile) of the model, by its Archi ID. */
                         target: {
                           /** @description An Archi ID, unique within its model. */
@@ -4855,7 +4863,7 @@ export interface paths {
                           /** @description An Archi ID, unique within its model. */
                           id: string;
                         }[];
-                        /** @description The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise). */
+                        /** @description The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise); '' for none, which only a restore gives, as an imported model may hold a specialization without a concept type. */
                         conceptType: string;
                         /** @description Its features, as the inverse of a delete gives them back. */
                         features?: {
@@ -4870,13 +4878,15 @@ export interface paths {
                         name: string;
                         /** @description Its place in the model's list of specializations, as stored, which the inverse of a delete gives; at the end without it. A place that another specialization has is 400 InvalidIndex. */
                         position?: number;
+                        /** @description Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type. */
+                        restore?: boolean;
                         /** @description Archi's flag of a specialization; true without it. */
                         specialization?: boolean;
                         /** @enum {string} */
                         type: 'createProfile';
                       }
                     | {
-                        /** @description The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise). */
+                        /** @description The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise); '' for none, which only a restore gives, as an imported model may hold a specialization without a concept type. */
                         conceptType?: string;
                         /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
                         expected: string;
@@ -4884,6 +4894,8 @@ export interface paths {
                         imagePath?: string | null;
                         /** @description The name: not blank, and no other specialization of the concept type has it, compared without case (400 InvalidName). */
                         name?: string;
+                        /** @description Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type. */
+                        restore?: boolean;
                         /** @description A specialization (profile) of the model, by its Archi ID. */
                         target: {
                           /** @description An Archi ID, unique within its model. */
@@ -5827,7 +5839,7 @@ export interface paths {
                             /** @description An Archi ID, unique within its model. */
                             id: string;
                           }[];
-                          /** @description The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise). */
+                          /** @description The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise); '' for none, which only a restore gives, as an imported model may hold a specialization without a concept type. */
                           conceptType: string;
                           /** @description Its features, as the inverse of a delete gives them back. */
                           features?: {
@@ -5842,13 +5854,15 @@ export interface paths {
                           name: string;
                           /** @description Its place in the model's list of specializations, as stored, which the inverse of a delete gives; at the end without it. A place that another specialization has is 400 InvalidIndex. */
                           position?: number;
+                          /** @description Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type. */
+                          restore?: boolean;
                           /** @description Archi's flag of a specialization; true without it. */
                           specialization?: boolean;
                           /** @enum {string} */
                           type: 'createProfile';
                         }
                       | {
-                          /** @description The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise). */
+                          /** @description The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise); '' for none, which only a restore gives, as an imported model may hold a specialization without a concept type. */
                           conceptType?: string;
                           /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
                           expected: string;
@@ -5856,6 +5870,8 @@ export interface paths {
                           imagePath?: string | null;
                           /** @description The name: not blank, and no other specialization of the concept type has it, compared without case (400 InvalidName). */
                           name?: string;
+                          /** @description Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type. */
+                          restore?: boolean;
                           /** @description A specialization (profile) of the model, by its Archi ID. */
                           target: {
                             /** @description An Archi ID, unique within its model. */
