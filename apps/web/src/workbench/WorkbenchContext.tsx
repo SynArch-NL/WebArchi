@@ -51,6 +51,8 @@ export interface Revealed {
   readonly id: string;
   /** The folders above the item, from the top-level folder down. */
   readonly path: readonly string[];
+  /** More items selected with it, as Find All and Select in Model Tree select several. */
+  readonly others?: readonly { readonly id: string; readonly path: readonly string[] }[];
   /** A new number for every request, so that the same item can be shown again. */
   readonly serial: number;
 }
@@ -80,7 +82,11 @@ export interface Workbench {
   readonly activeView: ActiveView | undefined;
   readonly setActiveView: Dispatch<SetStateAction<ActiveView | undefined>>;
   readonly revealed: Revealed | undefined;
-  readonly reveal: (id: string, path: readonly string[]) => void;
+  readonly reveal: (
+    id: string,
+    path: readonly string[],
+    others?: readonly { readonly id: string; readonly path: readonly string[] }[],
+  ) => void;
   /** Opens a view in the editor area, or brings its tab to the front. */
   readonly openView: (view: OpenView) => void;
   /** Shows a panel, as Archi's Properties action shows the Properties view. */
@@ -135,9 +141,21 @@ export function WorkbenchProvider({
   const [revealed, setRevealed] = useState<Revealed | undefined>(undefined);
   const [linked, setLinkedState] = useState(savedLinked);
   const [diagrams] = useState(createDiagramHub);
-  const reveal = useCallback((id: string, path: readonly string[]) => {
-    setRevealed((previous) => ({ id, path, serial: (previous?.serial ?? 0) + 1 }));
-  }, []);
+  const reveal = useCallback(
+    (
+      id: string,
+      path: readonly string[],
+      others?: readonly { readonly id: string; readonly path: readonly string[] }[],
+    ) => {
+      setRevealed((previous) => ({
+        id,
+        path,
+        ...(others === undefined || others.length === 0 ? {} : { others }),
+        serial: (previous?.serial ?? 0) + 1,
+      }));
+    },
+    [],
+  );
   const setLinked = useCallback((next: boolean) => {
     setLinkedState(next);
     try {

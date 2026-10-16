@@ -22,6 +22,8 @@ import {
   viewPanelId,
   type PanelId,
 } from './layout.ts';
+import { closeFindReplace } from './findReplace.ts';
+import { FindReplaceDialog } from './FindReplaceDialog.tsx';
 import { PANELS } from './panels.tsx';
 import styles from './Workbench.module.css';
 import { WorkbenchProvider, type OpenView, type ShownPanel } from './WorkbenchContext.tsx';
@@ -126,6 +128,9 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, viewId, openView]);
 
+  // The Find/Replace dialog belongs to the model's workbench: it closes when the workbench goes.
+  useEffect(() => closeFindReplace, []);
+
   const resetLayout = () => {
     const api = dockview.current;
     if (api !== undefined) {
@@ -198,6 +203,7 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
             }}
           />
         )}
+        <FindReplaceDialog />
       </div>
     </WorkbenchProvider>
   );

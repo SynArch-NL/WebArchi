@@ -23,13 +23,22 @@ import type {
   TripleInput,
 } from '../healthydata/client.ts';
 
-const PENDING = 'pending:';
+/**
+ * The overlays made so far. Each one numbers its inserts under a prefix of its own, so that an
+ * overlay over another one (a paste or a reconnect within a compound) tells its own inserts from
+ * the other's, whose IDs it reads as stored.
+ */
+let overlays = 0;
 
 export interface Overlay {
   /** Reads through HealthyData, as if the pending change were applied. */
   readonly client: HealthyDataClient;
-  /** Adds a change, built against the reads of this overlay, to the pending change. */
-  apply(change: TripleChange): void;
+  /**
+   * Adds a change, built against the reads of this overlay, to the pending change. `created` names
+   * subjects that the change creates and HealthyData does not hold, such as the resources of a
+   * restore that found none of its objects stored: a later search needs no read of them.
+   */
+  apply(change: TripleChange, created?: Iterable<string>): void;
   /** The pending change as one transaction. */
   change(): TripleChange;
 }
@@ -45,6 +54,7 @@ function matches(triples: readonly StoredTriple[], patterns: readonly SubjectPat
 }
 
 export function overlayClient(client: HealthyDataClient): Overlay {
+  const pending = `pending:${String(++overlays)}:`;
   const deleted = new Set<string>();
   const inserted = new Map<
     string,
@@ -150,16 +160,21 @@ export function overlayClient(client: HealthyDataClient): Overlay {
         ];
       },
     },
-    apply(change) {
+    apply(change, created = []) {
+      for (const subject of created) {
+        if (!graphs.has(subject)) {
+          graphs.set(subject, Promise.resolve([]));
+        }
+      }
       for (const id of change.deleteTripleIds) {
-        if (id.startsWith(PENDING)) {
+        if (id.startsWith(pending)) {
           inserted.delete(id);
         } else {
           deleted.add(id);
         }
       }
       for (const input of change.insert) {
-        const id = `${PENDING}${String(++next)}`;
+        const id = `${pending}${String(++next)}`;
         inserted.set(id, {
           stored: {
             id,

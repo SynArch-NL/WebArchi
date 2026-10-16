@@ -165,6 +165,11 @@ export class CommandStack<Operation, Result extends Applied<Operation> = Applied
     return result;
   }
 
+  /** Waits until the edits handed over so far are done, whatever their outcome. */
+  settled(): Promise<void> {
+    return this.tail.then(() => undefined);
+  }
+
   /** Runs a task after the ones before it, and publishes the state around it. */
   private queue<T>(task: () => Promise<T>): Promise<T> {
     this.pending += 1;

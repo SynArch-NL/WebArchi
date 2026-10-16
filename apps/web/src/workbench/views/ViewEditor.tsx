@@ -40,7 +40,16 @@
 //   Archi's question whether to show it or create another
 //   (CreateDiagramArchimateConnectionWithDialogCommand), and the new connection is selected;
 // - building the scene and drawing it are timed in the browser's performance timeline
-//   (`webarchi:scene`, `webarchi:draw`), for the measurement of opening a view (pnpm measure:view).
+//   (`webarchi:scene`, `webarchi:draw`), for the measurement of opening a view (pnpm measure:view);
+// - Ctrl+F and Find/Replace... open the Find/Replace dialog for the view (`viewFind.ts`);
+// - Select in Model Tree selects the concepts of the selected objects and connections, the views
+//   of view references, or the view itself from its background, all at once
+//   (SelectElementInTreeAction); Select Objects of Same Type selects every object and connection
+//   of a selected class (SelectSameObjectTypeAction);
+// - Copy As Image to Clipboard (Ctrl+Shift+C) puts the whole view at 100% as a PNG on the
+//   browser's clipboard (ExportAsImageToClipboardAction), where the page is a secure context;
+// - Shift+A with the pointer over an ArchiMate view opens Quick Add (`QuickAdd.tsx`), whose entry
+//   is created as the palette creates it, with its top left at the pointer.
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -58,6 +67,7 @@ import {
   isPaintable,
   paintedFormats,
   isAllowedConcept,
+  isElementType,
   isValidConnection,
   isValidRelationship,
   isMagicConnectorTarget,
@@ -76,7 +86,11 @@ import {
   legendOptionsString,
   newComponent,
   newComponentFormats,
+  modelTreeSelection,
+  sameTypeSelection,
+  type AnyDiagramModel,
   type ComponentKind,
+  type QuickAddEntry,
 } from '@webarchi/core';
 import { labelEditOf, labelEditOperation, type LabelEdit } from './directEdit.ts';
 import { textMeasure } from './textMeasure.ts';
@@ -123,13 +137,23 @@ import {
   type ViewInput,
 } from '@webarchi/notation';
 import type { DockviewPanelApi, IDockviewPanelProps } from 'dockview-react';
-import { useEffect, useMemo, useRef, useState, type DragEvent, type KeyboardEvent } from 'react';
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type KeyboardEvent,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
   conceptQuery,
   metamodelQuery,
   modelQuery,
+  readSnapshot,
+  readView,
   relationsQuery,
   treeQuery,
   uncancelled,
@@ -144,15 +168,27 @@ import { ClassIcon } from '../../icons.tsx';
 import { ContextMenu, type MenuEntry } from '../../menu/ContextMenu.tsx';
 import { useRevealInTree } from '../properties/sections.tsx';
 import { useDelete } from '../tree/removeAndDuplicate.tsx';
+import { heldCopy, holdCopyOf, setPasteOffset, useHeldCopy, whenCopied } from '../clipboard.ts';
 import { componentIn } from '../componentIn.ts';
+import { openFindReplace } from '../findReplace.ts';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import type { ActiveDiagram } from '../diagrams.ts';
 import type { MenuProfile } from '../tree/treeMenu.ts';
 import { ArmDialog } from './ArmDialog.tsx';
 import { armOperations, armPlan, type ArmInput, type ArmObject, type ArmPlan } from './arm.ts';
 import { graphOf, matrixOf } from './connectionRules.ts';
+import {
+  canCopySelection,
+  canPasteInto,
+  cutTargets,
+  lastPasteSpecial,
+  pasteOf,
+  rememberPasteSpecial,
+} from './copyPaste.ts';
 import { conceptIn, connectRulesFor, drawnConnectionOperation, endIn } from './drawConnection.ts';
 import { ExportMenu } from './ExportMenu.tsx';
+import { canCopyImage, copyPngToClipboard } from './exportView.ts';
+import { useGenerateView, type GenerateElement } from './GenerateView.tsx';
 import {
   elementsFirstEntries,
   magicChoiceOf,
@@ -164,8 +200,10 @@ import {
   type MagicLabels,
 } from './magicConnector.ts';
 import { Palette, SELECT_TOOL, type PaletteTool } from './Palette.tsx';
+import { QuickAdd } from './QuickAdd.tsx';
 import { draggedObjects, dropPlan, TREE_DRAG_FORMAT, type KnownRelationship } from './treeDrop.ts';
 import styles from './ViewEditor.module.css';
+import { findSourceOf, useViewFind } from './viewFind.ts';
 import { viewMenu, type ViewActionId, type ViewMenuState } from './viewMenu.ts';
 
 /** The engine's mode for a tool of the palette: a connection tool connects, another creates. */
@@ -178,6 +216,14 @@ const modeOf = (tool: PaletteTool): DiagramMode =>
       : tool.kind === 'connection' || tool.kind === 'magic'
         ? 'connect'
         : 'create';
+
+/** The palette's tool that creates what an entry of Quick Add adds. */
+const quickAddTool = (entry: QuickAddEntry): PaletteTool =>
+  entry.kind === 'element'
+    ? { kind: 'element', elementType: entry.elementType }
+    : entry.kind === 'object'
+      ? { kind: 'object', eClass: entry.eClass }
+      : { kind: 'object', eClass: 'DiagramModelNote', legend: true };
 
 /** The zoom levels of the editor's steps. */
 const ZOOM_LEVELS = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8];
@@ -385,6 +431,7 @@ function ViewEditor({
   const queries = useQueryClient();
   const { modelId, selected, selection, linked } = workbench;
   const { start: startDeleteFromModel, dialog: deleteDialog } = useDelete();
+  const generate = useGenerateView();
   const content = useQuery(viewQuery(modelId, viewId));
   // The top-level folders, for the folder of a new element, and the model's specializations.
   const tree = useQuery(treeQuery(modelId));
@@ -392,6 +439,29 @@ function ViewEditor({
   const profiles: readonly MenuProfile[] = model.data?.profiles ?? [];
   /** The new objects to select once the view that holds them is read. */
   const pendingSelect = useRef<readonly string[]>([]);
+  /** The copy that the clipboard holds, in this tab or another (clipboard.ts). */
+  const held = useHeldCopy();
+  /**
+   * The point last pressed in the view, in the view's coordinates, where the next paste puts the
+   * top left of the copy (PasteAction's mouse listener); a copy and a paste forget it.
+   */
+  const lastPress = useRef<Point | undefined>(undefined);
+  /** Paste Special's question, with the answer chosen so far. */
+  const [pasteSpecial, setPasteSpecial] = useState<'reference' | 'duplicate' | undefined>(
+    undefined,
+  );
+  const [clipboardFailure, setClipboardFailure] = useState<string | undefined>(undefined);
+  /** The pointer over the view, in the window, for Quick Add; nothing when it is elsewhere. */
+  const pointer = useRef<{ x: number; y: number } | undefined>(undefined);
+  /** Quick Add's popup: where it opened, with the container and the point of the new object. */
+  const [quickAdd, setQuickAdd] = useState<
+    | {
+        readonly at: { readonly x: number; readonly y: number };
+        readonly containerId: string | undefined;
+        readonly point: Point;
+      }
+    | undefined
+  >(undefined);
   const revealInTree = useRevealInTree();
   const host = useRef<HTMLDivElement>(null);
   const diagram = useRef<Diagram | undefined>(undefined);
@@ -656,6 +726,59 @@ function ViewEditor({
   const apply = useRef(applySelection);
   apply.current = applySelection;
 
+  // Find/Replace in this view (DiagramEditorFindReplaceProvider).
+  const findOwner = `view:${useId()}`;
+  const hiddenConnection = (id: string) =>
+    diagram.current?.scene().connections.find((each) => each.id === id)?.hidden === true;
+  useViewFind(findOwner, {
+    shown: () =>
+      content.data === undefined
+        ? undefined
+        : {
+            view: content.data.view as unknown as AnyDiagramModel,
+            source: findSourceOf(content.data, hiddenConnection),
+          },
+    // A read of its own, not one under way that began before the versions were read.
+    readAgain: () => readView(modelId, viewId),
+    hidden: hiddenConnection,
+    selection: () => diagram.current?.selection().ids ?? [],
+    select: (ids) => {
+      const current = diagram.current;
+      if (current === undefined) {
+        return;
+      }
+      current.select(ids);
+      if (ids[0] !== undefined) {
+        current.reveal(ids[0]);
+      }
+      apply.current(current.selection());
+    },
+    modelId,
+    run: (label, operation) => runEdit(label, operation),
+  });
+
+  /**
+   * What Select in Model Tree selects for the view's selection (SelectElementInTreeAction): the
+   * view itself when nothing is selected, as its background is then.
+   */
+  const inTreeOf = (ids: readonly string[]): string[] => {
+    const stored = latest.current.view;
+    return stored === undefined
+      ? []
+      : modelTreeSelection(stored as unknown as AnyDiagramModel, ids.length === 0 ? [viewId] : ids);
+  };
+  /** Copy As Image to Clipboard: the whole view at 100%, whatever the selection and the zoom. */
+  const copyAsImage = () => {
+    const shownScene = diagram.current?.scene();
+    if (shownScene === undefined) {
+      return;
+    }
+    setExportFailure(undefined);
+    copyPngToClipboard(shownScene).catch((error: unknown) => {
+      setExportFailure(error instanceof Error ? error.message : String(error));
+    });
+  };
+
   /** An object that shows an element, as ARM looks at it, with the name of the element. */
   const armObjectOf = (object: SceneObject | undefined): ArmObject | undefined => {
     if (object?.elementId === undefined || object.elementClass === undefined) {
@@ -907,18 +1030,18 @@ function ViewEditor({
    * (Archi: CreateDiagramObjectCommand, CreateDiagramArchimateObjectCommand); a new element is a
    * compound of createElement in the top-level folder of its class and addComponents. The new
    * object is selected once the view is read again; the tool returns to selection unless it is
-   * kept on.
+   * kept on. Quick Add creates with the tool of its entry (`used`).
    */
-  const createAt = (creation: Creation) => {
+  const createAt = (creation: Creation, used: PaletteTool = tool) => {
     const current = diagram.current;
-    if (current === undefined || (tool.kind !== 'object' && tool.kind !== 'element')) {
+    if (current === undefined || (used.kind !== 'object' && used.kind !== 'element')) {
       return;
     }
     const figure = current.scene();
     const container = figure.objects.find((object) => object.id === creation.containerId);
-    const elementType = tool.kind === 'element' ? tool.elementType : undefined;
-    const eClass = tool.kind === 'object' ? tool.eClass : 'DiagramModelArchimateObject';
-    const legend = tool.kind === 'object' && tool.legend === true;
+    const elementType = used.kind === 'element' ? used.elementType : undefined;
+    const eClass = used.kind === 'object' ? used.eClass : 'DiagramModelArchimateObject';
+    const legend = used.kind === 'object' && used.legend === true;
     const size =
       creation.bounds.width > 0
         ? { width: creation.bounds.width, height: creation.bounds.height }
@@ -938,18 +1061,18 @@ function ViewEditor({
           : { kind: 'component' as const, id: container.id },
     };
     let operation: Operation;
-    if (tool.kind === 'object') {
+    if (used.kind === 'object') {
       // ArchimateDiagramModelFactory names a group, and a legend "Legend" with the default
       // options; the formats of the providers and the model's defaults follow (newComponent).
       const kind: ComponentKind = legend
-        ? { eClass: tool.eClass, legend: true }
-        : { eClass: tool.eClass };
+        ? { eClass: used.eClass, legend: true }
+        : { eClass: used.eClass };
       const object =
-        tool.eClass === 'DiagramModelGroup'
-          ? { eClass: tool.eClass, id, name: defaultName(tool.eClass), bounds }
+        used.eClass === 'DiagramModelGroup'
+          ? { eClass: used.eClass, id, name: defaultName(used.eClass), bounds }
           : legend
             ? {
-                eClass: tool.eClass,
+                eClass: used.eClass,
                 id,
                 name: t('views.palette.legend'),
                 bounds,
@@ -961,13 +1084,13 @@ function ViewEditor({
                   },
                 ],
               }
-            : { eClass: tool.eClass, id, bounds };
+            : { eClass: used.eClass, id, bounds };
       operation = {
         type: 'addComponents',
         components: [{ ...place, object: newComponent(object, kind, appearance) }],
       };
     } else {
-      const folderType = defaultFolderType(tool.elementType);
+      const folderType = defaultFolderType(used.elementType);
       const folder = tree.data?.items.find(
         (item) => item.kind === 'folder' && item.folderType === folderType,
       );
@@ -981,9 +1104,9 @@ function ViewEditor({
           {
             type: 'createElement',
             folder: folder.id,
-            elementType: tool.elementType,
+            elementType: used.elementType,
             id: elementId,
-            ...(tool.profile === undefined ? {} : { profile: tool.profile.id }),
+            ...(used.profile === undefined ? {} : { profile: used.profile.id }),
           },
           {
             type: 'addComponents',
@@ -997,7 +1120,7 @@ function ViewEditor({
                     archimateElement: elementId,
                     bounds,
                   },
-                  { eClass: 'DiagramModelArchimateObject', conceptType: tool.elementType },
+                  { eClass: 'DiagramModelArchimateObject', conceptType: used.elementType },
                   appearance,
                 ),
               },
@@ -1006,7 +1129,7 @@ function ViewEditor({
         ],
       };
     }
-    if (!keepTool) {
+    if (used === tool && !keepTool) {
       setTool(SELECT_TOOL);
     }
     inOrder(async () => {
@@ -1407,6 +1530,116 @@ function ViewEditor({
       return;
     }
     void runEdit(t('editing.labels.deleteFromView'), { type: 'delete', targets });
+  };
+
+  /** The elements that the selected objects show, for Generate View For... (GenerateViewAction). */
+  const generateElements = (): GenerateElement[] => {
+    const current = diagram.current;
+    if (current === undefined) {
+      return [];
+    }
+    const figure = current.scene();
+    return current.selection().ids.flatMap((id) => {
+      const elementId = figure.objects.find((object) => object.id === id)?.elementId;
+      const concept = elementId === undefined ? undefined : concepts.get(elementId);
+      return concept === undefined
+        ? []
+        : [
+            {
+              id: concept.id,
+              type: concept.type,
+              label: concept.name === '' ? defaultName(concept.type) : concept.name,
+            },
+          ];
+    });
+  };
+
+  /** Selects new objects of an edit at once when the view shows them, or else once it does. */
+  const selectWhenShown = (ids: readonly string[]) => {
+    pendingSelect.current = ids;
+    const taken = shown.current;
+    // Only the selection: the read shown, and its versions, stay what they are; the scene of a
+    // gesture under way has no versions.
+    if (taken !== undefined) {
+      createdShown.current(taken);
+    }
+  };
+
+  /**
+   * Copy (CopyAction): the app-api reads the snapshot of the selection, which the clipboard keeps.
+   * It answers true when the copy is held.
+   */
+  const copySelection = async (): Promise<boolean> => {
+    const ids = diagram.current?.selection().ids ?? [];
+    if (!canCopySelection(latest.current.view, ids)) {
+      return false;
+    }
+    // The copy forgets the point pressed at once: a press after it, while the snapshot is read,
+    // is where the next paste goes.
+    lastPress.current = undefined;
+    // A move by the keys that still rests is made now, and the snapshot is read once the edits
+    // under way are done, so that the copy holds them: an edit waiting for its question is handed
+    // over (`order`), and the command stack has run what it was handed.
+    diagram.current?.flush();
+    const before = order.current.then(() => editing.settled());
+    try {
+      await holdCopyOf(before.then(() => readSnapshot(modelId, viewId, ids)));
+      setClipboardFailure(undefined);
+      return true;
+    } catch (error: unknown) {
+      setClipboardFailure(error instanceof Error ? error.message : String(error));
+      return false;
+    }
+  };
+
+  /**
+   * Cut (CutAction): a copy, and then the selected objects leave the view with what is nested in
+   * or attached to them, as one "Cut" in the history.
+   */
+  const cutSelection = async () => {
+    const current = diagram.current;
+    if (current === undefined) {
+      return;
+    }
+    const figure = current.scene();
+    const ids = cutTargets(current.selection().ids, (id) =>
+      figure.objects.some((object) => object.id === id),
+    );
+    if (!(await copySelection())) {
+      return;
+    }
+    void runEdit(t('editing.labels.cut'), {
+      type: 'delete',
+      targets: ids.map((id) => ({
+        target: { kind: 'component' as const, id },
+        expected: versionOf(id),
+      })),
+    });
+  };
+
+  /**
+   * Paste and Paste Special (PasteAction, PasteSpecialAction): the copy held, at the point pressed
+   * or another 10 on, as one "Paste"; the pasted objects are selected.
+   */
+  const pasteHeld = async (special?: 'reference' | 'duplicate') => {
+    const pressed = lastPress.current;
+    lastPress.current = undefined;
+    await whenCopied();
+    const copy = heldCopy();
+    if (copy === undefined || !canPasteInto(copy, latest.current.view, modelId)) {
+      return;
+    }
+    const { operation, offset } = pasteOf(copy, viewId, pressed, special);
+    setPasteOffset(offset);
+    let pasted: readonly string[] = [];
+    void runEdit(t('editing.labels.paste'), operation, {
+      redone: () => {
+        selectWhenShown(pasted);
+      },
+    }).then((result) => {
+      pasted = result?.pasted ?? [];
+      selectWhenShown(pasted);
+    });
   };
 
   /**
@@ -2129,10 +2362,14 @@ function ViewEditor({
    * the name of a created one). The engine itself takes out of the selection what the read lacks.
    */
   const onSceneShown = (taken: Scene) => {
-    const current = diagram.current;
     shown.current = taken;
     shownRead.current = taken;
     shownVersions.current = versionsOfScene.current.get(taken);
+    selectCreated(taken);
+  };
+  /** Selects the new objects that wait for a scene that holds them, and edits a new one's name. */
+  const selectCreated = (taken: Scene) => {
+    const current = diagram.current;
     const created = pendingSelect.current.filter(
       (id) =>
         taken.objects.some((object) => object.id === id) ||
@@ -2151,6 +2388,8 @@ function ViewEditor({
   };
   const sceneShown = useRef(onSceneShown);
   sceneShown.current = onSceneShown;
+  const createdShown = useRef(selectCreated);
+  createdShown.current = selectCreated;
 
   // The engine, mounted once the scene is there and kept while the view is read again.
   useEffect(() => {
@@ -2501,6 +2740,11 @@ function ViewEditor({
       undo: editing.state.undo,
       redo: editing.state.redo,
       grid,
+      copy: canCopySelection(latest.current.view, chosen.ids),
+      copyImage: canCopyImage(),
+      inTree: inTreeOf(chosen.ids).length > 0,
+      generate: generateElements().some((element) => isElementType(element.type)),
+      paste: canPasteInto(held, latest.current.view, modelId),
       invertible: invertibleRelationships().length > 0,
       router: diagram.current?.scene().router === 'manhattan' ? 'manhattan' : 'manual',
       aspectRatio: aspectRatioChanges().length > 0,
@@ -2535,6 +2779,28 @@ function ViewEditor({
         break;
       case 'redo':
         void editing.redo();
+        break;
+      case 'generateView':
+        generate.start(generateElements());
+        break;
+      case 'cut':
+        void cutSelection();
+        break;
+      case 'copy':
+        void copySelection();
+        break;
+      case 'copyAsImage':
+        copyAsImage();
+        break;
+      case 'paste':
+        void pasteHeld();
+        break;
+      case 'pasteSpecial':
+        void whenCopied().then(() => {
+          if (canPasteInto(heldCopy(), latest.current.view, modelId)) {
+            setPasteSpecial(lastPasteSpecial());
+          }
+        });
         break;
       case 'delete':
         deleteFromView();
@@ -2593,11 +2859,26 @@ function ViewEditor({
         break;
       }
       case 'selectInTree': {
-        const concept = selection.find(
-          (each) => each.kind === 'element' || each.kind === 'relationship',
+        const targets = inTreeOf(current?.selection().ids ?? []);
+        if (targets.length > 0) {
+          void revealInTree(targets).catch(() => undefined);
+        }
+        break;
+      }
+      case 'selectSameType': {
+        const stored = latest.current.view;
+        if (current === undefined || stored === undefined) {
+          break;
+        }
+        const same = sameTypeSelection(
+          stored as unknown as AnyDiagramModel,
+          current.selection().ids,
+          (id) => latest.current.concepts.get(id)?.type,
+          hiddenConnection,
         );
-        if (concept !== undefined) {
-          void revealInTree(concept.id).catch(() => undefined);
+        if (same.length > 0) {
+          current.select(same, current.selection().primary);
+          apply.current(current.selection());
         }
         break;
       }
@@ -2609,6 +2890,9 @@ function ViewEditor({
         break;
       case 'snapToGuides':
         setGrid((current) => ({ ...current, guides: !current.guides }));
+        break;
+      case 'findReplace':
+        openFindReplace(findOwner);
         break;
       case 'properties':
         workbench.showPanel('properties');
@@ -2624,9 +2908,58 @@ function ViewEditor({
     if (current === undefined) {
       return;
     }
-    if ((event.ctrlKey || event.metaKey) && (event.key === 'a' || event.key === 'A')) {
+    const command = (event.ctrlKey || event.metaKey) && !event.altKey;
+    const key = event.key.toLowerCase();
+    if (command && key === 'a') {
       event.preventDefault();
       apply.current(current.selectAll());
+    } else if (command && key === 'c' && event.shiftKey) {
+      event.preventDefault();
+      current.cancel();
+      if (canCopyImage()) {
+        copyAsImage();
+      }
+    } else if (command && (key === 'c' || key === 'x') && !event.shiftKey) {
+      event.preventDefault();
+      current.cancel();
+      void (key === 'c' ? copySelection() : cutSelection());
+    } else if (command && key === 'g' && !event.shiftKey) {
+      event.preventDefault();
+      current.cancel();
+      act('generateView');
+    } else if (
+      key === 'a' &&
+      event.shiftKey &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      tool.kind !== 'magic' &&
+      tool.kind !== 'connection'
+    ) {
+      // Quick Add (NewElementHandler), in an ArchiMate view with the pointer over it.
+      const at = pointer.current;
+      if (
+        at === undefined ||
+        textOf(latest.current.view ?? {}, 'eClass') !== 'ArchimateDiagramModel'
+      ) {
+        return;
+      }
+      event.preventDefault();
+      current.cancel();
+      const point = current.pointAt(at);
+      setQuickAdd({
+        at,
+        containerId: current.containerAt(at),
+        point: { x: Math.round(point.x), y: Math.round(point.y) },
+      });
+    } else if (command && key === 'f' && !event.shiftKey) {
+      event.preventDefault();
+      current.cancel();
+      act('findReplace');
+    } else if (command && key === 'v') {
+      event.preventDefault();
+      current.cancel();
+      act(event.shiftKey ? 'pasteSpecial' : 'paste');
     } else if (event.key.startsWith('Arrow') && !event.altKey && !event.ctrlKey) {
       // The arrow keys move the selection by a pixel, or a grid step with Shift; the moves are
       // one change once the keys rest.
@@ -2726,6 +3059,11 @@ function ViewEditor({
           {t('views.exportFailed', { message: exportFailure })}
         </p>
       )}
+      {clipboardFailure === undefined ? null : (
+        <p role="alert" className={styles.message}>
+          {t('views.copyFailed', { message: clipboardFailure })}
+        </p>
+      )}
       {content.isError ? (
         <p role="alert" className={styles.message}>
           {t('views.failed', { message: content.error.message })}
@@ -2744,8 +3082,15 @@ function ViewEditor({
           aria-label={viewSelection?.label ?? t('views.loading')}
           data-view={viewId}
           tabIndex={0}
-          onPointerDown={() => {
+          onPointerDown={(event) => {
             host.current?.focus({ preventScroll: true });
+            lastPress.current = diagram.current?.pointAt({ x: event.clientX, y: event.clientY });
+          }}
+          onPointerMove={(event) => {
+            pointer.current = { x: event.clientX, y: event.clientY };
+          }}
+          onPointerLeave={() => {
+            pointer.current = undefined;
           }}
           onKeyDown={onKeyDown}
           onDragOver={(event) => {
@@ -2804,6 +3149,68 @@ function ViewEditor({
         />
       </div>
       {deleteDialog}
+      {generate.dialog}
+      {quickAdd === undefined ? null : (
+        <QuickAdd
+          at={quickAdd.at}
+          viewpoint={textOf(latest.current.view ?? {}, 'viewpoint') || undefined}
+          onChoose={(entry) => {
+            setQuickAdd(undefined);
+            host.current?.focus({ preventScroll: true });
+            create.current(
+              {
+                containerId: quickAdd.containerId,
+                bounds: { ...quickAdd.point, width: 0, height: 0 },
+              },
+              quickAddTool(entry),
+            );
+          }}
+          onClose={() => {
+            setQuickAdd(undefined);
+            host.current?.focus({ preventScroll: true });
+          }}
+        />
+      )}
+      {pasteSpecial === undefined ? null : (
+        <ConfirmDialog
+          title={t('views.pasteSpecial.title')}
+          question={t('views.pasteSpecial.question')}
+          confirmLabel={t('views.pasteSpecial.paste')}
+          cancelLabel={t('views.pasteSpecial.cancel')}
+          onConfirm={() => {
+            rememberPasteSpecial(pasteSpecial);
+            setPasteSpecial(undefined);
+            void pasteHeld(pasteSpecial);
+          }}
+          onCancel={() => {
+            setPasteSpecial(undefined);
+          }}
+        >
+          <div
+            role="radiogroup"
+            aria-label={t('views.pasteSpecial.question')}
+            className={styles.choices}
+          >
+            {(['reference', 'duplicate'] as const).map((choice) => (
+              <label key={choice} className={styles.choice}>
+                <input
+                  type="radio"
+                  name="paste-special"
+                  checked={pasteSpecial === choice}
+                  onChange={() => {
+                    setPasteSpecial(choice);
+                  }}
+                />
+                {t(
+                  choice === 'reference'
+                    ? 'views.pasteSpecial.reference'
+                    : 'views.pasteSpecial.duplicate',
+                )}
+              </label>
+            ))}
+          </div>
+        </ConfirmDialog>
+      )}
       {magicMenu === undefined ? null : (
         <ContextMenu
           label={t('views.magic.menu')}

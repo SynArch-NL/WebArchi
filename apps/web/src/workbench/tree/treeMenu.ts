@@ -4,7 +4,8 @@
 // New ▸ for the folder of the first selected item (TreeModelViewActionFactory.getNewObjectActions),
 // Open View when a view is selected, Expand and Collapse when they apply, Rename..., and
 // Properties, with the edits of the tree in Archi's places: Cut, Paste, and Delete after Open View,
-// and Duplicate before Rename....
+// Duplicate before Rename..., and Generate View For... after it. Find/Replace... comes before
+// Properties.
 
 import {
   compareLabels,
@@ -29,6 +30,8 @@ export type TreeActionId =
   | 'collapse'
   | 'duplicate'
   | 'rename'
+  | 'generateView'
+  | 'findReplace'
   | 'properties'
   | NewId;
 
@@ -224,6 +227,21 @@ export function treeMenu(
         keys: 'F2',
         disabled: items.length !== 1 || only === undefined || !canRename(only),
       },
+    ]);
+    // GenerateViewAction is always added after them, enabled when an element is selected.
+    groups.push([
+      {
+        kind: 'action',
+        id: 'generateView',
+        label: t('workbench.tree.generateView'),
+        keys: 'Ctrl+G',
+        disabled: !items.some((item) => item.kind === 'element'),
+      },
+    ]);
+    // Archi has Find/Replace... in its Edit menu only; WebArchi has no menu bar (refinement of
+    // iteration 14).
+    groups.push([
+      { kind: 'action', id: 'findReplace', label: t('findReplace.menu'), keys: 'Ctrl+F' },
     ]);
     groups.push([
       {

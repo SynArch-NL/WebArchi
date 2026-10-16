@@ -14,11 +14,20 @@
 
 import type { DragTarget, ItemInstance } from '@headless-tree/core';
 import { useQueryClient } from '@tanstack/react-query';
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useEditing } from '../../editing/EditingContext.tsx';
 import { readExpected } from '../../editing/operations.ts';
+import { clearCopy, heldCopy, onCopyChange } from '../clipboard.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import { TREE_DRAG_FORMAT, type DraggedObjects } from '../views/treeDrop.ts';
 import { MODEL_ITEM, ROOT_ITEM, type TreeItem } from './items.ts';
@@ -196,10 +205,28 @@ export interface TreeClipboard {
 
 const ClipboardContext = createContext<TreeClipboard | undefined>(undefined);
 
-/** One clipboard for the whole tree and the filtered tree, as Archi has one. */
+/**
+ * One clipboard for the whole tree and the filtered tree, as Archi has one. It is one with the
+ * copies of views (clipboard.ts): a copy in a view replaces a cut, and a cut a copy.
+ */
 export function TreeClipboardProvider({ children }: { children: ReactNode }) {
-  const [items, set] = useState<readonly Placed[]>([]);
-  const value = useMemo(() => ({ items, set }), [items]);
+  const [items, setItems] = useState<readonly Placed[]>([]);
+  useEffect(
+    () =>
+      onCopyChange(() => {
+        if (heldCopy() !== undefined) {
+          setItems([]);
+        }
+      }),
+    [],
+  );
+  const set = useCallback((next: readonly Placed[]) => {
+    if (next.length > 0) {
+      clearCopy();
+    }
+    setItems(next);
+  }, []);
+  const value = useMemo(() => ({ items, set }), [items, set]);
   return <ClipboardContext.Provider value={value}>{children}</ClipboardContext.Provider>;
 }
 

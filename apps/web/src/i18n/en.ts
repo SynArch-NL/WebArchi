@@ -71,6 +71,8 @@ export const en = {
       paste: 'Paste',
       delete: 'Delete',
       duplicate: 'Duplicate',
+      // GenerateViewAction_0 of views/tree/actions/messages.properties.
+      generateView: 'Generate View For...',
       deleteTitle: 'Delete',
       deleteReferenced:
         'One or more of the elements you have selected is referenced in one or more Views.',
@@ -269,11 +271,30 @@ export const en = {
       select: 'Select',
       new: 'New',
     },
+    // Paste Special asks which of the values of Archi's preference "Paste Special behaviour"
+    // (DiagramPreferencePage_21 to _23) to apply, since WebArchi has no preferences dialog yet.
+    pasteSpecial: {
+      title: 'Paste Special',
+      question: 'How should the copied elements be pasted?',
+      reference: 'Always paste a reference to copied element',
+      duplicate: 'Always paste a duplicate of copied element',
+      paste: 'Paste',
+      cancel: 'Cancel',
+    },
+    copyFailed: 'The copy failed: {{message}}',
+    // Quick Add (command.name.16 of plugin.properties, NewElementHandler_0 of diagram/actions).
+    quickAdd: {
+      title: 'Quick Add New Element',
+      filter: 'Filter',
+    },
     // The context menu of a view (AbstractDiagramEditorContextMenuProvider).
     menu: {
       cut: 'Cut',
       copy: 'Copy',
+      // ExportAsImageToClipboardAction_0 of diagram/actions/messages.properties.
+      copyAsImage: 'Copy As Image to Clipboard',
       paste: 'Paste',
+      pasteSpecial: 'Paste Special',
       delete: 'Delete from View',
       deleteKeepChildren: 'Delete from View (keep children)',
       deleteFromModel: 'Delete from Model',
@@ -285,6 +306,8 @@ export const en = {
       routerManhattan: 'Manhattan',
       selectInTree: 'Select in Model Tree',
       selectSameType: 'Select Objects of Same Type',
+      // GenerateViewAction_0 of diagram/actions/messages.properties.
+      generateView: 'Generate View For...',
       order: 'Order',
       bringToFront: 'Bring to Front',
       bringForward: 'Bring Forward',
@@ -562,6 +585,13 @@ export const en = {
     },
     labels: {
       rename: 'Rename',
+      // GenerateViewCommand_0 of tools/messages.properties.
+      generateView: 'Generate View',
+      // DiagramEditorFindReplaceProvider_0 of diagram/messages.properties.
+      replaceText: 'Replace Text',
+      // CopySnapshot_0 and CutAction_1 of diagram/actions/messages.properties.
+      paste: 'Paste',
+      cut: 'Cut',
       setDocumentation: 'Change Documentation',
       setPurpose: 'Change Text',
       addProperty: 'New Property',
@@ -655,6 +685,42 @@ export const en = {
   dialog: {
     yes: 'Yes',
     no: 'No',
+  },
+  // Find/Replace (FindReplaceDialog_0 to _18 of ui/findreplace/messages.properties).
+  findReplace: {
+    title: 'Find/Replace',
+    find: 'Find:',
+    replaceWith: 'Replace With:',
+    direction: 'Direction',
+    forward: 'Forward',
+    backward: 'Backward',
+    options: 'Options',
+    caseSensitive: 'Case Sensitive',
+    wholeWord: 'Whole Word',
+    includeFolders: 'Include Folders',
+    includeRelations: 'Include Relations',
+    findButton: 'Find',
+    findAll: 'Find All',
+    replace: 'Replace',
+    replaceAll: 'Replace All',
+    close: 'Close',
+    notFound: 'Not Found',
+    failed: 'Failed: {{message}}',
+    tooMany: 'Replace All changes at most {{limit}} names at once; {{total}} match.',
+    truncated: 'Selected the first {{shown}} of {{total}} matches.',
+    menu: 'Find/Replace...',
+  },
+  // The dialog of Generate View For... (GenerateViewDialog_0 to _6 of tools/messages.properties).
+  generateView: {
+    title: 'Generate View',
+    forElements: 'Generate View for Elements: {{labels}}.',
+    name: 'View Name:',
+    viewpoint: 'Viewpoint:',
+    options: 'Options',
+    allConnections: 'Add all available connections',
+    generatedFor: 'Generated View for {{label}}',
+    ok: 'OK',
+    cancel: 'Cancel',
   },
   status: {
     heading: 'System status',

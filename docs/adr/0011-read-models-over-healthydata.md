@@ -27,7 +27,7 @@ What applies:
 
 ### Routes under the model
 
-Every read route of a model's content is under `/api/models/:modelId`. The IDs of concepts, folders, and views are their Archi IDs. All routes are GET routes that only read.
+Every read route of a model's content is under `/api/models/:modelId`. The IDs of concepts, folders, and views are their Archi IDs. All routes only read. They are GET routes, but for the snapshot of a selection, a POST since a selection can be longer than an address holds (added in iteration 14).
 
 | Route | Contents | HealthyData calls |
 | --- | --- | --- |
@@ -41,10 +41,12 @@ Every read route of a model's content is under `/api/models/:modelId`. The IDs o
 | `GET /api/models/:modelId/views/:viewId` | the whole content of a view in one response, ready to render, with the concepts it references, the images of their specializations, and the rendered label of every component with a label expression (both since iteration 8) | 4, plus one per further level of contained resources; with label expressions, up to 8 more, plus chunks |
 | `GET /api/models/:modelId/image?path=` | the bytes of one image of the model (ADR-0007), for the figures that show it, with its media type from its bytes; cached by the browser, as the bytes at a path never change (added in iteration 8) | 1; 2 when the image is missing |
 | `GET /api/models/:modelId/search` | the search of the model tree | one per class group, plus pages, plus the profiles, the properties (with property criteria), the ends of relationships outside the result, the use of the matches in views, and the features of the folders (since iteration 8), in chunks; with a folder's label expression, up to 3 more |
+| `GET /api/models/:modelId/find` | the find of Find/Replace in the model tree: the matches of a name in the order of the tree, with their folders, and the next one after an object (added in iteration 14) | the reads of the search without its criteria: 1, plus one per class group, plus the profiles, plus pages, plus the features of the folders in chunks; with a folder's label expression, up to 3 more |
+| `POST /api/models/:modelId/views/:viewId/snapshot` | the snapshot of a copy: the selected components of a view with their nested ones and connections, the concepts they show in full, and their specializations; a paste into another model reads the images itself (added in iteration 14) | the reads of the view, plus one for what the concepts hold, in chunks |
 | `GET /api/models/:modelId/tree-path/:objectId` | the folders above a folder, concept, or view, to show it in the model tree (added in iteration 7) | 1, plus one per folder level |
 | `GET /api/models/:modelId/property-keys` | the keys of the user properties, for the search filter (added in iteration 7) | 1, plus pages |
 | `GET /api/models/:modelId/property-values?key=` | the values used with a property key, which the properties table offers when a value is edited (added in iteration 10) | 1, plus pages |
-| `GET /api/models/:modelId/versions?ids=` | the versions of up to 100 folders, concepts, and views, for an edit of a selection in the model tree, whose nodes carry no version (ADR-0014; added in iteration 10) | 2, plus pages |
+| `GET /api/models/:modelId/versions?ids=` | the versions of up to 100 folders, concepts, and views, for an edit of a selection in the model tree, whose nodes carry no version (ADR-0014; added in iteration 10), each with its name from the same read, for an edit that derives a new name from it, as a replace does (since iteration 14) | 2, plus pages |
 
 "Plus pages" counts the extra pages of a result above 1000 subjects (above 100 until 2026-10-11). "Plus chunks" counts the extra searches of a large set of objects: a set is searched in chunks of 200, in parallel, because HealthyData pages one search one page at a time (measured in iteration 5, [measurements/iteration05-reads.md](../measurements/iteration05-reads.md)). At most 12 HealthyData calls of one read run at the same time: every read has its own permits, which all its calls share. A route needs one more call when a lookup finds nothing, to tell a missing model from a missing concept, folder, or view. Every route but the image makes 2 more calls for the check of a read against the model's last change (below, since iteration 9), and repeats its calls once, with one more check, when a write came in between.
 

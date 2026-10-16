@@ -1512,6 +1512,161 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/models/{modelId}/find': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Find in the model tree (Archi's Find/Replace)
+     * @description The nodes of the model tree whose name holds the text, as Archi's find in the tree matches them (TreeModelViewerFindReplaceProvider): a literal text, with Case Sensitive and Whole Word; the model, elements, and views; user folders with folders and relationships with relations. They come in the order of the tree from the model down, collapsed folders too, with the next one after an object, which does not wrap around. It only reads.
+     */
+    get: {
+      parameters: {
+        query: {
+          backward?: 'true' | 'false';
+          folders?: 'true' | 'false';
+          /** @description The selection's first object, by Archi ID, or the model's ID: the next match is the first one after it in the order of the tree, or before it with backward. Without it, the first or the last match; with an empty value, no next match. */
+          from?: string;
+          limit?: number;
+          matchCase?: 'true' | 'false';
+          relations?: 'true' | 'false';
+          /** @description The text to find. */
+          text: string;
+          wholeWord?: 'true' | 'false';
+        };
+        header?: never;
+        path: {
+          /** @description The ID of a stored model, as the import answered it. */
+          modelId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description The nodes whose name holds the text, at most the limit, in the order of the model tree from the model down: what Find All selects and Replace All renames. */
+              matches: {
+                folderType?: string;
+                /** @description The Archi ID, or the model's ID for the model. */
+                id: string;
+                kind: 'model' | 'folder' | 'element' | 'relationship' | 'view';
+                /** @description The stored name, which the find searches. */
+                name: string;
+                /** @description The IDs of the folders above the node, from the top-level folder down. */
+                path: string[];
+                /** @description The text of the node in the model tree. */
+                text: string;
+                type: string;
+              }[];
+              next?: {
+                folderType?: string;
+                /** @description The Archi ID, or the model's ID for the model. */
+                id: string;
+                kind: 'model' | 'folder' | 'element' | 'relationship' | 'view';
+                /** @description The stored name, which the find searches. */
+                name: string;
+                /** @description The IDs of the folders above the node, from the top-level folder down. */
+                path: string[];
+                /** @description The text of the node in the model tree. */
+                text: string;
+                type: string;
+              };
+              /** @description How many nodes match in all. */
+              total: number;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/models/{modelId}/image': {
     parameters: {
       query?: never;
@@ -2575,6 +2730,64 @@ export interface paths {
                       /** @enum {string} */
                       type: 'setAppearanceDefaults';
                     }
+                  | {
+                      /** @description How far the top-level objects move from where they were copied: the point pressed in the view less the top left of the copy, or 10 more for every paste without one (nextPasteOffset of @webarchi/core). */
+                      offset: {
+                        x: number;
+                        y: number;
+                      };
+                      /** @description A copy of diagram components, as Archi's CopySnapshot keeps it: frozen at the time of the copy, so that editing or deleting the originals does not change what a paste makes. */
+                      snapshot: {
+                        /** @description The concepts that the copied components show, in full, as they were at the time of the copy. */
+                        concepts: ({
+                          eClass: string;
+                        } & {
+                          [key: string]: unknown;
+                        })[];
+                        /** @description Every connection between the copied objects, selected or not, also to a copied connection, with the IDs of its ends; it holds no connections. */
+                        connections: ({
+                          eClass: string;
+                        } & {
+                          [key: string]: unknown;
+                        })[];
+                        /** @description The ID of the model copied from. */
+                        model: string;
+                        /** @description The top-level objects in the order of the view, each with all its nested children and its absolute place; the objects hold no connections. */
+                        objects: ({
+                          eClass: string;
+                        } & {
+                          [key: string]: unknown;
+                        })[];
+                        /** @description The specializations of those concepts, for a paste into another model. */
+                        profiles: ({
+                          eClass: string;
+                        } & {
+                          [key: string]: unknown;
+                        })[];
+                        /** @description The class of the view copied from; a paste goes into a view of the same class only. */
+                        viewClass: string;
+                      };
+                      /** @description Paste Special with one of the two values of Archi's preference: always a reference to the copied concepts (within the model), or always a duplicate of them. */
+                      special?: 'reference' | 'duplicate';
+                      /** @enum {string} */
+                      type: 'paste';
+                      /** @description An Archi ID, unique within its model. */
+                      view: string;
+                    }
+                  | {
+                      /** @description "Add all available connections": a connection for every relationship between the elements of the view, not only for those of a selected element. */
+                      allConnections: boolean;
+                      /** @description The selected elements, in the order of the selection. */
+                      elements: string[];
+                      /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                      id?: string;
+                      /** @description The name of the view; Archi proposes "Generated View for" the first element. */
+                      name: string;
+                      /** @enum {string} */
+                      type: 'generateView';
+                      /** @description The view's viewpoint: an installed one that allows every selected element, as the dialog of Generate View offers them (GenerateViewDialog), or '' for None. */
+                      viewpoint: string;
+                    }
                 )
               | {
                   /** @description The operations in their order; each sees the changes of the ones before it. */
@@ -3376,6 +3589,64 @@ export interface paths {
                         expected: string;
                         /** @enum {string} */
                         type: 'setAppearanceDefaults';
+                      }
+                    | {
+                        /** @description How far the top-level objects move from where they were copied: the point pressed in the view less the top left of the copy, or 10 more for every paste without one (nextPasteOffset of @webarchi/core). */
+                        offset: {
+                          x: number;
+                          y: number;
+                        };
+                        /** @description A copy of diagram components, as Archi's CopySnapshot keeps it: frozen at the time of the copy, so that editing or deleting the originals does not change what a paste makes. */
+                        snapshot: {
+                          /** @description The concepts that the copied components show, in full, as they were at the time of the copy. */
+                          concepts: ({
+                            eClass: string;
+                          } & {
+                            [key: string]: unknown;
+                          })[];
+                          /** @description Every connection between the copied objects, selected or not, also to a copied connection, with the IDs of its ends; it holds no connections. */
+                          connections: ({
+                            eClass: string;
+                          } & {
+                            [key: string]: unknown;
+                          })[];
+                          /** @description The ID of the model copied from. */
+                          model: string;
+                          /** @description The top-level objects in the order of the view, each with all its nested children and its absolute place; the objects hold no connections. */
+                          objects: ({
+                            eClass: string;
+                          } & {
+                            [key: string]: unknown;
+                          })[];
+                          /** @description The specializations of those concepts, for a paste into another model. */
+                          profiles: ({
+                            eClass: string;
+                          } & {
+                            [key: string]: unknown;
+                          })[];
+                          /** @description The class of the view copied from; a paste goes into a view of the same class only. */
+                          viewClass: string;
+                        };
+                        /** @description Paste Special with one of the two values of Archi's preference: always a reference to the copied concepts (within the model), or always a duplicate of them. */
+                        special?: 'reference' | 'duplicate';
+                        /** @enum {string} */
+                        type: 'paste';
+                        /** @description An Archi ID, unique within its model. */
+                        view: string;
+                      }
+                    | {
+                        /** @description "Add all available connections": a connection for every relationship between the elements of the view, not only for those of a selected element. */
+                        allConnections: boolean;
+                        /** @description The selected elements, in the order of the selection. */
+                        elements: string[];
+                        /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                        id?: string;
+                        /** @description The name of the view; Archi proposes "Generated View for" the first element. */
+                        name: string;
+                        /** @enum {string} */
+                        type: 'generateView';
+                        /** @description The view's viewpoint: an installed one that allows every selected element, as the dialog of Generate View offers them (GenerateViewDialog), or '' for None. */
+                        viewpoint: string;
                       }
                   )[];
                   /** @enum {string} */
@@ -4222,6 +4493,64 @@ export interface paths {
                         /** @enum {string} */
                         type: 'setAppearanceDefaults';
                       }
+                    | {
+                        /** @description How far the top-level objects move from where they were copied: the point pressed in the view less the top left of the copy, or 10 more for every paste without one (nextPasteOffset of @webarchi/core). */
+                        offset: {
+                          x: number;
+                          y: number;
+                        };
+                        /** @description A copy of diagram components, as Archi's CopySnapshot keeps it: frozen at the time of the copy, so that editing or deleting the originals does not change what a paste makes. */
+                        snapshot: {
+                          /** @description The concepts that the copied components show, in full, as they were at the time of the copy. */
+                          concepts: ({
+                            eClass: string;
+                          } & {
+                            [key: string]: unknown;
+                          })[];
+                          /** @description Every connection between the copied objects, selected or not, also to a copied connection, with the IDs of its ends; it holds no connections. */
+                          connections: ({
+                            eClass: string;
+                          } & {
+                            [key: string]: unknown;
+                          })[];
+                          /** @description The ID of the model copied from. */
+                          model: string;
+                          /** @description The top-level objects in the order of the view, each with all its nested children and its absolute place; the objects hold no connections. */
+                          objects: ({
+                            eClass: string;
+                          } & {
+                            [key: string]: unknown;
+                          })[];
+                          /** @description The specializations of those concepts, for a paste into another model. */
+                          profiles: ({
+                            eClass: string;
+                          } & {
+                            [key: string]: unknown;
+                          })[];
+                          /** @description The class of the view copied from; a paste goes into a view of the same class only. */
+                          viewClass: string;
+                        };
+                        /** @description Paste Special with one of the two values of Archi's preference: always a reference to the copied concepts (within the model), or always a duplicate of them. */
+                        special?: 'reference' | 'duplicate';
+                        /** @enum {string} */
+                        type: 'paste';
+                        /** @description An Archi ID, unique within its model. */
+                        view: string;
+                      }
+                    | {
+                        /** @description "Add all available connections": a connection for every relationship between the elements of the view, not only for those of a selected element. */
+                        allConnections: boolean;
+                        /** @description The selected elements, in the order of the selection. */
+                        elements: string[];
+                        /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                        id?: string;
+                        /** @description The name of the view; Archi proposes "Generated View for" the first element. */
+                        name: string;
+                        /** @enum {string} */
+                        type: 'generateView';
+                        /** @description The view's viewpoint: an installed one that allows every selected element, as the dialog of Generate View offers them (GenerateViewDialog), or '' for None. */
+                        viewpoint: string;
+                      }
                   )
                 | {
                     /** @description The operations in their order; each sees the changes of the ones before it. */
@@ -5024,6 +5353,64 @@ export interface paths {
                           /** @enum {string} */
                           type: 'setAppearanceDefaults';
                         }
+                      | {
+                          /** @description How far the top-level objects move from where they were copied: the point pressed in the view less the top left of the copy, or 10 more for every paste without one (nextPasteOffset of @webarchi/core). */
+                          offset: {
+                            x: number;
+                            y: number;
+                          };
+                          /** @description A copy of diagram components, as Archi's CopySnapshot keeps it: frozen at the time of the copy, so that editing or deleting the originals does not change what a paste makes. */
+                          snapshot: {
+                            /** @description The concepts that the copied components show, in full, as they were at the time of the copy. */
+                            concepts: ({
+                              eClass: string;
+                            } & {
+                              [key: string]: unknown;
+                            })[];
+                            /** @description Every connection between the copied objects, selected or not, also to a copied connection, with the IDs of its ends; it holds no connections. */
+                            connections: ({
+                              eClass: string;
+                            } & {
+                              [key: string]: unknown;
+                            })[];
+                            /** @description The ID of the model copied from. */
+                            model: string;
+                            /** @description The top-level objects in the order of the view, each with all its nested children and its absolute place; the objects hold no connections. */
+                            objects: ({
+                              eClass: string;
+                            } & {
+                              [key: string]: unknown;
+                            })[];
+                            /** @description The specializations of those concepts, for a paste into another model. */
+                            profiles: ({
+                              eClass: string;
+                            } & {
+                              [key: string]: unknown;
+                            })[];
+                            /** @description The class of the view copied from; a paste goes into a view of the same class only. */
+                            viewClass: string;
+                          };
+                          /** @description Paste Special with one of the two values of Archi's preference: always a reference to the copied concepts (within the model), or always a duplicate of them. */
+                          special?: 'reference' | 'duplicate';
+                          /** @enum {string} */
+                          type: 'paste';
+                          /** @description An Archi ID, unique within its model. */
+                          view: string;
+                        }
+                      | {
+                          /** @description "Add all available connections": a connection for every relationship between the elements of the view, not only for those of a selected element. */
+                          allConnections: boolean;
+                          /** @description The selected elements, in the order of the selection. */
+                          elements: string[];
+                          /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                          id?: string;
+                          /** @description The name of the view; Archi proposes "Generated View for" the first element. */
+                          name: string;
+                          /** @enum {string} */
+                          type: 'generateView';
+                          /** @description The view's viewpoint: an installed one that allows every selected element, as the dialog of Generate View offers them (GenerateViewDialog), or '' for None. */
+                          viewpoint: string;
+                        }
                     )[];
                     /** @enum {string} */
                     type: 'compound';
@@ -5037,6 +5424,8 @@ export interface paths {
                 /** @description The type of the operation, such as rename. */
                 operation: string;
               };
+              /** @description The top-level objects that a paste added, which the view selects. */
+              pasted?: string[];
               /** @description Whether the model after the operation conforms to the shapes. A write happens only when it does; a dry run reports it with the violations. */
               valid: boolean;
               /** @description The versions of the objects that the operation changed, after it. */
@@ -6352,6 +6741,8 @@ export interface paths {
             'application/json': {
               /** @description The versions of the objects that the model has, in the order of the request. */
               items: {
+                /** @description The stored name, from the same read as the version: an edit that derives a new name from it, as a replace does, expects that version (empty when the object has none). */
+                name: string;
                 /** @description The object, as an operation names it. */
                 target: {
                   id: string;
@@ -6699,6 +7090,158 @@ export interface paths {
     };
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/models/{modelId}/views/{viewId}/snapshot': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * The snapshot of a selection, for a copy
+     * @description What a copy of components of the view keeps (Archi: CopySnapshot): the selected objects without a selected ancestor, each with everything nested in it and its absolute place, every connection between the copied objects, and the concepts and specializations they show, in full. The web keeps it and pastes it with the paste operation. It is a POST because a selection can be longer than a URL holds; it reads what the view read reads and changes nothing.
+     */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The ID of a stored model, as the import answered it. */
+          modelId: string;
+          /** @description An Archi ID, unique within its model. */
+          viewId: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @description The selected diagram objects and connections of the view, by Archi ID. An object brings everything nested in it; IDs that the view does not have are left out. */
+            components: string[];
+          };
+        };
+      };
+      responses: {
+        /** @description A copy of diagram components, as Archi's CopySnapshot keeps it: frozen at the time of the copy, so that editing or deleting the originals does not change what a paste makes. */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description The concepts that the copied components show, in full, as they were at the time of the copy. */
+              concepts: ({
+                eClass: string;
+              } & {
+                [key: string]: unknown;
+              })[];
+              /** @description Every connection between the copied objects, selected or not, also to a copied connection, with the IDs of its ends; it holds no connections. */
+              connections: ({
+                eClass: string;
+              } & {
+                [key: string]: unknown;
+              })[];
+              /** @description The ID of the model copied from. */
+              model: string;
+              /** @description The top-level objects in the order of the view, each with all its nested children and its absolute place; the objects hold no connections. */
+              objects: ({
+                eClass: string;
+              } & {
+                [key: string]: unknown;
+              })[];
+              /** @description The specializations of those concepts, for a paste into another model. */
+              profiles: ({
+                eClass: string;
+              } & {
+                [key: string]: unknown;
+              })[];
+              /** @description The class of the view copied from; a paste goes into a view of the same class only. */
+              viewClass: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+      };
+    };
     delete?: never;
     options?: never;
     head?: never;

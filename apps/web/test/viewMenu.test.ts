@@ -79,13 +79,23 @@ describe('Connection Router in the view menu (ConnectionRouterAction)', () => {
     return { at, entries, submenu: entry?.kind === 'submenu' ? entry : undefined };
   };
 
-  it('comes just before Properties, also without a selection, with Manual and Manhattan', () => {
+  it('comes just before Find/Replace and Properties, also without a selection, with Manual and Manhattan', () => {
     const { at, entries, submenu } = routerMenu(state([]));
     expect(submenu?.label).toBe('Connection Router');
     const properties = entries.findIndex(
       (entry) => entry.kind === 'action' && entry.id === 'properties',
     );
-    expect(entries.slice(at + 1, properties)).toEqual([{ kind: 'separator' }]);
+    expect(entries.slice(at + 1, properties)).toEqual([
+      { kind: 'separator' },
+      {
+        kind: 'action',
+        id: 'findReplace',
+        label: 'Find/Replace...',
+        keys: 'Ctrl+F',
+        disabled: false,
+      },
+      { kind: 'separator' },
+    ]);
     expect(
       submenu?.entries.map((entry) =>
         entry.kind === 'action' ? [entry.label, entry.radio, entry.checked] : entry.kind,
@@ -130,5 +140,71 @@ describe('Position ▸ Reset Image Aspect Ratio (ResetAspectRatioAction)', () =>
     expect(reset(true)).toMatchObject({ disabled: false });
     expect(reset(false)).toMatchObject({ disabled: true });
     expect(reset(undefined)).toMatchObject({ disabled: true });
+  });
+});
+
+describe('the clipboard group of the view menu (Cut, Copy, Paste, Paste Special)', () => {
+  const object: ViewMenuState['selected'] = [
+    { id: 'o', kind: 'object', concept: true, container: false },
+  ];
+  const enabled = (menuState: ViewMenuState) =>
+    Object.fromEntries(
+      viewMenu(menuState, t).flatMap((entry) =>
+        entry.kind === 'action' ? [[entry.id, entry.disabled !== true] as const] : [],
+      ),
+    );
+
+  it('follows Undo and Redo in Archi order, with their keys', () => {
+    const entries = viewMenu({ ...state(object), copy: true, paste: true }, t);
+    const actions = entries.flatMap((entry) => (entry.kind === 'action' ? [entry] : []));
+    const start = actions.findIndex((entry) => entry.id === 'cut');
+    expect(actions.slice(start, start + 5).map((entry) => [entry.label, entry.keys])).toEqual([
+      ['Cut', 'Ctrl+X'],
+      ['Copy', 'Ctrl+C'],
+      ['Copy As Image to Clipboard', 'Ctrl+Shift+C'],
+      ['Paste', 'Ctrl+V'],
+      ['Paste Special', 'Ctrl+Shift+V'],
+    ]);
+  });
+
+  it('copies the view as an image where the browser has a clipboard for it, also without a selection', () => {
+    expect(enabled({ ...state([]), copyImage: true })).toMatchObject({ copyAsImage: true });
+    expect(enabled(state([]))).toMatchObject({ copyAsImage: false });
+  });
+
+  it('copies and cuts a selection with an object (CopyAction)', () => {
+    expect(enabled({ ...state(object), copy: true })).toMatchObject({ cut: true, copy: true });
+    expect(enabled({ ...state(object), copy: false })).toMatchObject({ cut: false, copy: false });
+  });
+
+  it('pastes when the clipboard holds a copy that the view can take (PasteAction)', () => {
+    expect(enabled({ ...state([]), paste: true })).toMatchObject({
+      paste: true,
+      pasteSpecial: true,
+    });
+    expect(enabled(state([]))).toMatchObject({ paste: false, pasteSpecial: false });
+  });
+});
+
+describe('the select actions in the view menu', () => {
+  const enabled = (menuState: ViewMenuState) =>
+    Object.fromEntries(
+      viewMenu(menuState, t).flatMap((entry) =>
+        entry.kind === 'action' ? [[entry.id, entry.disabled !== true] as const] : [],
+      ),
+    );
+  const object: ViewMenuState['selected'] = [
+    { id: 'o', kind: 'object', concept: false, container: false },
+  ];
+
+  it('offers Select in Model Tree when there is something to select there (SelectElementInTreeAction)', () => {
+    expect(labels({ ...state([]), inTree: true })).toContain('Select in Model Tree');
+    expect(labels({ ...state(object), inTree: false })).not.toContain('Select in Model Tree');
+  });
+
+  it('offers Select Objects of Same Type for any selected object or connection (SelectSameObjectTypeAction)', () => {
+    expect(labels(state(object))).toContain('Select Objects of Same Type');
+    expect(labels(state([]))).not.toContain('Select Objects of Same Type');
+    expect(enabled(state(object))).toMatchObject({ selectSameType: true });
   });
 });

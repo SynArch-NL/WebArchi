@@ -1,11 +1,12 @@
 // @vitest-environment happy-dom
 
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import type { OperationRequest, OperationResult } from '@webarchi/app-api-client';
+import type { CopySnapshot, OperationRequest, OperationResult } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { IMAGE_LOAD_LIMIT_MS, imageUrl, viewImagesQuery } from '../src/api/queries.ts';
+import { clearCopy, heldCopy } from '../src/workbench/clipboard.ts';
 import { imageFileName } from '../src/workbench/views/exportView.ts';
 import { TREE_DRAG_FORMAT } from '../src/workbench/views/treeDrop.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
@@ -537,15 +538,19 @@ describe('the selection and the menu of a view', { timeout: 30_000 }, () => {
       'RedoCtrl+Y',
       'CutCtrl+X',
       'CopyCtrl+C',
+      'Copy As Image to ClipboardCtrl+Shift+C',
       'PasteCtrl+V',
+      'Paste SpecialCtrl+Shift+V',
       'Delete from ViewDelete',
       'Delete from ModelShift+Delete',
       'RenameF2',
       'Select in Model Tree',
       'Select Objects of Same Type',
+      'Generate View For...Ctrl+G',
       'Order▸',
       'Position▸',
       'Connection Router▸',
+      'Find/Replace...Ctrl+F',
       'PropertiesAlt+Enter',
     ]);
     const item = (name: RegExp) => within(menu).getByRole('menuitem', { name });
@@ -570,11 +575,15 @@ describe('the selection and the menu of a view', { timeout: 30_000 }, () => {
       'RedoCtrl+Y',
       'CutCtrl+X',
       'CopyCtrl+C',
+      'Copy As Image to ClipboardCtrl+Shift+C',
       'PasteCtrl+V',
+      'Paste SpecialCtrl+Shift+V',
       'Delete from ViewDelete',
       'RenameF2',
+      'Select in Model Tree',
       'Position▸',
       'Connection Router▸',
+      'Find/Replace...Ctrl+F',
       'PropertiesAlt+Enter',
     ]);
     // The properties of the view replace those of Client, slower under the load of the full check.
@@ -1324,6 +1333,429 @@ describe('dropping objects of the tree on a view', { timeout: 30_000 }, () => {
       items: [{ id: '1337', kind: 'element', type: 'BusinessActor' }],
     });
     expect(dataTransfer.effectAllowed).toBe('copyMove');
+  });
+});
+
+describe('Generate View For...', { timeout: 30_000 }, () => {
+  afterEach(() => {
+    window.localStorage.clear();
+  });
+
+  it('asks for the name, the viewpoint, and the connections, generates the view, and opens it', async () => {
+    await openLayeredView();
+    const sent = operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [],
+      inverse: body.operation,
+      lastChange: { by: 'test', at: '2026-10-16T00:00:00.000Z', operation: body.operation.type },
+    }));
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    const host = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (host === null) {
+      throw new Error('No view');
+    }
+    fireEvent.keyDown(host, { key: 'g', ctrlKey: true });
+    const dialog = await screen.findByRole('dialog', { name: 'Generate View' });
+    expect(within(dialog).getByText('Generate View for Elements: Client.')).toBeTruthy();
+    const name = within(dialog).getByRole('textbox', { name: 'View Name:' });
+    expect((name as HTMLInputElement).value).toBe('Generated View for Client');
+    const viewpoint = within(dialog).getByRole('combobox', { name: 'Viewpoint:' });
+    const offered = within(viewpoint)
+      .getAllByRole('option')
+      .map((option) => option.textContent);
+    // None first; only viewpoints that allow a business actor.
+    expect(offered[0]).toBe('None');
+    expect(offered).toContain('Organization');
+    expect(offered).not.toContain('Technology');
+    fireEvent.change(viewpoint, { target: { value: 'organization' } });
+    fireEvent.click(
+      within(dialog).getByRole('checkbox', { name: 'Add all available connections' }),
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'generateView',
+      elements: ['1337'],
+      viewpoint: 'organization',
+      name: 'Generated View for Client',
+      allConnections: true,
+    });
+    await waitFor(() => {
+      expect(tabTitles()).toContain('Generated View for Client');
+    });
+    // The next dialog starts from the last viewpoint and option.
+    expect(JSON.parse(window.localStorage.getItem('webarchi.generateView') ?? '{}')).toEqual({
+      viewpoint: 'organization',
+      allConnections: true,
+    });
+  });
+});
+
+describe('the select actions of a view', { timeout: 30_000 }, () => {
+  /** Opens the view's menu at a point and chooses an item. */
+  async function choose(at: { clientX: number; clientY: number }, name: RegExp) {
+    const svg = canvas();
+    if (svg === null) {
+      throw new Error('No canvas');
+    }
+    fireEvent.contextMenu(svg, at);
+    const menu = await screen.findByRole('menu', { name: 'View menu' });
+    fireEvent.click(within(menu).getByRole('menuitem', { name }));
+  }
+
+  it('selects the concepts of every selected object in the model tree at once (SelectElementInTreeAction)', async () => {
+    // Insurant is in the folder of Client; the fixtures have the path of Client only.
+    server.use(
+      http.get('*/api/models/:modelId/tree-path/1368', () =>
+        HttpResponse.json({ id: '1368', kind: 'element', path: ['8c90fdfa', 'fa63373b'] }),
+      ),
+    );
+    await openLayeredView();
+    clickOn('Client');
+    const at = clickOn('Insurant', { ctrlKey: true });
+    await waitFor(() => {
+      expect(heading()).toBe('(Multiple Selection)');
+    });
+    await choose(at, /^Select in Model Tree/);
+    await waitFor(() => {
+      expect(row('Client').getAttribute('aria-selected')).toBe('true');
+    });
+    expect(row('Insurant').getAttribute('aria-selected')).toBe('true');
+
+    // From the background, the view itself.
+    await choose({ clientX: -50, clientY: -50 }, /^Select in Model Tree/);
+    await waitFor(() => {
+      expect(row('Layered View').getAttribute('aria-selected')).toBe('true');
+    });
+    expect(row('Client').getAttribute('aria-selected')).toBe('false');
+  });
+
+  it('selects what it finds in the model tree when the place of another cannot be read', async () => {
+    // Insurant was deleted elsewhere meanwhile: its tree path answers 404.
+    server.use(
+      http.get('*/api/models/:modelId/tree-path/1368', () =>
+        HttpResponse.json(
+          { statusCode: 404, message: 'No object 1368', code: 'ObjectNotFound' },
+          { status: 404 },
+        ),
+      ),
+    );
+    await openLayeredView();
+    clickOn('Client');
+    const at = clickOn('Insurant', { ctrlKey: true });
+    await waitFor(() => {
+      expect(heading()).toBe('(Multiple Selection)');
+    });
+    await choose(at, /^Select in Model Tree/);
+    await waitFor(() => {
+      expect(row('Client').getAttribute('aria-selected')).toBe('true');
+    });
+  });
+
+  it('selects every object of the same class (SelectSameObjectTypeAction)', async () => {
+    await openLayeredView();
+    const at = clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    await choose(at, /^Select Objects of Same Type/);
+    // Client and Archisurance, the two business actors of the view, each with its outline and
+    // handles.
+    await waitFor(() => {
+      expect(layer(3)).toHaveLength(18);
+    });
+  });
+});
+
+describe('Quick Add (NewElementHandler)', { timeout: 30_000 }, () => {
+  const host = () => {
+    const found = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (found === null) {
+      throw new Error('No view');
+    }
+    return found;
+  };
+  const done = (body: OperationRequest): OperationResult => ({
+    dryRun: false,
+    changed: true,
+    valid: true,
+    violations: [],
+    versions: [],
+    inverse: body.operation,
+    lastChange: { by: 'test', at: '2026-10-16T00:00:00.000Z', operation: body.operation.type },
+  });
+  /** Moves the pointer to a point of the view and presses Shift+A. */
+  async function quickAddAt(at: { clientX: number; clientY: number }) {
+    host().dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 1, ...at }));
+    fireEvent.keyDown(host(), { key: 'A', shiftKey: true });
+    return screen.findByRole('dialog', { name: 'Quick Add New Element' });
+  }
+  const options = (popup: HTMLElement) =>
+    within(popup)
+      .getAllByRole('option')
+      .map((option) => option.textContent);
+
+  it('filters the entries, and adds the only one left with Enter at the pointer', async () => {
+    await openLayeredView();
+    const sent = operationsRoute(done);
+    const popup = await quickAddAt({ clientX: -40, clientY: -40 });
+    // The Layered viewpoint allows every element; Note, Group, and Legend come last.
+    const all = options(popup);
+    expect(all.slice(0, 2)).toEqual(['Location', 'Grouping']);
+    expect(all.slice(-4)).toEqual(['Junction', 'Note', 'Group', 'Legend']);
+    const filter = within(popup).getByRole('textbox', { name: 'Filter' });
+    expect(document.activeElement).toBe(filter);
+    fireEvent.change(filter, { target: { value: 'BuAc' } });
+    expect(options(popup)).toEqual(['Business Actor']);
+    // The parts that the filter matches are bold.
+    expect(
+      [...within(popup).getByRole('option').querySelectorAll('b')].map((b) => b.textContent),
+    ).toEqual(['Bu', 'Ac']);
+    fireEvent.keyDown(filter, { key: 'Enter' });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(screen.queryByRole('dialog', { name: 'Quick Add New Element' })).toBeNull();
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'compound',
+      operations: [
+        { type: 'createElement', elementType: 'BusinessActor' },
+        {
+          type: 'addComponents',
+          components: [
+            {
+              container: { kind: 'view', id: LAYERED },
+              object: { eClass: 'DiagramModelArchimateObject', bounds: { x: -40, y: -40 } },
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('moves with the arrows round the list, and adds the chosen entry into the group under the pointer', async () => {
+    await openLayeredView();
+    const sent = operationsRoute(done);
+    const group = componentShowing('1337');
+    // Inside the group of External Roles and Actors, beside Client.
+    const popup = await quickAddAt({
+      clientX: group.parentBounds.x + 10,
+      clientY: group.parentBounds.y + 30,
+    });
+    const filter = within(popup).getByRole('textbox', { name: 'Filter' });
+    const list = within(popup).getByRole('listbox');
+    const chosen = () =>
+      within(popup)
+        .getAllByRole('option')
+        .find((option) => option.getAttribute('aria-selected') === 'true')?.textContent;
+    // Up from the filter is the last entry; up from the first is the filter again.
+    fireEvent.keyDown(filter, { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(list);
+    expect(chosen()).toBe('Legend');
+    fireEvent.keyDown(list, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(filter);
+    fireEvent.change(filter, { target: { value: 'no' } });
+    fireEvent.keyDown(filter, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(list);
+    expect(chosen()).toBe(options(popup)[0]);
+    const note = options(popup).indexOf('Note');
+    for (let step = 0; step < note; step++) {
+      fireEvent.keyDown(list, { key: 'ArrowDown' });
+    }
+    expect(chosen()).toBe('Note');
+    fireEvent.keyDown(list, { key: 'Enter' });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'addComponents',
+      components: [
+        {
+          container: { kind: 'component' },
+          object: { eClass: 'DiagramModelNote', bounds: { x: 10, y: 30 } },
+        },
+      ],
+    });
+  });
+
+  it('closes with Escape, and opens only with the pointer over the view', async () => {
+    await openLayeredView();
+    const popup = await quickAddAt({ clientX: -40, clientY: -40 });
+    fireEvent.keyDown(within(popup).getByRole('textbox', { name: 'Filter' }), { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Quick Add New Element' })).toBeNull();
+    // React's onPointerLeave comes from pointerout to an element outside.
+    host().dispatchEvent(
+      new PointerEvent('pointerout', { bubbles: true, pointerId: 1, relatedTarget: document.body }),
+    );
+    fireEvent.keyDown(host(), { key: 'A', shiftKey: true });
+    expect(screen.queryByRole('dialog', { name: 'Quick Add New Element' })).toBeNull();
+  });
+});
+
+describe('copying and pasting in a view', { timeout: 30_000 }, () => {
+  const canvasHost = () => {
+    const host = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (host === null) {
+      throw new Error('No view');
+    }
+    return host;
+  };
+  const done = (body: OperationRequest): OperationResult => ({
+    dryRun: false,
+    changed: true,
+    valid: true,
+    violations: [],
+    versions: [],
+    inverse: body.operation,
+    lastChange: { by: 'test', at: '2026-10-16T00:00:00.000Z', operation: body.operation.type },
+  });
+  /** The snapshot route, answering a copy of the component that shows Client. */
+  const snapshotRoute = () => {
+    const client = componentShowing('1337');
+    const snapshot: CopySnapshot = {
+      model: fixtures.MODEL_ID,
+      viewClass: 'ArchimateDiagramModel',
+      objects: [
+        {
+          eClass: 'DiagramModelArchimateObject',
+          id: client.id,
+          archimateElement: '1337',
+          bounds: { eClass: 'Bounds', ...client.bounds },
+        },
+      ],
+      connections: [],
+      concepts: [],
+      profiles: [],
+    };
+    const asked: unknown[] = [];
+    server.use(
+      http.post(`*/api/models/:modelId/views/${LAYERED}/snapshot`, async ({ request }) => {
+        asked.push(await request.json());
+        return HttpResponse.json(snapshot);
+      }),
+    );
+    return { client, snapshot, asked };
+  };
+
+  afterEach(() => {
+    clearCopy();
+    window.localStorage.clear();
+  });
+
+  it('copies the selection with Ctrl+C, and pastes it with Ctrl+V as one Paste, 10 further on', async () => {
+    await openLayeredView();
+    const { client, snapshot, asked } = snapshotRoute();
+    const sent = operationsRoute((body) => ({ ...done(body), pasted: ['pasted-client'] }));
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    fireEvent.keyDown(canvasHost(), { key: 'c', ctrlKey: true });
+    await waitFor(() => {
+      expect(heldCopy()?.snapshot).toEqual(snapshot);
+    });
+    expect(asked).toEqual([{ components: [client.id] }]);
+
+    fireEvent.keyDown(canvasHost(), { key: 'v', ctrlKey: true });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]).toEqual({
+      operation: { type: 'paste', view: LAYERED, snapshot, offset: { x: 10, y: 10 } },
+    });
+    expect(await screen.findByRole('button', { name: 'Undo Paste' })).toBeTruthy();
+    expect(heldCopy()?.offset).toEqual({ x: 10, y: 10 });
+  });
+
+  it('cuts with Ctrl+X: a copy, then the selected object leaves the view as one Cut', async () => {
+    await openLayeredView();
+    const { client, snapshot } = snapshotRoute();
+    const sent = operationsRoute(done);
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    fireEvent.keyDown(canvasHost(), { key: 'x', ctrlKey: true });
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(heldCopy()?.snapshot).toEqual(snapshot);
+    expect(sent[0]).toEqual({
+      operation: {
+        type: 'delete',
+        targets: [
+          {
+            target: { kind: 'component', id: client.id },
+            expected: fixtures.views[LAYERED]?.versions[client.id],
+          },
+        ],
+      },
+    });
+    expect(await screen.findByRole('button', { name: 'Undo Cut' })).toBeTruthy();
+  });
+
+  it('copies after a move by the keys that still rests, so that the copy holds it', async () => {
+    await openLayeredView();
+    const { snapshot } = snapshotRoute();
+    const log: string[] = [];
+    server.use(
+      http.post(`*/api/models/:modelId/views/${LAYERED}/snapshot`, () => {
+        log.push('snapshot');
+        return HttpResponse.json(snapshot);
+      }),
+    );
+    operationsRoute((body) => {
+      log.push(body.operation.type);
+      return done(body);
+    });
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    fireEvent.keyDown(canvasHost(), { key: 'ArrowRight' });
+    fireEvent.keyDown(canvasHost(), { key: 'c', ctrlKey: true });
+    await waitFor(() => {
+      expect(log).toContain('snapshot');
+    });
+    // The move is made first, and the snapshot read after it.
+    expect(log).toEqual(['setBounds', 'snapshot']);
+  });
+
+  it('asks Paste Special for a reference or a duplicate, and keeps the answer', async () => {
+    await openLayeredView();
+    snapshotRoute();
+    const sent = operationsRoute((body) => ({ ...done(body), pasted: [] }));
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    fireEvent.keyDown(canvasHost(), { key: 'c', ctrlKey: true });
+    await waitFor(() => {
+      expect(heldCopy()).toBeDefined();
+    });
+    fireEvent.keyDown(canvasHost(), { key: 'V', ctrlKey: true, shiftKey: true });
+    const dialog = await screen.findByRole('dialog', { name: 'Paste Special' });
+    const reference = within(dialog).getByRole('radio', {
+      name: 'Always paste a reference to copied element',
+    });
+    expect((reference as HTMLInputElement).checked).toBe(true);
+    fireEvent.click(
+      within(dialog).getByRole('radio', { name: 'Always paste a duplicate of copied element' }),
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Paste' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toMatchObject({ type: 'paste', special: 'duplicate' });
+    expect(window.localStorage.getItem('webarchi.pasteSpecial')).toBe('duplicate');
   });
 });
 

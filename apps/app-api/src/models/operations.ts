@@ -27,6 +27,7 @@ import {
   appearanceDefaultsOf,
   appearanceDefaultsProblem,
   armSettingsOf,
+  canPaste,
   componentKindOf,
   circularConnectionBendpoints,
   createArchiId,
@@ -36,15 +37,26 @@ import {
   defaultName,
   FORMAT_NAMES,
   formatsOf,
+  generatedViewContent,
+  getViewpoint,
   formatValueProblem,
   getValidRelationships,
   hasFormat,
   hasLabelExpression,
+  isAllowedConcept,
+  isElementType,
   isModelClass,
   isSubtypeOf,
   invertedBendpoints,
   LABEL_EXPRESSION,
   isValidPlainConnection,
+  matchingProfile,
+  newComponent,
+  newComponentFormats,
+  pasteMakesCopies,
+  pastePlan,
+  snapshotComponents,
+  snapshotConceptIds,
   isValidRelationship,
   PLAIN_CONNECTION,
   putFeature,
@@ -57,8 +69,11 @@ import {
   type Formats as CoreFormats,
   type ConceptRef,
   type ConceptType,
+  type AppearanceDefaults,
+  type CopySnapshot as CoreCopySnapshot,
   type Feature,
   type ModelObject,
+  type Profile,
   type RdfClassMapping,
   type RelationshipRef,
   type RelationshipType,
@@ -80,6 +95,7 @@ import {
   type RdfTriple,
   type StoredRdfTriple,
 } from '@webarchi/model-rdf';
+import { defaultSize } from '@webarchi/notation';
 
 import type {
   HealthyDataClient,
@@ -119,10 +135,12 @@ import type {
   CreateViewOperation,
   DeleteOperation,
   DuplicateOperation,
+  GenerateViewOperation,
   MoveOperation,
   Operation,
   OperationRequest,
   OperationResult,
+  PasteOperation,
   ReorderComponentsOperation,
   ReparentComponentsOperation,
   RestoreOperation,
@@ -134,6 +152,7 @@ import type {
 } from './operations-contract.ts';
 import type { LastChange } from './read-contract.ts';
 import { copyObject } from './duplicate.ts';
+import { layeredLayout } from './layout.ts';
 import { CLASS_BY_IRI, OWNED_CLASSES, chunked, predicateOf } from './mapping.ts';
 import { overlayClient } from './overlay.ts';
 import { belongsTo, objectVersion, storedRdf, storedVersion } from './versions.ts';
@@ -327,6 +346,8 @@ type TextOperation = Exclude<
   | ReconnectOperation
   | InvertRelationshipsOperation
   | SetConnectionEndsOperation
+  | PasteOperation
+  | GenerateViewOperation
   | CompoundOperation
 >;
 
@@ -489,6 +510,8 @@ interface Built {
   readonly impact?: DeleteImpact;
   /** The other views whose connections a reconnect moves or deletes. */
   readonly affectedViews?: readonly string[];
+  /** The top-level objects that a paste added. */
+  readonly pasted?: readonly string[];
 }
 
 export function createModelEditor(options: ModelEditorOptions): ModelEditor {
@@ -2667,6 +2690,661 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       return built;
     }
 
+    const idOf = (object: ModelObject): string => {
+      const { id } = object as { readonly id?: unknown };
+      return typeof id === 'string' ? id : '';
+    };
+
+    /** The classes that each part of a snapshot may hold. */
+    const SNAPSHOT_PARTS = [
+      ['objects', 'DiagramModelObject'],
+      ['connections', 'DiagramModelConnection'],
+      ['concepts', 'ArchimateConcept'],
+      ['profiles', 'Profile'],
+    ] as const;
+
+    /**
+     * The images of a paste into another model (Archi: PasteCommand.copyImageToTargetModel and
+     * ArchiveManager.copyImageBytes): each path of the source model that the target holds with
+     * the same bytes stays; one that the target holds with other bytes gets a new path; one that
+     * the target lacks is copied under its path. An image that the source no longer holds is left
+     * out, and so is its path.
+     */
+    async function pastedImages(
+      source: string | undefined,
+      target: string,
+      paths: ReadonlySet<string>,
+    ): Promise<{ readonly paths: Map<string, string>; readonly insert: RdfTriple[] }> {
+      const result = new Map<string, string>();
+      const insert: RdfTriple[] = [];
+      const dataOf = (triples: readonly StoredTriple[]) =>
+        triples.find(
+          (triple) =>
+            triple.predicate === RDF_TERMS.imageData || triple.predicate === RDF_TERMS.imageSvg,
+        );
+      for (const path of paths) {
+        const [from, at] = await read(() =>
+          Promise.all([
+            source === undefined
+              ? Promise.resolve([] as readonly StoredTriple[])
+              : client.triplesOfSubject(imageIri(source, path)),
+            client.triplesOfSubject(imageIri(target, path)),
+          ]),
+        );
+        const data = dataOf(from);
+        if (data === undefined) {
+          continue;
+        }
+        const there = dataOf(at);
+        if (there?.predicate === data.predicate && there.object === data.object) {
+          result.set(path, path);
+          continue;
+        }
+        const dot = path.lastIndexOf('.');
+        const newPath =
+          there === undefined
+            ? path
+            : `images/${createArchiId()}${dot > path.lastIndexOf('/') ? path.slice(dot) : ''}`;
+        result.set(path, newPath);
+        const subject = imageIri(target, newPath);
+        for (const { triple } of storedRdf(from)) {
+          insert.push({
+            subject,
+            predicate: triple.predicate,
+            object:
+              triple.predicate === RDF_TERMS.model
+                ? iri(target)
+                : triple.predicate === RDF_TERMS.imagePath
+                  ? literal(newPath, XSD_STRING)
+                  : triple.object,
+          });
+        }
+      }
+      return { paths: result, insert };
+    }
+
+    /**
+     * Pastes a snapshot into a view (Archi: CopySnapshot.getPasteCommand and its PasteCommand), with
+     * the rules of `core` (copy-snapshot.ts). It is built as the operations that it consists of,
+     * each against the state that the one before leaves (overlay.ts): the images and
+     * specializations that another model needs, a restore of the copied concepts into the
+     * top-level folders of their types, and an addComponents of the components, which checks them
+     * as it checks every new component; in one change with one last change of the model.
+     */
+    async function buildPaste(
+      model: string,
+      modelId: string,
+      operation: PasteOperation,
+      at: string,
+    ): Promise<Built> {
+      const { snapshot } = operation;
+      for (const [part, superType] of SNAPSHOT_PARTS) {
+        snapshot[part].forEach((item, index) => {
+          const where = `snapshot ${part} ${String(index)}`;
+          assertModelClasses(item, where);
+          assertXmlTexts(item, where);
+          if (!isSubtypeOf(String(item.eClass), superType) && item.eClass !== superType) {
+            throw new OperationError('InvalidObject', `${where} is no ${superType}`);
+          }
+        });
+      }
+      const copied = snapshot as unknown as CoreCopySnapshot;
+      const view = resourceIri(model, 'view', operation.view);
+      const [viewOwn, modelOwn] = await read(() =>
+        Promise.all([client.triplesOfSubject(view), client.triplesOfSubject(model)]),
+      );
+      if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
+        throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
+      }
+      const viewClass = classOf(viewOwn);
+      if (viewClass?.[1].iriKind !== 'view') {
+        throw new OperationError('ObjectNotFound', `The model has no view ${operation.view}`);
+      }
+      const sameModel = snapshot.model === modelId;
+      const conceptIds = snapshotConceptIds(copied);
+      // Every concept that a component shows comes with the snapshot, as the snapshot read answers
+      // it; a copy is made from it.
+      const inSnapshot = new Set(snapshot.concepts.map((concept) => String(concept.id)));
+      const absent = conceptIds.find((id) => !inSnapshot.has(id));
+      if (absent !== undefined) {
+        throw new OperationError('InvalidObject', `The snapshot has no concept ${absent}`);
+      }
+      const referencedViews = snapshotComponents(copied).flatMap((component) =>
+        component.eClass === 'DiagramModelReference' &&
+        typeof component.referencedModel === 'string'
+          ? [component.referencedModel]
+          : [],
+      );
+      const profileIds = copied.concepts.flatMap((concept) => {
+        const ids: unknown = (concept as unknown as Readonly<Record<string, unknown>>).profiles;
+        return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+      });
+      const [existing, inView] = await Promise.all([
+        sameModel
+          ? byIds(model, [...conceptIds, ...referencedViews, ...profileIds])
+          : Promise.resolve(new Map<string, SubjectGraph>()),
+        subtreeOf(model, view),
+      ]);
+      const kindOfId = (id: string) => classOf(existing.get(id)?.triples ?? [])?.[1].iriKind;
+      // A view reference to the view itself is left out: addComponents refuses one.
+      const target = {
+        viewClass: viewClass[0],
+        hasView: (id: string) => sameModel && id !== operation.view && kindOfId(id) === 'view',
+      };
+      if (!canPaste(copied, target)) {
+        throw new OperationError(
+          'NotApplicable',
+          `The snapshot holds nothing that ${describe({ kind: 'view', id: operation.view })} can take`,
+        );
+      }
+      const shown = new Set(
+        inView
+          .filter(
+            (triple) =>
+              triple.predicate === COMPONENT_PREDICATES.element ||
+              triple.predicate === COMPONENT_PREDICATES.relationship,
+          )
+          .map((triple) => refOf(model, triple.object)?.id),
+      );
+      const copies = pasteMakesCopies({
+        sameModel,
+        conceptMissing: conceptIds.some((id) => kindOfId(id) !== 'concept'),
+        conceptInTargetView: conceptIds.some((id) => shown.has(id)),
+        ...(operation.special === undefined ? {} : { special: operation.special }),
+      });
+      const plan = pastePlan(copied, {
+        ...target,
+        copies,
+        sameModel,
+        offset: operation.offset,
+        newId: () => createArchiId(),
+      });
+
+      const overlay = overlayClient(client);
+      const inner = builderFor(overlay.client);
+      let objects = plan.objects as unknown as ModelObject[];
+      let concepts = plan.concepts as unknown as ModelObject[];
+      const withProfile = (concept: ModelObject, profile: string | undefined): ModelObject =>
+        ({ ...concept, profiles: profile === undefined ? [] : [profile] }) as ModelObject;
+      const firstProfile = (concept: ModelObject) =>
+        (concept as unknown as { readonly profiles?: readonly string[] }).profiles?.[0];
+      if (sameModel) {
+        // A specialization that the model no longer has is left out.
+        concepts = concepts.map((concept) => {
+          const profile = firstProfile(concept);
+          return withProfile(
+            concept,
+            profile !== undefined && kindOfId(profile) === 'profile' ? profile : undefined,
+          );
+        });
+      } else {
+        // Into another model: specializations matched or copied, images copied (copyProfiles).
+        const profiles = await read(() =>
+          client.subjectGraphsMatching([
+            { predicate: RDF_TERMS.container, objects: [{ termType: 'iri', value: model }] },
+            {
+              predicate: RDF_TERMS.type,
+              objects: [{ termType: 'iri', value: RDF_CLASSES.Profile.iri }],
+            },
+          ]),
+        );
+        const targetProfiles = [
+          ...triplesToObjects(
+            storedRdf(profiles.flatMap((graph) => graph.triples)).map(({ triple }) => triple),
+            model,
+            profiles.map((graph) => graph.subject),
+          ).values(),
+        ] as unknown as Profile[];
+        const nextPlace =
+          Math.max(
+            -1,
+            ...profiles.map((graph) => Number(valueIn(graph.triples, RDF_TERMS.position) ?? -1)),
+          ) + 1;
+        const newProfiles: Profile[] = [];
+        const mapped = new Map<string, string>();
+        for (const concept of concepts) {
+          const id = firstProfile(concept);
+          const source = copied.profiles.find((profile) => profile.id === id);
+          if (id === undefined || source === undefined || mapped.has(id)) {
+            continue;
+          }
+          const match = matchingProfile(
+            [...targetProfiles, ...newProfiles],
+            source.name,
+            source.conceptType ?? '',
+          );
+          if (match !== undefined) {
+            mapped.set(id, match.id);
+          } else {
+            const copy = { ...source, id: createArchiId() } as Profile;
+            newProfiles.push(copy);
+            mapped.set(id, copy.id);
+          }
+        }
+        concepts = concepts.map((concept) => {
+          const id = firstProfile(concept);
+          return withProfile(concept, id === undefined ? undefined : mapped.get(id));
+        });
+        const paths = new Set<string>();
+        const collectPaths = (object: ModelObject) => {
+          visitModel(object, (item) => {
+            const path = (item as unknown as { readonly imagePath?: unknown }).imagePath;
+            if (typeof path === 'string' && path !== '') {
+              paths.add(path);
+            }
+          });
+        };
+        objects.forEach(collectPaths);
+        (newProfiles as unknown as ModelObject[]).forEach(collectPaths);
+        const images = await pastedImages(
+          isModelId(snapshot.model) ? modelIri(options.baseIri, snapshot.model) : undefined,
+          model,
+          paths,
+        );
+        const withImage = <T extends ModelObject>(object: T): T => {
+          const values = object as unknown as Readonly<Record<string, unknown>>;
+          const path = values.imagePath;
+          const children = values.children;
+          const result: Record<string, unknown> = { ...values };
+          if (typeof path === 'string' && path !== '') {
+            const newPath = images.paths.get(path);
+            if (newPath === undefined) {
+              delete result.imagePath;
+            } else {
+              result.imagePath = newPath;
+            }
+          }
+          if (Array.isArray(children)) {
+            result.children = (children as ModelObject[]).map(withImage);
+          }
+          return result as unknown as T;
+        };
+        objects = objects.map(withImage);
+        const profileTriples = objectsToTriples(
+          newProfiles.map((profile, index) => ({
+            object: withImage(profile as unknown as ModelObject),
+            container: model,
+            position: nextPlace + index,
+          })),
+          { baseIri: options.baseIri, modelId },
+        );
+        const insert = [...images.insert, ...profileTriples];
+        if (insert.length > 0) {
+          overlay.apply(
+            { deleteTripleIds: [], insert: insert.map(toTripleInput) },
+            insert.map((triple) => triple.subject),
+          );
+        }
+      }
+
+      const inverses: SingleOperation[] = [];
+      const versions: TargetVersion[] = [];
+      // Both steps create every resource they write but the model's last change: a restore
+      // refuses objects that are stored already (ObjectExists), so later searches need no read
+      // of them.
+      const run = async (step: SingleOperation) => {
+        const built = await inner.build(model, modelId, step, at);
+        if (built.change !== undefined) {
+          overlay.apply(
+            built.change,
+            built.change.insert
+              .map((input) => input.subject.value)
+              .filter((subject) => subject !== model),
+          );
+        }
+        if (built.inverse.type === 'compound') {
+          inverses.unshift(...built.inverse.operations);
+        } else {
+          inverses.unshift(built.inverse);
+        }
+        versions.push(...built.versions);
+      };
+      if (concepts.length > 0) {
+        // The top-level folders by their type, in one search.
+        const tops = await read(() =>
+          client.subjectGraphsMatching([
+            { predicate: RDF_TERMS.container, objects: [{ termType: 'iri', value: model }] },
+            {
+              predicate: RDF_TERMS.type,
+              objects: [{ termType: 'iri', value: RDF_CLASSES.Folder.iri }],
+            },
+          ]),
+        );
+        const folders = new Map(
+          tops.flatMap((graph) => {
+            const type = FOLDER_TYPES.get(valueIn(graph.triples, FOLDER_TYPE) ?? '');
+            const ref = refOf(model, graph.subject);
+            return type === undefined || ref?.kind !== 'folder' ? [] : [[type, ref.id] as const];
+          }),
+        );
+        for (const concept of concepts) {
+          const type = defaultFolderType(concept.eClass) ?? '';
+          if (!folders.has(type)) {
+            throw new OperationError('StoredModelInvalid', `The model has no ${type} folder`);
+          }
+        }
+        await run({
+          type: 'restore',
+          targets: concepts.map((concept) => ({ kind: 'concept', id: idOf(concept) })),
+          objects: concepts.map((concept) => ({
+            container: {
+              kind: 'folder',
+              id: folders.get(defaultFolderType(concept.eClass) ?? '') ?? '',
+            },
+            object: concept as unknown as Record<string, unknown>,
+          })),
+          targetPositions: {},
+        });
+      }
+      // The components, each in its container, a connection in its source (addComponents).
+      const components: AddComponentsOperation['components'][number][] = [];
+      const flat = (object: ModelObject, container: ComponentContainer) => {
+        const values = object as unknown as Readonly<Record<string, unknown>>;
+        components.push({
+          container,
+          object: { ...values, children: [], sourceConnections: [], targetConnections: [] },
+        });
+        const children = Array.isArray(values.children) ? (values.children as ModelObject[]) : [];
+        for (const child of children) {
+          flat(child, { kind: 'component', id: idOf(object) });
+        }
+      };
+      for (const object of objects) {
+        flat(object, { kind: 'view', id: operation.view });
+      }
+      for (const connection of plan.connections as unknown as ModelObject[]) {
+        const values = connection as unknown as Readonly<Record<string, unknown>>;
+        components.push({
+          container: { kind: 'component', id: String(values.source) },
+          object: { ...values, sourceConnections: [], targetConnections: [] },
+        });
+      }
+      await run({ type: 'addComponents', components });
+      const last = inner.lastChange(
+        model,
+        await inner.read(() => overlay.client.triplesOfSubject(model)),
+        { by: actor, at, operation: operation.type },
+      );
+      overlay.apply({ deleteTripleIds: last.deleteIds, insert: last.insert.map(toTripleInput) });
+      return {
+        change: overlay.change(),
+        versions,
+        inverse: { type: 'compound', operations: inverses },
+        pasted: objects.map(idOf),
+      };
+    }
+
+    /** The model's appearance defaults, which new components take (setAppearanceDefaults). */
+    async function appearanceOf(model: string, modelId: string): Promise<AppearanceDefaults> {
+      const read = await snapshot(model, modelId, { kind: 'model' });
+      const object = triplesToObjects(
+        read.stored.map(({ triple }) => triple),
+        model,
+        [read.subject],
+      ).get(read.subject);
+      const features = (object as { readonly features?: unknown } | undefined)?.features;
+      return appearanceDefaultsOf(Array.isArray(features) ? (features as Feature[]) : []);
+    }
+
+    /**
+     * Generates a view for elements (Archi: GenerateViewCommand) with the rules of `core`
+     * (generate-view.ts): it reads the relationships of the selected elements, of the elements
+     * related to them, and of the relationships that get a connection, lays the objects out with
+     * ELK (layout.ts), and writes the view as one restore into the top-level Views folder, so that
+     * the inverse deletes it.
+     */
+    async function buildGenerateView(
+      model: string,
+      modelId: string,
+      operation: GenerateViewOperation,
+      at: string,
+    ): Promise<Built> {
+      assertXmlText(operation.name, 'name');
+      if (operation.viewpoint !== '' && !(await viewpoints()).includes(operation.viewpoint)) {
+        throw new OperationError(
+          'UnknownViewpoint',
+          `No viewpoint ${operation.viewpoint} is installed`,
+        );
+      }
+      const viewpoint = getViewpoint(operation.viewpoint);
+      /** The class of every concept read so far, and the ends of every relationship. */
+      const classes = new Map<string, string>();
+      const ends = new Map<string, { readonly source: string; readonly target: string }>();
+      const endsOf = (triples: readonly StoredTriple[]) => {
+        const source = refOf(model, valueIn(triples, COMPONENT_PREDICATES.source) ?? '')?.id;
+        const target = refOf(model, valueIn(triples, COMPONENT_PREDICATES.target) ?? '')?.id;
+        return source === undefined || target === undefined ? undefined : { source, target };
+      };
+      const loadClasses = async (ids: Iterable<string>) => {
+        const missing = [...new Set(ids)].filter((id) => !classes.has(id));
+        if (missing.length === 0) {
+          return;
+        }
+        for (const [id, graph] of await byIds(model, missing)) {
+          const found = classOf(graph.triples);
+          if (found?.[1].iriKind === 'concept') {
+            classes.set(id, found[0]);
+            const pair = endsOf(graph.triples);
+            if (pair !== undefined) {
+              ends.set(id, pair);
+            }
+          }
+        }
+      };
+      await loadClasses(operation.elements);
+      for (const id of operation.elements) {
+        const type = classes.get(id);
+        if (type === undefined) {
+          throw new OperationError('ObjectNotFound', `The model has no element ${id}`);
+        }
+        if (!isElementType(type)) {
+          throw new OperationError('NotApplicable', `${id} is a ${type}, not an element`);
+        }
+        if (!isAllowedConcept(viewpoint, type)) {
+          throw new OperationError(
+            'NotApplicable',
+            `The viewpoint ${viewpoint.name} does not allow ${type}`,
+          );
+        }
+      }
+      // The relationships at concepts, read once per concept, with the classes of their ends and
+      // the ends of a relationship at an end.
+      const readAt = new Set<string>();
+      const readRelationships = async (ids: readonly string[]): Promise<number> => {
+        const todo = ids.filter((id) => !readAt.has(id));
+        todo.forEach((id) => readAt.add(id));
+        if (todo.length === 0) {
+          return 0;
+        }
+        const iris = todo.map((id) => resourceIri(model, 'concept', id));
+        const graphs = (
+          await Promise.all(
+            chunked(iris).flatMap((chunk) =>
+              [COMPONENT_PREDICATES.source, COMPONENT_PREDICATES.target].map((predicate) =>
+                read(() =>
+                  client.subjectGraphsMatching([
+                    {
+                      predicate,
+                      objects: chunk.map((value) => ({ termType: 'iri' as const, value })),
+                    },
+                  ]),
+                ),
+              ),
+            ),
+          )
+        ).flat();
+        let added = 0;
+        for (const graph of graphs) {
+          const id = refOf(model, graph.subject)?.id;
+          const found = classOf(graph.triples);
+          const pair = endsOf(graph.triples);
+          if (id !== undefined && found !== undefined && pair !== undefined && !ends.has(id)) {
+            classes.set(id, found[0]);
+            ends.set(id, pair);
+            added++;
+          }
+        }
+        const atEnds = [...ends.values()].flatMap(({ source, target }) => [source, target]);
+        await loadClasses(atEnds);
+        await loadClasses(
+          [...ends.values()]
+            .flatMap(({ source, target }) => [source, target])
+            .flatMap((id) => {
+              const pair = ends.get(id);
+              return pair === undefined ? [] : [pair.source, pair.target];
+            }),
+        );
+        return added;
+      };
+      const conceptRef = (id: string): ConceptRef => ({
+        id,
+        type: (classes.get(id) ?? 'AssociationRelationship') as ConceptType,
+      });
+      // In the order of their IDs, so that the same model gives the same view.
+      const relationships = (): RelationshipRef[] =>
+        [...ends]
+          .filter(([id]) => classes.has(id))
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+          .map(([id, pair]) => ({
+            ...(conceptRef(id) as RelationshipRef),
+            source: conceptRef(pair.source),
+            target: conceptRef(pair.target),
+          }));
+      const selected = operation.elements.map(conceptRef);
+      await readRelationships(operation.elements);
+      let content = generatedViewContent(
+        selected,
+        relationships(),
+        viewpoint,
+        operation.allConnections,
+      );
+      await readRelationships([...content.selected, ...content.related].map(({ id }) => id));
+      // The connections to connections, along their chains.
+      for (let round = 0; round < 50; round++) {
+        content = generatedViewContent(
+          selected,
+          relationships(),
+          viewpoint,
+          operation.allConnections,
+        );
+        if ((await readRelationships(content.connections.map(({ id }) => id))) === 0) {
+          break;
+        }
+      }
+      content = generatedViewContent(
+        selected,
+        relationships(),
+        viewpoint,
+        operation.allConnections,
+      );
+
+      // The objects at the default size of their figures, laid out, and their connections.
+      const defaults = await appearanceOf(model, modelId);
+      const nodes = [...content.selected, ...content.related].map((concept) => {
+        const kind: ComponentKind = {
+          eClass: 'DiagramModelArchimateObject',
+          conceptType: concept.type,
+        };
+        const figure = newComponentFormats(kind, defaults).figure ?? 0;
+        return {
+          concept,
+          kind,
+          id: createArchiId(),
+          ...defaultSize('DiagramModelArchimateObject', concept.type, figure),
+        };
+      });
+      const componentOf = new Map(nodes.map((node) => [node.concept.id, node.id]));
+      const connections = content.connections.map((relationship) => ({
+        relationship,
+        id: createArchiId(),
+      }));
+      for (const connection of connections) {
+        componentOf.set(connection.relationship.id, connection.id);
+      }
+      const places = await layeredLayout(
+        nodes,
+        connections.map(({ relationship, id }) => ({
+          id,
+          source: componentOf.get(relationship.source.id) ?? '',
+          target: componentOf.get(relationship.target.id) ?? '',
+        })),
+      );
+      const objects = new Map<string, Record<string, unknown>>();
+      for (const node of nodes) {
+        const place = places.get(node.id) ?? { x: 0, y: 0 };
+        objects.set(
+          node.id,
+          newComponent(
+            createObject('DiagramModelArchimateObject', {
+              id: node.id,
+              archimateElement: node.concept.id,
+              bounds: createObject('Bounds', {
+                x: place.x,
+                y: place.y,
+                width: node.width,
+                height: node.height,
+              }),
+            }) as unknown as Record<string, unknown>,
+            node.kind,
+            defaults,
+          ),
+        );
+      }
+      // Each connection in the list of its source: an object, or a connection before it.
+      const owners = new Map(objects);
+      for (const { relationship, id } of connections) {
+        const source = componentOf.get(relationship.source.id) ?? '';
+        const target = componentOf.get(relationship.target.id) ?? '';
+        const circular = source === target ? nodes.find((node) => node.id === source) : undefined;
+        const connection = newComponent(
+          createObject('DiagramModelArchimateConnection', {
+            id,
+            source,
+            target,
+            archimateRelationship: relationship.id,
+            bendpoints:
+              circular === undefined
+                ? []
+                : circularConnectionBendpoints(circular.width, circular.height).map((offsets) =>
+                    createObject('DiagramModelBendpoint', offsets),
+                  ),
+          }) as unknown as Record<string, unknown>,
+          { eClass: 'DiagramModelArchimateConnection', conceptType: relationship.type },
+          defaults,
+        );
+        const owner = owners.get(source);
+        if (owner === undefined) {
+          throw new Error(`No component ${source} holds the connection ${id}`);
+        }
+        owner.sourceConnections = [...(owner.sourceConnections as unknown[]), connection];
+        owners.set(id, connection);
+      }
+      const viewId = operation.id ?? createArchiId();
+      const view = createObject('ArchimateDiagramModel', {
+        id: viewId,
+        name: operation.name,
+        viewpoint: operation.viewpoint,
+        children: [...objects.values()] as unknown,
+      } as Record<string, unknown>);
+      return buildRestore(
+        model,
+        modelId,
+        {
+          type: 'restore',
+          targets: [{ kind: 'view', id: viewId }],
+          objects: [
+            {
+              container: { kind: 'folder', id: await topFolderId(model, modelId, 'diagrams') },
+              object: view as unknown as Record<string, unknown>,
+            },
+          ],
+          targetPositions: {},
+        },
+        at,
+        operation.type,
+      );
+    }
+
     type ComponentEditOperation =
       | SetBoundsOperation
       | ReparentComponentsOperation
@@ -3836,6 +4514,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           return buildMove(model, modelId, operation, at);
         case 'duplicate':
           return buildDuplicate(model, modelId, operation, at);
+        case 'paste':
+          return buildPaste(model, modelId, operation, at);
+        case 'generateView':
+          return buildGenerateView(model, modelId, operation, at);
         default:
           return buildText(model, modelId, operation, at);
       }
@@ -3952,6 +4634,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           inverse: first.inverse,
           ...(first.impact === undefined ? {} : { impact: first.impact }),
           ...(first.affectedViews === undefined ? {} : { affectedViews: [...first.affectedViews] }),
+          ...(first.pasted === undefined ? {} : { pasted: [...first.pasted] }),
         };
       }
       if (first.change === undefined) {
@@ -3984,6 +4667,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         inverse: latest.inverse,
         ...(latest.impact === undefined ? {} : { impact: latest.impact }),
         ...(latest.affectedViews === undefined ? {} : { affectedViews: [...latest.affectedViews] }),
+        ...(latest.pasted === undefined ? {} : { pasted: [...latest.pasted] }),
         ...(latest.change === undefined
           ? {}
           : { lastChange: { by: actor, at, operation: operation.type } }),

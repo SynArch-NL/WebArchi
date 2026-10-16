@@ -3,7 +3,9 @@
 // mutation budget (below 1 s), on an imported copy of Archisurance and on the largest generated
 // model within the capacity budget (about 197,000 triples). Includes a delete of the element with
 // the most relationships, the duplicate of the largest view and its delete, a compound of ten
-// renames, and the delete of each model. Not part of the smoke suite: the import of the large model
+// renames, the paste of the largest view into itself and into an empty view, a generated view for
+// the element with the most relationships (iteration 14), and the
+// delete of each model. Not part of the smoke suite: the import of the large model
 // takes about a minute. Starts from a clean smoke stack, which is rebuilt afterwards:
 //
 //   pnpm stack:test:down && pnpm stack:test:up && pnpm measure:mutations
@@ -133,7 +135,11 @@ function inventory(model) {
  * Measures an operation and its inverse `times` times. `build` makes the operation from fresh
  * reads; the inverse comes from the answer.
  */
-async function measure(modelId, label, times, build) {
+/**
+ * Measures an operation and its inverse `times` times; `check`, when given, looks at the result of
+ * each operation before its inverse.
+ */
+async function measure(modelId, label, times, build, check) {
   const done = [];
   const undone = [];
   const healthyData = [];
@@ -145,6 +151,7 @@ async function measure(modelId, label, times, build) {
       throw new Error(`${label} answered HTTP ${applied.status}: ${applied.json?.code ?? ''}`);
     }
     done.push(applied.ms);
+    await check?.(operation, applied.json);
     if (applied.healthyData !== undefined) {
       healthyData.push(applied.healthyData.ms);
       calls.push(applied.healthyData.calls);
@@ -228,6 +235,48 @@ async function measureModel(label, modelId, model, times) {
   results.duplicateElement = await measure(modelId, 'duplicate of an element', times, () =>
     Promise.resolve({ type: 'duplicate', targets: [{ target: concept(first.id) }] }),
   );
+  // Generate View (iteration 14) for the element with the most relationships, with every
+  // connection between the elements of the view, laid out by ELK; no two of its objects overlap
+  // (the acceptance of iteration 14).
+  let generatedObjects = 0;
+  results.generateView = {
+    relationships: degree.get(hub.id) ?? 0,
+    ...(await measure(
+      modelId,
+      `generateView for the element with ${degree.get(hub.id) ?? 0} relationships`,
+      times,
+      (run) =>
+        Promise.resolve({
+          type: 'generateView',
+          id: `measured-view-${run}`,
+          elements: [hub.id],
+          viewpoint: '',
+          name: 'Measured',
+          allConnections: true,
+        }),
+      async (operation) => {
+        const { view } = await readJson(`${base}/views/${operation.id}`);
+        const boxes = (view.children ?? []).map((child) => child.bounds);
+        generatedObjects = boxes.length;
+        for (const [index, a] of boxes.entries()) {
+          for (const b of boxes.slice(index + 1)) {
+            if (
+              a.x < b.x + b.width &&
+              b.x < a.x + a.width &&
+              a.y < b.y + b.height &&
+              b.y < a.y + a.height
+            ) {
+              throw new Error(
+                `two objects of the generated view overlap: ${JSON.stringify([a, b])}`,
+              );
+            }
+          }
+        }
+      },
+    )),
+  };
+  results.generateView.objects = generatedObjects;
+  log(`the generated view has ${generatedObjects} objects, none overlapping`);
   results.compound = await measure(modelId, 'compound of ten renames', times, async (run) => ({
     type: 'compound',
     operations: await Promise.all(
@@ -562,6 +611,85 @@ async function measureModel(label, modelId, model, times) {
         }),
     )),
   };
+
+  // Copy and paste (iteration 14): the snapshot of the largest view's objects, pasted into the
+  // view itself (copies of its concepts) and into an empty view (references to them).
+  const shown = await readJson(`${base}/views/${largestView.id}`);
+  const snapshots = [];
+  let snapshot;
+  for (let run = 0; run < times; run++) {
+    const read = await request('POST', `${base}/views/${largestView.id}/snapshot`, {
+      components: shown.view.children.map((child) => child.id),
+    });
+    if (read.status !== 200) {
+      throw new Error(`the snapshot answered HTTP ${read.status}: ${read.json?.code ?? ''}`);
+    }
+    snapshots.push(read.ms);
+    snapshot = read.json;
+  }
+  results.snapshot = { objects: largestView.objects, read: summary(snapshots) };
+  log(
+    `snapshot of a view of ${largestView.objects} objects: ${JSON.stringify(summary(snapshots))}`,
+  );
+  const paste = (view) => () =>
+    Promise.resolve({ type: 'paste', view, snapshot, offset: { x: 10, y: 10 } });
+  // The common case: one object of an element without children, pasted into its own view.
+  const leafOf = (items) => {
+    for (const item of items ?? []) {
+      if (item.eClass === 'DiagramModelArchimateObject' && (item.children ?? []).length === 0) {
+        return item;
+      }
+      const found = leafOf(item.children);
+      if (found !== undefined) {
+        return found;
+      }
+    }
+    return undefined;
+  };
+  const single = await request('POST', `${base}/views/${largestView.id}/snapshot`, {
+    components: [leafOf(shown.view.children).id],
+  });
+  if (single.status !== 200) {
+    throw new Error(`the snapshot of one object answered HTTP ${single.status}`);
+  }
+  results.pasteObject = await measure(modelId, 'paste of one object into its view', times, () =>
+    Promise.resolve({
+      type: 'paste',
+      view: largestView.id,
+      snapshot: single.json,
+      offset: { x: 10, y: 10 },
+    }),
+  );
+  results.pasteCopies = {
+    objects: largestView.objects,
+    connections: largestView.connections,
+    ...(await measure(
+      modelId,
+      `paste of a view of ${largestView.objects} objects into itself, copies`,
+      times,
+      paste(largestView.id),
+    )),
+  };
+  const tree = await readJson(`${base}/tree`);
+  const viewsFolder = tree.items.find((item) => item.folderType === 'diagrams');
+  const created = await request('POST', `${base}/operations`, {
+    operation: { type: 'createView', folder: viewsFolder.id, viewType: 'ArchimateDiagramModel' },
+  });
+  if (created.status !== 200) {
+    throw new Error(`the empty view answered HTTP ${created.status}`);
+  }
+  const empty = created.json.versions[0].target.id;
+  results.pasteReferences = {
+    objects: largestView.objects,
+    connections: largestView.connections,
+    ...(await measure(
+      modelId,
+      `paste of a view of ${largestView.objects} objects into an empty view, references`,
+      times,
+      paste(empty),
+    )),
+  };
+  await request('POST', `${base}/operations`, { operation: created.json.inverse });
   return results;
 }
 

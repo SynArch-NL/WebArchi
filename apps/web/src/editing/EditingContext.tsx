@@ -50,6 +50,11 @@ export interface Editing {
   readonly undo: () => Promise<void>;
   readonly redo: () => Promise<void>;
   /**
+   * Waits until the edits handed over so far are done, as a read that must see them does, such as
+   * the snapshot of a copy.
+   */
+  readonly settled: () => Promise<void>;
+  /**
    * Grows with every edit that may have changed the model, also a refused one that found it
    * changed: what holds reads of its own, such as the model tree, reads them again.
    */
@@ -186,12 +191,13 @@ export function EditingProvider({ modelId, children }: { modelId: string; childr
     },
     [notify],
   );
+  const settled = useCallback(() => stack.settled(), [stack]);
   const undo = useCallback(() => step('undo'), [step]);
   const redo = useCallback(() => step('redo'), [step]);
 
   const value = useMemo(
-    () => ({ state, run, undo, redo, revision, notices, dismiss, report }),
-    [state, run, undo, redo, revision, notices, dismiss, report],
+    () => ({ state, run, undo, redo, settled, revision, notices, dismiss, report }),
+    [state, run, undo, redo, settled, revision, notices, dismiss, report],
   );
   return <EditingContext.Provider value={value}>{children}</EditingContext.Provider>;
 }

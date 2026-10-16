@@ -61,6 +61,8 @@ export type SearchQuery = GetQuery<'/api/models/{modelId}/search'>;
 export type SearchResponse = GetResponse<'/api/models/{modelId}/search'>;
 /** A node of the filtered tree: a match or a folder, with the folders above it. */
 export type SearchNode = SearchResponse['matches'][number];
+/** The matches of Find/Replace in the model tree, with the next one. */
+export type FindResponse = GetResponse<'/api/models/{modelId}/find'>;
 export type PropertyKeysResponse = GetResponse<'/api/models/{modelId}/property-keys'>;
 export type PropertyValuesResponse = GetResponse<'/api/models/{modelId}/property-values'>;
 export type VersionsResponse = GetResponse<'/api/models/{modelId}/versions'>;
@@ -70,6 +72,10 @@ export type TreePathResponse = GetResponse<'/api/models/{modelId}/tree-path/{obj
 export type LabelPreviewResponse =
   GetResponse<'/api/models/{modelId}/views/{viewId}/label-preview'>;
 export type ImagesResponse = GetResponse<'/api/models/{modelId}/images'>;
+/** The snapshot of a copy (Archi: CopySnapshot), as the snapshot read answers it. */
+export type CopySnapshot = Json<
+  paths['/api/models/{modelId}/views/{viewId}/snapshot']['post']['responses'][200]
+>;
 /** A relationship of "Model Relations", with its ends. */
 export type Relation = RelationsResponse['items'][number];
 export type ViewRef = ConceptViewsResponse['items'][number];

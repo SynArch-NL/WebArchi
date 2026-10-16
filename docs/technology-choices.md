@@ -75,7 +75,7 @@ Small helper libraries for an own engine:
 
 - `d3-zoom` (ISC) for pan and zoom;
 - `rbush` (MIT) as a spatial index for hit testing and marquee selection;
-- later possibly `elkjs` (EPL-2.0, used unmodified as a library) for automatic layout.
+- `elkjs` (`EPL-2.0 OR GPL-3.0-or-later`, as the package declares it; used unmodified as a library; no code of it is copied) for automatic layout: since iteration 14 (version 0.12, added with the user's approval on 2026-10-16), the app-api lays out a generated view with ELK's layered algorithm.
 
 ## 4. Frontend
 

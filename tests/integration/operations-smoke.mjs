@@ -3,6 +3,8 @@
 // demo model, whose steps expect it as installed. Runs after the read smoke, outside its window of
 // a dataset fingerprint.
 
+import { reportedCalls } from './read-smoke.mjs';
+
 /**
  * @param {object} options
  * @param {(name: string, run: () => Promise<string | void> | string | void) => Promise<void>} options.step
@@ -589,6 +591,149 @@ export async function operationsSmoke({
       const gone = await fetch(url, { signal: AbortSignal.timeout(writeBudgetMs) });
       assert(gone.status === 404, `the deleted copy answered HTTP ${gone.status}`);
       return `duplicate ${Math.round(durationMs)} ms`;
+    },
+  );
+
+  await step(
+    'app-api copies the components of a view, pastes them into a new view and another model, and undoes it',
+    async () => {
+      const [view] = find('ArchimateDiagramModel').filter((candidate) =>
+        JSON.stringify(candidate).includes('DiagramModelArchimateConnection'),
+      );
+      assert(view !== undefined, 'the model has no view with connections');
+      const original = await readJson(`${base}/views/${encodeURIComponent(view.id)}`);
+      const count = (container) => {
+        let total = 0;
+        const visit = (item) => {
+          total++;
+          (item.sourceConnections ?? []).forEach(visit);
+          (item.children ?? []).forEach(visit);
+        };
+        (container.children ?? []).forEach(visit);
+        return total;
+      };
+      const snapshotResponse = await fetch(
+        `${base}/views/${encodeURIComponent(view.id)}/snapshot`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', accept: 'application/json' },
+          body: JSON.stringify({ components: original.view.children.map((child) => child.id) }),
+          signal: AbortSignal.timeout(writeBudgetMs),
+        },
+      );
+      assert(snapshotResponse.ok, `the snapshot answered HTTP ${snapshotResponse.status}`);
+      const snapshot = await snapshotResponse.json();
+      // The bound of ADR-0011: the reads of the view, plus one for what the concepts hold.
+      const viewRead = await fetch(`${base}/views/${encodeURIComponent(view.id)}`, {
+        headers: { accept: 'application/json' },
+        signal: AbortSignal.timeout(writeBudgetMs),
+      });
+      await viewRead.arrayBuffer();
+      const snapshotCalls = reportedCalls(snapshotResponse);
+      assert(
+        snapshotCalls <= reportedCalls(viewRead) + 1,
+        `the snapshot took ${snapshotCalls} calls, more than the view read and one`,
+      );
+      const views = model.folders.find((folder) => folder.type === 'diagrams');
+
+      /** Pastes into a new view of a model, and answers the view read after it. */
+      async function pasteInto(modelBase, folder) {
+        const created = await operate(
+          { type: 'createView', folder, viewType: 'ArchimateDiagramModel', name: 'Smoke paste' },
+          undefined,
+          modelBase,
+        );
+        assert(
+          created.response.status === 200,
+          `the new view answered HTTP ${created.response.status}`,
+        );
+        const target = created.json.versions[0]?.target.id;
+        const pasted = await operate(
+          { type: 'paste', view: target, snapshot, offset: { x: 10, y: 10 } },
+          undefined,
+          modelBase,
+        );
+        assert(
+          pasted.response.status === 200,
+          `the paste answered HTTP ${pasted.response.status}: ${pasted.json.code ?? ''}`,
+        );
+        const after = await readJson(`${modelBase}/views/${encodeURIComponent(target)}`);
+        assert(
+          count(after.view) === count(original.view),
+          `the paste added ${count(after.view)} components, the original has ${count(original.view)}`,
+        );
+        assert(
+          pasted.json.pasted?.length === original.view.children.length,
+          `the paste names ${pasted.json.pasted?.length ?? 0} top-level objects`,
+        );
+        return { target, after, pasted, created };
+      }
+
+      // Into a new view of the model: references to the same concepts.
+      const same = await pasteInto(base, views.id);
+      const shown = new Set(original.concepts.map((item) => item.id));
+      assert(
+        same.after.concepts.every((item) => shown.has(item.id)),
+        'a paste into a new view of the model copied concepts',
+      );
+      const undone = await operate(same.pasted.json.inverse);
+      assert(undone.response.status === 200, `the undo answered HTTP ${undone.response.status}`);
+      const emptied = await readJson(`${base}/views/${encodeURIComponent(same.target)}`);
+      assert(count(emptied.view) === 0, 'the undo of the paste left components');
+      await operate(same.created.json.inverse);
+
+      // Into another model: copies with new IDs.
+      const imported = await importModel(save(model), 'paste-target.archimate');
+      assert(
+        imported.response.status === 201,
+        `the import answered HTTP ${imported.response.status}`,
+      );
+      // The suite deletes the imported model at its end.
+      const otherBase = `${appApiUrl}/api/models/${imported.json.id}`;
+      const other = await pasteInto(otherBase, views.id);
+      assert(
+        other.after.concepts.every((item) => !shown.has(item.id)),
+        'a paste into another model kept the IDs of the concepts',
+      );
+      return `paste ${Math.round(same.pasted.durationMs)} ms, into another model ${Math.round(other.pasted.durationMs)} ms`;
+    },
+  );
+
+  await step(
+    'app-api generates a view for an element, laid out without overlap, and its inverse deletes it',
+    async () => {
+      const { response, json, durationMs } = await operate({
+        type: 'generateView',
+        elements: [actor.id],
+        viewpoint: '',
+        name: 'Smoke generated view',
+        allConnections: true,
+      });
+      assert(
+        response.status === 200,
+        `the generated view answered HTTP ${response.status}: ${json.code ?? ''}`,
+      );
+      const viewId = json.versions[0]?.target.id;
+      const url = `${base}/views/${encodeURIComponent(viewId)}`;
+      const generated = await readJson(url);
+      const objects = generated.view.children ?? [];
+      assert(objects.length > 1, `the generated view shows ${objects.length} objects`);
+      for (const [index, a] of objects.entries()) {
+        for (const b of objects.slice(index + 1)) {
+          const [p, q] = [a.bounds, b.bounds];
+          const overlap =
+            p.x < q.x + q.width &&
+            q.x < p.x + p.width &&
+            p.y < q.y + q.height &&
+            q.y < p.y + p.height;
+          assert(!overlap, `${a.id} and ${b.id} overlap`);
+        }
+      }
+      const removed = await operate(json.inverse);
+      assert(removed.response.status === 200, `the undo answered HTTP ${removed.response.status}`);
+      const gone = await fetch(url, { signal: AbortSignal.timeout(writeBudgetMs) });
+      assert(gone.status === 404, `the deleted view answered HTTP ${gone.status}`);
+      return `generateView of ${objects.length} objects ${Math.round(durationMs)} ms`;
     },
   );
 

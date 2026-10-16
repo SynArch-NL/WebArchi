@@ -175,6 +175,10 @@ describe("the model tree's menu", () => {
       'Duplicate',
       'Rename...',
       '-',
+      'Generate View For...',
+      '-',
+      'Find/Replace...',
+      '-',
       'Properties',
     ]);
     expect(labels(treeMenu([state(element('a')), state(view('v'))], t))).toEqual([
@@ -186,6 +190,10 @@ describe("the model tree's menu", () => {
       '-',
       'Duplicate',
       'Rename...',
+      '-',
+      'Generate View For...',
+      '-',
+      'Find/Replace...',
       '-',
       'Properties',
     ]);
@@ -199,6 +207,10 @@ describe("the model tree's menu", () => {
       '-',
       'Rename...',
       '-',
+      'Generate View For...',
+      '-',
+      'Find/Replace...',
+      '-',
       'Properties',
     ]);
     expect(labels(treeMenu([state(folder('f'), true, false)], t))).toEqual([
@@ -209,6 +221,10 @@ describe("the model tree's menu", () => {
       'Expand',
       '-',
       'Rename...',
+      '-',
+      'Generate View For...',
+      '-',
+      'Find/Replace...',
       '-',
       'Properties',
     ]);

@@ -6,10 +6,13 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { AppInstance } from '../app-instance.ts';
 import { ErrorResponse, errorBody } from '../errors.ts';
 import { imageContentType } from '../models/image-types.ts';
+import { CopySnapshot, SnapshotRequest } from '../models/operations-contract.ts';
 import {
   ConceptDetails,
   ConceptParams,
   ConceptViewsResponse,
+  FindQuery,
+  FindResponse,
   FolderParams,
   FolderResponse,
   ImageQuery,
@@ -239,6 +242,30 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
       answer(request, reply, () => reader.view(request.params.modelId, request.params.viewId)),
   );
 
+  app.post(
+    '/api/models/:modelId/views/:viewId/snapshot',
+    {
+      schema: {
+        summary: 'The snapshot of a selection, for a copy',
+        description:
+          'What a copy of components of the view keeps (Archi: CopySnapshot): the selected ' +
+          'objects without a selected ancestor, each with everything nested in it and its ' +
+          'absolute place, every connection between the copied objects, and the concepts and ' +
+          'specializations they show, in full. The web keeps it and pastes it with the paste ' +
+          'operation. It is a POST because a selection can be longer than a URL holds; it reads ' +
+          'what the view read reads and changes nothing.',
+        tags: ['views'],
+        params: ViewParams,
+        body: SnapshotRequest,
+        response: { 200: CopySnapshot, 400: ErrorResponse, ...ERRORS },
+      },
+    },
+    (request, reply) =>
+      answer(request, reply, () =>
+        reader.snapshot(request.params.modelId, request.params.viewId, request.body.components),
+      ),
+  );
+
   app.get(
     '/api/models/:modelId/views/:viewId/label-preview',
     {
@@ -366,6 +393,41 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
       answer(request, reply, () =>
         reader.search(request.params.modelId, searchCriteria(request.query)),
       ),
+  );
+
+  app.get(
+    '/api/models/:modelId/find',
+    {
+      schema: {
+        summary: "Find in the model tree (Archi's Find/Replace)",
+        description:
+          "The nodes of the model tree whose name holds the text, as Archi's find in the tree " +
+          'matches them (TreeModelViewerFindReplaceProvider): a literal text, with Case ' +
+          'Sensitive and Whole Word; the model, elements, and views; user folders with folders ' +
+          'and relationships with relations. They come in the order of the tree from the model ' +
+          'down, collapsed folders too, with the next one after an object, which does not wrap ' +
+          'around. It only reads.',
+        tags: ['model tree'],
+        params: ModelParams,
+        querystring: FindQuery,
+        response: { 200: FindResponse, 400: ErrorResponse, ...ERRORS },
+      },
+    },
+    (request, reply) => {
+      const { query } = request;
+      return answer(request, reply, () =>
+        reader.find(request.params.modelId, {
+          text: query.text,
+          matchCase: query.matchCase === 'true',
+          wholeWord: query.wholeWord === 'true',
+          folders: query.folders === 'true',
+          relations: query.relations === 'true',
+          from: query.from === undefined ? undefined : query.from === '' ? null : query.from,
+          backward: query.backward === 'true',
+          ...(query.limit === undefined ? {} : { limit: query.limit }),
+        }),
+      );
+    },
   );
 
   app.get(

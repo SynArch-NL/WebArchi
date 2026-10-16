@@ -45,6 +45,8 @@ test('opens several views from the context menu, and the menu with Shift+F10', a
     'DeleteDelete',
     'DuplicateCtrl+D',
     'Rename...F2',
+    'Generate View For...Ctrl+G',
+    'Find/Replace...Ctrl+F',
     'PropertiesAlt+Enter',
   ]);
   await menu.getByRole('menuitem', { name: /^Open View/ }).click();
@@ -62,6 +64,8 @@ test('opens several views from the context menu, and the menu with Shift+F10', a
     'DeleteDelete',
     'Expand',
     'Rename...F2',
+    'Generate View For...Ctrl+G',
+    'Find/Replace...Ctrl+F',
     'PropertiesAlt+Enter',
   ]);
   // New ▸ has the focus first; Cut and Paste are disabled for a top-level folder, so the arrow

@@ -209,7 +209,7 @@ Source: `ui/factory/elements/AbstractArchimateElementUIProvider.java`, `ui/facto
 - **Prefixes:** `$model`, `$view`, `$mfolder`, `$vfolder`, `$parent`, `$source`, `$target`, `$connection:source`/`:target`, and per relationship type (for example `$serving:target`).
 - **WebArchi:** the grammar is ported as an isomorphic parser/evaluator in `core`, with Archi's renderer tests as test cases. The same label then appears in the browser, in SVG export, and after a round trip.
 
-### 4.6 Copy and paste: Rebuild (exact behaviour)
+### 4.6 Copy and paste: Port the rules (exact behaviour), rebuild the actions
 
 - **Source:** `diagram/actions/CopySnapshot.java` (776 lines; in its author's words "very horrible code").
 - **Snapshot:** copying creates a snapshot, so that editing or deleting the original does not affect pasting.
@@ -220,9 +220,9 @@ Source: `ui/factory/elements/AbstractArchimateElementUIProvider.java`, `ui/facto
 
   In all other cases Archi pastes a reference to the same concept.
 - **Paste Special:** depending on a preference, forces "by reference" (within the same model) or a clone.
-- **Connections:** only selected connections are taken along, plus connections between pasted objects where possible.
+- **Connections:** every connection between copied objects is taken along, selected or not, also one to a copied connection; a selected connection with an end outside the copy is left out.
 - **Position:** based on the mouse position, or otherwise +10,+10 each time.
-- **WebArchi:** pasting becomes one app-api operation (snapshot IDs plus target view), so that pasting between models and users is transactional too. The semantics above are the acceptance specification.
+- **WebArchi:** pasting becomes one app-api operation (the snapshot plus the target view), so that pasting between models and users is transactional too. The app-api answers the snapshot as a read at the time of the copy and the web keeps it, so that no state outside the models is stored (refinement of iteration 14). The semantics above are the acceptance specification, with the deviations of the refinement of iteration 14: a pasted object takes the position it had when it was copied, and a concept that no longer exists is copied, also under Paste Special's "reference". The rules are ported to `core` (`copy-snapshot.ts`) with `CopySnapshotTests`.
 
 ### 4.7 Deleting: Rebuild
 
@@ -279,7 +279,7 @@ The results have three levels: Error, Warning, and Advice.
 | --- | --- | --- |
 | Magic connector | `diagram/tools/MagicConnectionCreationTool.java` (564 lines) | Draw a relationship from an element to an existing element or to empty space. A menu shows only valid relationship and element types. |
 | Format painter | `diagram/tools/FormatPainterTool.java` | Copy formatting to other objects |
-| Find/replace | `ui/findreplace/` | Find and replace in names, documentation, and properties (tree and view) |
+| Find/replace | `ui/findreplace/` | Find and replace in names, and in the text of notes in a view (tree and view) |
 | Model tree search filter | `views/tree/search/` | Filter on name, documentation, property values, and specialization |
 | Align, grid, and snap | `diagram/actions/*Grid*`, `SnapEditPartAdapter` | Grid, magnetic guides, alignment actions |
 | Z-order, locking, default size, aspect ratio | `diagram/actions/` | Standard actions on diagram objects |
@@ -430,7 +430,7 @@ There are two prerequisites: an Archi installation (Java), and on Linux a virtua
 | Diagram editing (selection, move, resize, palette, z-order, grid, locking, direct edit) | Rebuild | 11 |
 | Connections, magic connector, junctions, bendpoints, ARM | Rebuild + Port (rules) | 12 |
 | Formatting, format painter, legend, default figures | Rebuild | 13 |
-| Copy/paste, Paste Special, Generate View, find/replace, select actions | Rebuild / Improve (layout) | 14 |
+| Copy/paste, Paste Special, Generate View, find/replace, select actions | Port (rules) / Rebuild (actions) / Improve (layout) | 14 |
 | Specializations, Properties Manager, images | Rebuild | 15 |
 | Validator | Port | 16 |
 | Exchange format, CSV, model import, templates | Port / Rebuild | 17 |

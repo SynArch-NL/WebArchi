@@ -1106,6 +1106,140 @@ export const SetAppearanceDefaultsOperation = Type.Object(
   },
 );
 
+// Copy and paste (iteration 14): a snapshot that the app-api reads and the web keeps, and one
+// operation that pastes it (Archi: CopySnapshot, PasteAction, PasteSpecialAction).
+
+/** The most components that a copy takes at once, nested children and connections included. */
+export const MAX_SNAPSHOT_COMPONENTS = 10000;
+
+export const SnapshotRequest = Type.Object({
+  components: Type.Array(ArchiId, {
+    minItems: 1,
+    maxItems: MAX_SNAPSHOT_COMPONENTS,
+    description:
+      'The selected diagram objects and connections of the view, by Archi ID. An object brings ' +
+      'everything nested in it; IDs that the view does not have are left out.',
+  }),
+});
+export type SnapshotRequest = Static<typeof SnapshotRequest>;
+
+const SnapshotItems = (description: string) =>
+  Type.Array(ModelObjectJson, { maxItems: MAX_SNAPSHOT_COMPONENTS, description });
+
+export const CopySnapshot = Type.Object(
+  {
+    model: Type.String({
+      minLength: 1,
+      maxLength: 200,
+      description: 'The ID of the model copied from.',
+    }),
+    viewClass: Type.String({
+      description:
+        'The class of the view copied from; a paste goes into a view of the same class only.',
+    }),
+    objects: SnapshotItems(
+      'The top-level objects in the order of the view, each with all its nested children and ' +
+        'its absolute place; the objects hold no connections.',
+    ),
+    connections: SnapshotItems(
+      'Every connection between the copied objects, selected or not, also to a copied ' +
+        'connection, with the IDs of its ends; it holds no connections.',
+    ),
+    concepts: SnapshotItems(
+      'The concepts that the copied components show, in full, as they were at the time of the copy.',
+    ),
+    profiles: SnapshotItems(
+      'The specializations of those concepts, for a paste into another model.',
+    ),
+  },
+  {
+    description:
+      "A copy of diagram components, as Archi's CopySnapshot keeps it: frozen at the time of the " +
+      'copy, so that editing or deleting the originals does not change what a paste makes.',
+  },
+);
+export type CopySnapshot = Static<typeof CopySnapshot>;
+
+export const PasteOperation = Type.Object(
+  {
+    type: Type.Literal('paste'),
+    view: ArchiId,
+    snapshot: CopySnapshot,
+    offset: Type.Object(
+      { x: Type.Integer(), y: Type.Integer() },
+      {
+        description:
+          'How far the top-level objects move from where they were copied: the point pressed in ' +
+          'the view less the top left of the copy, or 10 more for every paste without one ' +
+          '(nextPasteOffset of @webarchi/core).',
+      },
+    ),
+    special: Type.Optional(
+      Type.Union([Type.Literal('reference'), Type.Literal('duplicate')], {
+        description:
+          "Paste Special with one of the two values of Archi's preference: always a reference to " +
+          'the copied concepts (within the model), or always a duplicate of them.',
+      }),
+    ),
+  },
+  {
+    description:
+      'Pastes a snapshot into a view of the same model or of another (Archi: CopySnapshot ' +
+      'getPasteCommand). For the whole paste, the app-api decides between references to the ' +
+      'concepts and copies of them: copies into another model, when a concept no longer exists, ' +
+      'or when the view already shows one of them; references otherwise. Paste Special decides ' +
+      'as asked, but copies a concept that no longer exists. Every component gets a new ID and ' +
+      'the top-level objects go into the view itself. Copies get new IDs, " (copy)" for elements ' +
+      'within the same model, and the top-level folder of their type; copied relationships ' +
+      'connect the copies. Into another model, a specialization is matched by name and concept ' +
+      'type or copied, and an image is copied with its bytes; a view reference to a view outside ' +
+      'the target model is left out with its connections. The answer names the pasted top-level ' +
+      'objects (pasted). The inverse deletes the components and the copied concepts; ' +
+      'specializations and images that a paste into another model added stay. A view of another ' +
+      'class, or a snapshot with nothing that the view can take, is 400 NotApplicable.',
+  },
+);
+export type PasteOperation = Static<typeof PasteOperation>;
+
+export const GenerateViewOperation = Type.Object(
+  {
+    type: Type.Literal('generateView'),
+    id: NewId,
+    elements: Type.Array(ArchiId, {
+      minItems: 1,
+      maxItems: 1000,
+      description: 'The selected elements, in the order of the selection.',
+    }),
+    viewpoint: Type.String({
+      maxLength: 200,
+      description:
+        "The view's viewpoint: an installed one that allows every selected element, as the " +
+        "dialog of Generate View offers them (GenerateViewDialog), or '' for None.",
+    }),
+    name: Type.String({
+      description: 'The name of the view; Archi proposes "Generated View for" the first element.',
+    }),
+    allConnections: Type.Boolean({
+      description:
+        '"Add all available connections": a connection for every relationship between the ' +
+        'elements of the view, not only for those of a selected element.',
+    }),
+  },
+  {
+    description:
+      'Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level ' +
+      'Views folder: the selected elements and the elements related to them in either direction ' +
+      'that the viewpoint allows, each once, at the default size of its figure under the ' +
+      "model's appearance defaults; a connection for every relationship that touches a selected " +
+      'element, or for all of them, and for the relationships to those connections. The view ' +
+      "is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi " +
+      'places them in columns). An element that is not one is 400 NotApplicable, and so is one ' +
+      'that the viewpoint does not allow; a viewpoint that is not installed is 400 ' +
+      'UnknownViewpoint. The inverse deletes the view.',
+  },
+);
+export type GenerateViewOperation = Static<typeof GenerateViewOperation>;
+
 export const SingleOperation = Type.Union(
   [
     RenameOperation,
@@ -1145,6 +1279,8 @@ export const SingleOperation = Type.Union(
     SetFormatOperation,
     SetLabelExpressionOperation,
     SetAppearanceDefaultsOperation,
+    PasteOperation,
+    GenerateViewOperation,
   ],
   { description: 'One edit of a model.' },
 );
@@ -1235,6 +1371,11 @@ export const OperationResult = Type.Object(
         description:
           'The other views whose connections a reconnect moves or deletes; Archi warns when there ' +
           'are any.',
+      }),
+    ),
+    pasted: Type.Optional(
+      Type.Array(ArchiId, {
+        description: 'The top-level objects that a paste added, which the view selects.',
       }),
     ),
     lastChange: Type.Optional(LastChange),

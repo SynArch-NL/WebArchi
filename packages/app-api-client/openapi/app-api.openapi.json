@@ -2758,6 +2758,277 @@
         "tags": ["models"]
       }
     },
+    "/api/models/{modelId}/find": {
+      "get": {
+        "description": "The nodes of the model tree whose name holds the text, as Archi's find in the tree matches them (TreeModelViewerFindReplaceProvider): a literal text, with Case Sensitive and Whole Word; the model, elements, and views; user folders with folders and relationships with relations. They come in the order of the tree from the model down, collapsed folders too, with the next one after an object, which does not wrap around. It only reads.",
+        "parameters": [
+          {
+            "description": "The text to find.",
+            "in": "query",
+            "name": "text",
+            "required": true,
+            "schema": { "maxLength": 500, "minLength": 1, "type": "string" }
+          },
+          {
+            "in": "query",
+            "name": "matchCase",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                { "enum": ["true"], "type": "string" },
+                { "enum": ["false"], "type": "string" }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "wholeWord",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                { "enum": ["true"], "type": "string" },
+                { "enum": ["false"], "type": "string" }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "folders",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                { "enum": ["true"], "type": "string" },
+                { "enum": ["false"], "type": "string" }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "relations",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                { "enum": ["true"], "type": "string" },
+                { "enum": ["false"], "type": "string" }
+              ]
+            }
+          },
+          {
+            "description": "The selection's first object, by Archi ID, or the model's ID: the next match is the first one after it in the order of the tree, or before it with backward. Without it, the first or the last match; with an empty value, no next match.",
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": { "maxLength": 200, "type": "string" }
+          },
+          {
+            "in": "query",
+            "name": "backward",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                { "enum": ["true"], "type": "string" },
+                { "enum": ["false"], "type": "string" }
+              ]
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": { "maximum": 5000, "minimum": 1, "type": "integer" }
+          },
+          {
+            "description": "The ID of a stored model, as the import answered it.",
+            "in": "path",
+            "name": "modelId",
+            "required": true,
+            "schema": { "maxLength": 200, "pattern": "^[A-Za-z0-9._~-]+$", "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "matches": {
+                      "description": "The nodes whose name holds the text, at most the limit, in the order of the model tree from the model down: what Find All selects and Replace All renames.",
+                      "items": {
+                        "properties": {
+                          "folderType": { "type": "string" },
+                          "id": {
+                            "description": "The Archi ID, or the model's ID for the model.",
+                            "type": "string"
+                          },
+                          "kind": {
+                            "anyOf": [
+                              { "enum": ["model"], "type": "string" },
+                              { "enum": ["folder"], "type": "string" },
+                              { "enum": ["element"], "type": "string" },
+                              { "enum": ["relationship"], "type": "string" },
+                              { "enum": ["view"], "type": "string" }
+                            ]
+                          },
+                          "name": {
+                            "description": "The stored name, which the find searches.",
+                            "type": "string"
+                          },
+                          "path": {
+                            "description": "The IDs of the folders above the node, from the top-level folder down.",
+                            "items": { "type": "string" },
+                            "type": "array"
+                          },
+                          "text": {
+                            "description": "The text of the node in the model tree.",
+                            "type": "string"
+                          },
+                          "type": { "type": "string" }
+                        },
+                        "required": ["id", "kind", "type", "name", "text", "path"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "next": {
+                      "properties": {
+                        "folderType": { "type": "string" },
+                        "id": {
+                          "description": "The Archi ID, or the model's ID for the model.",
+                          "type": "string"
+                        },
+                        "kind": {
+                          "anyOf": [
+                            { "enum": ["model"], "type": "string" },
+                            { "enum": ["folder"], "type": "string" },
+                            { "enum": ["element"], "type": "string" },
+                            { "enum": ["relationship"], "type": "string" },
+                            { "enum": ["view"], "type": "string" }
+                          ]
+                        },
+                        "name": {
+                          "description": "The stored name, which the find searches.",
+                          "type": "string"
+                        },
+                        "path": {
+                          "description": "The IDs of the folders above the node, from the top-level folder down.",
+                          "items": { "type": "string" },
+                          "type": "array"
+                        },
+                        "text": {
+                          "description": "The text of the node in the model tree.",
+                          "type": "string"
+                        },
+                        "type": { "type": "string" }
+                      },
+                      "required": ["id", "kind", "type", "name", "text", "path"],
+                      "type": "object"
+                    },
+                    "total": {
+                      "description": "How many nodes match in all.",
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": ["matches", "total"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Find in the model tree (Archi's Find/Replace)",
+        "tags": ["model tree"]
+      }
+    },
     "/api/models/{modelId}/image": {
       "get": {
         "description": "The bytes of an image that the model holds (ADR-0007), by its path, for the figures and specializations that show it. The bytes at a path never change: a model ID is new for every import, and Archi gives every new image a path of its own. The demo model keeps its ID across installations, but its file holds no images.",
@@ -5056,6 +5327,147 @@
                             },
                             "required": ["type", "defaults", "expected"],
                             "type": "object"
+                          },
+                          {
+                            "description": "Pastes a snapshot into a view of the same model or of another (Archi: CopySnapshot getPasteCommand). For the whole paste, the app-api decides between references to the concepts and copies of them: copies into another model, when a concept no longer exists, or when the view already shows one of them; references otherwise. Paste Special decides as asked, but copies a concept that no longer exists. Every component gets a new ID and the top-level objects go into the view itself. Copies get new IDs, \" (copy)\" for elements within the same model, and the top-level folder of their type; copied relationships connect the copies. Into another model, a specialization is matched by name and concept type or copied, and an image is copied with its bytes; a view reference to a view outside the target model is left out with its connections. The answer names the pasted top-level objects (pasted). The inverse deletes the components and the copied concepts; specializations and images that a paste into another model added stay. A view of another class, or a snapshot with nothing that the view can take, is 400 NotApplicable.",
+                            "properties": {
+                              "offset": {
+                                "description": "How far the top-level objects move from where they were copied: the point pressed in the view less the top left of the copy, or 10 more for every paste without one (nextPasteOffset of @webarchi/core).",
+                                "properties": {
+                                  "x": { "type": "integer" },
+                                  "y": { "type": "integer" }
+                                },
+                                "required": ["x", "y"],
+                                "type": "object"
+                              },
+                              "snapshot": {
+                                "description": "A copy of diagram components, as Archi's CopySnapshot keeps it: frozen at the time of the copy, so that editing or deleting the originals does not change what a paste makes.",
+                                "properties": {
+                                  "concepts": {
+                                    "description": "The concepts that the copied components show, in full, as they were at the time of the copy.",
+                                    "items": {
+                                      "additionalProperties": true,
+                                      "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                      "properties": { "eClass": { "type": "string" } },
+                                      "required": ["eClass"],
+                                      "type": "object"
+                                    },
+                                    "maxItems": 10000,
+                                    "type": "array"
+                                  },
+                                  "connections": {
+                                    "description": "Every connection between the copied objects, selected or not, also to a copied connection, with the IDs of its ends; it holds no connections.",
+                                    "items": {
+                                      "additionalProperties": true,
+                                      "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                      "properties": { "eClass": { "type": "string" } },
+                                      "required": ["eClass"],
+                                      "type": "object"
+                                    },
+                                    "maxItems": 10000,
+                                    "type": "array"
+                                  },
+                                  "model": {
+                                    "description": "The ID of the model copied from.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "objects": {
+                                    "description": "The top-level objects in the order of the view, each with all its nested children and its absolute place; the objects hold no connections.",
+                                    "items": {
+                                      "additionalProperties": true,
+                                      "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                      "properties": { "eClass": { "type": "string" } },
+                                      "required": ["eClass"],
+                                      "type": "object"
+                                    },
+                                    "maxItems": 10000,
+                                    "type": "array"
+                                  },
+                                  "profiles": {
+                                    "description": "The specializations of those concepts, for a paste into another model.",
+                                    "items": {
+                                      "additionalProperties": true,
+                                      "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                      "properties": { "eClass": { "type": "string" } },
+                                      "required": ["eClass"],
+                                      "type": "object"
+                                    },
+                                    "maxItems": 10000,
+                                    "type": "array"
+                                  },
+                                  "viewClass": {
+                                    "description": "The class of the view copied from; a paste goes into a view of the same class only.",
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "model",
+                                  "viewClass",
+                                  "objects",
+                                  "connections",
+                                  "concepts",
+                                  "profiles"
+                                ],
+                                "type": "object"
+                              },
+                              "special": {
+                                "anyOf": [
+                                  { "enum": ["reference"], "type": "string" },
+                                  { "enum": ["duplicate"], "type": "string" }
+                                ],
+                                "description": "Paste Special with one of the two values of Archi's preference: always a reference to the copied concepts (within the model), or always a duplicate of them."
+                              },
+                              "type": { "enum": ["paste"], "type": "string" },
+                              "view": {
+                                "description": "An Archi ID, unique within its model.",
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "type": "string"
+                              }
+                            },
+                            "required": ["type", "view", "snapshot", "offset"],
+                            "type": "object"
+                          },
+                          {
+                            "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The inverse deletes the view.",
+                            "properties": {
+                              "allConnections": {
+                                "description": "\"Add all available connections\": a connection for every relationship between the elements of the view, not only for those of a selected element.",
+                                "type": "boolean"
+                              },
+                              "elements": {
+                                "description": "The selected elements, in the order of the selection.",
+                                "items": {
+                                  "description": "An Archi ID, unique within its model.",
+                                  "maxLength": 200,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "maxItems": 1000,
+                                "minItems": 1,
+                                "type": "array"
+                              },
+                              "id": {
+                                "description": "The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists.",
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "name": {
+                                "description": "The name of the view; Archi proposes \"Generated View for\" the first element.",
+                                "type": "string"
+                              },
+                              "type": { "enum": ["generateView"], "type": "string" },
+                              "viewpoint": {
+                                "description": "The view's viewpoint: an installed one that allows every selected element, as the dialog of Generate View offers them (GenerateViewDialog), or '' for None.",
+                                "maxLength": 200,
+                                "type": "string"
+                              }
+                            },
+                            "required": ["type", "elements", "viewpoint", "name", "allConnections"],
+                            "type": "object"
                           }
                         ],
                         "description": "One edit of a model."
@@ -7066,6 +7478,153 @@
                                     "type": { "enum": ["setAppearanceDefaults"], "type": "string" }
                                   },
                                   "required": ["type", "defaults", "expected"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "Pastes a snapshot into a view of the same model or of another (Archi: CopySnapshot getPasteCommand). For the whole paste, the app-api decides between references to the concepts and copies of them: copies into another model, when a concept no longer exists, or when the view already shows one of them; references otherwise. Paste Special decides as asked, but copies a concept that no longer exists. Every component gets a new ID and the top-level objects go into the view itself. Copies get new IDs, \" (copy)\" for elements within the same model, and the top-level folder of their type; copied relationships connect the copies. Into another model, a specialization is matched by name and concept type or copied, and an image is copied with its bytes; a view reference to a view outside the target model is left out with its connections. The answer names the pasted top-level objects (pasted). The inverse deletes the components and the copied concepts; specializations and images that a paste into another model added stay. A view of another class, or a snapshot with nothing that the view can take, is 400 NotApplicable.",
+                                  "properties": {
+                                    "offset": {
+                                      "description": "How far the top-level objects move from where they were copied: the point pressed in the view less the top left of the copy, or 10 more for every paste without one (nextPasteOffset of @webarchi/core).",
+                                      "properties": {
+                                        "x": { "type": "integer" },
+                                        "y": { "type": "integer" }
+                                      },
+                                      "required": ["x", "y"],
+                                      "type": "object"
+                                    },
+                                    "snapshot": {
+                                      "description": "A copy of diagram components, as Archi's CopySnapshot keeps it: frozen at the time of the copy, so that editing or deleting the originals does not change what a paste makes.",
+                                      "properties": {
+                                        "concepts": {
+                                          "description": "The concepts that the copied components show, in full, as they were at the time of the copy.",
+                                          "items": {
+                                            "additionalProperties": true,
+                                            "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                            "properties": { "eClass": { "type": "string" } },
+                                            "required": ["eClass"],
+                                            "type": "object"
+                                          },
+                                          "maxItems": 10000,
+                                          "type": "array"
+                                        },
+                                        "connections": {
+                                          "description": "Every connection between the copied objects, selected or not, also to a copied connection, with the IDs of its ends; it holds no connections.",
+                                          "items": {
+                                            "additionalProperties": true,
+                                            "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                            "properties": { "eClass": { "type": "string" } },
+                                            "required": ["eClass"],
+                                            "type": "object"
+                                          },
+                                          "maxItems": 10000,
+                                          "type": "array"
+                                        },
+                                        "model": {
+                                          "description": "The ID of the model copied from.",
+                                          "maxLength": 200,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "objects": {
+                                          "description": "The top-level objects in the order of the view, each with all its nested children and its absolute place; the objects hold no connections.",
+                                          "items": {
+                                            "additionalProperties": true,
+                                            "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                            "properties": { "eClass": { "type": "string" } },
+                                            "required": ["eClass"],
+                                            "type": "object"
+                                          },
+                                          "maxItems": 10000,
+                                          "type": "array"
+                                        },
+                                        "profiles": {
+                                          "description": "The specializations of those concepts, for a paste into another model.",
+                                          "items": {
+                                            "additionalProperties": true,
+                                            "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                            "properties": { "eClass": { "type": "string" } },
+                                            "required": ["eClass"],
+                                            "type": "object"
+                                          },
+                                          "maxItems": 10000,
+                                          "type": "array"
+                                        },
+                                        "viewClass": {
+                                          "description": "The class of the view copied from; a paste goes into a view of the same class only.",
+                                          "type": "string"
+                                        }
+                                      },
+                                      "required": [
+                                        "model",
+                                        "viewClass",
+                                        "objects",
+                                        "connections",
+                                        "concepts",
+                                        "profiles"
+                                      ],
+                                      "type": "object"
+                                    },
+                                    "special": {
+                                      "anyOf": [
+                                        { "enum": ["reference"], "type": "string" },
+                                        { "enum": ["duplicate"], "type": "string" }
+                                      ],
+                                      "description": "Paste Special with one of the two values of Archi's preference: always a reference to the copied concepts (within the model), or always a duplicate of them."
+                                    },
+                                    "type": { "enum": ["paste"], "type": "string" },
+                                    "view": {
+                                      "description": "An Archi ID, unique within its model.",
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": ["type", "view", "snapshot", "offset"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The inverse deletes the view.",
+                                  "properties": {
+                                    "allConnections": {
+                                      "description": "\"Add all available connections\": a connection for every relationship between the elements of the view, not only for those of a selected element.",
+                                      "type": "boolean"
+                                    },
+                                    "elements": {
+                                      "description": "The selected elements, in the order of the selection.",
+                                      "items": {
+                                        "description": "An Archi ID, unique within its model.",
+                                        "maxLength": 200,
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "maxItems": 1000,
+                                      "minItems": 1,
+                                      "type": "array"
+                                    },
+                                    "id": {
+                                      "description": "The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists.",
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "name": {
+                                      "description": "The name of the view; Archi proposes \"Generated View for\" the first element.",
+                                      "type": "string"
+                                    },
+                                    "type": { "enum": ["generateView"], "type": "string" },
+                                    "viewpoint": {
+                                      "description": "The view's viewpoint: an installed one that allows every selected element, as the dialog of Generate View offers them (GenerateViewDialog), or '' for None.",
+                                      "maxLength": 200,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "type",
+                                    "elements",
+                                    "viewpoint",
+                                    "name",
+                                    "allConnections"
+                                  ],
                                   "type": "object"
                                 }
                               ],
@@ -9168,6 +9727,153 @@
                               },
                               "required": ["type", "defaults", "expected"],
                               "type": "object"
+                            },
+                            {
+                              "description": "Pastes a snapshot into a view of the same model or of another (Archi: CopySnapshot getPasteCommand). For the whole paste, the app-api decides between references to the concepts and copies of them: copies into another model, when a concept no longer exists, or when the view already shows one of them; references otherwise. Paste Special decides as asked, but copies a concept that no longer exists. Every component gets a new ID and the top-level objects go into the view itself. Copies get new IDs, \" (copy)\" for elements within the same model, and the top-level folder of their type; copied relationships connect the copies. Into another model, a specialization is matched by name and concept type or copied, and an image is copied with its bytes; a view reference to a view outside the target model is left out with its connections. The answer names the pasted top-level objects (pasted). The inverse deletes the components and the copied concepts; specializations and images that a paste into another model added stay. A view of another class, or a snapshot with nothing that the view can take, is 400 NotApplicable.",
+                              "properties": {
+                                "offset": {
+                                  "description": "How far the top-level objects move from where they were copied: the point pressed in the view less the top left of the copy, or 10 more for every paste without one (nextPasteOffset of @webarchi/core).",
+                                  "properties": {
+                                    "x": { "type": "integer" },
+                                    "y": { "type": "integer" }
+                                  },
+                                  "required": ["x", "y"],
+                                  "type": "object"
+                                },
+                                "snapshot": {
+                                  "description": "A copy of diagram components, as Archi's CopySnapshot keeps it: frozen at the time of the copy, so that editing or deleting the originals does not change what a paste makes.",
+                                  "properties": {
+                                    "concepts": {
+                                      "description": "The concepts that the copied components show, in full, as they were at the time of the copy.",
+                                      "items": {
+                                        "additionalProperties": true,
+                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                        "properties": { "eClass": { "type": "string" } },
+                                        "required": ["eClass"],
+                                        "type": "object"
+                                      },
+                                      "maxItems": 10000,
+                                      "type": "array"
+                                    },
+                                    "connections": {
+                                      "description": "Every connection between the copied objects, selected or not, also to a copied connection, with the IDs of its ends; it holds no connections.",
+                                      "items": {
+                                        "additionalProperties": true,
+                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                        "properties": { "eClass": { "type": "string" } },
+                                        "required": ["eClass"],
+                                        "type": "object"
+                                      },
+                                      "maxItems": 10000,
+                                      "type": "array"
+                                    },
+                                    "model": {
+                                      "description": "The ID of the model copied from.",
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "objects": {
+                                      "description": "The top-level objects in the order of the view, each with all its nested children and its absolute place; the objects hold no connections.",
+                                      "items": {
+                                        "additionalProperties": true,
+                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                        "properties": { "eClass": { "type": "string" } },
+                                        "required": ["eClass"],
+                                        "type": "object"
+                                      },
+                                      "maxItems": 10000,
+                                      "type": "array"
+                                    },
+                                    "profiles": {
+                                      "description": "The specializations of those concepts, for a paste into another model.",
+                                      "items": {
+                                        "additionalProperties": true,
+                                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                        "properties": { "eClass": { "type": "string" } },
+                                        "required": ["eClass"],
+                                        "type": "object"
+                                      },
+                                      "maxItems": 10000,
+                                      "type": "array"
+                                    },
+                                    "viewClass": {
+                                      "description": "The class of the view copied from; a paste goes into a view of the same class only.",
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "model",
+                                    "viewClass",
+                                    "objects",
+                                    "connections",
+                                    "concepts",
+                                    "profiles"
+                                  ],
+                                  "type": "object"
+                                },
+                                "special": {
+                                  "anyOf": [
+                                    { "enum": ["reference"], "type": "string" },
+                                    { "enum": ["duplicate"], "type": "string" }
+                                  ],
+                                  "description": "Paste Special with one of the two values of Archi's preference: always a reference to the copied concepts (within the model), or always a duplicate of them."
+                                },
+                                "type": { "enum": ["paste"], "type": "string" },
+                                "view": {
+                                  "description": "An Archi ID, unique within its model.",
+                                  "maxLength": 200,
+                                  "minLength": 1,
+                                  "type": "string"
+                                }
+                              },
+                              "required": ["type", "view", "snapshot", "offset"],
+                              "type": "object"
+                            },
+                            {
+                              "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The inverse deletes the view.",
+                              "properties": {
+                                "allConnections": {
+                                  "description": "\"Add all available connections\": a connection for every relationship between the elements of the view, not only for those of a selected element.",
+                                  "type": "boolean"
+                                },
+                                "elements": {
+                                  "description": "The selected elements, in the order of the selection.",
+                                  "items": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "maxItems": 1000,
+                                  "minItems": 1,
+                                  "type": "array"
+                                },
+                                "id": {
+                                  "description": "The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists.",
+                                  "maxLength": 200,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "description": "The name of the view; Archi proposes \"Generated View for\" the first element.",
+                                  "type": "string"
+                                },
+                                "type": { "enum": ["generateView"], "type": "string" },
+                                "viewpoint": {
+                                  "description": "The view's viewpoint: an installed one that allows every selected element, as the dialog of Generate View offers them (GenerateViewDialog), or '' for None.",
+                                  "maxLength": 200,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "elements",
+                                "viewpoint",
+                                "name",
+                                "allConnections"
+                              ],
+                              "type": "object"
                             }
                           ],
                           "description": "One edit of a model."
@@ -11190,6 +11896,153 @@
                                     },
                                     "required": ["type", "defaults", "expected"],
                                     "type": "object"
+                                  },
+                                  {
+                                    "description": "Pastes a snapshot into a view of the same model or of another (Archi: CopySnapshot getPasteCommand). For the whole paste, the app-api decides between references to the concepts and copies of them: copies into another model, when a concept no longer exists, or when the view already shows one of them; references otherwise. Paste Special decides as asked, but copies a concept that no longer exists. Every component gets a new ID and the top-level objects go into the view itself. Copies get new IDs, \" (copy)\" for elements within the same model, and the top-level folder of their type; copied relationships connect the copies. Into another model, a specialization is matched by name and concept type or copied, and an image is copied with its bytes; a view reference to a view outside the target model is left out with its connections. The answer names the pasted top-level objects (pasted). The inverse deletes the components and the copied concepts; specializations and images that a paste into another model added stay. A view of another class, or a snapshot with nothing that the view can take, is 400 NotApplicable.",
+                                    "properties": {
+                                      "offset": {
+                                        "description": "How far the top-level objects move from where they were copied: the point pressed in the view less the top left of the copy, or 10 more for every paste without one (nextPasteOffset of @webarchi/core).",
+                                        "properties": {
+                                          "x": { "type": "integer" },
+                                          "y": { "type": "integer" }
+                                        },
+                                        "required": ["x", "y"],
+                                        "type": "object"
+                                      },
+                                      "snapshot": {
+                                        "description": "A copy of diagram components, as Archi's CopySnapshot keeps it: frozen at the time of the copy, so that editing or deleting the originals does not change what a paste makes.",
+                                        "properties": {
+                                          "concepts": {
+                                            "description": "The concepts that the copied components show, in full, as they were at the time of the copy.",
+                                            "items": {
+                                              "additionalProperties": true,
+                                              "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                              "properties": { "eClass": { "type": "string" } },
+                                              "required": ["eClass"],
+                                              "type": "object"
+                                            },
+                                            "maxItems": 10000,
+                                            "type": "array"
+                                          },
+                                          "connections": {
+                                            "description": "Every connection between the copied objects, selected or not, also to a copied connection, with the IDs of its ends; it holds no connections.",
+                                            "items": {
+                                              "additionalProperties": true,
+                                              "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                              "properties": { "eClass": { "type": "string" } },
+                                              "required": ["eClass"],
+                                              "type": "object"
+                                            },
+                                            "maxItems": 10000,
+                                            "type": "array"
+                                          },
+                                          "model": {
+                                            "description": "The ID of the model copied from.",
+                                            "maxLength": 200,
+                                            "minLength": 1,
+                                            "type": "string"
+                                          },
+                                          "objects": {
+                                            "description": "The top-level objects in the order of the view, each with all its nested children and its absolute place; the objects hold no connections.",
+                                            "items": {
+                                              "additionalProperties": true,
+                                              "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                              "properties": { "eClass": { "type": "string" } },
+                                              "required": ["eClass"],
+                                              "type": "object"
+                                            },
+                                            "maxItems": 10000,
+                                            "type": "array"
+                                          },
+                                          "profiles": {
+                                            "description": "The specializations of those concepts, for a paste into another model.",
+                                            "items": {
+                                              "additionalProperties": true,
+                                              "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                                              "properties": { "eClass": { "type": "string" } },
+                                              "required": ["eClass"],
+                                              "type": "object"
+                                            },
+                                            "maxItems": 10000,
+                                            "type": "array"
+                                          },
+                                          "viewClass": {
+                                            "description": "The class of the view copied from; a paste goes into a view of the same class only.",
+                                            "type": "string"
+                                          }
+                                        },
+                                        "required": [
+                                          "model",
+                                          "viewClass",
+                                          "objects",
+                                          "connections",
+                                          "concepts",
+                                          "profiles"
+                                        ],
+                                        "type": "object"
+                                      },
+                                      "special": {
+                                        "anyOf": [
+                                          { "enum": ["reference"], "type": "string" },
+                                          { "enum": ["duplicate"], "type": "string" }
+                                        ],
+                                        "description": "Paste Special with one of the two values of Archi's preference: always a reference to the copied concepts (within the model), or always a duplicate of them."
+                                      },
+                                      "type": { "enum": ["paste"], "type": "string" },
+                                      "view": {
+                                        "description": "An Archi ID, unique within its model.",
+                                        "maxLength": 200,
+                                        "minLength": 1,
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": ["type", "view", "snapshot", "offset"],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The inverse deletes the view.",
+                                    "properties": {
+                                      "allConnections": {
+                                        "description": "\"Add all available connections\": a connection for every relationship between the elements of the view, not only for those of a selected element.",
+                                        "type": "boolean"
+                                      },
+                                      "elements": {
+                                        "description": "The selected elements, in the order of the selection.",
+                                        "items": {
+                                          "description": "An Archi ID, unique within its model.",
+                                          "maxLength": 200,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "maxItems": 1000,
+                                        "minItems": 1,
+                                        "type": "array"
+                                      },
+                                      "id": {
+                                        "description": "The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists.",
+                                        "maxLength": 200,
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "name": {
+                                        "description": "The name of the view; Archi proposes \"Generated View for\" the first element.",
+                                        "type": "string"
+                                      },
+                                      "type": { "enum": ["generateView"], "type": "string" },
+                                      "viewpoint": {
+                                        "description": "The view's viewpoint: an installed one that allows every selected element, as the dialog of Generate View offers them (GenerateViewDialog), or '' for None.",
+                                        "maxLength": 200,
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "elements",
+                                      "viewpoint",
+                                      "name",
+                                      "allConnections"
+                                    ],
+                                    "type": "object"
                                   }
                                 ],
                                 "description": "One edit of a model."
@@ -11218,6 +12071,16 @@
                       },
                       "required": ["by", "at", "operation"],
                       "type": "object"
+                    },
+                    "pasted": {
+                      "description": "The top-level objects that a paste added, which the view selects.",
+                      "items": {
+                        "description": "An Archi ID, unique within its model.",
+                        "maxLength": 200,
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "type": "array"
                     },
                     "valid": {
                       "description": "Whether the model after the operation conforms to the shapes. A write happens only when it does; a dry run reports it with the violations.",
@@ -13217,8 +14080,12 @@
                     "items": {
                       "description": "The versions of the objects that the model has, in the order of the request.",
                       "items": {
-                        "description": "The version of a folder, concept, view, or diagram component.",
+                        "description": "The version and the name of a folder, concept, view, or diagram component.",
                         "properties": {
+                          "name": {
+                            "description": "The stored name, from the same read as the version: an edit that derives a new name from it, as a replace does, expects that version (empty when the object has none).",
+                            "type": "string"
+                          },
                           "target": {
                             "description": "The object, as an operation names it.",
                             "properties": {
@@ -13240,7 +14107,7 @@
                             "type": "string"
                           }
                         },
-                        "required": ["target", "version"],
+                        "required": ["target", "version", "name"],
                         "type": "object"
                       },
                       "type": "array"
@@ -13679,6 +14546,223 @@
           }
         },
         "summary": "The label of a component with a label expression",
+        "tags": ["views"]
+      }
+    },
+    "/api/models/{modelId}/views/{viewId}/snapshot": {
+      "post": {
+        "description": "What a copy of components of the view keeps (Archi: CopySnapshot): the selected objects without a selected ancestor, each with everything nested in it and its absolute place, every connection between the copied objects, and the concepts and specializations they show, in full. The web keeps it and pastes it with the paste operation. It is a POST because a selection can be longer than a URL holds; it reads what the view read reads and changes nothing.",
+        "parameters": [
+          {
+            "description": "The ID of a stored model, as the import answered it.",
+            "in": "path",
+            "name": "modelId",
+            "required": true,
+            "schema": { "maxLength": 200, "pattern": "^[A-Za-z0-9._~-]+$", "type": "string" }
+          },
+          {
+            "description": "An Archi ID, unique within its model.",
+            "in": "path",
+            "name": "viewId",
+            "required": true,
+            "schema": { "maxLength": 200, "minLength": 1, "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "components": {
+                    "description": "The selected diagram objects and connections of the view, by Archi ID. An object brings everything nested in it; IDs that the view does not have are left out.",
+                    "items": {
+                      "description": "An Archi ID, unique within its model.",
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 10000,
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": ["components"],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "description": "A copy of diagram components, as Archi's CopySnapshot keeps it: frozen at the time of the copy, so that editing or deleting the originals does not change what a paste makes.",
+                  "properties": {
+                    "concepts": {
+                      "description": "The concepts that the copied components show, in full, as they were at the time of the copy.",
+                      "items": {
+                        "additionalProperties": true,
+                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                        "properties": { "eClass": { "type": "string" } },
+                        "required": ["eClass"],
+                        "type": "object"
+                      },
+                      "maxItems": 10000,
+                      "type": "array"
+                    },
+                    "connections": {
+                      "description": "Every connection between the copied objects, selected or not, also to a copied connection, with the IDs of its ends; it holds no connections.",
+                      "items": {
+                        "additionalProperties": true,
+                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                        "properties": { "eClass": { "type": "string" } },
+                        "required": ["eClass"],
+                        "type": "object"
+                      },
+                      "maxItems": 10000,
+                      "type": "array"
+                    },
+                    "model": {
+                      "description": "The ID of the model copied from.",
+                      "maxLength": 200,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "objects": {
+                      "description": "The top-level objects in the order of the view, each with all its nested children and its absolute place; the objects hold no connections.",
+                      "items": {
+                        "additionalProperties": true,
+                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                        "properties": { "eClass": { "type": "string" } },
+                        "required": ["eClass"],
+                        "type": "object"
+                      },
+                      "maxItems": 10000,
+                      "type": "array"
+                    },
+                    "profiles": {
+                      "description": "The specializations of those concepts, for a paste into another model.",
+                      "items": {
+                        "additionalProperties": true,
+                        "description": "An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs.",
+                        "properties": { "eClass": { "type": "string" } },
+                        "required": ["eClass"],
+                        "type": "object"
+                      },
+                      "maxItems": 10000,
+                      "type": "array"
+                    },
+                    "viewClass": {
+                      "description": "The class of the view copied from; a paste goes into a view of the same class only.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "model",
+                    "viewClass",
+                    "objects",
+                    "connections",
+                    "concepts",
+                    "profiles"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A copy of diagram components, as Archi's CopySnapshot keeps it: frozen at the time of the copy, so that editing or deleting the originals does not change what a paste makes."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "The snapshot of a selection, for a copy",
         "tags": ["views"]
       }
     }

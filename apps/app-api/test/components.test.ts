@@ -106,10 +106,19 @@ describe('the versions of diagram components', { timeout: 30_000 }, () => {
     const byId = await app.inject({
       url: `/api/models/m1/versions?${ids.map((id) => `ids=${id}`).join('&')}`,
     });
+    // Each with its name from the same read (since iteration 14); a note has none.
     expect(byId.json<VersionsResponse>()).toEqual({
       items: [
-        { target: component(GROUP), version: before.versions[GROUP] },
-        { target: component(NOTE), version: before.versions[NOTE] },
+        {
+          target: component(GROUP),
+          version: before.versions[GROUP],
+          name: componentIn(before, GROUP)?.name ?? '',
+        },
+        {
+          target: component(NOTE),
+          version: before.versions[NOTE],
+          name: componentIn(before, NOTE)?.name ?? '',
+        },
       ],
       missing: ['nope'],
     });
