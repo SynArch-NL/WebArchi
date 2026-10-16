@@ -1157,6 +1157,31 @@ At the start of an iteration, the contents are refined into worksets and recorde
     - **the Properties tab of a group, note, image, or plain connection becomes editable,** as Archi's is.
   - **The reference tests:** `ArchimateModelUtilsTests` (the specializations by name and type, their usage, matching) and `ProfileTests`, `ArchiveManagerTests` (with `img1.png`, `img1-copy.png`, and `model_zipped.archimate`), and `ImageFactoryTests` (scaled sizes). Archi has no tests of the managers, the specialization combo, the gallery, the image sections, or the palette.
   - **Not in this iteration:** Archi's preferences of specializations (in the palette, in New ▸, their icons in the model tree, all on by default but the icons; the preferences dialog is in the backlog); Set Concept Type, which drops a specialization (backlog); Archi's folder format of a model next to a `.git` folder, which has no meaning for a model stored in OneDB.
+- **Result (done 2026-10-16, ten worksets, commit summaries `commit-summary-iteration15-*.md`):**
+  - **Delivered:**
+    - **The rules in `core`** (workset 2): the names, concept types, usage, and order of specializations and what the Specializations Manager accepts; the keys of user properties with their usage and a change of keys; the image formats with SVG, Archi's image paths moved into `core`, the bytes kept once, and the scaled size of an image; Java's comparisons of strings, shared by the rules and the reads.
+    - **Images in the app-api** (workset 3): `addImage` (a new path of Archi's form, or the path of the same bytes), `deleteImage` of an unused image, the images read with their use, and a paste that keeps image bytes once and names a moved image as Archi does.
+    - **Specializations in the app-api** (workset 4): a specialization as an object with a version, `createProfile`, `setProfile`, and `deleteProfile` with Archi's rules and their inverses, and the specializations read with their usage.
+    - **Property keys in the app-api** (workset 5): the keys with their usage, and `changePropertyKeys` with its inverse `setPropertyLists`.
+    - **Images in the GUI** (workset 6): "Open from File...", the images of the library's other models, Delete of an unused image, a file dropped on the Image tab's preview, and Set Image with a new file as one edit.
+    - **The Specializations Manager** (workset 7), from the model tree's menu and the specialization's " ... ", with its changes as one "Change Specializations"; specializations' images as their icons in the palette and New ▸.
+    - **The Properties Manager** (workset 8), from the model tree's menu and the Properties tab's Manage..., with its changes as one "Change Properties"; the Properties tab of a group, note, image, or plain connection editable.
+  - **Acceptance:**
+    - **Archi's test cases:** `ArchimateModelUtilsTests` (specializations) and `ImageFactoryTests` in `core`, and `ArchiveManagerTests` in `core` and through `addImage`. Archi has no tests of the managers, the gallery, the image sections, or the palette; WebArchi's own tests cover them.
+    - **The archive round trip:** a model with uploaded PNG and SVG images, a specialization with an image, images on a group and an image object, and renamed and deleted keys exports as an archive that Archi's checker accepts, with byte-equal images, and imports again to the same bytes (workset 9).
+    - **The Playwright flows:** `images.spec.ts`, `specializations.spec.ts`, and `properties-manager.spec.ts`, each with the export checked by Archi's checker; and the conflict of two sessions in the Specializations Manager (`acceptance.spec.ts`).
+    - **The mutation budget** ([measurements/iteration15-mutations.md](measurements/iteration15-mutations.md)): the new operations on one specialization, a key of tens of properties, or an image of up to tens of kilobytes take 0.23 to 0.66 s; an image of 2 MiB takes 1.9 to 2.1 s and the change of a key of 1,688 properties 10 to 12 s, nearly all of both HealthyData's validation, which waits for the user's decision.
+    - **The golden images:** all 38 views of the four reference models are within the tolerance, with the shares of iteration 14; this iteration changed nothing in the drawing.
+  - **Findings that the refinement did not foresee:**
+    - **Archi's Properties Manager counts the model's metadata entries** and fails when one of them is deleted; WebArchi leaves them out (workset 2).
+    - **A paste into another model named a moved image `images/id-…`** and copied bytes that the target held under another path; it now names it in Archi's form and keeps the bytes once (workset 3).
+    - **A menu in a modal dialog was inert,** as menus were placed in the page's body; a menu now opens in the dialog of its opener (workset 7).
+    - **The change of a key across many properties grew with the square of its objects** in the app-api, 5 s of 14 s for 1,688 properties; it now groups the owned resources by their object (workset 9).
+  - **Deviations from Archi, recorded in the commit summaries:**
+    - the managers are in the model tree's menu; the gallery offers the library's other models and every image of the open model, used or not, with Delete for an unused one; Set Image with a new file is one edit; an image is at most 2 MiB and recognised by its bytes or, as SVG, by its text;
+    - the Specializations Manager conflicts as a whole and cannot swap two names in one OK; a type without images is refused while an image stays, so the dialog removes it first;
+    - the Properties Manager changes user properties only and shows a key without a name as "(blank)".
+  - **Waiting for the user:** the merge of the pull request of iteration 15, the two edits over the mutation budget, and the image of legends from Archi 5.10 (`docs/todo.md`).
 
 #### Iteration 16: Validator
 
