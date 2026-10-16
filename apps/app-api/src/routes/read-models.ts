@@ -27,6 +27,7 @@ import {
   RelationsResponse,
   ObjectParams,
   PropertyKeysResponse,
+  PropertyKeyUsageResponse,
   PropertyValuesQuery,
   PropertyValuesResponse,
   SearchQuery,
@@ -481,6 +482,23 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
       },
     },
     (request, reply) => answer(request, reply, () => reader.propertyKeys(request.params.modelId)),
+  );
+
+  app.get(
+    '/api/models/:modelId/property-key-usage',
+    {
+      schema: {
+        summary: 'The property keys of a model with their usage',
+        description:
+          "Every key of the model's user properties, with how many properties have it, for " +
+          "Archi's Properties Manager (UserPropertiesManagerDialog).",
+        tags: ['properties'],
+        params: ModelParams,
+        response: { 200: PropertyKeyUsageResponse, ...ERRORS },
+      },
+    },
+    (request, reply) =>
+      answer(request, reply, () => reader.propertyKeyUsage(request.params.modelId)),
   );
 
   app.get(

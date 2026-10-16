@@ -1403,6 +1403,45 @@ export const DeleteProfileOperation = Type.Object(
 );
 export type DeleteProfileOperation = Static<typeof DeleteProfileOperation>;
 
+export const ChangePropertyKeysOperation = Type.Object(
+  {
+    type: Type.Literal('changePropertyKeys'),
+    renames: Type.Array(Type.Object({ key: PropertyKey, newKey: PropertyKey }), {
+      maxItems: 10_000,
+      description: 'The keys to rename, each with its new name.',
+    }),
+    deletes: Type.Array(PropertyKey, { maxItems: 10_000, description: 'The keys to delete.' }),
+  },
+  {
+    description:
+      "Renames and deletes keys of the model's user properties, as Archi's Properties Manager " +
+      'does (UserPropertiesManagerDialog: RenamePropertyKeyCommand, DeletePropertyKeyCommand): ' +
+      'each property is decided by the key it had, so a property of a deleted key goes and one ' +
+      'of a renamed key takes the new name; two keys can swap, and a key renamed to one that ' +
+      "exists merges with it. The model's metadata entries are no user properties. A key " +
+      'renamed or deleted twice is 400 NotApplicable. It expects no versions: it changes every ' +
+      'property with the keys, as Archi does. The inverse sets the earlier lists back.',
+  },
+);
+export type ChangePropertyKeysOperation = Static<typeof ChangePropertyKeysOperation>;
+
+export const SetPropertyListsOperation = Type.Object(
+  {
+    type: Type.Literal('setPropertyLists'),
+    lists: Type.Array(
+      Type.Object({ target: Target, properties: Type.Array(KeyValue), expected: Expected }),
+      { minItems: 1, maxItems: 100_000 },
+    ),
+  },
+  {
+    description:
+      'Sets the properties of several objects, each at the version it expects (409 ' +
+      'ConflictingChange otherwise, for all of them), as the inverse of a change of keys does. ' +
+      'An object without properties of its own is 400 NotApplicable.',
+  },
+);
+export type SetPropertyListsOperation = Static<typeof SetPropertyListsOperation>;
+
 export const SingleOperation = Type.Union(
   [
     RenameOperation,
@@ -1449,6 +1488,8 @@ export const SingleOperation = Type.Union(
     CreateProfileOperation,
     SetProfileOperation,
     DeleteProfileOperation,
+    ChangePropertyKeysOperation,
+    SetPropertyListsOperation,
   ],
   { description: 'One edit of a model.' },
 );

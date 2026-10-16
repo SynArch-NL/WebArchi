@@ -1650,6 +1650,83 @@ export async function operationsSmoke({
   );
 
   await step(
+    'app-api renames and deletes property keys across the model, and the inverse sets the lists back',
+    async () => {
+      const timings = [];
+      const ok = async (operation) => {
+        const { response, json, durationMs } = await operate(operation);
+        assert(
+          response.status === 200,
+          `${operation.type} answered HTTP ${response.status}: ${json.code ?? ''} ${json.message ?? ''}`,
+        );
+        timings.push(`${operation.type} ${Math.round(durationMs)} ms`);
+        return json;
+      };
+      const usage = async () => (await readJson(`${base}/property-key-usage`)).items;
+      const countOf = (items, key) => items.find((item) => item.key === key)?.count ?? 0;
+      const [, other] = find('BusinessActor');
+      const otherTarget = { kind: 'concept', id: other.id };
+      // A compound expects the versions read before it, so each object takes one property.
+      const [role] = find('BusinessRole');
+      const roleTarget = { kind: 'concept', id: role.id };
+      const versionOf = async (target) =>
+        (await readJson(`${base}/concepts/${encodeURIComponent(target.id)}`)).version;
+      const added = await ok({
+        type: 'compound',
+        operations: [
+          {
+            type: 'addProperty',
+            target: actorTarget,
+            key: 'smoke-owner',
+            value: 'one',
+            expected: await versionOf(actorTarget),
+          },
+          {
+            type: 'addProperty',
+            target: otherTarget,
+            key: 'smoke-owner',
+            value: 'two',
+            expected: await versionOf(otherTarget),
+          },
+          {
+            type: 'addProperty',
+            target: roleTarget,
+            key: 'smoke-status',
+            value: 'draft',
+            expected: await versionOf(roleTarget),
+          },
+        ],
+      });
+      const renamed = await ok({
+        type: 'changePropertyKeys',
+        renames: [{ key: 'smoke-owner', newKey: 'smoke-responsible' }],
+        deletes: ['smoke-status'],
+      });
+      const after = await usage();
+      assert(
+        countOf(after, 'smoke-responsible') === 2 &&
+          countOf(after, 'smoke-owner') === 0 &&
+          countOf(after, 'smoke-status') === 0 &&
+          renamed.versions.length === 3,
+        `the change of keys left ${JSON.stringify(after.filter((item) => item.key.startsWith('smoke')))}`,
+      );
+      await ok(renamed.inverse);
+      const back = await usage();
+      assert(
+        countOf(back, 'smoke-owner') === 2 && countOf(back, 'smoke-status') === 1,
+        'the inverse did not set the lists back',
+      );
+      await ok(added.inverse);
+      const left = await usage();
+      assert(
+        countOf(left, 'smoke-owner') === 0 && countOf(left, 'smoke-status') === 0,
+        'the properties of the step are left',
+      );
+      return timings.join(', ');
+    },
+  );
+
+  await step(
     'app-api manages specializations: creates one, renames it, gives it to a concept, refuses what Archi refuses, deletes it, and undoes',
     async () => {
       const timings = [];

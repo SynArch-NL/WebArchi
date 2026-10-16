@@ -13,6 +13,7 @@ import {
   labelExpressionOf,
   normaliseLineBreaks,
   profilesUsage,
+  propertyKeyUsage,
   relationshipTreeText,
   renderLabel,
   renderLabelExpression,
@@ -647,6 +648,20 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
         return `${json.items.length} specializations in ${calls} calls`;
       },
     );
+
+    await step(`the property keys of ${label} read with their usage as in its file`, async () => {
+      const { json, calls } = await read(`/api/models/${id}/property-key-usage`);
+      const expected = propertyKeyUsage(model).map(({ key, count }) => [key, count]);
+      const actual = json.items.map(({ key, count }) => [key, count]);
+      assert(
+        JSON.stringify(actual) === JSON.stringify(expected),
+        `the property keys read ${JSON.stringify(actual)}, not ${JSON.stringify(expected)}`,
+      );
+      // The properties of the model, and whether the model exists when it has none.
+      const bound = READ_CHECK_CALLS + 2;
+      assert(calls <= bound, `the property keys took ${calls} calls, more than ${bound}`);
+      return `${json.items.length} keys in ${calls} calls`;
+    });
 
     await step(`the search of ${label} finds names as Archi does`, async () => {
       const { json, calls } = await read(`/api/models/${id}/search?text=a`);

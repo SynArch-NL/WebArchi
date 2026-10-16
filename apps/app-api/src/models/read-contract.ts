@@ -628,6 +628,24 @@ export const PropertyKeysResponse = Type.Object({
 });
 export type PropertyKeysResponse = Static<typeof PropertyKeysResponse>;
 
+export const PropertyKeyUsageResponse = Type.Object(
+  {
+    items: Type.Array(
+      Type.Object({
+        key: Type.String({ description: 'The key, exactly; empty for properties without one.' }),
+        count: Type.Integer({ minimum: 1, description: 'How many properties have it.' }),
+      }),
+      { description: 'Every key once, sorted without case and then exactly.' },
+    ),
+  },
+  {
+    description:
+      "The keys of the model's user properties with their usage, as Archi's Properties Manager " +
+      "lists them (UserPropertiesManagerDialog); the model's metadata entries are none.",
+  },
+);
+export type PropertyKeyUsageResponse = Static<typeof PropertyKeyUsageResponse>;
+
 /** How many objects one read of versions answers at most. */
 export const MAX_VERSION_IDS = 100;
 

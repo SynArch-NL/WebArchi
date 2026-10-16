@@ -2906,6 +2906,42 @@ export interface paths {
                       /** @enum {string} */
                       type: 'deleteProfile';
                     }
+                  | {
+                      /** @description The keys to delete. */
+                      deletes: string[];
+                      /** @description The keys to rename, each with its new name. */
+                      renames: {
+                        /** @description The key; keys may repeat within one list. */
+                        key: string;
+                        /** @description The key; keys may repeat within one list. */
+                        newKey: string;
+                      }[];
+                      /** @enum {string} */
+                      type: 'changePropertyKeys';
+                    }
+                  | {
+                      lists: {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        properties: {
+                          key: string;
+                          value: string;
+                        }[];
+                        /** @description The object that an operation changes. */
+                        target:
+                          | {
+                              /** @enum {string} */
+                              kind: 'model';
+                            }
+                          | {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'folder' | 'concept' | 'view' | 'component';
+                            };
+                      }[];
+                      /** @enum {string} */
+                      type: 'setPropertyLists';
+                    }
                 )
               | {
                   /** @description The operations in their order; each sees the changes of the ones before it. */
@@ -3839,6 +3875,42 @@ export interface paths {
                         };
                         /** @enum {string} */
                         type: 'deleteProfile';
+                      }
+                    | {
+                        /** @description The keys to delete. */
+                        deletes: string[];
+                        /** @description The keys to rename, each with its new name. */
+                        renames: {
+                          /** @description The key; keys may repeat within one list. */
+                          key: string;
+                          /** @description The key; keys may repeat within one list. */
+                          newKey: string;
+                        }[];
+                        /** @enum {string} */
+                        type: 'changePropertyKeys';
+                      }
+                    | {
+                        lists: {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          properties: {
+                            key: string;
+                            value: string;
+                          }[];
+                          /** @description The object that an operation changes. */
+                          target:
+                            | {
+                                /** @enum {string} */
+                                kind: 'model';
+                              }
+                            | {
+                                /** @description An Archi ID, unique within its model. */
+                                id: string;
+                                kind: 'folder' | 'concept' | 'view' | 'component';
+                              };
+                        }[];
+                        /** @enum {string} */
+                        type: 'setPropertyLists';
                       }
                   )[];
                   /** @enum {string} */
@@ -4819,6 +4891,42 @@ export interface paths {
                         /** @enum {string} */
                         type: 'deleteProfile';
                       }
+                    | {
+                        /** @description The keys to delete. */
+                        deletes: string[];
+                        /** @description The keys to rename, each with its new name. */
+                        renames: {
+                          /** @description The key; keys may repeat within one list. */
+                          key: string;
+                          /** @description The key; keys may repeat within one list. */
+                          newKey: string;
+                        }[];
+                        /** @enum {string} */
+                        type: 'changePropertyKeys';
+                      }
+                    | {
+                        lists: {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          properties: {
+                            key: string;
+                            value: string;
+                          }[];
+                          /** @description The object that an operation changes. */
+                          target:
+                            | {
+                                /** @enum {string} */
+                                kind: 'model';
+                              }
+                            | {
+                                /** @description An Archi ID, unique within its model. */
+                                id: string;
+                                kind: 'folder' | 'concept' | 'view' | 'component';
+                              };
+                        }[];
+                        /** @enum {string} */
+                        type: 'setPropertyLists';
+                      }
                   )
                 | {
                     /** @description The operations in their order; each sees the changes of the ones before it. */
@@ -5753,6 +5861,42 @@ export interface paths {
                           /** @enum {string} */
                           type: 'deleteProfile';
                         }
+                      | {
+                          /** @description The keys to delete. */
+                          deletes: string[];
+                          /** @description The keys to rename, each with its new name. */
+                          renames: {
+                            /** @description The key; keys may repeat within one list. */
+                            key: string;
+                            /** @description The key; keys may repeat within one list. */
+                            newKey: string;
+                          }[];
+                          /** @enum {string} */
+                          type: 'changePropertyKeys';
+                        }
+                      | {
+                          lists: {
+                            /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                            expected: string;
+                            properties: {
+                              key: string;
+                              value: string;
+                            }[];
+                            /** @description The object that an operation changes. */
+                            target:
+                              | {
+                                  /** @enum {string} */
+                                  kind: 'model';
+                                }
+                              | {
+                                  /** @description An Archi ID, unique within its model. */
+                                  id: string;
+                                  kind: 'folder' | 'concept' | 'view' | 'component';
+                                };
+                          }[];
+                          /** @enum {string} */
+                          type: 'setPropertyLists';
+                        }
                     )[];
                     /** @enum {string} */
                     type: 'compound';
@@ -6205,6 +6349,110 @@ export interface paths {
                 usage: number;
                 /** @description The object's version (ADR-0014): an operation that changes the object sends it back as expected, and gets 409 ConflictingChange when the object has changed since. */
                 version: string;
+              }[];
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/models/{modelId}/property-key-usage': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The property keys of a model with their usage
+     * @description Every key of the model's user properties, with how many properties have it, for Archi's Properties Manager (UserPropertiesManagerDialog).
+     */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The ID of a stored model, as the import answered it. */
+          modelId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description The keys of the model's user properties with their usage, as Archi's Properties Manager lists them (UserPropertiesManagerDialog); the model's metadata entries are none. */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Every key once, sorted without case and then exactly. */
+              items: {
+                /** @description How many properties have it. */
+                count: number;
+                /** @description The key, exactly; empty for properties without one. */
+                key: string;
               }[];
             };
           };

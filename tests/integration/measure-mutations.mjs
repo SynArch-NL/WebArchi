@@ -784,6 +784,60 @@ async function measureModel(label, modelId, model, times) {
     },
   });
 
+  // Property keys (iteration 15): the key of a property that forty elements have renamed, and
+  // in the large model the key "Key 0" of its elements, set back by the inverse each time.
+  const keyed = elements.slice(0, 40);
+  const keying = await request('POST', `${base}/operations`, {
+    operation: {
+      type: 'compound',
+      operations: await Promise.all(
+        keyed.map(async (element) => ({
+          type: 'addProperty',
+          target: concept(element.id),
+          key: 'Measured key',
+          value: element.id,
+          expected: await version('concept', element.id),
+        })),
+      ),
+    },
+  });
+  if (keying.status !== 200) {
+    throw new Error(`adding the measured key answered HTTP ${keying.status}`);
+  }
+  results.changePropertyKeys = {
+    properties: keyed.length,
+    ...(await measure(
+      modelId,
+      `changePropertyKeys of a key of ${keyed.length} properties`,
+      times,
+      (run) =>
+        Promise.resolve({
+          type: 'changePropertyKeys',
+          renames: [{ key: 'Measured key', newKey: `Renamed key ${run}` }],
+          deletes: [],
+        }),
+    )),
+  };
+  await request('POST', `${base}/operations`, { operation: keying.json.inverse });
+  const usage = await readJson(`${base}/property-key-usage`);
+  const busiest = [...usage.items].sort((a, b) => b.count - a.count)[0];
+  if (busiest !== undefined && busiest.count > keyed.length) {
+    results.changeBusiestKey = {
+      properties: busiest.count,
+      ...(await measure(
+        modelId,
+        `changePropertyKeys of the key of ${busiest.count} properties`,
+        Math.min(times, 3),
+        () =>
+          Promise.resolve({
+            type: 'changePropertyKeys',
+            renames: [{ key: busiest.key, newKey: `${busiest.key} renamed` }],
+            deletes: [],
+          }),
+      )),
+    };
+  }
+
   // Images (iteration 15): an image of Archi's tests, an SVG image, and the largest image that a
   // model stores (2 MiB, decision K), each added and deleted by its inverse.
   const addImage = (path, bytes) => () =>

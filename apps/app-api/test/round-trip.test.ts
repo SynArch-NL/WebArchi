@@ -401,6 +401,22 @@ const steps: ((app: AppInstance) => Promise<Operation>)[] = [
     index: 1,
     expected: await versionOf(app, actor),
   }),
+  // The Properties Manager: the key of the actor's property renamed, deleted, and set back by the
+  // inverse of the delete.
+  () =>
+    Promise.resolve({
+      type: 'changePropertyKeys',
+      renames: [{ key: 'k', newKey: 'renamed' }],
+      deletes: [],
+    }),
+  async (app) => {
+    const deleted = await operate(app, {
+      type: 'changePropertyKeys',
+      renames: [],
+      deletes: ['renamed'],
+    });
+    return deleted.json<OperationResult>().inverse;
+  },
   () =>
     Promise.resolve({
       type: 'createFolder',

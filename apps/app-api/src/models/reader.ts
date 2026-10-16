@@ -26,6 +26,7 @@ import {
   appearanceDefaultsOf,
   armSettingsOf,
   compareLabels,
+  comparePropertyKeys,
   compareToIgnoreCase,
   compareTreeNodes,
   copySnapshot,
@@ -96,6 +97,7 @@ import type {
   Profile,
   Relation,
   PropertyKeysResponse,
+  PropertyKeyUsageResponse,
   PropertyValuesResponse,
   RelationsResponse,
   TreePathResponse,
@@ -221,6 +223,8 @@ export interface ModelReader {
   find(modelId: string, criteria: FindCriteria): Promise<FindResponse>;
   /** The keys of the user properties in the model, to filter the search on. */
   propertyKeys(modelId: string): Promise<PropertyKeysResponse>;
+  /** The keys of the model's user properties with their usage, for the Properties Manager. */
+  propertyKeyUsage(modelId: string): Promise<PropertyKeyUsageResponse>;
   /** The values used with a property key in the model, to suggest when a value is edited. */
   propertyValues(modelId: string, key: string): Promise<PropertyValuesResponse>;
   /** The versions of folders, concepts, and views, for an edit of a selection (ADR-0014). */
@@ -2419,6 +2423,35 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             }
           }
           return { keys: [...keys].sort(compareToIgnoreCase) };
+        }),
+      ),
+
+    propertyKeyUsage: (modelId) =>
+      guarded(() =>
+        consistent(modelId, async () => {
+          const model = modelIriOf(modelId);
+          const graphs = await search([
+            { predicate: RDF_TERMS.model, objects: [iriObject(model)] },
+            { predicate: RDF_TERMS.type, objects: [iriObject(classIri('Property'))] },
+          ]);
+          if (graphs.length === 0) {
+            await assertModel(model, modelId);
+          }
+          // Every user property under its exact key (an empty key is not stored), the model's
+          // metadata entries aside (core's propertyKeyUsage).
+          const metadata = `${model}/metadata`;
+          const counts = new Map<string, number>();
+          for (const graph of graphs) {
+            if (valueOf(graph, RDF_TERMS.container) !== metadata) {
+              const key = valueOf(graph, PREDICATES.key) ?? '';
+              counts.set(key, (counts.get(key) ?? 0) + 1);
+            }
+          }
+          return {
+            items: [...counts]
+              .map(([key, count]) => ({ key, count }))
+              .sort((a, b) => comparePropertyKeys(a.key, b.key)),
+          };
         }),
       ),
 

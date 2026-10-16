@@ -29,6 +29,7 @@ import {
   armSettingsOf,
   canHaveProfileImage,
   canPaste,
+  changesPropertyKeys,
   componentKindOf,
   circularConnectionBendpoints,
   createArchiId,
@@ -69,6 +70,7 @@ import {
   readFormat,
   visitModel,
   withAppearanceDefaults,
+  withChangedKeys,
   withArmSettings,
   writeFormats,
   type ComponentKind,
@@ -133,11 +135,13 @@ import {
 import type {
   AddComponentsOperation,
   AddImageOperation,
+  ChangePropertyKeysOperation,
   CreateProfileOperation,
   DeleteImageOperation,
   DeleteProfileOperation,
   ProfileTarget,
   SetProfileOperation,
+  SetPropertyListsOperation,
   VersionedTarget,
   Bendpoint,
   Bounds,
@@ -406,6 +410,8 @@ type TextOperation = Exclude<
   | CreateProfileOperation
   | SetProfileOperation
   | DeleteProfileOperation
+  | ChangePropertyKeysOperation
+  | SetPropertyListsOperation
   | CompoundOperation
 >;
 
@@ -461,6 +467,16 @@ const RELATIONSHIP_SOURCE = predicateOf('ArchimateRelationship.source');
 const PROFILE_REFERENCE = predicateOf('Profiles.profiles');
 const NAME = predicateOf('Nameable.name');
 const CONCEPT_TYPE = predicateOf('Profile.conceptType');
+const PROPERTY_KEY = predicateOf('Property.key');
+const PROPERTY_VALUE = predicateOf('Property.value');
+
+/** The target of an object with properties, by its IRI. */
+function ownerTarget(subject: string, ref: ReturnType<typeof refOf>): Target {
+  if (ref === undefined || ref.kind === 'profile') {
+    throw new OperationError('NotApplicable', `${subject} has no properties of its own`);
+  }
+  return { kind: ref.kind, id: ref.id };
+}
 const CONNECTION_TARGET = predicateOf('DiagramModelConnection.target');
 const RELATIONSHIP_TARGET = predicateOf('ArchimateRelationship.target');
 
@@ -1306,6 +1322,342 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         },
         versions: [],
         inverse: { type: 'addImage', path: operation.path, data: base64Text(bytes) },
+      };
+    }
+
+    /** An object with user properties, read for a change of its list. */
+    interface PropertyOwner {
+      readonly subject: string;
+      readonly target: Target;
+      readonly className: string;
+      /** Its stored triples and those of what it owns, with their IDs. */
+      readonly stored: readonly StoredRdfTriple[];
+      /** Its properties in their order, with the subjects that hold them. */
+      readonly properties: readonly PropertyItem[];
+      readonly version: string;
+    }
+
+    /**
+     * Objects with properties, read in a few searches: their own triples, and what they own
+     * (properties, features, bendpoints, and for the model its metadata).
+     */
+    async function propertyOwners(
+      model: string,
+      modelId: string,
+      subjects: readonly string[],
+    ): Promise<Map<string, PropertyOwner>> {
+      const unique = [...new Set(subjects)];
+      const ids = unique.flatMap((subject) => {
+        const ref = refOf(model, subject);
+        return ref === undefined ? [] : [ref.id];
+      });
+      const containers = unique.flatMap((subject) =>
+        subject === model ? [subject, `${model}/metadata`] : [subject],
+      );
+      const [modelOwn, graphs, owned] = await Promise.all([
+        unique.includes(model)
+          ? read(() => client.triplesOfSubject(model))
+          : Promise.resolve([] as readonly StoredTriple[]),
+        ids.length === 0 ? Promise.resolve(new Map<string, SubjectGraph>()) : byIds(model, ids),
+        read(() =>
+          Promise.all(
+            chunked(containers).map((chunk) =>
+              client.subjectGraphsMatching([
+                {
+                  predicate: RDF_TERMS.container,
+                  objects: chunk.map((value) => ({ termType: 'iri' as const, value })),
+                },
+                {
+                  predicate: RDF_TERMS.type,
+                  objects: OWNED_CLASSES.map((value) => ({ termType: 'iri' as const, value })),
+                },
+              ]),
+            ),
+          ),
+        ),
+      ]);
+      const ownedGraphs = owned.flat();
+      const owners = new Map<string, PropertyOwner>();
+      for (const subject of unique) {
+        const ref = refOf(model, subject);
+        const own =
+          subject === model
+            ? modelOwn
+            : ref === undefined
+              ? undefined
+              : graphs.get(ref.id)?.triples;
+        if (own === undefined || own.length === 0) {
+          throw new OperationError(
+            subject === model ? 'ModelNotFound' : 'ObjectNotFound',
+            subject === model
+              ? `No model ${modelId} is stored`
+              : `The model has no ${ref === undefined ? 'object' : `${ref.kind} ${ref.id}`}`,
+          );
+        }
+        const stored = storedRdf([
+          ...own,
+          ...ownedGraphs
+            .filter((graph) => belongsTo(subject, graph.subject))
+            .flatMap((graph) => graph.triples),
+        ]).filter(({ triple }) => belongsTo(subject, triple.subject));
+        const properties = ownedGraphs
+          .filter(
+            (graph) =>
+              graph.triples.some(
+                (triple) => triple.predicate === RDF_TERMS.container && triple.object === subject,
+              ) &&
+              graph.triples.some(
+                (triple) =>
+                  triple.predicate === RDF_TERMS.type && triple.object === RDF_CLASSES.Property.iri,
+              ),
+          )
+          .map((graph) => {
+            const value = (predicate: string) =>
+              graph.triples.find((triple) => triple.predicate === predicate)?.object;
+            return {
+              position: Number(value(RDF_TERMS.position) ?? 0),
+              item: { key: value(PROPERTY_KEY) ?? '', value: value(PROPERTY_VALUE) ?? '' },
+            };
+          })
+          .sort((a, b) => a.position - b.position)
+          .map(({ item }) => item);
+        const [className = ''] = classOf(own) ?? [];
+        owners.set(subject, {
+          subject,
+          target: subject === model ? { kind: 'model' } : ownerTarget(subject, ref),
+          className,
+          stored,
+          properties,
+          version: objectVersion(
+            subject,
+            stored.map(({ triple }) => triple),
+          ),
+        });
+      }
+      return owners;
+    }
+
+    /**
+     * The change that gives an object another list of properties, written as the partial mapping
+     * writes properties (`<owner>/property/<index>`), with the version after it.
+     */
+    function propertyListChange(
+      owner: PropertyOwner,
+      modelId: string,
+      items: readonly PropertyItem[],
+    ): {
+      readonly deleteIds: readonly string[];
+      readonly insert: readonly RdfTriple[];
+      readonly version: string;
+    } {
+      const prefix = `${owner.subject}/property/`;
+      const isProperty = (subject: string) => subject.startsWith(prefix);
+      const old = owner.stored.filter(({ triple }) => isProperty(triple.subject));
+      const next = objectsToTriples(
+        items.map((item, index) => ({
+          object: { eClass: 'Property', key: item.key, value: item.value },
+          container: owner.subject,
+          position: index,
+          iri: `${prefix}${String(index)}`,
+        })),
+        { baseIri: options.baseIri, modelId },
+      );
+      const set = tripleChange(old, next);
+      return {
+        deleteIds: set.deleteIds,
+        insert: set.insert,
+        version: objectVersion(owner.subject, [
+          ...owner.stored
+            .filter(({ triple }) => !isProperty(triple.subject))
+            .map(({ triple }) => triple),
+          ...next,
+        ]),
+      };
+    }
+
+    /**
+     * Renames and deletes keys of the user properties across the model (Archi:
+     * UserPropertiesManagerDialog, RenamePropertyKeyCommand, DeletePropertyKeyCommand), each
+     * property decided by the key it had (`withChangedKeys` of `core`). The model's metadata entries
+     * are no user properties.
+     */
+    async function buildChangePropertyKeys(
+      model: string,
+      modelId: string,
+      operation: ChangePropertyKeysOperation,
+      at: string,
+    ): Promise<Built> {
+      const renamed = operation.renames.map((rename) => rename.key);
+      const keys = [...renamed, ...operation.deletes];
+      if (new Set(keys).size !== keys.length) {
+        throw new OperationError(
+          'NotApplicable',
+          'A key is renamed or deleted more than once in one change',
+        );
+      }
+      for (const rename of operation.renames) {
+        assertXmlText(rename.newKey, 'key');
+      }
+      const change = {
+        renames: new Map(operation.renames.map((rename) => [rename.key, rename.newKey])),
+        deletes: new Set(operation.deletes),
+      };
+      const modelOwn = await read(() => client.triplesOfSubject(model));
+      if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
+        throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
+      }
+      const nothing: Operation = { type: 'changePropertyKeys', renames: [], deletes: [] };
+      if (!changesPropertyKeys(change)) {
+        return { change: undefined, versions: [], inverse: nothing };
+      }
+      // The properties with the keys; an empty key is not stored, so its properties are those
+      // without one.
+      const inModel = {
+        predicate: RDF_TERMS.model,
+        objects: [{ termType: 'iri' as const, value: model }],
+      };
+      const isProperty = {
+        predicate: RDF_TERMS.type,
+        objects: [{ termType: 'iri' as const, value: RDF_CLASSES.Property.iri }],
+      };
+      const stated = keys.filter((key) => key !== '');
+      const found = await read(() =>
+        keys.includes('')
+          ? client.subjectGraphsMatching([inModel, isProperty])
+          : Promise.all(
+              chunked(stated).map((chunk) =>
+                client.subjectGraphsMatching([
+                  inModel,
+                  isProperty,
+                  {
+                    predicate: PROPERTY_KEY,
+                    objects: chunk.map((value) => ({
+                      termType: 'literal' as const,
+                      value,
+                      datatype: 'xsd:string',
+                    })),
+                  },
+                ]),
+              ),
+            ).then((pages) => pages.flat()),
+      );
+      const metadata = `${model}/metadata`;
+      const containers = [
+        ...new Set(
+          found.flatMap((graph) => {
+            const key =
+              graph.triples.find((triple) => triple.predicate === PROPERTY_KEY)?.object ?? '';
+            const container = graph.triples.find(
+              (triple) => triple.predicate === RDF_TERMS.container,
+            )?.object;
+            return container === undefined || container === metadata || !keys.includes(key)
+              ? []
+              : [container];
+          }),
+        ),
+      ];
+      const owners = await propertyOwners(model, modelId, containers);
+      const deleteIds: string[] = [];
+      const insert: RdfTriple[] = [];
+      const versions: TargetVersion[] = [];
+      const lists: { target: Target; properties: PropertyItem[]; expected: string }[] = [];
+      for (const owner of owners.values()) {
+        const items = withChangedKeys(owner.properties, change);
+        if (items === undefined) {
+          continue;
+        }
+        const written = propertyListChange(owner, modelId, items);
+        deleteIds.push(...written.deleteIds);
+        insert.push(...written.insert);
+        versions.push({ target: owner.target, version: written.version });
+        lists.push({
+          target: owner.target,
+          properties: [...owner.properties],
+          expected: written.version,
+        });
+      }
+      if (lists.length === 0) {
+        return { change: undefined, versions: [], inverse: nothing };
+      }
+      const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+      return {
+        change: {
+          deleteTripleIds: [...deleteIds, ...last.deleteIds],
+          insert: [...insert, ...last.insert].map(toTripleInput),
+        },
+        versions,
+        inverse: { type: 'setPropertyLists', lists },
+      };
+    }
+
+    /** Sets the properties of several objects, each at its expected version. */
+    async function buildSetPropertyLists(
+      model: string,
+      modelId: string,
+      operation: SetPropertyListsOperation,
+      at: string,
+    ): Promise<Built> {
+      const modelOwn = await read(() => client.triplesOfSubject(model));
+      if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
+        throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
+      }
+      const subjects = operation.lists.map((list) => subjectOf(model, list.target));
+      if (new Set(subjects).size !== subjects.length) {
+        throw new OperationError('NotApplicable', 'An object has more than one list of properties');
+      }
+      const owners = await propertyOwners(model, modelId, subjects);
+      const conflicts = operation.lists.flatMap((list, index) => {
+        const owner = owners.get(subjects[index] ?? '');
+        return owner === undefined || owner.version === list.expected
+          ? []
+          : [{ target: list.target, expected: list.expected, version: owner.version }];
+      });
+      if (conflicts.length > 0) {
+        throw new OperationError('ConflictingChange', 'An object has changed since it was read', {
+          conflicts,
+        });
+      }
+      const deleteIds: string[] = [];
+      const insert: RdfTriple[] = [];
+      const versions: TargetVersion[] = [];
+      const lists: { target: Target; properties: PropertyItem[]; expected: string }[] = [];
+      operation.lists.forEach((list, index) => {
+        const owner = owners.get(subjects[index] ?? '');
+        if (owner === undefined) {
+          return;
+        }
+        if (!isSubtypeOf(owner.className, 'Properties')) {
+          throw new OperationError(
+            'NotApplicable',
+            `${describe(list.target)} is a ${owner.className}, which has no properties of its own`,
+          );
+        }
+        for (const item of list.properties) {
+          assertXmlText(item.key, 'key');
+          assertXmlText(item.value, 'value');
+        }
+        const written = propertyListChange(owner, modelId, list.properties);
+        deleteIds.push(...written.deleteIds);
+        insert.push(...written.insert);
+        versions.push({ target: list.target, version: written.version });
+        lists.push({
+          target: list.target,
+          properties: [...owner.properties],
+          expected: written.version,
+        });
+      });
+      const inverse: Operation = { type: 'setPropertyLists', lists };
+      if (deleteIds.length === 0 && insert.length === 0) {
+        return { change: undefined, versions, inverse };
+      }
+      const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+      return {
+        change: {
+          deleteTripleIds: [...deleteIds, ...last.deleteIds],
+          insert: [...insert, ...last.insert].map(toTripleInput),
+        },
+        versions,
+        inverse,
       };
     }
 
@@ -5202,6 +5554,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           return buildSetProfile(model, modelId, operation, at);
         case 'deleteProfile':
           return buildDeleteProfile(model, modelId, operation, at);
+        case 'changePropertyKeys':
+          return buildChangePropertyKeys(model, modelId, operation, at);
+        case 'setPropertyLists':
+          return buildSetPropertyLists(model, modelId, operation, at);
         default:
           return buildText(model, modelId, operation, at);
       }
