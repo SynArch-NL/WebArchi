@@ -319,6 +319,33 @@ function base64Text(bytes: Uint8Array): string {
   return Buffer.from(bytes).toString('base64');
 }
 
+/**
+ * The resources that objects own without an Archi ID (properties, features, bendpoints), by the
+ * object that contains them; the entries of the model's metadata go to the model. A lookup per
+ * object, where a filter over all of them for every object grows with the square of their number.
+ */
+function ownedByContainer(
+  model: string,
+  graphs: readonly SubjectGraph[],
+): Map<string, SubjectGraph[]> {
+  const result = new Map<string, SubjectGraph[]>();
+  for (const graph of graphs) {
+    const container = graph.triples.find(
+      (triple) => triple.predicate === RDF_TERMS.container,
+    )?.object;
+    const owner = container === `${model}/metadata` ? model : container;
+    if (owner !== undefined) {
+      const list = result.get(owner);
+      if (list === undefined) {
+        result.set(owner, [graph]);
+      } else {
+        list.push(graph);
+      }
+    }
+  }
+  return result;
+}
+
 /** The bytes of a stored image, from its hexadecimal or its SVG source (decision K). */
 function imageBytes(triples: readonly StoredTriple[]): Uint8Array | undefined {
   const data = triples.find((triple) => triple.predicate === RDF_TERMS.imageData)?.object;
@@ -1376,7 +1403,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           ),
         ),
       ]);
-      const ownedGraphs = owned.flat();
+      const ownedBy = ownedByContainer(model, owned.flat());
       const owners = new Map<string, PropertyOwner>();
       for (const subject of unique) {
         const ref = refOf(model, subject);
@@ -1394,13 +1421,11 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
               : `The model has no ${ref === undefined ? 'object' : `${ref.kind} ${ref.id}`}`,
           );
         }
-        const stored = storedRdf([
-          ...own,
-          ...ownedGraphs
-            .filter((graph) => belongsTo(subject, graph.subject))
-            .flatMap((graph) => graph.triples),
-        ]).filter(({ triple }) => belongsTo(subject, triple.subject));
-        const properties = ownedGraphs
+        const mine = ownedBy.get(subject) ?? [];
+        const stored = storedRdf([...own, ...mine.flatMap((graph) => graph.triples)]).filter(
+          ({ triple }) => belongsTo(subject, triple.subject),
+        );
+        const properties = mine
           .filter(
             (graph) =>
               graph.triples.some(
@@ -1728,14 +1753,15 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           ),
         ),
       );
-      const ownedTriples = owned.flat().flatMap((graph) => graph.triples);
+      const ownedBy = ownedByContainer(model, owned.flat());
       const deleteIds: string[] = [];
       const insert: RdfTriple[] = [];
       const versions: TargetVersion[] = [];
       const conflicts: Conflict[] = [];
       for (const graph of graphs) {
         const id = refOf(model, graph.subject)?.id ?? '';
-        const stored = storedRdf([...graph.triples, ...ownedTriples]).filter(({ triple }) =>
+        const mine = (ownedBy.get(graph.subject) ?? []).flatMap((each) => each.triples);
+        const stored = storedRdf([...graph.triples, ...mine]).filter(({ triple }) =>
           belongsTo(graph.subject, triple.subject),
         );
         const version = objectVersion(

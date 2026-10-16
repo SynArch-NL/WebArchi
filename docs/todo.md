@@ -27,7 +27,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Managing a m
 | 6 | Images in the GUI: "Open from File..." in the gallery, the images of the library's other models, Delete of an unused image, and a file dropped on the Image tab's preview or a double click on it; Set Image with a new image as one edit; the Playwright flow | done | `commit-summary-iteration15-image-gui.md` |
 | 7 | The Specializations Manager: the dialog (Name, Restricted To, Instances, New, Delete, Image..., the preview), its entry in the model tree's menu and the specialization's "..." button, its changes as one "Change Specializations"; a specialization's image as its icon in the palette and New ▸; the Playwright flow | done | `commit-summary-iteration15-specializations-manager.md` |
 | 8 | The Properties Manager: the dialog (Property, New Name, # Used, Delete, Rename), its entry in the model tree's menu and the Properties tab's Manage..., its changes as one "Change Properties"; the Properties tab of diagram components with properties of their own made editable; the Playwright flow | done | `commit-summary-iteration15-properties-manager.md` |
-| 9 | The acceptance: the archive round trip of uploaded images (PNG and SVG), specializations with images, and changed property keys through Archi's checker; Archi's test cases through the operations; the conflict of two browser sessions on the Specializations Manager; the mutation measurements; the golden images | pending | `commit-summary-iteration15-acceptance.md` |
+| 9 | The acceptance: the archive round trip of uploaded images (PNG and SVG), specializations with images, and changed property keys through Archi's checker; Archi's test cases through the operations; the conflict of two browser sessions on the Specializations Manager; the mutation measurements; the golden images | done | `commit-summary-iteration15-acceptance.md` |
 | 10 | Iteration close: plan update, the full smoke and GUI suites, acceptance, pull request with GitHub review | pending | `commit-summary-iteration15-close.md` |
 
 **Choices of the refinement, with a default until the user decides otherwise** (the refinement of iteration 15 in the development plan):
@@ -43,13 +43,13 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Managing a m
 
 ## Waiting for the user
 
-- **A large image over the mutation budget.** Adding an image of 662 KB takes 1.0 to 1.5 s, and one of 2 MiB longer, most of it HealthyData's write of the value (workset 3). Small images (26 KB) take 0.4 to 0.6 s. The default is to accept a large image over the budget, as the duplicate of a view is (iteration 9); the full measurement follows in workset 9.
+- **Two edits over the mutation budget** (workset 9, [measurements/iteration15-mutations.md](measurements/iteration15-mutations.md)): adding an image of 2 MiB takes 1.9 to 2.1 s (one of 26 KB 0.29 to 0.45 s), and the Properties Manager's change of a key that 1,688 properties of the large model have takes 10 to 12 s (a key of 40 properties 0.52 to 0.66 s); nearly all of both is HealthyData's validation of the write. The default is to accept them, as the duplicate of a view is (iteration 9); making them faster would need a change in HealthyData.
 - **An image of a legend from Archi 5.10.** Archi 5.5, which made the reference images, has no legends. Iteration 13 built legends from Archi's source and checks them by unit tests; an image of a legend from Archi 5.10 would let the drawing be compared with Archi's. Either install Archi 5.10 next to 5.5 (the agent may then draw the reference images with its command line), or allow the agent to download and install it.
 - **The reference exports are no longer needed.** Workset 3 of iteration 8 makes Archi's images of every view with Archi's command line. SVG exports made by hand are still welcome as an extra check of the geometry, in `packages/notation/test/fixtures/archi-exports/`.
 
 ## Next step
 
-Workset 9 of iteration 15: the acceptance (the archive round trip of uploaded images, specializations with images, and changed property keys through Archi's checker; the conflict of two browser sessions on the Specializations Manager; the mutation measurements; the golden images).
+Workset 10 of iteration 15: the close (the result in the development plan, the full smoke and GUI suites on a clean smoke stack, and the pull request with its review).
 
 ## Decisions taken
 
