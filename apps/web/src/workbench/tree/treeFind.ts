@@ -2,7 +2,8 @@
 // matches of the model in the order of the tree (the find read), and the tree selects and shows
 // them. Replace renames the selected object when its name matches, and otherwise finds the next
 // one; Replace All renames every match as one "Rename". A workbench holds one model, so the
-// search is that model's (refinement of iteration 14).
+// search is that model's (refinement of iteration 14). A replace reads the versions before the
+// names, so that it never overwrites a rename made by someone else meanwhile.
 
 import type { Operation } from '@webarchi/app-api-client';
 import { matchesInTree, replacedText, type TreeFindCandidate } from '@webarchi/core';
@@ -77,34 +78,45 @@ export function useTreeFind(owner: string, selected: () => readonly TreeItem[]):
         ? modelId
         : first.id;
   };
-  /** The renames of the matches whose name a replace changes, with the versions as they are. */
+  /**
+   * The renames of the matches among `ids` whose name a replace changes. The versions are read
+   * first and the names after them (the find read), so that a rename by someone else in between
+   * makes the edit conflict (409) instead of being overwritten from a name read before it. A match
+   * that was not among `ids` is left out: its version was not read first.
+   */
   const renames = async (
     parameters: FindParameters,
-    matches: readonly { readonly id: string; readonly kind: string; readonly name: string }[],
-  ): Promise<Extract<Operation, { type: 'rename' }>[]> => {
-    const changed = matches.flatMap((match) => {
+    ids: readonly { readonly id: string; readonly kind: string }[],
+  ): Promise<{
+    readonly operations: Extract<Operation, { type: 'rename' }>[];
+    readonly matches: readonly Match[];
+  }> => {
+    const expected = await readExpected(modelId, client, ids);
+    const versionOf = new Map(
+      expected.map((each) => [each.target.kind === 'model' ? modelId : each.target.id, each]),
+    );
+    const { matches } = await findInModel(modelId, parameters, null);
+    const operations = matches.flatMap((match) => {
+      const target = versionOf.get(match.id);
       const name = replacedText(
         match.name,
         parameters.text,
         parameters.replace,
         optionsOf(parameters),
       );
-      return name === match.name ? [] : [{ match, name }];
-    });
-    if (changed.length === 0) {
-      return [];
-    }
-    const expected = await readExpected(
-      modelId,
-      client,
-      changed.map(({ match }) => match),
-    );
-    return changed.flatMap(({ name }, index) => {
-      const target = expected[index];
-      return target === undefined
+      return target === undefined || name === match.name
         ? []
         : [{ type: 'rename' as const, target: target.target, name, expected: target.expected }];
     });
+    return { operations, matches: matches.filter((match) => versionOf.has(match.id)) };
+  };
+  const renameAll = async (operations: Extract<Operation, { type: 'rename' }>[]) => {
+    const [only] = operations;
+    if (operations.length === 1 && only !== undefined) {
+      await run(t('editing.labels.rename'), only);
+    } else if (operations.length > 1) {
+      await run(t('editing.labels.rename'), { type: 'compound', operations });
+    }
   };
 
   const provider: FindProvider = {
@@ -131,13 +143,13 @@ export function useTreeFind(owner: string, selected: () => readonly TreeItem[]):
       ) {
         return provider.find(parameters);
       }
-      const operations = await renames(parameters, [
-        { id: candidate.id, kind: candidate.kind, name: candidate.name ?? '' },
-      ]);
-      const [operation] = operations;
-      if (operation !== undefined) {
-        await run(t('editing.labels.rename'), operation);
+      const id = candidate.kind === 'model' ? modelId : candidate.id;
+      const { operations, matches } = await renames(parameters, [{ id, kind: candidate.kind }]);
+      if (matches.length === 0) {
+        // Its name no longer matches, as someone else changed it: on to the next match.
+        return provider.find(parameters);
       }
+      await renameAll(operations);
       return true;
     },
     replaceAll: async (parameters) => {
@@ -148,14 +160,9 @@ export function useTreeFind(owner: string, selected: () => readonly TreeItem[]):
       if (total > MAX_REPLACE_ALL || total > matches.length) {
         throw new Error(t('findReplace.tooMany', { limit: MAX_REPLACE_ALL, total }));
       }
-      const operations = await renames(parameters, matches);
-      const [only] = operations;
-      if (operations.length === 1 && only !== undefined) {
-        await run(t('editing.labels.rename'), only);
-      } else if (operations.length > 1) {
-        await run(t('editing.labels.rename'), { type: 'compound', operations });
-      }
-      show(matches);
+      const changed = await renames(parameters, matches);
+      await renameAll(changed.operations);
+      show(changed.matches);
       return true;
     },
   };

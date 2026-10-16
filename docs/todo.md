@@ -27,7 +27,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The producti
 | 6 | Find/replace: the find read of the tree in its order; the modeless dialog (Ctrl+F, and the menus of the tree and the view); Find, Find All, Replace, and Replace All in the tree and in a view, as `rename` and `setContent`, one compound for Replace All | done | `commit-summary-iteration14-find-replace.md` |
 | 7 | The select actions and Copy As Image: Select in Model Tree for every selected object, Select Objects of Same Type, Select All checked against Archi's test, and the whole view as a PNG on the clipboard (Ctrl+Shift+C), disabled where the browser has no clipboard | done | `commit-summary-iteration14-select-actions.md` |
 | 8 | Quick Add: the popup at the pointer (Shift+A), its filter, and the new object in the container under the pointer through the palette's creation, with ARM and the name edited in place | done | `commit-summary-iteration14-quick-add.md` |
-| 9 | The acceptance: the cases of `CopySnapshotTests` through the operation; a paste into another model with copies under new IDs, their specializations, and their images; generated views without overlapping objects, over Archisurance and the large model; the Playwright flow of every feature with the export checked after it; the conflict of two browser sessions on a Replace All; the mutation measurements; the golden images | todo | |
+| 9 | The acceptance: the cases of `CopySnapshotTests` through the operation; a paste into another model with copies under new IDs, their specializations, and their images; generated views without overlapping objects, over Archisurance and the large model; the Playwright flow of every feature with the export checked after it; the conflict of two browser sessions on a Replace All; the mutation measurements; the golden images | done | `commit-summary-iteration14-acceptance.md` |
 | 10 | Iteration close: plan update, the full smoke and GUI suites, acceptance, pull request with GitHub review | todo | |
 
 **Choices of the refinement, with a default until the user decides otherwise** (the refinement of iteration 14 in the development plan):
@@ -46,11 +46,10 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The producti
 
 ## Next step
 
-Workset 9 of iteration 14: the acceptance.
-- **Through the operation:** the cases of `CopySnapshotTests` (with `testCopySnapshot.archimate`) through the snapshot read and `paste`; a paste into another model with copies under new IDs, their specializations, and their images.
-- **Generate View:** generated views without overlapping objects over Archisurance and the large model.
-- **Two sessions:** the conflict of two browser sessions on a Replace All (the second one's names are stale, so its compound fails as one 409 and changes nothing).
-- **The flows and measurements:** the Playwright flow of every feature with the export checked after it; the mutation measurements of the iteration; the golden images checked.
+Workset 10 of iteration 14: the close of the iteration.
+- **The plan:** the result of iteration 14 in `docs/development-plan.md`, with what was built, the deviations from Archi, and the follow-up work for the backlog.
+- **The full suites:** `pnpm check`, the smoke suite on a clean smoke stack, and the full GUI suite, with HealthyData at the current `main`.
+- **The pull request** of `iteration14` to `main`, with Claude's review on GitHub, its findings fixed on the branch, and green CI. The merge is the user's.
 
 ## Decisions taken
 

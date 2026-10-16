@@ -28,6 +28,18 @@ const ARCHISURANCE = new URL(
 );
 const archisurance = loadArchimateFile(new Uint8Array(readFileSync(ARCHISURANCE))).model;
 const LAYERED_VIEW = '4056';
+/** Archi's testCopySnapshot.archimate, whose view fc8a98df has 8 objects and 11 connections. */
+const COPY_SNAPSHOT = loadArchimateFile(
+  new Uint8Array(
+    readFileSync(
+      new URL(
+        '../../../archi-master/tests/com.archimatetool.editor.tests/testdata/models/testCopySnapshot.archimate',
+        import.meta.url,
+      ),
+    ),
+  ),
+).model;
+const COPY_SNAPSHOT_VIEW = 'fc8a98df';
 
 const topFolder = (model: ArchimateModel, type: string) =>
   (model.folders.find((folder) => folder.type === type) as { id: string } | undefined)?.id ?? '';
@@ -168,6 +180,99 @@ describe('pasting (CopySnapshotTests through the operation)', { timeout: 60_000 
     expect(new Set(pasted.map(conceptOf))).toEqual(new Set(all.map(conceptOf)));
     const ids = new Set(all.map((item) => item.id));
     expect(pasted.some((item) => ids.has(item.id))).toBe(false);
+  });
+
+  it('testDiagramCopyContainsAllConnectionsAndObjects: every object and connection, on testCopySnapshot.archimate', async () => {
+    const { app } = await operationsApp([['m1', COPY_SNAPSHOT]]);
+    const all = componentsOf((await viewOf(app, COPY_SNAPSHOT_VIEW)).view);
+    expect(counts(all)).toEqual({ objects: 8, connections: 11 });
+    const snapshot = await snapshotOf(
+      app,
+      COPY_SNAPSHOT_VIEW,
+      all.map((item) => String(item.id)),
+    );
+    const views = topFolder(COPY_SNAPSHOT, 'diagrams');
+    await apply(app, {
+      type: 'createView',
+      folder: views,
+      viewType: 'ArchimateDiagramModel',
+      id: 'target',
+    });
+
+    await apply(app, { type: 'paste', view: 'target', snapshot, offset: ORIGIN });
+
+    expect(counts(componentsOf((await viewOf(app, 'target')).view))).toEqual({
+      objects: 8,
+      connections: 11,
+    });
+  });
+
+  it('testNestedConnectionIsCopied: the connection between a parent and its child', async () => {
+    const { app } = await operationsApp([['m1', archisurance]]);
+    const source = await newView(app, 'm1', 'source');
+    const target = await newView(app, 'm1', 'target');
+    const business = topFolder(archisurance, 'business');
+    await apply(app, {
+      type: 'compound',
+      operations: [
+        { type: 'createElement', folder: business, elementType: 'BusinessActor', id: 'actor' },
+        { type: 'createElement', folder: business, elementType: 'BusinessRole', id: 'role' },
+        {
+          type: 'createRelationship',
+          relationshipType: 'AssignmentRelationship',
+          source: 'actor',
+          target: 'role',
+          id: 'assignment',
+        },
+      ],
+    });
+    await apply(app, {
+      type: 'addComponents',
+      components: [
+        {
+          container: { kind: 'view', id: source },
+          object: {
+            eClass: 'DiagramModelArchimateObject',
+            id: 'parent',
+            archimateElement: 'actor',
+            bounds: { x: 0, y: 0, width: 200, height: 200 },
+          },
+        },
+      ],
+    });
+    await apply(app, {
+      type: 'addComponents',
+      components: [
+        {
+          container: { kind: 'component', id: 'parent' },
+          object: {
+            eClass: 'DiagramModelArchimateObject',
+            id: 'child',
+            archimateElement: 'role',
+            bounds: { x: 0, y: 0, width: 100, height: 100 },
+          },
+        },
+        {
+          container: { kind: 'component', id: 'parent' },
+          object: {
+            eClass: 'DiagramModelArchimateConnection',
+            id: 'connection',
+            archimateRelationship: 'assignment',
+            source: 'parent',
+            target: 'child',
+          },
+        },
+      ],
+    });
+    // Only the parent is selected; its child and the connection between them come with it.
+    const snapshot = await snapshotOf(app, source, ['parent']);
+
+    await apply(app, { type: 'paste', view: target, snapshot, offset: ORIGIN });
+
+    expect(counts(componentsOf((await viewOf(app, target)).view))).toEqual({
+      objects: 2,
+      connections: 1,
+    });
   });
 
   it('testCopiedObjectsHaveIdentifiersAndParentsWhenPastedToSameDiagramModel: copies', async () => {

@@ -8,13 +8,16 @@
 // - what a replace changes (createCommand): the content of a note, or the name that the component
 //   shows: its concept's, the view's of a view reference (DiagramModelReference.setName), or its
 //   own. A concept that the view shows more than once is renamed once.
-// A replace reads the view again first, so that it changes the texts as they are, not as they were
-// when the view was read; the versions of that read go with the edit (ADR-0014).
+// A replace reads the versions of the concepts and views that the components show, then the view
+// again, so that it changes the texts as they are, not as they were when the view was read, and a
+// rename by someone else after the versions were read conflicts instead of being overwritten
+// (ADR-0014).
 
 import type { ObjectVersion, Operation, ViewContent } from '@webarchi/app-api-client';
 import {
   findNext,
   matchesInView,
+  modelTreeSelection,
   replacedText,
   viewFindCandidates,
   type AnyDiagramModel,
@@ -151,6 +154,15 @@ export function useViewFind(owner: string, host: ViewFindHost): void {
 
   /** Replaces the text of the components `ids`, as one edit, reading the view again first. */
   const replaceIn = async (parameters: FindParameters, ids: readonly string[]) => {
+    // The versions of the concepts and views that the components show are read first, the view
+    // after them: a rename by someone else in between makes the edit conflict (409) instead of
+    // being overwritten from a name read before it.
+    const shown = host.shown();
+    const others = shown === undefined ? [] : modelTreeSelection(shown.view, ids);
+    const versions =
+      others.length === 0
+        ? new Map<string, ObjectVersion>()
+        : await readVersions(host.modelId, others);
     const content = await host.readAgain();
     const changes = viewReplacements(
       content.view as unknown as AnyDiagramModel,
@@ -164,14 +176,9 @@ export function useViewFind(owner: string, host: ViewFindHost): void {
     if (changes.length > MAX_REPLACE_ALL) {
       throw new Error(t('findReplace.tooMany', { limit: MAX_REPLACE_ALL, total: changes.length }));
     }
-    const others = changes.flatMap((change) =>
-      change.target.kind === 'component' ? [] : [change.target.id],
-    );
-    const versions =
-      others.length === 0
-        ? new Map<string, ObjectVersion>()
-        : await readVersions(host.modelId, others);
     const operations = changes.flatMap((change): Step[] => {
+      // A component's version comes with the view read; a concept or view that a component shows
+      // only now, as someone else changed the view meanwhile, is left out.
       const expected =
         change.target.kind === 'component'
           ? content.versions[change.target.id]

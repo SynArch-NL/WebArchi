@@ -5,8 +5,9 @@
 // the same object; and of iteration 12: the editing of connections in one test (drawing, a
 // bendpoint, a reconnect, an inversion, the Magic Connector, the router, and ARM) with the export
 // checked afterwards, and the conflict of two sessions that bend the same connection; and of
-// iteration 13: the conflict of two sessions that format the same object. On a copy
-// of Archisurance that the tests import and delete again: never on the demo model.
+// iteration 13: the conflict of two sessions that format the same object; and of iteration 14: the
+// conflict of two sessions on a Replace All. On a copy of Archisurance that the tests import and
+// delete again: never on the demo model.
 
 import {
   expect,
@@ -678,6 +679,76 @@ test('two sessions format the same object: the later format meets the conflict, 
     // On the version read again, the second session's line width goes through.
     await width.selectOption('3');
     await expect(other.getByRole('button', { name: 'Undo Line Width' })).toBeEnabled();
+  } finally {
+    await other.context().close();
+  }
+});
+
+/** How many names of the copy hold the text, case sensitive, without folders and relations. */
+async function matching(request: APIRequestContext, text: string): Promise<number> {
+  const query = new URLSearchParams({ text, matchCase: 'true', from: '' });
+  const response = await request.get(`/api/models/${modelId}/find?${query.toString()}`);
+  expect(response.status()).toBe(200);
+  return ((await response.json()) as { total: number }).total;
+}
+
+test('two sessions on a Replace All: a rename meanwhile makes the whole Replace All conflict, and it changes nothing', async ({
+  page,
+  browser,
+  baseURL,
+  request,
+}) => {
+  const other = await secondSession(browser, baseURL);
+  try {
+    await selectClientIn(page);
+    await selectClientIn(other);
+    const customers = await matching(request, 'Customer');
+    expect(customers).toBeGreaterThan(1);
+
+    // The first session's Replace All reads the matches, their versions, and then their names
+    // again; before that last read, the second session renames one of the matches.
+    let finds = 0;
+    await page.route(
+      (url) => url.pathname.endsWith('/find'),
+      async (route) => {
+        finds += 1;
+        if (finds === 2) {
+          await treeRow(other, 'Customer', 4).click();
+          await other.keyboard.press('F2');
+          const field = other.getByRole('textbox', { name: 'New name' });
+          await field.fill('Customer Desk');
+          await field.press('Enter');
+          await expect(treeRow(other, 'Customer Desk', 4)).toBeVisible();
+        }
+        await route.continue();
+      },
+    );
+    await page.keyboard.press('Control+f');
+    const dialog = page.getByRole('dialog', { name: 'Find/Replace' });
+    await dialog.getByRole('combobox', { name: 'Find:' }).fill('Customer');
+    await dialog.getByRole('combobox', { name: 'Replace With:' }).fill('Patron');
+    await dialog.getByRole('checkbox', { name: 'Case Sensitive' }).check();
+    await dialog.getByRole('button', { name: 'Replace All' }).click();
+
+    // The renamed match was read again with its new name but its version from before: the whole
+    // Replace All meets the conflict as one edit, and none of its renames is made.
+    await expect(page.getByRole('region', { name: 'Messages' }).getByRole('alert')).toContainText(
+      'Rename was not done: what it changes was changed since it was read, perhaps by someone else. The model has been read again.',
+    );
+    expect(await matching(request, 'Patron')).toBe(0);
+    expect(await matching(request, 'Customer Desk')).toBe(1);
+    expect(await matching(request, 'Customer')).toBe(customers);
+    await expect(page.getByRole('button', { name: 'Undo', exact: true })).toBeDisabled();
+
+    // Once more, on what it reads now, the Replace All goes through, the second session's name
+    // included.
+    await page.unroute((url) => url.pathname.endsWith('/find'));
+    await dialog.getByRole('button', { name: 'Replace All' }).click();
+    await expect(page.getByRole('button', { name: 'Undo Rename' })).toBeEnabled();
+    await expect.poll(() => matching(request, 'Customer')).toBe(0);
+    expect(await matching(request, 'Patron Desk')).toBe(1);
+    expect(await matching(request, 'Patron')).toBe(customers);
+    await exportPassesTheChecker(request, modelId);
   } finally {
     await other.context().close();
   }

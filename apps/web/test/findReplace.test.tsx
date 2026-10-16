@@ -129,6 +129,18 @@ const done = (body: OperationRequest): OperationResult => ({
   lastChange: { by: 'test', at: '2026-10-16T00:00:00.000Z', operation: body.operation.type },
 });
 
+/** The reads and writes of the test, in their order: `versions`, `find`, `view`, `operation`. */
+const order: string[] = [];
+beforeEach(() => {
+  order.length = 0;
+  server.use(
+    // Notes the read of a view and lets the fixtures answer it.
+    http.get('*/api/models/:modelId/views/:viewId', () => {
+      order.push('view');
+    }),
+  );
+});
+
 /** The routes of an edit: the operations, and the versions of the objects that it names. */
 function editRoutes() {
   const sent: OperationRequest[] = [];
@@ -136,9 +148,11 @@ function editRoutes() {
     http.post('*/api/models/:modelId/operations', async ({ request }) => {
       const body = (await request.json()) as OperationRequest;
       sent.push(body);
+      order.push('operation');
       return HttpResponse.json(done(body));
     }),
     http.get('*/api/models/:modelId/versions', ({ request }) => {
+      order.push('versions');
       const ids = new URL(request.url).searchParams.getAll('ids');
       return HttpResponse.json({
         items: ids.map((id) => ({ target: { kind: 'concept', id }, version: `v-${id}` })),
@@ -260,10 +274,14 @@ describe('Find/Replace in a view', { timeout: 30_000 }, () => {
       name: 'Client data mutation Service',
       expected: `v-${conceptOf('4103')}`,
     });
+    order.length = 0;
     press('Replace All');
     await waitFor(() => {
       expect(sent).toHaveLength(2);
     });
+    // The versions of the concepts first, then the view: a rename by someone else in between
+    // conflicts instead of being overwritten.
+    expect(order.slice(0, 3)).toEqual(['versions', 'view', 'operation']);
     expect(sent[1]?.operation).toEqual({
       type: 'compound',
       operations: ['4103', '4123', '4080'].map((id) => ({
@@ -302,6 +320,7 @@ describe('Find/Replace in the model tree', { timeout: 30_000 }, () => {
       http.get('*/api/models/:modelId/find', ({ request }) => {
         const query = new URL(request.url).searchParams;
         reads.push(query);
+        order.push('find');
         const answer: FindResponse = {
           matches: [client, customer],
           total,
@@ -354,10 +373,13 @@ describe('Find/Replace in the model tree', { timeout: 30_000 }, () => {
     fill('Find:', 'C');
     fill('Replace With:', 'K');
     fireEvent.click(within(dialog()).getByRole('checkbox', { name: 'Case Sensitive' }));
+    order.length = 0;
     press('Replace All');
     await waitFor(() => {
       expect(sent).toHaveLength(1);
     });
+    // The matches, their versions, then their names again, which the renames start from.
+    expect(order.slice(0, 4)).toEqual(['find', 'versions', 'find', 'operation']);
     expect(sent[0]?.operation).toEqual({
       type: 'compound',
       operations: [

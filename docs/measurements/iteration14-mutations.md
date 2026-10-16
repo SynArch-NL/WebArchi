@@ -80,3 +80,22 @@ One run on 2026-10-16 (`pnpm measure:mutations`, on a clean smoke stack), with t
 
 - **Generate View meets the budget** on both models: 0.75 s and 0.67 s for a view of the element with the most relationships with every connection. It reads in 19 calls (the elements, the relationships at three steps, the classes of their ends, the model's appearance defaults, and the folder), and ELK lays the view out in a few milliseconds.
 - **The writes that add many triples** stay where they were against each other: the paste of a whole view as copies over the budget, as references just at it, and the duplicate of a view around it. The user accepted these on 2026-10-12 and 2026-10-16.
+
+## The acceptance, workset 9
+
+One run on 2026-10-16 (`pnpm measure:mutations`, on a clean smoke stack), with the app-api and web of workset 9 and HealthyData `main` `a7c0f3a`. The measurement now reads every generated view before its inverse and stops when two of its objects overlap.
+
+| Operation | Archisurance | p95 | Inverse | Calls | Large model | p95 | Inverse | Calls |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| rename | 0.11 s | 0.89 s | 0.11 s | 5 | 0.25 s | 0.38 s | 0.24 s | 5 |
+| compound of ten renames, as a Replace All of ten matches | 0.21 s | 0.52 s | 0.19 s | 23 | 0.28 s | 0.29 s | 0.27 s | 23 |
+| **generateView for the element with the most relationships (17; 13), every connection** | 0.73 s | 0.94 s | 0.27 s | 19 | 0.74 s | 0.76 s | 0.39 s | 19 |
+| duplicate of a view (37 objects, 28 connections; 42, 42) | 1.07 s | 1.63 s | 0.41 s | 11 | 1.30 s | 1.40 s | 0.43 s | 9 |
+| snapshot read of a view (a read) | 0.10 s | 0.11 s | — | — | 0.09 s | 0.10 s | — | — |
+| paste of one object into its view | 0.32 s | 0.39 s | 0.21 s | 21 | 0.38 s | 0.41 s | 0.25 s | 19 |
+| paste of a view into itself, copies | 2.10 s | 2.57 s | 0.75 s | 24 | 2.43 s | 2.72 s | 0.76 s | 25 |
+| paste of a view into an empty view, references | 1.15 s | 1.69 s | 0.41 s | 13 | 1.51 s | 1.54 s | 0.55 s | 13 |
+
+- **No generated view has two objects that overlap:** the views of the element with the most relationships, with every connection, have 16 objects on Archisurance and 14 on the large model, in each of the 10 and 5 runs.
+- **A Replace All is a compound of renames,** which the compound of ten renames measures: 0.21 s and 0.28 s, within the budget. A Replace All in the model tree reads the matches, their versions, and their names again before it (the find read twice, 27 calls each, and the versions); in a view, the versions and the view.
+- **The rest** is as in the runs above, within the variation between runs: the operations on one object within the budget, the writes that add many triples over it as the user accepted.

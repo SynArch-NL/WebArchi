@@ -135,7 +135,11 @@ function inventory(model) {
  * Measures an operation and its inverse `times` times. `build` makes the operation from fresh
  * reads; the inverse comes from the answer.
  */
-async function measure(modelId, label, times, build) {
+/**
+ * Measures an operation and its inverse `times` times; `check`, when given, looks at the result of
+ * each operation before its inverse.
+ */
+async function measure(modelId, label, times, build, check) {
   const done = [];
   const undone = [];
   const healthyData = [];
@@ -147,6 +151,7 @@ async function measure(modelId, label, times, build) {
       throw new Error(`${label} answered HTTP ${applied.status}: ${applied.json?.code ?? ''}`);
     }
     done.push(applied.ms);
+    await check?.(operation, applied.json);
     if (applied.healthyData !== undefined) {
       healthyData.push(applied.healthyData.ms);
       calls.push(applied.healthyData.calls);
@@ -231,23 +236,47 @@ async function measureModel(label, modelId, model, times) {
     Promise.resolve({ type: 'duplicate', targets: [{ target: concept(first.id) }] }),
   );
   // Generate View (iteration 14) for the element with the most relationships, with every
-  // connection between the elements of the view, laid out by ELK.
+  // connection between the elements of the view, laid out by ELK; no two of its objects overlap
+  // (the acceptance of iteration 14).
+  let generatedObjects = 0;
   results.generateView = {
     relationships: degree.get(hub.id) ?? 0,
     ...(await measure(
       modelId,
       `generateView for the element with ${degree.get(hub.id) ?? 0} relationships`,
       times,
-      () =>
+      (run) =>
         Promise.resolve({
           type: 'generateView',
+          id: `measured-view-${run}`,
           elements: [hub.id],
           viewpoint: '',
           name: 'Measured',
           allConnections: true,
         }),
+      async (operation) => {
+        const { view } = await readJson(`${base}/views/${operation.id}`);
+        const boxes = (view.children ?? []).map((child) => child.bounds);
+        generatedObjects = boxes.length;
+        for (const [index, a] of boxes.entries()) {
+          for (const b of boxes.slice(index + 1)) {
+            if (
+              a.x < b.x + b.width &&
+              b.x < a.x + a.width &&
+              a.y < b.y + b.height &&
+              b.y < a.y + a.height
+            ) {
+              throw new Error(
+                `two objects of the generated view overlap: ${JSON.stringify([a, b])}`,
+              );
+            }
+          }
+        }
+      },
     )),
   };
+  results.generateView.objects = generatedObjects;
+  log(`the generated view has ${generatedObjects} objects, none overlapping`);
   results.compound = await measure(modelId, 'compound of ten renames', times, async (run) => ({
     type: 'compound',
     operations: await Promise.all(
