@@ -6741,6 +6741,8 @@ export interface paths {
             'application/json': {
               /** @description The versions of the objects that the model has, in the order of the request. */
               items: {
+                /** @description The stored name, from the same read as the version: an edit that derives a new name from it, as a replace does, expects that version (empty when the object has none). */
+                name: string;
                 /** @description The object, as an operation names it. */
                 target: {
                   id: string;

@@ -619,8 +619,13 @@ export const ObjectVersion = Type.Object(
       { description: 'The object, as an operation names it.' },
     ),
     version: Version,
+    name: Type.String({
+      description:
+        'The stored name, from the same read as the version: an edit that derives a new name ' +
+        'from it, as a replace does, expects that version (empty when the object has none).',
+    }),
   },
-  { description: 'The version of a folder, concept, view, or diagram component.' },
+  { description: 'The version and the name of a folder, concept, view, or diagram component.' },
 );
 export type ObjectVersion = Static<typeof ObjectVersion>;
 

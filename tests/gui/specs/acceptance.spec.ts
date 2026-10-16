@@ -705,24 +705,23 @@ test('two sessions on a Replace All: a rename meanwhile makes the whole Replace 
     const customers = await matching(request, 'Customer');
     expect(customers).toBeGreaterThan(1);
 
-    // The first session's Replace All reads the matches, their versions, and then their names
-    // again; before that last read, the second session renames one of the matches.
-    let finds = 0;
-    await page.route(
-      (url) => url.pathname.endsWith('/find'),
-      async (route) => {
-        finds += 1;
-        if (finds === 2) {
-          await treeRow(other, 'Customer', 4).click();
-          await other.keyboard.press('F2');
-          const field = other.getByRole('textbox', { name: 'New name' });
-          await field.fill('Customer Desk');
-          await field.press('Enter');
-          await expect(treeRow(other, 'Customer Desk', 4)).toBeVisible();
-        }
-        await route.continue();
-      },
-    );
+    // The first session's Replace All reads the matches, and then their versions with the names
+    // that it renames from; before its edit reaches the app-api, the second session renames one of
+    // the matches.
+    let edits = 0;
+    const operations = (url: URL) => url.pathname.endsWith('/operations');
+    await page.route(operations, async (route) => {
+      edits += 1;
+      if (edits === 1) {
+        await treeRow(other, 'Customer', 4).click();
+        await other.keyboard.press('F2');
+        const field = other.getByRole('textbox', { name: 'New name' });
+        await field.fill('Customer Desk');
+        await field.press('Enter');
+        await expect(treeRow(other, 'Customer Desk', 4)).toBeVisible();
+      }
+      await route.continue();
+    });
     await page.keyboard.press('Control+f');
     const dialog = page.getByRole('dialog', { name: 'Find/Replace' });
     await dialog.getByRole('combobox', { name: 'Find:' }).fill('Customer');
@@ -730,7 +729,7 @@ test('two sessions on a Replace All: a rename meanwhile makes the whole Replace 
     await dialog.getByRole('checkbox', { name: 'Case Sensitive' }).check();
     await dialog.getByRole('button', { name: 'Replace All' }).click();
 
-    // The renamed match was read again with its new name but its version from before: the whole
+    // The renamed match has a version newer than the one that the edit expects: the whole
     // Replace All meets the conflict as one edit, and none of its renames is made.
     await expect(page.getByRole('region', { name: 'Messages' }).getByRole('alert')).toContainText(
       'Rename was not done: what it changes was changed since it was read, perhaps by someone else. The model has been read again.',
@@ -742,7 +741,7 @@ test('two sessions on a Replace All: a rename meanwhile makes the whole Replace 
 
     // Once more, on what it reads now, the Replace All goes through, the second session's name
     // included.
-    await page.unroute((url) => url.pathname.endsWith('/find'));
+    await page.unroute(operations);
     await dialog.getByRole('button', { name: 'Replace All' }).click();
     await expect(page.getByRole('button', { name: 'Undo Rename' })).toBeEnabled();
     await expect.poll(() => matching(request, 'Customer')).toBe(0);

@@ -46,7 +46,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). The producti
 
 ## Next step
 
-The pull request of iteration 14 ([#18](https://github.com/SynArch-NL/WebArchi/pull/18), `iteration14` to `main`): Claude's review is posted with 18 findings, all fixed in the commit of `commit-summary-iteration14-review-fixes.md`, and every thread answered. Left: green CI, and the merge, which is the user's.
+The pull request of iteration 14 ([#18](https://github.com/SynArch-NL/WebArchi/pull/18), `iteration14` to `main`): Claude's review (18 findings) and Codex's review (3 findings) are fixed, in the commits of `commit-summary-iteration14-review-fixes.md` and `commit-summary-iteration14-codex-review-fixes.md`, and every thread is answered. Left: green CI, and the merge, which is the user's.
 
 ## Decisions taken
 

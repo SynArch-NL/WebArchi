@@ -20,7 +20,15 @@ export interface Point {
 export interface HeldCopy {
   readonly snapshot: CopySnapshot;
   readonly offset: Point;
+  /**
+   * The mark of the copy, the same for every paste of it: another tab's copy has another one (a
+   * copy kept before marks has none).
+   */
+  readonly copy?: string;
 }
+
+/** A new mark of a copy, unique enough between the tabs of a browser. */
+const newMark = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
 const KEY = 'webarchi.clipboard';
 const listeners = new Set<() => void>();
@@ -58,10 +66,22 @@ function hold(value: HeldCopy | undefined): void {
   }
 }
 
+/**
+ * The number of the last copy or clearing, here or in another tab: a copy whose read answers after
+ * a later one began, or after the clipboard was emptied, is not kept.
+ */
+let turn = 0;
+
 if (typeof window !== 'undefined') {
   window.addEventListener('storage', (event) => {
     if (event.key === KEY || event.key === null) {
+      const before = held;
       held = stored();
+      // A copy or a clearing in another tab replaces a copy that is still being read here; a paste
+      // there, which only moves the offset of the same copy, does not.
+      if (held?.copy !== before?.copy) {
+        turn += 1;
+      }
       for (const listener of listeners) {
         listener();
       }
@@ -69,16 +89,10 @@ if (typeof window !== 'undefined') {
   });
 }
 
-/**
- * The number of the last copy or clearing: a copy whose read answers after a later one began, or
- * after the clipboard was emptied, is not kept.
- */
-let turn = 0;
-
 /** Keeps a new copy, replacing what the clipboard held (CopyAction). */
 export function holdCopy(snapshot: CopySnapshot): void {
   turn += 1;
-  hold({ snapshot, offset: { x: 0, y: 0 } });
+  hold({ snapshot, offset: { x: 0, y: 0 }, copy: newMark() });
 }
 
 /** The copy being read, which a paste waits for: Archi's copy is done before a paste can start. */

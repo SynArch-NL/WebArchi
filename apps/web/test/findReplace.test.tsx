@@ -143,6 +143,15 @@ beforeEach(() => {
   );
 });
 
+/** The stored name of a concept of the fixtures. */
+function nameOf(id: string): string {
+  return (
+    fixtures.views[LAYERED]?.concepts.find((concept) => concept.id === id)?.name ??
+    fixtures.concepts[id]?.name ??
+    ''
+  );
+}
+
 /** The routes of an edit: the operations, and the versions of the objects that it names. */
 function editRoutes() {
   const sent: OperationRequest[] = [];
@@ -157,7 +166,12 @@ function editRoutes() {
       order.push('versions');
       const ids = new URL(request.url).searchParams.getAll('ids');
       return HttpResponse.json({
-        items: ids.map((id) => ({ target: { kind: 'concept', id }, version: `v-${id}` })),
+        // The names as they are, read with the versions.
+        items: ids.map((id) => ({
+          target: { kind: 'concept', id },
+          version: `v-${id}`,
+          name: nameOf(id),
+        })),
         missing: [],
       });
     }),
@@ -424,6 +438,55 @@ describe('Find/Replace in the model tree', { timeout: 30_000 }, () => {
     });
     expect(row('Client').getAttribute('aria-selected')).toBe('true');
     expect(reads[1]?.get('from')).toBe('');
+    // Find All asks for the find read's maximum.
+    expect(reads[1]?.get('limit')).toBe('5000');
+  });
+
+  it('says so when Find All selects only part of the matches', async () => {
+    await openWorkbench();
+    findRoute(6000);
+    fireEvent.click(row('Layered View'));
+    fireEvent.keyDown(row('Layered View'), { key: 'f', ctrlKey: true });
+    await screen.findByRole('dialog', { name: 'Find/Replace' });
+    fill('Find:', 'c');
+    press('Find All');
+    await waitFor(() => {
+      expect(within(dialog()).getByRole('status').textContent).toBe(
+        'Selected the first 2 of 6000 matches.',
+      );
+    });
+    await waitFor(() => {
+      expect(row('Customer').getAttribute('aria-selected')).toBe('true');
+    });
+  });
+
+  it('replaces the selected match from its name as read with its version, wherever it is in the tree', async () => {
+    await openWorkbench();
+    const reads = findRoute();
+    const sent = editRoutes();
+    fireEvent.click(row('Layered View'));
+    fireEvent.keyDown(row('Layered View'), { key: 'f', ctrlKey: true });
+    await screen.findByRole('dialog', { name: 'Find/Replace' });
+    fill('Find:', 'Client');
+    fill('Replace With:', 'Patron');
+    press('Find');
+    await waitFor(() => {
+      expect(row('Client').getAttribute('aria-selected')).toBe('true');
+    });
+    order.length = 0;
+    press('Replace');
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    // No find read: a match past any limit of it is replaced as well (review by Codex).
+    expect(reads).toHaveLength(1);
+    expect(order.slice(0, 2)).toEqual(['versions', 'operation']);
+    expect(sent[0]?.operation).toEqual({
+      type: 'rename',
+      target: { kind: 'concept', id: '1337' },
+      name: 'Patron',
+      expected: 'v-1337',
+    });
   });
 
   it('renames every match as one edit with Replace All', async () => {
@@ -441,11 +504,9 @@ describe('Find/Replace in the model tree', { timeout: 30_000 }, () => {
     await waitFor(() => {
       expect(sent).toHaveLength(1);
     });
-    // The matches, their versions, then their names again, which the renames start from.
-    expect(order.slice(0, 4)).toEqual(['find', 'versions', 'find', 'operation']);
-    // The names are read again with the find read's maximum, so that a match far down the tree is
-    // among them.
-    expect(reads.map((read) => read.get('limit'))).toEqual([null, '5000']);
+    // The matches, then their versions with the names that the renames start from, in one read.
+    expect(order.slice(0, 3)).toEqual(['find', 'versions', 'operation']);
+    expect(reads).toHaveLength(1);
     expect(sent[0]?.operation).toEqual({
       type: 'compound',
       operations: [

@@ -16,14 +16,20 @@ export interface FindParameters {
   readonly includeRelations: boolean;
 }
 
-/** What Find/Replace does in a part (IFindReplaceProvider); each answers whether it found any. */
+/**
+ * What an action answers: whether it found anything, or a note for the dialog about what it found,
+ * such as a Find All that selected only part of the matches.
+ */
+export type FindOutcome = boolean | { readonly note: string };
+
+/** What Find/Replace does in a part (IFindReplaceProvider). */
 export interface FindProvider {
   /** The part, for the dialog: the model tree, or a view, which has no folders. */
   readonly scope: 'tree' | 'view';
-  readonly find: (parameters: FindParameters) => Promise<boolean>;
-  readonly findAll: (parameters: FindParameters) => Promise<boolean>;
-  readonly replace: (parameters: FindParameters) => Promise<boolean>;
-  readonly replaceAll: (parameters: FindParameters) => Promise<boolean>;
+  readonly find: (parameters: FindParameters) => Promise<FindOutcome>;
+  readonly findAll: (parameters: FindParameters) => Promise<FindOutcome>;
+  readonly replace: (parameters: FindParameters) => Promise<FindOutcome>;
+  readonly replaceAll: (parameters: FindParameters) => Promise<FindOutcome>;
 }
 
 /**

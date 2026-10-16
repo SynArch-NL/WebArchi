@@ -14080,8 +14080,12 @@
                     "items": {
                       "description": "The versions of the objects that the model has, in the order of the request.",
                       "items": {
-                        "description": "The version of a folder, concept, view, or diagram component.",
+                        "description": "The version and the name of a folder, concept, view, or diagram component.",
                         "properties": {
+                          "name": {
+                            "description": "The stored name, from the same read as the version: an edit that derives a new name from it, as a replace does, expects that version (empty when the object has none).",
+                            "type": "string"
+                          },
                           "target": {
                             "description": "The object, as an operation names it.",
                             "properties": {
@@ -14103,7 +14107,7 @@
                             "type": "string"
                           }
                         },
-                        "required": ["target", "version"],
+                        "required": ["target", "version", "name"],
                         "type": "object"
                       },
                       "type": "array"

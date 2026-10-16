@@ -707,6 +707,7 @@ export const en = {
     notFound: 'Not Found',
     failed: 'Failed: {{message}}',
     tooMany: 'Replace All changes at most {{limit}} names at once; {{total}} match.',
+    truncated: 'Selected the first {{shown}} of {{total}} matches.',
     menu: 'Find/Replace...',
   },
   // The dialog of Generate View For... (GenerateViewDialog_0 to _6 of tools/messages.properties).

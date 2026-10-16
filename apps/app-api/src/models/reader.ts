@@ -2440,6 +2440,11 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             subjects.map(iriObject),
           );
           const ownedTriples = triplesOf(owned);
+          // The names from the same triples as the versions.
+          const objects = shallow(
+            model,
+            [...kinds.values()].map(({ graph }) => graph),
+          );
           const items: VersionsResponse['items'] = [];
           const missing: string[] = [];
           for (const id of new Set(ids)) {
@@ -2447,12 +2452,14 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             if (found === undefined) {
               missing.push(id);
             } else {
+              const object = objects.get(found.graph.subject);
               items.push({
                 target: { kind: found.kind, id },
                 version: storedVersion(found.graph.subject, [
                   ...found.graph.triples,
                   ...ownedTriples,
                 ]),
+                name: object === undefined ? '' : text(object, 'name'),
               });
             }
           }

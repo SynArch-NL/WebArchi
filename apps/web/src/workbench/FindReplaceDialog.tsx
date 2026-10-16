@@ -61,6 +61,7 @@ export function FindReplaceDialog() {
   const [options, setOptions] = useState(storedOptions);
   const [notFound, setNotFound] = useState(false);
   const [failure, setFailure] = useState<string | undefined>(undefined);
+  const [note, setNote] = useState<string | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const findField = useRef<HTMLInputElement>(null);
   const titleId = useId();
@@ -97,14 +98,20 @@ export function FindReplaceDialog() {
     remember(replaceHistory, replace);
     setBusy(true);
     setFailure(undefined);
+    setNote(undefined);
     try {
-      const found = await provider[action]({
+      const outcome = await provider[action]({
         text,
         replace,
         ...options,
         includeFolders: tree && options.includeFolders,
       });
-      setNotFound(!found);
+      if (typeof outcome === 'boolean') {
+        setNotFound(!outcome);
+      } else {
+        setNotFound(false);
+        setNote(outcome.note);
+      }
     } catch (error: unknown) {
       // A failed read; a failed edit shows in the notices of the workbench as well.
       setNotFound(false);
@@ -165,6 +172,7 @@ export function FindReplaceDialog() {
             onChange={(event) => {
               setText(event.target.value.replace(/[\r\n]/g, ''));
               setNotFound(false);
+              setNote(undefined);
             }}
           />
         </label>
@@ -184,6 +192,7 @@ export function FindReplaceDialog() {
             onChange={(event) => {
               setReplace(event.target.value.replace(/[\r\n]/g, ''));
               setNotFound(false);
+              setNote(undefined);
             }}
           />
         </label>
@@ -223,7 +232,7 @@ export function FindReplaceDialog() {
             ? t('findReplace.failed', { message: failure })
             : notFound
               ? t('findReplace.notFound')
-              : ''}
+              : (note ?? '')}
         </p>
         <div className={styles.buttons}>
           <button type="submit" className={styles.button} disabled={!findable}>

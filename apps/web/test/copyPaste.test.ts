@@ -123,6 +123,41 @@ describe('the clipboard (LocalClipboard)', () => {
     expect(heldCopy()).toBeUndefined();
   });
 
+  it('keeps a copy made in another tab over one that was still being read here, not over a paste there', async () => {
+    const otherTab = (offset: { x: number; y: number }) => {
+      window.localStorage.setItem(
+        'webarchi.clipboard',
+        JSON.stringify({ snapshot: { ...snapshot, model: 'other tab' }, offset, copy: 'other' }),
+      );
+      window.dispatchEvent(new StorageEvent('storage', { key: 'webarchi.clipboard' }));
+    };
+
+    // Another tab copies while this tab's copy is still being read (review by Codex).
+    let answerEarlier: (value: CopySnapshot) => void = () => undefined;
+    const earlier = holdCopyOf(
+      new Promise<CopySnapshot>((resolve) => {
+        answerEarlier = resolve;
+      }),
+    );
+    otherTab({ x: 0, y: 0 });
+    answerEarlier({ ...snapshot, model: 'this tab, earlier' });
+    await earlier;
+    expect(heldCopy()?.snapshot.model).toBe('other tab');
+
+    // A paste in the other tab only moves the offset of its copy: a copy here that began after it
+    // still wins.
+    let answerLater: (value: CopySnapshot) => void = () => undefined;
+    const later = holdCopyOf(
+      new Promise<CopySnapshot>((resolve) => {
+        answerLater = resolve;
+      }),
+    );
+    otherTab({ x: 10, y: 10 });
+    answerLater({ ...snapshot, model: 'this tab, later' });
+    await later;
+    expect(heldCopy()?.snapshot.model).toBe('this tab, later');
+  });
+
   it('leaves no older copy in the browser when a copy does not fit there', () => {
     holdCopy(snapshot);
     const setItem = vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => {

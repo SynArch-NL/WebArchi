@@ -800,6 +800,11 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
               item.version === versions.get(item.target.id),
               `the version of ${item.target.id} differs from its read model`,
             );
+            // The name from the same read, as a replace renames from it (since iteration 14).
+            assert(
+              item.name === str(index.byId.get(item.target.id), 'name'),
+              `the name of ${item.target.id} differs from its file`,
+            );
           }
           assert(json.items.length === batch.length, 'versions answers fewer objects');
           assert(calls <= 2 + READ_CHECK_CALLS, `the versions took ${calls} calls`);

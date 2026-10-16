@@ -142,3 +142,45 @@ export async function readExpected(
     return { target, expected };
   });
 }
+
+/** A target with the version that an edit expects and the name read with that version. */
+export interface Current extends Expected {
+  readonly name: string;
+}
+
+/**
+ * The targets of objects with their versions and names as they are now, each pair from one read,
+ * by the ID of the object (the model's ID for the model): for an edit that derives a new name from
+ * the stored one, as a replace does, so that a name read apart from its version can never be
+ * older than it. An object that the model no longer has is left out.
+ */
+export async function readCurrent(
+  modelId: string,
+  client: QueryClient,
+  objects: readonly Addressable[],
+): Promise<Map<string, Current>> {
+  const wanted = objects.flatMap((object) => {
+    const target = targetOf(object);
+    return target === undefined ? [] : [{ id: object.id, target }];
+  });
+  const ids = wanted.flatMap(({ target }) => (target.kind === 'model' ? [] : [target.id]));
+  const [versions, model] = await Promise.all([
+    ids.length === 0 ? new Map<string, ObjectVersion>() : readVersions(modelId, ids),
+    wanted.some(({ target }) => target.kind === 'model')
+      ? uncancelled(() => client.query({ ...modelQuery(modelId), staleTime: 0 }))
+      : undefined,
+  ]);
+  const current = new Map<string, Current>();
+  for (const { id, target } of wanted) {
+    const read =
+      target.kind === 'model'
+        ? model === undefined
+          ? undefined
+          : { version: model.version, name: model.name }
+        : versions.get(target.id);
+    if (read !== undefined) {
+      current.set(id, { target, expected: read.version, name: read.name });
+    }
+  }
+  return current;
+}

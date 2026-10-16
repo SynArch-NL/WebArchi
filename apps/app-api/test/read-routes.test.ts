@@ -231,7 +231,7 @@ describe('the read routes', () => {
     expect(missing.calls).toBe(0);
   });
 
-  it('answers the versions of a selection as the read models give them, in two calls', async () => {
+  it('answers the versions and names of a selection as the read models give them, in two calls', async () => {
     const folders = (await get('/api/models/m1/tree')).response.json<TreeResponse>().items;
     const business = folders[1];
     const contents = (
@@ -260,10 +260,27 @@ describe('the read routes', () => {
     expect(versions.response.statusCode).toBe(200);
     expect(versions.response.json()).toEqual({
       items: [
-        { target: { kind: 'concept', id: concept.id }, version: concept.version },
-        { target: { kind: 'view', id: viewId }, version: view.version },
-        { target: { kind: 'folder', id: contents.folder.id }, version: contents.version },
-        { target: { kind: 'component', id: componentId }, version: view.versions[componentId] },
+        {
+          target: { kind: 'concept', id: concept.id },
+          version: concept.version,
+          name: concept.name,
+        },
+        {
+          target: { kind: 'view', id: viewId },
+          version: view.version,
+          name: (view.view as { name?: string }).name ?? '',
+        },
+        {
+          target: { kind: 'folder', id: contents.folder.id },
+          version: contents.version,
+          name: contents.folder.name,
+        },
+        {
+          target: { kind: 'component', id: componentId },
+          version: view.versions[componentId],
+          // A component that shows a concept has no name of its own.
+          name: (view.view.children as { name?: string }[] | undefined)?.[0]?.name ?? '',
+        },
       ],
       missing: ['nope'],
     });
@@ -272,7 +289,13 @@ describe('the read routes', () => {
     // One ID is a list of one.
     const single = await get(`/api/models/m1/versions?ids=${viewId}`);
     expect(single.response.json()).toEqual({
-      items: [{ target: { kind: 'view', id: viewId }, version: view.version }],
+      items: [
+        {
+          target: { kind: 'view', id: viewId },
+          version: view.version,
+          name: (view.view as { name?: string }).name ?? '',
+        },
+      ],
       missing: [],
     });
   });
