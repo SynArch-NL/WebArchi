@@ -3,7 +3,25 @@
 // demo model, whose steps expect it as installed. Runs after the read smoke, outside its window of
 // a dataset fingerprint.
 
+import { readFileSync } from 'node:fs';
+
 import { reportedCalls } from './read-smoke.mjs';
+
+/** An image of Archi's tests (26 KB), and an SVG image, for the image steps. */
+const PNG = new Uint8Array(
+  readFileSync(
+    new URL(
+      '../../archi-master/tests/com.archimatetool.editor.tests/testdata/img/img2.png',
+      import.meta.url,
+    ),
+  ),
+);
+const SVG = new TextEncoder().encode(
+  '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24">' +
+    '<circle cx="12" cy="12" r="10" fill="#ffb000"/></svg>\n',
+);
+const base64 = (bytes) => Buffer.from(bytes).toString('base64');
 
 /**
  * @param {object} options
@@ -14,6 +32,7 @@ import { reportedCalls } from './read-smoke.mjs';
  * @param {string} options.modelId the imported Archisurance
  * @param {import('@webarchi/core').ArchimateModel} options.model its file
  * @param {(bytes: Uint8Array) => import('@webarchi/core').ArchimateModel} options.load
+ * @param {(bytes: Uint8Array) => { model: import('@webarchi/core').ArchimateModel, images: ReadonlyMap<string, Uint8Array>, modelCheck: unknown[] }} options.loadFile
  * @param {(bytes: Uint8Array, fileName: string) => Promise<{ response: Response, json: any }>} options.importModel
  * @param {(model: import('@webarchi/core').ArchimateModel) => Uint8Array} options.save
  */
@@ -25,6 +44,7 @@ export async function operationsSmoke({
   modelId,
   model,
   load,
+  loadFile,
   importModel,
   save,
 }) {
@@ -1625,6 +1645,93 @@ export async function operationsSmoke({
           JSON.stringify(endModel.appearance) === JSON.stringify(startModel.appearance),
         'the inverses did not bring the view and the model back to what they were',
       );
+      return timings.join(', ');
+    },
+  );
+
+  await step(
+    'app-api adds images, keeps their bytes once, shows one on a group, refuses to delete it, exports it, and undoes',
+    async () => {
+      const pngPath = 'images/_smokeSmokeSmokeSmokeSmo.png';
+      const svgPath = 'images/_smokeSmokeSmokeSmokeSvg.svg';
+      const group = { kind: 'component', id: 'ecc8b6ec' };
+      const timings = [];
+      const ok = async (operation, dryRun) => {
+        const { response, json, durationMs } = await operate(operation, dryRun);
+        assert(
+          response.status === 200,
+          `${operation.type} answered HTTP ${response.status}: ${json.code ?? ''} ${json.message ?? ''}`,
+        );
+        timings.push(`${operation.type} ${Math.round(durationMs)} ms`);
+        return json;
+      };
+      const images = async () => (await readJson(`${base}/images`)).items;
+
+      const added = await ok({ type: 'addImage', path: pngPath, data: base64(PNG) });
+      assert(
+        added.changed && added.image === pngPath && added.inverse.type === 'deleteImage',
+        'addImage did not add the image under its path, with deleteImage as its inverse',
+      );
+      // The same bytes under another name: nothing changes, and the answer names their path.
+      const again = await ok(
+        { type: 'addImage', path: 'images/_otherOtherOtherOtherOth.png', data: base64(PNG) },
+        true,
+      );
+      assert(
+        !again.changed && again.image === pngPath,
+        'a dry run of the same bytes did not answer the path they have',
+      );
+      // Set Image with a new SVG file: one compound of addImage and setFormat.
+      const groupVersion = (await readJson(`${base}/versions?ids=${group.id}`)).items[0].version;
+      const shown = await ok({
+        type: 'compound',
+        operations: [
+          { type: 'addImage', path: svgPath, data: base64(SVG) },
+          {
+            type: 'setFormat',
+            target: group,
+            formats: { imagePath: svgPath },
+            expected: groupVersion,
+          },
+        ],
+      });
+      const listed = await images();
+      assert(
+        listed.some((item) => item.path === pngPath && item.used === false) &&
+          listed.some((item) => item.path === svgPath && item.used === true),
+        `the images read does not tell which image is used: ${JSON.stringify(listed)}`,
+      );
+      const served = await fetch(`${base}/image?path=${encodeURIComponent(svgPath)}`, {
+        signal: AbortSignal.timeout(writeBudgetMs),
+      });
+      const servedBytes = new Uint8Array(await served.arrayBuffer());
+      assert(
+        served.headers.get('content-type') === 'image/svg+xml' &&
+          Buffer.compare(Buffer.from(servedBytes), Buffer.from(SVG)) === 0,
+        'the SVG image is not served as it was added',
+      );
+      const inUse = await operate({ type: 'deleteImage', path: svgPath });
+      assert(
+        inUse.response.status === 400 && inUse.json.code === 'ImageInUse',
+        `deleteImage of a shown image answered HTTP ${inUse.response.status} ${inUse.json.code ?? ''}`,
+      );
+      // The export is an archive with the image in use, and Archi's checker accepts it.
+      const exported = await fetch(`${base}/export`, {
+        signal: AbortSignal.timeout(writeBudgetMs),
+      });
+      const file = loadFile(new Uint8Array(await exported.arrayBuffer()));
+      assert(
+        file.modelCheck.length === 0 &&
+          [...file.images.keys()].join() === svgPath &&
+          Buffer.compare(Buffer.from(file.images.get(svgPath)), Buffer.from(SVG)) === 0,
+        `the export does not hold the image in use alone: ${[...file.images.keys()].join(', ')}`,
+      );
+      // The inverse of the compound takes the image away again; the inverse of addImage deletes
+      // the other one.
+      await ok(shown.inverse);
+      await ok(added.inverse);
+      const left = await images();
+      assert(left.length === 0, `images are left after the inverses: ${JSON.stringify(left)}`);
       return timings.join(', ');
     },
   );

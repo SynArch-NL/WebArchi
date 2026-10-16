@@ -1240,6 +1240,54 @@ export const GenerateViewOperation = Type.Object(
 );
 export type GenerateViewOperation = Static<typeof GenerateViewOperation>;
 
+/** The longest base64 text of an image: 2 MiB of bytes, with the padding. */
+const MAX_IMAGE_BASE64 = 4 * Math.ceil((2 * 1024 * 1024) / 3);
+
+const ImagePath = Type.String({
+  minLength: 8,
+  maxLength: 1000,
+  pattern: '^images/[^/]',
+  description:
+    "The path of the image in the archive: images/ and a name, which a new image takes in Archi's " +
+    'form (images/_ and 22 characters, with the extension of its file).',
+});
+
+export const AddImageOperation = Type.Object(
+  {
+    type: Type.Literal('addImage'),
+    path: ImagePath,
+    data: Type.String({
+      maxLength: MAX_IMAGE_BASE64,
+      description: 'The bytes of the image file in base64.',
+    }),
+  },
+  {
+    description:
+      "Adds an image to the model, as Archi's archive manager loads an image file " +
+      '(ArchiveManager.addImageFromFile, addByteContentEntry): a PNG, JPEG, GIF, BMP, TIFF, or ICO ' +
+      'file by its first bytes, or an SVG file by its text, of at most 2 MiB (decision K; 413 ' +
+      'ImageTooLarge above it, 400 UnsupportedImage for another file). When the model holds the ' +
+      'same bytes, nothing changes and the answer names the path they have (image); otherwise the ' +
+      'image takes the path, which no other image of the model may have (409 ObjectExists). A ' +
+      'dry run tells the path before an edit that shows the image. The inverse deletes the image.',
+  },
+);
+export type AddImageOperation = Static<typeof AddImageOperation>;
+
+export const DeleteImageOperation = Type.Object(
+  {
+    type: Type.Literal('deleteImage'),
+    path: ImagePath,
+  },
+  {
+    description:
+      'Deletes an image that no diagram object or specialization of the model shows (400 ' +
+      'ImageInUse otherwise), as the image gallery deletes one; Archi drops such images when it ' +
+      'saves a model. The inverse adds it again under its path.',
+  },
+);
+export type DeleteImageOperation = Static<typeof DeleteImageOperation>;
+
 export const SingleOperation = Type.Union(
   [
     RenameOperation,
@@ -1281,6 +1329,8 @@ export const SingleOperation = Type.Union(
     SetAppearanceDefaultsOperation,
     PasteOperation,
     GenerateViewOperation,
+    AddImageOperation,
+    DeleteImageOperation,
   ],
   { description: 'One edit of a model.' },
 );
@@ -1376,6 +1426,13 @@ export const OperationResult = Type.Object(
     pasted: Type.Optional(
       Type.Array(ArchiId, {
         description: 'The top-level objects that a paste added, which the view selects.',
+      }),
+    ),
+    image: Type.Optional(
+      Type.String({
+        description:
+          'The path of the image that addImage added, or of the same bytes that the model held ' +
+          'already.',
       }),
     ),
     lastChange: Type.Optional(LastChange),

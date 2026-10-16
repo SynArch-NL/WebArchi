@@ -1820,7 +1820,7 @@ export interface paths {
       };
       requestBody?: never;
       responses: {
-        /** @description The images that a model holds, for the Image tab's gallery. */
+        /** @description The images that a model holds, used or not, for the image gallery. */
         200: {
           headers: {
             [name: string]: unknown;
@@ -1833,6 +1833,8 @@ export interface paths {
                 bytes: number;
                 /** @description The path of the image in the archive. */
                 path: string;
+                /** @description Whether a diagram object or a specialization of the model shows the image. The export writes only the images in use, as Archi saves them; deleteImage takes an image that is not. */
+                used: boolean;
               }[];
             };
           };
@@ -2788,6 +2790,20 @@ export interface paths {
                       /** @description The view's viewpoint: an installed one that allows every selected element, as the dialog of Generate View offers them (GenerateViewDialog), or '' for None. */
                       viewpoint: string;
                     }
+                  | {
+                      /** @description The bytes of the image file in base64. */
+                      data: string;
+                      /** @description The path of the image in the archive: images/ and a name, which a new image takes in Archi's form (images/_ and 22 characters, with the extension of its file). */
+                      path: string;
+                      /** @enum {string} */
+                      type: 'addImage';
+                    }
+                  | {
+                      /** @description The path of the image in the archive: images/ and a name, which a new image takes in Archi's form (images/_ and 22 characters, with the extension of its file). */
+                      path: string;
+                      /** @enum {string} */
+                      type: 'deleteImage';
+                    }
                 )
               | {
                   /** @description The operations in their order; each sees the changes of the ones before it. */
@@ -3648,6 +3664,20 @@ export interface paths {
                         /** @description The view's viewpoint: an installed one that allows every selected element, as the dialog of Generate View offers them (GenerateViewDialog), or '' for None. */
                         viewpoint: string;
                       }
+                    | {
+                        /** @description The bytes of the image file in base64. */
+                        data: string;
+                        /** @description The path of the image in the archive: images/ and a name, which a new image takes in Archi's form (images/_ and 22 characters, with the extension of its file). */
+                        path: string;
+                        /** @enum {string} */
+                        type: 'addImage';
+                      }
+                    | {
+                        /** @description The path of the image in the archive: images/ and a name, which a new image takes in Archi's form (images/_ and 22 characters, with the extension of its file). */
+                        path: string;
+                        /** @enum {string} */
+                        type: 'deleteImage';
+                      }
                   )[];
                   /** @enum {string} */
                   type: 'compound';
@@ -3668,6 +3698,8 @@ export interface paths {
               /** @description Whether the operation changes anything; an operation that does not is not written. */
               changed: boolean;
               dryRun: boolean;
+              /** @description The path of the image that addImage added, or of the same bytes that the model held already. */
+              image?: string;
               /** @description What a delete takes along. */
               impact?: {
                 /** @description The diagram components in views that stay, which go with the delete. Archi warns when a selection is shown in views. */
@@ -4551,6 +4583,20 @@ export interface paths {
                         /** @description The view's viewpoint: an installed one that allows every selected element, as the dialog of Generate View offers them (GenerateViewDialog), or '' for None. */
                         viewpoint: string;
                       }
+                    | {
+                        /** @description The bytes of the image file in base64. */
+                        data: string;
+                        /** @description The path of the image in the archive: images/ and a name, which a new image takes in Archi's form (images/_ and 22 characters, with the extension of its file). */
+                        path: string;
+                        /** @enum {string} */
+                        type: 'addImage';
+                      }
+                    | {
+                        /** @description The path of the image in the archive: images/ and a name, which a new image takes in Archi's form (images/_ and 22 characters, with the extension of its file). */
+                        path: string;
+                        /** @enum {string} */
+                        type: 'deleteImage';
+                      }
                   )
                 | {
                     /** @description The operations in their order; each sees the changes of the ones before it. */
@@ -5410,6 +5456,20 @@ export interface paths {
                           type: 'generateView';
                           /** @description The view's viewpoint: an installed one that allows every selected element, as the dialog of Generate View offers them (GenerateViewDialog), or '' for None. */
                           viewpoint: string;
+                        }
+                      | {
+                          /** @description The bytes of the image file in base64. */
+                          data: string;
+                          /** @description The path of the image in the archive: images/ and a name, which a new image takes in Archi's form (images/_ and 22 characters, with the extension of its file). */
+                          path: string;
+                          /** @enum {string} */
+                          type: 'addImage';
+                        }
+                      | {
+                          /** @description The path of the image in the archive: images/ and a name, which a new image takes in Archi's form (images/_ and 22 characters, with the extension of its file). */
+                          path: string;
+                          /** @enum {string} */
+                          type: 'deleteImage';
                         }
                     )[];
                     /** @enum {string} */

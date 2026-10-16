@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 
 import { loadArchimateFile } from '@webarchi/archimate-io';
-import { visitModel, type ArchimateModel } from '@webarchi/core';
+import { isImageName, visitModel, type ArchimateModel } from '@webarchi/core';
 import { describe, expect, it } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
@@ -529,6 +529,7 @@ describe('the paste operation', { timeout: 60_000 }, () => {
       [
         ['m1', source],
         ['m2', withProfiles([])],
+        ['m4', withProfiles([])],
         [
           'm3',
           withProfiles([
@@ -550,6 +551,7 @@ describe('the paste operation', { timeout: 60_000 }, () => {
             ['images/a.png', new Uint8Array([4, 5, 6])],
           ]),
           m2: new Map([['images/a.png', new Uint8Array([7, 8, 9])]]),
+          m4: new Map([['images/elsewhere.png', new Uint8Array([4, 5, 6])]]),
         },
       },
     );
@@ -594,6 +596,10 @@ describe('the paste operation', { timeout: 60_000 }, () => {
     expect(actor2?.specializations.map((item) => item.id)).toEqual([model2.profiles[0]?.id]);
     const imagePath = pasted2.find((item) => item.eClass === 'DiagramModelImage')?.imagePath;
     expect(imagePath).not.toBe('images/a.png');
+    // A new path of Archi's form, with the extension of the path it had
+    // (ArchiveManager.createArchiveImagePathname).
+    expect(String(imagePath)).toMatch(/^images\/_.{22}\.png$/);
+    expect(isImageName(String(imagePath).slice('images/'.length))).toBe(true);
     const images2 = (await app.inject({ url: '/api/models/m2/images' })).json<ImagesResponse>();
     expect(images2.items.map((image) => image.path).sort()).toEqual(
       ['images/a.png', 'images/profile.png', String(imagePath)].sort(),
@@ -609,6 +615,20 @@ describe('the paste operation', { timeout: 60_000 }, () => {
     expect(model3.profiles.map((profile) => profile.id)).toEqual(['p-there']);
     const actor3 = await concept(app, conceptOf(pasted3[0] ?? {}) ?? '', 'm3');
     expect(actor3?.specializations.map((item) => item.id)).toEqual(['p-there']);
+
+    // m4 holds the bytes of images/a.png under another path: the image object takes that path,
+    // as Archi keeps bytes once (ArchiveManager.addByteContentEntry).
+    const into4 = await newView(app, 'm4');
+    await apply(app, { type: 'paste', view: into4, snapshot, offset: ORIGIN }, 'm4');
+    const pasted4 = componentsOf((await viewOf(app, into4, 'm4')).view);
+    expect(pasted4.find((item) => item.eClass === 'DiagramModelImage')?.imagePath).toBe(
+      'images/elsewhere.png',
+    );
+    const images4 = (await app.inject({ url: '/api/models/m4/images' })).json<ImagesResponse>();
+    expect(images4.items.map((image) => image.path).sort()).toEqual([
+      'images/elsewhere.png',
+      'images/profile.png',
+    ]);
   });
 
   it('leaves out a view reference to a view outside the model', async () => {

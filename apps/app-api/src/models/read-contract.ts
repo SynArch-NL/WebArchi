@@ -270,11 +270,17 @@ export const ImagesResponse = Type.Object(
       Type.Object({
         path: Type.String({ description: 'The path of the image in the archive.' }),
         bytes: Type.Integer({ minimum: 0, description: 'The size of the image in bytes.' }),
+        used: Type.Boolean({
+          description:
+            'Whether a diagram object or a specialization of the model shows the image. The ' +
+            'export writes only the images in use, as Archi saves them; deleteImage takes an ' +
+            'image that is not.',
+        }),
       }),
       { description: 'The images, the smallest first.' },
     ),
   },
-  { description: "The images that a model holds, for the Image tab's gallery." },
+  { description: 'The images that a model holds, used or not, for the image gallery.' },
 );
 export type ImagesResponse = Static<typeof ImagesResponse>;
 

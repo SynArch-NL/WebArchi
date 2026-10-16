@@ -31,6 +31,7 @@ import {
   componentKindOf,
   circularConnectionBendpoints,
   createArchiId,
+  createImagePath,
   createObject,
   createRelationshipGraph,
   defaultFolderType,
@@ -43,6 +44,7 @@ import {
   getValidRelationships,
   hasFormat,
   hasLabelExpression,
+  imageFormat,
   isAllowedConcept,
   isElementType,
   isModelClass,
@@ -50,6 +52,7 @@ import {
   invertedBendpoints,
   LABEL_EXPRESSION,
   isValidPlainConnection,
+  MAX_IMAGE_BYTES,
   matchingProfile,
   newComponent,
   newComponentFormats,
@@ -83,13 +86,18 @@ import {
   ModelRdfError,
   XSD_DATE_TIME,
   XSD_STRING,
+  fromHex,
   imageIri,
+  imageToTriples,
   iri,
   isModelId,
   literal,
   modelIri,
   objectsToTriples,
   resourceIri,
+  svgBytes,
+  svgSource,
+  toHex,
   triplesToObjects,
   tripleChange,
   type RdfTriple,
@@ -121,6 +129,8 @@ import {
 } from './model-store.ts';
 import type {
   AddComponentsOperation,
+  AddImageOperation,
+  DeleteImageOperation,
   Bendpoint,
   Bounds,
   ComponentContainer,
@@ -198,6 +208,12 @@ export type OperationErrorCode =
   | 'MetamodelUnavailable'
   /** The stored model is not one Archi would save, such as a folder outside the top folders. */
   | 'StoredModelInvalid'
+  /** An image of more than 2 MiB (decision K). */
+  | 'ImageTooLarge'
+  /** A file that is no image that Archi shows: PNG, JPEG, GIF, BMP, TIFF, ICO, or SVG. */
+  | 'UnsupportedImage'
+  /** An image that a diagram object or a specialization of the model shows. */
+  | 'ImageInUse'
   | ModelStoreErrorCode;
 
 export class OperationError extends Error {
@@ -271,6 +287,28 @@ const LAST_CHANGE = [
   RDF_TERMS.lastChangedAt,
   RDF_TERMS.lastOperation,
 ] as const;
+
+const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+/** The bytes of base64 text, or `undefined` when it is not base64. */
+function base64Bytes(text: string): Uint8Array | undefined {
+  return BASE64.test(text) ? new Uint8Array(Buffer.from(text, 'base64')) : undefined;
+}
+
+/** Bytes as base64 text. */
+function base64Text(bytes: Uint8Array): string {
+  return Buffer.from(bytes).toString('base64');
+}
+
+/** The bytes of a stored image, from its hexadecimal or its SVG source (decision K). */
+function imageBytes(triples: readonly StoredTriple[]): Uint8Array | undefined {
+  const data = triples.find((triple) => triple.predicate === RDF_TERMS.imageData)?.object;
+  if (data !== undefined) {
+    return fromHex(data);
+  }
+  const source = triples.find((triple) => triple.predicate === RDF_TERMS.imageSvg)?.object;
+  return source === undefined ? undefined : svgBytes(source);
+}
 
 function assertXmlText(text: string, what: string): void {
   const character = firstNonXmlCharacter(text);
@@ -348,6 +386,8 @@ type TextOperation = Exclude<
   | SetConnectionEndsOperation
   | PasteOperation
   | GenerateViewOperation
+  | AddImageOperation
+  | DeleteImageOperation
   | CompoundOperation
 >;
 
@@ -512,6 +552,8 @@ interface Built {
   readonly affectedViews?: readonly string[];
   /** The top-level objects that a paste added. */
   readonly pasted?: readonly string[];
+  /** The path of the image that addImage added or found. */
+  readonly image?: string;
 }
 
 export function createModelEditor(options: ModelEditorOptions): ModelEditor {
@@ -1079,6 +1121,166 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       ) {
         throw new OperationError('ObjectNotFound', `The model has no image ${path}`);
       }
+    }
+
+    const isImageResource = (triples: readonly StoredTriple[]) =>
+      triples.some(
+        (triple) => triple.predicate === RDF_TERMS.type && triple.object === RDF_TERMS.imageClass,
+      );
+
+    /**
+     * The path of the image of the model with the same bytes, if it holds one: Archi keeps bytes
+     * once (ArchiveManager.addByteContentEntry). The bytes are stored as hexadecimal, or as SVG
+     * source when they are the text of an SVG file, so both forms are searched; a stored value is
+     * found by its exact literal. Of several, the first path.
+     */
+    async function pathOfBytes(model: string, bytes: Uint8Array): Promise<string | undefined> {
+      const inModel = {
+        predicate: RDF_TERMS.model,
+        objects: [{ termType: 'iri' as const, value: model }],
+      };
+      const source = svgSource('image.svg', bytes);
+      const found = await read(() =>
+        Promise.all([
+          client.subjectGraphsMatching([
+            inModel,
+            {
+              predicate: RDF_TERMS.imageData,
+              objects: [{ termType: 'literal', value: toHex(bytes), datatype: 'xsd:hexBinary' }],
+            },
+          ]),
+          source === undefined
+            ? Promise.resolve([] as SubjectGraph[])
+            : client.subjectGraphsMatching([
+                inModel,
+                {
+                  predicate: RDF_TERMS.imageSvg,
+                  objects: [{ termType: 'literal', value: source, datatype: 'xsd:string' }],
+                },
+              ]),
+        ]),
+      );
+      const paths = found
+        .flat()
+        .filter((graph) => isImageResource(graph.triples))
+        .flatMap((graph) =>
+          graph.triples
+            .filter((triple) => triple.predicate === RDF_TERMS.imagePath)
+            .map((triple) => triple.object),
+        )
+        .sort();
+      return paths[0];
+    }
+
+    /**
+     * Adds an image (Archi: ArchiveManager.addImageFromFile and addByteContentEntry): bytes that the
+     * model holds keep their path and change nothing; others take the path of the operation.
+     */
+    async function buildAddImage(
+      model: string,
+      modelId: string,
+      operation: AddImageOperation,
+      at: string,
+    ): Promise<Built> {
+      const bytes = base64Bytes(operation.data);
+      if (bytes === undefined) {
+        throw new OperationError('UnsupportedImage', 'The image data is not base64');
+      }
+      if (bytes.length > MAX_IMAGE_BYTES) {
+        throw new OperationError(
+          'ImageTooLarge',
+          `The image has ${String(bytes.length)} bytes; at most ${String(MAX_IMAGE_BYTES)} can be stored`,
+        );
+      }
+      if (imageFormat(bytes) === undefined) {
+        throw new OperationError(
+          'UnsupportedImage',
+          'Not a supported image file: a PNG, JPEG, GIF, BMP, TIFF, ICO, or SVG file is',
+        );
+      }
+      assertXmlText(operation.path, 'image path');
+      const modelOwn = await read(() => client.triplesOfSubject(model));
+      if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
+        throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
+      }
+      const existing = await pathOfBytes(model, bytes);
+      if (existing !== undefined) {
+        return { change: undefined, versions: [], inverse: operation, image: existing };
+      }
+      if (isImageResource(await ownTriples(imageIri(model, operation.path)))) {
+        throw new OperationError(
+          'ObjectExists',
+          `The model holds another image under ${operation.path}`,
+        );
+      }
+      const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+      return {
+        change: {
+          deleteTripleIds: last.deleteIds,
+          insert: [...imageToTriples(model, operation.path, bytes), ...last.insert].map(
+            toTripleInput,
+          ),
+        },
+        versions: [],
+        inverse: { type: 'deleteImage', path: operation.path },
+        image: operation.path,
+      };
+    }
+
+    /**
+     * Deletes an image that no diagram object or specialization of the model shows, as the image
+     * gallery deletes one; Archi drops such images when it saves the model.
+     */
+    async function buildDeleteImage(
+      model: string,
+      modelId: string,
+      operation: DeleteImageOperation,
+      at: string,
+    ): Promise<Built> {
+      const subject = imageIri(model, operation.path);
+      const [modelOwn, own, users] = await read(() =>
+        Promise.all([
+          client.triplesOfSubject(model),
+          client.triplesOfSubject(subject),
+          client.subjectGraphsMatching([
+            { predicate: RDF_TERMS.model, objects: [{ termType: 'iri', value: model }] },
+            {
+              predicate: RDF_TERMS.imagePath,
+              objects: [{ termType: 'literal', value: operation.path, datatype: 'xsd:string' }],
+            },
+          ]),
+        ]),
+      );
+      if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
+        throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
+      }
+      if (!isImageResource(own)) {
+        throw new OperationError('ObjectNotFound', `The model has no image ${operation.path}`);
+      }
+      const user = users.find((graph) => graph.subject !== subject);
+      if (user !== undefined) {
+        const id = refOf(model, user.subject)?.id;
+        throw new OperationError(
+          'ImageInUse',
+          `The image ${operation.path} is shown by ${id === undefined ? 'an object' : `the object ${id}`}`,
+        );
+      }
+      const bytes = imageBytes(own);
+      if (bytes === undefined) {
+        throw new OperationError(
+          'StoredModelInvalid',
+          `The stored image ${operation.path} has no readable bytes`,
+        );
+      }
+      const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+      return {
+        change: {
+          deleteTripleIds: [...own.map((triple) => triple.id), ...last.deleteIds],
+          insert: last.insert.map(toTripleInput),
+        },
+        versions: [],
+        inverse: { type: 'addImage', path: operation.path, data: base64Text(bytes) },
+      };
     }
 
     async function buildText(
@@ -2705,10 +2907,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
 
     /**
      * The images of a paste into another model (Archi: PasteCommand.copyImageToTargetModel and
-     * ArchiveManager.copyImageBytes): each path of the source model that the target holds with
-     * the same bytes stays; one that the target holds with other bytes gets a new path; one that
-     * the target lacks is copied under its path. An image that the source no longer holds is left
-     * out, and so is its path.
+     * ArchiveManager.copyImageBytes): an image whose bytes the target holds takes the path they
+     * have there; one whose path is free in the target is copied under it; one whose path the
+     * target holds with other bytes gets a new path of Archi's form. An image that the source no
+     * longer holds is left out, and so is its path.
      */
     async function pastedImages(
       source: string | undefined,
@@ -2732,7 +2934,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           ]),
         );
         const data = dataOf(from);
-        if (data === undefined) {
+        const bytes = imageBytes(from);
+        if (data === undefined || bytes === undefined) {
           continue;
         }
         const there = dataOf(at);
@@ -2740,11 +2943,12 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           result.set(path, path);
           continue;
         }
-        const dot = path.lastIndexOf('.');
-        const newPath =
-          there === undefined
-            ? path
-            : `images/${createArchiId()}${dot > path.lastIndexOf('/') ? path.slice(dot) : ''}`;
+        const same = await pathOfBytes(target, bytes);
+        if (same !== undefined) {
+          result.set(path, same);
+          continue;
+        }
+        const newPath = there === undefined ? path : createImagePath(path);
         result.set(path, newPath);
         const subject = imageIri(target, newPath);
         for (const { triple } of storedRdf(from)) {
@@ -4518,6 +4722,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           return buildPaste(model, modelId, operation, at);
         case 'generateView':
           return buildGenerateView(model, modelId, operation, at);
+        case 'addImage':
+          return buildAddImage(model, modelId, operation, at);
+        case 'deleteImage':
+          return buildDeleteImage(model, modelId, operation, at);
         default:
           return buildText(model, modelId, operation, at);
       }
@@ -4635,6 +4843,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           ...(first.impact === undefined ? {} : { impact: first.impact }),
           ...(first.affectedViews === undefined ? {} : { affectedViews: [...first.affectedViews] }),
           ...(first.pasted === undefined ? {} : { pasted: [...first.pasted] }),
+          ...(first.image === undefined ? {} : { image: first.image }),
         };
       }
       if (first.change === undefined) {
@@ -4645,6 +4854,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           violations: [],
           versions: first.versions,
           inverse: first.inverse,
+          ...(first.image === undefined ? {} : { image: first.image }),
         };
       }
       let latest = first;
@@ -4668,6 +4878,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         ...(latest.impact === undefined ? {} : { impact: latest.impact }),
         ...(latest.affectedViews === undefined ? {} : { affectedViews: [...latest.affectedViews] }),
         ...(latest.pasted === undefined ? {} : { pasted: [...latest.pasted] }),
+        ...(latest.image === undefined ? {} : { image: latest.image }),
         ...(latest.change === undefined
           ? {}
           : { lastChange: { by: actor, at, operation: operation.type } }),

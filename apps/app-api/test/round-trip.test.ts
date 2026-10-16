@@ -70,6 +70,18 @@ const role = concept(firstOf('BusinessRole'));
 const access = concept(firstOf('AccessRelationship'));
 const association = concept(firstOf('AssociationRelationship'));
 
+const SVG_PATH = 'images/_roundTripRoundTripRoundTr.svg';
+const SVG = new TextEncoder().encode(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>',
+);
+/** The smallest PNG file: one transparent pixel. */
+const PNG = Uint8Array.from(
+  Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+    'base64',
+  ),
+);
+
 /** The types of the contract: every single operation, and the compound. */
 const CONTRACT_TYPES = [
   ...SingleOperation.anyOf.map((schema) => schema.properties.type.const),
@@ -248,6 +260,20 @@ const steps: ((app: AppInstance) => Promise<Operation>)[] = [
     },
     expected: await versionOf(app, { kind: 'model' }),
   }),
+  // An image added and deleted again, and an SVG image that the component below shows.
+  () =>
+    Promise.resolve({
+      type: 'addImage',
+      path: 'images/_unusedUnusedUnusedUnused.png',
+      data: Buffer.from(PNG).toString('base64'),
+    }),
+  () => Promise.resolve({ type: 'deleteImage', path: 'images/_unusedUnusedUnusedUnused.png' }),
+  () =>
+    Promise.resolve({
+      type: 'addImage',
+      path: SVG_PATH,
+      data: Buffer.from(SVG).toString('base64'),
+    }),
   // The formats of a component, a label expression, and the model's appearance defaults.
   async (app) => ({
     type: 'setFormat',
@@ -269,6 +295,7 @@ const steps: ((app: AppInstance) => Promise<Operation>)[] = [
       figure: 1,
       iconVisible: 1,
       imageSource: 1,
+      imagePath: SVG_PATH,
       imagePosition: 9,
     },
     expected: await versionOf(app, { kind: 'component', id: 'id-object' }),
@@ -521,6 +548,9 @@ describe('the round trip of every operation', { timeout: 60_000 }, () => {
     expect(exported.statusCode).toBe(200);
     const file = loadArchimateFile(new Uint8Array(exported.rawPayload));
     expect(file.modelCheck).toEqual([]);
+    // The image in use, and only that one, is in the archive.
+    expect([...file.images.keys()]).toEqual([SVG_PATH]);
+    expect(file.images.get(SVG_PATH)).toEqual(SVG);
     const stored = triplesToModel(
       healthyData.stored().map(({ triple }) => triple),
       modelIri(BASE_IRI, 'm1'),

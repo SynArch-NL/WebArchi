@@ -3207,7 +3207,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "description": "The images that a model holds, for the Image tab's gallery.",
+                  "description": "The images that a model holds, used or not, for the image gallery.",
                   "properties": {
                     "items": {
                       "description": "The images, the smallest first.",
@@ -3221,9 +3221,13 @@
                           "path": {
                             "description": "The path of the image in the archive.",
                             "type": "string"
+                          },
+                          "used": {
+                            "description": "Whether a diagram object or a specialization of the model shows the image. The export writes only the images in use, as Archi saves them; deleteImage takes an image that is not.",
+                            "type": "boolean"
                           }
                         },
-                        "required": ["path", "bytes"],
+                        "required": ["path", "bytes", "used"],
                         "type": "object"
                       },
                       "type": "array"
@@ -3234,7 +3238,7 @@
                 }
               }
             },
-            "description": "The images that a model holds, for the Image tab's gallery."
+            "description": "The images that a model holds, used or not, for the image gallery."
           },
           "404": {
             "content": {
@@ -5468,6 +5472,41 @@
                             },
                             "required": ["type", "elements", "viewpoint", "name", "allConnections"],
                             "type": "object"
+                          },
+                          {
+                            "description": "Adds an image to the model, as Archi's archive manager loads an image file (ArchiveManager.addImageFromFile, addByteContentEntry): a PNG, JPEG, GIF, BMP, TIFF, or ICO file by its first bytes, or an SVG file by its text, of at most 2 MiB (decision K; 413 ImageTooLarge above it, 400 UnsupportedImage for another file). When the model holds the same bytes, nothing changes and the answer names the path they have (image); otherwise the image takes the path, which no other image of the model may have (409 ObjectExists). A dry run tells the path before an edit that shows the image. The inverse deletes the image.",
+                            "properties": {
+                              "data": {
+                                "description": "The bytes of the image file in base64.",
+                                "maxLength": 2796204,
+                                "type": "string"
+                              },
+                              "path": {
+                                "description": "The path of the image in the archive: images/ and a name, which a new image takes in Archi's form (images/_ and 22 characters, with the extension of its file).",
+                                "maxLength": 1000,
+                                "minLength": 8,
+                                "pattern": "^images/[^/]",
+                                "type": "string"
+                              },
+                              "type": { "enum": ["addImage"], "type": "string" }
+                            },
+                            "required": ["type", "path", "data"],
+                            "type": "object"
+                          },
+                          {
+                            "description": "Deletes an image that no diagram object or specialization of the model shows (400 ImageInUse otherwise), as the image gallery deletes one; Archi drops such images when it saves a model. The inverse adds it again under its path.",
+                            "properties": {
+                              "path": {
+                                "description": "The path of the image in the archive: images/ and a name, which a new image takes in Archi's form (images/_ and 22 characters, with the extension of its file).",
+                                "maxLength": 1000,
+                                "minLength": 8,
+                                "pattern": "^images/[^/]",
+                                "type": "string"
+                              },
+                              "type": { "enum": ["deleteImage"], "type": "string" }
+                            },
+                            "required": ["type", "path"],
+                            "type": "object"
                           }
                         ],
                         "description": "One edit of a model."
@@ -7626,6 +7665,41 @@
                                     "allConnections"
                                   ],
                                   "type": "object"
+                                },
+                                {
+                                  "description": "Adds an image to the model, as Archi's archive manager loads an image file (ArchiveManager.addImageFromFile, addByteContentEntry): a PNG, JPEG, GIF, BMP, TIFF, or ICO file by its first bytes, or an SVG file by its text, of at most 2 MiB (decision K; 413 ImageTooLarge above it, 400 UnsupportedImage for another file). When the model holds the same bytes, nothing changes and the answer names the path they have (image); otherwise the image takes the path, which no other image of the model may have (409 ObjectExists). A dry run tells the path before an edit that shows the image. The inverse deletes the image.",
+                                  "properties": {
+                                    "data": {
+                                      "description": "The bytes of the image file in base64.",
+                                      "maxLength": 2796204,
+                                      "type": "string"
+                                    },
+                                    "path": {
+                                      "description": "The path of the image in the archive: images/ and a name, which a new image takes in Archi's form (images/_ and 22 characters, with the extension of its file).",
+                                      "maxLength": 1000,
+                                      "minLength": 8,
+                                      "pattern": "^images/[^/]",
+                                      "type": "string"
+                                    },
+                                    "type": { "enum": ["addImage"], "type": "string" }
+                                  },
+                                  "required": ["type", "path", "data"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "Deletes an image that no diagram object or specialization of the model shows (400 ImageInUse otherwise), as the image gallery deletes one; Archi drops such images when it saves a model. The inverse adds it again under its path.",
+                                  "properties": {
+                                    "path": {
+                                      "description": "The path of the image in the archive: images/ and a name, which a new image takes in Archi's form (images/_ and 22 characters, with the extension of its file).",
+                                      "maxLength": 1000,
+                                      "minLength": 8,
+                                      "pattern": "^images/[^/]",
+                                      "type": "string"
+                                    },
+                                    "type": { "enum": ["deleteImage"], "type": "string" }
+                                  },
+                                  "required": ["type", "path"],
+                                  "type": "object"
                                 }
                               ],
                               "description": "One edit of a model."
@@ -7672,6 +7746,10 @@
                       "type": "boolean"
                     },
                     "dryRun": { "type": "boolean" },
+                    "image": {
+                      "description": "The path of the image that addImage added, or of the same bytes that the model held already.",
+                      "type": "string"
+                    },
                     "impact": {
                       "description": "What a delete takes along.",
                       "properties": {
@@ -9874,6 +9952,41 @@
                                 "allConnections"
                               ],
                               "type": "object"
+                            },
+                            {
+                              "description": "Adds an image to the model, as Archi's archive manager loads an image file (ArchiveManager.addImageFromFile, addByteContentEntry): a PNG, JPEG, GIF, BMP, TIFF, or ICO file by its first bytes, or an SVG file by its text, of at most 2 MiB (decision K; 413 ImageTooLarge above it, 400 UnsupportedImage for another file). When the model holds the same bytes, nothing changes and the answer names the path they have (image); otherwise the image takes the path, which no other image of the model may have (409 ObjectExists). A dry run tells the path before an edit that shows the image. The inverse deletes the image.",
+                              "properties": {
+                                "data": {
+                                  "description": "The bytes of the image file in base64.",
+                                  "maxLength": 2796204,
+                                  "type": "string"
+                                },
+                                "path": {
+                                  "description": "The path of the image in the archive: images/ and a name, which a new image takes in Archi's form (images/_ and 22 characters, with the extension of its file).",
+                                  "maxLength": 1000,
+                                  "minLength": 8,
+                                  "pattern": "^images/[^/]",
+                                  "type": "string"
+                                },
+                                "type": { "enum": ["addImage"], "type": "string" }
+                              },
+                              "required": ["type", "path", "data"],
+                              "type": "object"
+                            },
+                            {
+                              "description": "Deletes an image that no diagram object or specialization of the model shows (400 ImageInUse otherwise), as the image gallery deletes one; Archi drops such images when it saves a model. The inverse adds it again under its path.",
+                              "properties": {
+                                "path": {
+                                  "description": "The path of the image in the archive: images/ and a name, which a new image takes in Archi's form (images/_ and 22 characters, with the extension of its file).",
+                                  "maxLength": 1000,
+                                  "minLength": 8,
+                                  "pattern": "^images/[^/]",
+                                  "type": "string"
+                                },
+                                "type": { "enum": ["deleteImage"], "type": "string" }
+                              },
+                              "required": ["type", "path"],
+                              "type": "object"
                             }
                           ],
                           "description": "One edit of a model."
@@ -12042,6 +12155,41 @@
                                       "name",
                                       "allConnections"
                                     ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "description": "Adds an image to the model, as Archi's archive manager loads an image file (ArchiveManager.addImageFromFile, addByteContentEntry): a PNG, JPEG, GIF, BMP, TIFF, or ICO file by its first bytes, or an SVG file by its text, of at most 2 MiB (decision K; 413 ImageTooLarge above it, 400 UnsupportedImage for another file). When the model holds the same bytes, nothing changes and the answer names the path they have (image); otherwise the image takes the path, which no other image of the model may have (409 ObjectExists). A dry run tells the path before an edit that shows the image. The inverse deletes the image.",
+                                    "properties": {
+                                      "data": {
+                                        "description": "The bytes of the image file in base64.",
+                                        "maxLength": 2796204,
+                                        "type": "string"
+                                      },
+                                      "path": {
+                                        "description": "The path of the image in the archive: images/ and a name, which a new image takes in Archi's form (images/_ and 22 characters, with the extension of its file).",
+                                        "maxLength": 1000,
+                                        "minLength": 8,
+                                        "pattern": "^images/[^/]",
+                                        "type": "string"
+                                      },
+                                      "type": { "enum": ["addImage"], "type": "string" }
+                                    },
+                                    "required": ["type", "path", "data"],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "description": "Deletes an image that no diagram object or specialization of the model shows (400 ImageInUse otherwise), as the image gallery deletes one; Archi drops such images when it saves a model. The inverse adds it again under its path.",
+                                    "properties": {
+                                      "path": {
+                                        "description": "The path of the image in the archive: images/ and a name, which a new image takes in Archi's form (images/_ and 22 characters, with the extension of its file).",
+                                        "maxLength": 1000,
+                                        "minLength": 8,
+                                        "pattern": "^images/[^/]",
+                                        "type": "string"
+                                      },
+                                      "type": { "enum": ["deleteImage"], "type": "string" }
+                                    },
+                                    "required": ["type", "path"],
                                     "type": "object"
                                   }
                                 ],

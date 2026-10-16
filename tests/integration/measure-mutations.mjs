@@ -4,8 +4,8 @@
 // model within the capacity budget (about 197,000 triples). Includes a delete of the element with
 // the most relationships, the duplicate of the largest view and its delete, a compound of ten
 // renames, the paste of the largest view into itself and into an empty view, a generated view for
-// the element with the most relationships (iteration 14), and the
-// delete of each model. Not part of the smoke suite: the import of the large model
+// the element with the most relationships (iteration 14), images added and deleted
+// (iteration 15), and the delete of each model. Not part of the smoke suite: the import of the large model
 // takes about a minute. Starts from a clean smoke stack, which is rebuilt afterwards:
 //
 //   pnpm stack:test:down && pnpm stack:test:up && pnpm measure:mutations
@@ -35,6 +35,28 @@ const LARGE_SIZE = {
   objectsPerView: 40,
   foldersPerLayer: 20,
 };
+
+/** An image of Archi's tests (26 KB), an SVG image, and an image of 2 MiB (decision K). */
+const PNG = readFileSync(
+  join(REPO_ROOT, 'archi-master/tests/com.archimatetool.editor.tests/testdata/img/img2.png'),
+);
+const SVG = new TextEncoder().encode(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200">${Array.from(
+    { length: 40 },
+    (_, index) => `<circle cx="${5 * index}" cy="${5 * index}" r="${index}" fill="#ffb000"/>`,
+  ).join('')}</svg>`,
+);
+const LARGEST_IMAGE = (() => {
+  // A PNG signature and pseudo-random bytes: storage takes the bytes as they are.
+  const bytes = new Uint8Array(2 * 1024 * 1024);
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  let seed = 1;
+  for (let index = 8; index < bytes.length; index++) {
+    seed = (seed * 1_103_515_245 + 12_345) % 2 ** 31;
+    bytes[index] = seed >> 16;
+  }
+  return bytes;
+})();
 
 const log = (message) => {
   console.log(`${new Date().toISOString().slice(11, 19)} ${message}`);
@@ -690,6 +712,29 @@ async function measureModel(label, modelId, model, times) {
     )),
   };
   await request('POST', `${base}/operations`, { operation: created.json.inverse });
+
+  // Images (iteration 15): an image of Archi's tests, an SVG image, and the largest image that a
+  // model stores (2 MiB, decision K), each added and deleted by its inverse.
+  const addImage = (path, bytes) => () =>
+    Promise.resolve({ type: 'addImage', path, data: Buffer.from(bytes).toString('base64') });
+  results.addImage = await measure(
+    modelId,
+    `addImage of a PNG of ${PNG.length} bytes`,
+    times,
+    addImage('images/_measuredMeasuredMeasuredM.png', PNG),
+  );
+  results.addSvgImage = await measure(
+    modelId,
+    `addImage of an SVG of ${SVG.length} bytes`,
+    times,
+    addImage('images/_measuredMeasuredMeasuredM.svg', SVG),
+  );
+  results.addLargestImage = await measure(
+    modelId,
+    `addImage of an image of ${LARGEST_IMAGE.length} bytes`,
+    Math.min(times, 5),
+    addImage('images/_largestLargestLargestLarg.png', LARGEST_IMAGE),
+  );
   return results;
 }
 
