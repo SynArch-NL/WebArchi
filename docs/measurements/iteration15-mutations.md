@@ -9,7 +9,7 @@ The acceptance of iteration 15 asks, as every iteration since 9, that a mutation
 - **The models:**
   - **Archisurance,** imported as a copy, never the demo model: 7,085 triples, imported in 3.3 s.
   - **The largest generated model within the capacity budget** (`buildLargeModel`): 197,051 triples, with 3,300 elements and 132 views, imported in 106 s, after Archisurance is deleted.
-- **One run:** an operation, then its inverse from the answer, one at a time, so that the model ends as it began. Ten repetitions on Archisurance, five on the large model (three for the busiest key, five for the largest image).
+- **One run:** an operation, then its inverse from the answer, one at a time, so that the model ends as it began. Ten repetitions on Archisurance, five on the large model; three for the busiest key, and five for the largest image on both models.
 - **The operations of this iteration:**
   - `createProfile` of a specialization of the most common element type, and its inverse `deleteProfile`;
   - `setProfile` that renames a specialization, and its inverse;
@@ -59,6 +59,6 @@ The app-api's share is now 0.4 s to 2 s; the rest is HealthyData's dry run and c
 
 - **The operations on one specialization, one key of tens of properties, and one image of up to tens of kilobytes meet the budget** on both models: 0.23 s to 0.66 s, their inverses alike.
 - **The delete of a specialization that 17 or 20 elements have** takes 0.38 s and 0.63 s: it writes every element without the specialization, and its inverse gives it back to each, in 7 calls.
-- **An image of 2 MiB takes 1.9 s to 2.1 s** to add and 1.3 s to delete, nearly all of it HealthyData's write of the value (4 MiB of hexadecimal). An image of 26 KB takes 0.29 s to 0.45 s. The default of the refinement (`docs/todo.md`) is to accept a large image over the budget, as the duplicate of a view is.
+- **An image of 2 MiB takes 1.9 s to 2.1 s** to add and 1.3 s to delete, nearly all of it in HealthyData, which writes and validates the value (4 MiB of hexadecimal). An image of 26 KB takes 0.29 s to 0.45 s. The default of the refinement (`docs/todo.md`) is to accept a large image over the budget, as the duplicate of a view is.
 - **A change of a key across 1,688 properties takes 10 s to 12 s** after the fix of workset 9, nearly all of it HealthyData's validation of the change, as the restore of a large delete is. Archi's manager changes such a key in memory at once. It is the largest edit that one operation makes in WebArchi so far: within the write timeout of the app-api (120 s), but far over the budget. A faster validation of large changes would need a change in HealthyData (the backlog item on writes that add many triples).
 - **The other operations** took longer than in iteration 14 because the machine measured another project at the same time: the duplicate of a view 2.00 s and 2.40 s (1.36 s and 1.84 s in iteration 14), a paste of a view as copies 2.75 s and 4.01 s (2.15 s and 2.79 s). Their calls are those of iteration 14.

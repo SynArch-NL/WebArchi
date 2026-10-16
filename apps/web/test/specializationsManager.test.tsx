@@ -6,6 +6,7 @@
 // name refused without a message, a type that stays while in use and takes the image away, Delete
 // after its question, an image chosen from the gallery, and the operations of OK.
 
+import type { QueryClient } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { OperationRequest, ProfilesResponse } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
@@ -72,12 +73,15 @@ function routes() {
   return sent;
 }
 
+/** The query client of the manager that `open` rendered last. */
+let client: QueryClient | undefined;
+
 async function open(conceptType?: string) {
-  renderWithProviders(
+  ({ client } = renderWithProviders(
     <WorkbenchProvider modelId={fixtures.MODEL_ID}>
       <ManagerDialogs />
     </WorkbenchProvider>,
-  );
+  ));
   act(() => {
     openSpecializationsManager(conceptType);
   });
@@ -223,6 +227,102 @@ describe('the Specializations Manager', () => {
     });
   });
 
+  it('deletes only what it read when it opened, when the read is made again meanwhile', async () => {
+    const sent = routes();
+    const dialog = await open();
+    // Another session adds a specialization, and the model's read is made again.
+    const added = { ...ITEMS[0], id: 'p-new', name: 'New', version: 'v-new' } as const;
+    server.use(
+      http.get('*/api/models/:modelId/profiles', () =>
+        HttpResponse.json({ items: [...ITEMS, added] }),
+      ),
+    );
+    await act(async () => {
+      await client?.refetchQueries({ queryKey: ['models', fixtures.MODEL_ID, 'profiles'] });
+    });
+    rename(dialog, 'Partner', 'Supplier');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toEqual({
+      type: 'setProfile',
+      target: { kind: 'profile', id: 'p-partner' },
+      name: 'Supplier',
+      expected: 'v-partner',
+    });
+  });
+
+  it('adds the same new image once for two specializations', async () => {
+    const sent = routes();
+    server.use(
+      http.post('*/api/models/:modelId/operations', async ({ request }) => {
+        const body = (await request.json()) as OperationRequest;
+        sent.push(body);
+        return HttpResponse.json({
+          ...recorded.renameResult,
+          ...(body.operation.type === 'addImage' ? { image: body.operation.path } : {}),
+        });
+      }),
+    );
+    const dialog = await open();
+    const png = Uint8Array.from(
+      atob(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+      ),
+      (character) => character.charCodeAt(0),
+    );
+    for (const name of ['Partner', 'Customer']) {
+      fireEvent.click(row(dialog, name));
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Image menu' }));
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Choose Image...' }));
+      const gallery = await screen.findByRole('dialog', { name: 'My Images' });
+      // The manager's gallery has no Delete: its Cancel changes nothing.
+      expect(within(gallery).queryByRole('button', { name: 'Delete' })).toBeNull();
+      fireEvent.change(within(gallery).getByLabelText('Open from File...'), {
+        target: { files: [new File([png.slice().buffer], 'logo.png', { type: 'image/png' })] },
+      });
+      await waitFor(() => {
+        expect(screen.queryByRole('dialog', { name: 'My Images' })).toBeNull();
+      });
+      await waitFor(() => {
+        expect(within(dialog).getByRole('img', { name: 'Preview' }).querySelector('img')).not.toBe(
+          null,
+        );
+      });
+    }
+    fireEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
+    await waitFor(() => {
+      expect(sent.filter((each) => each.dryRun !== true)).toHaveLength(1);
+    });
+    const edit = sent.find((each) => each.dryRun !== true)?.operation as Extract<
+      OperationRequest['operation'],
+      { type: 'compound' }
+    >;
+    const adds = edit.operations.filter((operation) => operation.type === 'addImage');
+    expect(adds).toHaveLength(1);
+    const path = (adds[0] as { path: string }).path;
+    expect(edit.operations.filter((operation) => operation.type === 'setProfile')).toEqual([
+      expect.objectContaining({ target: { kind: 'profile', id: 'p-customer' }, imagePath: path }),
+      expect.objectContaining({ target: { kind: 'profile', id: 'p-partner' }, imagePath: path }),
+    ]);
+  });
+
+  it('selects the row that the focus comes into by the keyboard', async () => {
+    routes();
+    const dialog = await open();
+    expect(row(dialog, 'Server').getAttribute('aria-selected')).toBe('false');
+    fireEvent.focus(within(dialog).getByRole('textbox', { name: 'Name of Server' }));
+    expect(row(dialog, 'Server').getAttribute('aria-selected')).toBe('true');
+    expect(row(dialog, 'Partner').getAttribute('aria-selected')).toBe('false');
+    // A click with Ctrl adds a row, and its focus does not take the others away.
+    fireEvent.mouseDown(row(dialog, 'Partner'));
+    fireEvent.focus(within(dialog).getByRole('textbox', { name: 'Name of Partner' }));
+    fireEvent.click(row(dialog, 'Partner'), { ctrlKey: true });
+    expect(row(dialog, 'Server').getAttribute('aria-selected')).toBe('true');
+    expect(row(dialog, 'Partner').getAttribute('aria-selected')).toBe('true');
+  });
+
   it('changes nothing on Cancel', async () => {
     const sent = routes();
     const dialog = await open();
@@ -267,5 +367,70 @@ describe('the operations of OK', () => {
       'createProfile',
     ]);
     expect(operations[0]).toBe(add);
+  });
+
+  it('renames a specialization after the one whose name it takes, which the app-api checks per step', () => {
+    const stored = (name: string, version: string) => ({
+      name,
+      conceptType: 'BusinessActor',
+      version,
+    });
+    const operations = managerOperations(
+      [
+        // A takes B's name, and B takes another.
+        {
+          id: 'a',
+          name: 'Partner',
+          conceptType: 'BusinessActor',
+          usage: 0,
+          stored: stored('Customer', 'va'),
+        },
+        {
+          id: 'b',
+          name: 'Supplier',
+          conceptType: 'BusinessActor',
+          usage: 0,
+          stored: stored('Partner', 'vb'),
+        },
+      ],
+      [
+        { id: 'a', version: 'va' },
+        { id: 'b', version: 'vb' },
+      ],
+      new Map(),
+    );
+    expect(
+      operations.map((operation) => ('target' in operation ? operation.target : undefined)),
+    ).toEqual([
+      { kind: 'profile', id: 'b' },
+      { kind: 'profile', id: 'a' },
+    ]);
+    // Two that swap their names wait for each other and stay in their order.
+    const swapped = managerOperations(
+      [
+        {
+          id: 'a',
+          name: 'Partner',
+          conceptType: 'BusinessActor',
+          usage: 0,
+          stored: stored('Customer', 'va'),
+        },
+        {
+          id: 'b',
+          name: 'customer',
+          conceptType: 'BusinessActor',
+          usage: 0,
+          stored: stored('Partner', 'vb'),
+        },
+      ],
+      [],
+      new Map(),
+    );
+    expect(
+      swapped.map((operation) => ('target' in operation ? operation.target : undefined)),
+    ).toEqual([
+      { kind: 'profile', id: 'a' },
+      { kind: 'profile', id: 'b' },
+    ]);
   });
 });

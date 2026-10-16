@@ -12,6 +12,7 @@ import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { UndoRedo } from '../src/editing/EditingControls.tsx';
+import { PropertiesPanel } from '../src/workbench/properties/PropertiesPanel.tsx';
 import { PropertiesTab } from '../src/workbench/properties/PropertiesTab.tsx';
 import {
   useWorkbench,
@@ -522,5 +523,49 @@ describe('the Properties tab of a diagram component (iteration 15)', { timeout: 
     });
     // Manage... opens the Properties Manager.
     expect(screen.getByRole('button', { name: 'Manage...' })).toBeTruthy();
+  });
+
+  it('shows the tab only when every selected component has properties of its own', async () => {
+    const component = (id: string, type: string): Selected => ({
+      id,
+      kind: 'component',
+      type,
+      label: id,
+      component: { viewId: '4056', id },
+    });
+    renderWithProviders(
+      <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+        <Choose
+          selection={[
+            component('4096', 'DiagramModelGroup'),
+            component('4116', 'DiagramModelGroup'),
+          ]}
+        />
+        <PropertiesPanel />
+      </WorkbenchProvider>,
+    );
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: 'Choose' }));
+    });
+    expect(await screen.findByRole('tab', { name: 'Properties' })).toBeTruthy();
+    cleanup();
+    // A group and a figure of a concept, whose properties are the concept's: the tab would edit
+    // the figure, which the app-api refuses, so it does not show.
+    renderWithProviders(
+      <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+        <Choose
+          selection={[
+            component('4096', 'DiagramModelGroup'),
+            component('4122', 'DiagramModelArchimateObject'),
+          ]}
+        />
+        <PropertiesPanel />
+      </WorkbenchProvider>,
+    );
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: 'Choose' }));
+    });
+    expect(await screen.findByRole('tab', { name: 'Appearance' })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: 'Properties' })).toBeNull();
   });
 });

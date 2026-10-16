@@ -8,6 +8,7 @@
 
 import { writeArchimateFile } from '../../packages/archimate-io/src/index.ts';
 import { buildLargeModel } from '../../packages/core/testing/index.ts';
+import { checkStack } from '../../scripts/lib/healthydata.mjs';
 
 const APP_API_URL = process.env.WEBARCHI_SMOKE_APP_API_URL ?? 'http://localhost:3201';
 const TIMES = Number(process.env.WEBARCHI_KEY_RENAME_TIMES ?? 3);
@@ -44,6 +45,13 @@ async function post(path, body, contentType = 'application/json') {
   };
 }
 
+// Only on HealthyData at the current main (AGENTS.md), as the other measurements.
+const check = checkStack('test');
+if (!check.ok) {
+  throw new Error(check.message);
+}
+log(check.message);
+
 const model = buildLargeModel(LARGE_SIZE, 2);
 const imported = await post(
   '/api/models/import?fileName=large-key-rename.archimate',
@@ -74,6 +82,12 @@ try {
     const undone = await post(`/api/models/${id}/operations`, {
       operation: changed.json.inverse,
     });
+    // A failed inverse would leave the next run a key without properties, which changes nothing.
+    if (undone.status !== 200 || changed.json.changed !== true) {
+      throw new Error(
+        `the change answered changed ${String(changed.json.changed)}, its inverse HTTP ${undone.status}: ${undone.json.code ?? ''}`,
+      );
+    }
     log(
       `changePropertyKeys of the key of ${busiest.count} properties: ${changed.ms} ms (HealthyData ${changed.healthyData}); inverse ${undone.ms} ms (HealthyData ${undone.healthyData})`,
     );

@@ -500,6 +500,11 @@ export const ImageResponse = Type.Unsafe<Uint8Array>({
   description: 'The bytes of the image, as the imported file held them.',
 });
 
+/** No body: the image has the bytes of the ETag that the request named (If-None-Match). */
+export const ImageNotModified = Type.Unsafe<undefined>({
+  description: 'No body: the image has the bytes of the ETag that the request named.',
+});
+
 const Flag = Type.Union([Type.Literal('true'), Type.Literal('false')]);
 const List = (description: string) => Type.String({ maxLength: 4000, description });
 

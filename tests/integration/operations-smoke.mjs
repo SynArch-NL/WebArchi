@@ -1890,9 +1890,33 @@ export async function operationsSmoke({
         `the export does not hold the image in use alone: ${[...file.images.keys()].join(', ')}`,
       );
       // The inverse of the compound takes the image away again; the inverse of addImage deletes
-      // the other one.
+      // the other one, and the undo of that delete puts it back as it was (restore).
       await ok(shown.inverse);
-      await ok(added.inverse);
+      const deleted = await ok(added.inverse);
+      const restored = await ok(deleted.inverse);
+      const image = await fetch(`${base}/image?path=${encodeURIComponent(pngPath)}`, {
+        signal: AbortSignal.timeout(writeBudgetMs),
+      });
+      const etag = image.headers.get('etag');
+      assert(
+        deleted.inverse.restore === true &&
+          restored.changed &&
+          restored.image === pngPath &&
+          Buffer.compare(Buffer.from(await image.arrayBuffer()), Buffer.from(PNG)) === 0,
+        'the undo of deleteImage did not put the image back under its path',
+      );
+      // The image route answers an ETag of the bytes, and 304 when it is asked again with it.
+      const unchanged = await fetch(`${base}/image?path=${encodeURIComponent(pngPath)}`, {
+        headers: { 'if-none-match': etag ?? '' },
+        signal: AbortSignal.timeout(writeBudgetMs),
+      });
+      assert(
+        etag !== null &&
+          image.headers.get('cache-control') === 'private, no-cache' &&
+          unchanged.status === 304,
+        `the image route answered ${unchanged.status} to its ETag ${etag ?? 'none'}`,
+      );
+      await ok(restored.inverse);
       const left = await images();
       assert(left.length === 0, `images are left after the inverses: ${JSON.stringify(left)}`);
       return timings.join(', ');

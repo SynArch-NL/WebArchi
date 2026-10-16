@@ -257,4 +257,16 @@ describe('setPropertyLists', { timeout: 30_000 }, () => {
     expect(response.statusCode).toBe(400);
     expect(response.json<OperationErrorResponse>().code).toBe('NotApplicable');
   });
+
+  it('refuses a target whose kind is not that of the object with its ID', async () => {
+    const instance = await app();
+    for (const kind of ['folder', 'view', 'component'] as const) {
+      const response = await operate(instance, {
+        type: 'setPropertyLists',
+        lists: [{ target: { kind, id: ACTOR }, properties: [], expected: 'any' }],
+      });
+      expect(response.statusCode, kind).toBe(404);
+      expect(response.json<OperationErrorResponse>().code, kind).toBe('ObjectNotFound');
+    }
+  });
 });

@@ -20,7 +20,7 @@ import { useTranslation } from 'react-i18next';
 import { imageUrl } from '../../api/queries.ts';
 import { ImageGalleryDialog } from '../../dialog/ImageGalleryDialog.tsx';
 import { useEditing } from '../../editing/EditingContext.tsx';
-import { fileBytes, imageEdit, type ImageChoice } from '../../editing/imageChoice.ts';
+import { imageEdit, type ImageChoice } from '../../editing/imageChoice.ts';
 import { textMeasure } from '../views/textMeasure.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import { ChoiceControl, MenuButton } from './formatControls.tsx';
@@ -147,9 +147,7 @@ export function ImageChooser({
                 return;
               }
               event.preventDefault();
-              void fileBytes(file).then((bytes) => {
-                onImage({ kind: 'file', fileName: file.name, bytes });
-              });
+              onImage({ kind: 'file', file });
             }}
           >
             {preview.shown === undefined ? null : (

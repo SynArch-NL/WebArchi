@@ -65,8 +65,8 @@ New images in WebArchi are preferably SVG. A shape (`sh:xone`) requires exactly 
 - the operation `addImage` takes a file's bytes and a path in Archi's form (`images/_` and 22 characters, with the file's extension), which the client gives, as it gives the IDs of new objects (ADR-0014);
 - bytes that the model holds already keep their path: the operation changes nothing and answers that path. A stored value is found by its exact literal, in its hexadecimal form and, for the text of an SVG file, in its SVG form;
 - a PNG, JPEG, GIF, BMP, TIFF, or ICO file is recognised by its first bytes, and an SVG file by its text;
-- `deleteImage` deletes an image that no diagram object or specialization shows. Archi drops such images when it saves; WebArchi keeps them until they are deleted, and the export writes only the images in use;
-- a path never gets other bytes, so that the image route can answer an image as immutable.
+- `deleteImage` deletes an image that no diagram object or specialization shows. Archi drops such images when it saves; WebArchi keeps them until they are deleted, and the export writes only the images in use. Its inverse puts the image back as it was (`addImage` with `restore`), without the check of the format and without taking the path of the same bytes, since an imported model may hold either;
+- a path rarely gets other bytes, as every new image gets a path of its own, but a deleted image frees its path for an `addImage` or a paste. The image route therefore answers an image with an ETag of its bytes, which the browser checks again (`no-cache`, 304 when they are the same), rather than as immutable.
 
 **Provenance.** The model resource gets `prov:wasAttributedTo` (the actor; a single local actor `<SEMANTIC_BASE_IRI>actor/local` until decision H is worked out), `prov:generatedAtTime` (`xsd:dateTime`), and `dcterms:source` (the file name, when the import gives one). How later changes are recorded is decision B.
 

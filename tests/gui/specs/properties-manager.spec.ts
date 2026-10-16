@@ -15,7 +15,7 @@ import {
   viewCanvas,
 } from '../support.ts';
 
-/** Two actors and a role of Archisurance (Client, Customer, Insurant). */
+/** An actor and two roles of Archisurance (Client, Customer, Insurant). */
 const CONCEPTS = ['1337', '521', '1368'];
 const VIEW = '16fe3cf9';
 const GROUP = 'ecc8b6ec';

@@ -37,7 +37,7 @@ Archi's own code, MIT; only behaviour is taken over, with the rules of `core` (w
 - **`apps/app-api/test/property-key-operations.test.ts` (new):** the keys with their usage, the empty key, keys that differ in case, the metadata left out, and 404 for a model that is not stored; a rename across the model, its owners and versions, the metadata kept, and the inverse back to the earlier versions; deletes, the empty key renamed, two keys swapped, a merge, and a delete undone; no change for keys that no property has, a key changed twice, and a new key that XML cannot hold; an undo that meets a rename of one of the objects; a diagram object that takes its properties from its concept.
 - **`round-trip.test.ts`:** the two operations among the operations of every type. **`health.test.ts`:** the new route.
 - **`tests/integration/read-smoke.mjs`:** the keys with their usage of the demo model and the kitchen sink, against `propertyKeyUsage` of their files.
-- **`tests/integration/operations-smoke.mjs`:** properties added to two actors, their keys renamed and deleted as one edit, set back by the inverse, and taken away again.
+- **`tests/integration/operations-smoke.mjs`:** properties added to two actors and a role, their keys renamed and deleted as one edit, set back by the inverse, and taken away again.
 - **`tests/integration/measure-mutations.mjs`:** the rename of a key of forty properties, and of the busiest key (in the large model `Key 0`), each with its inverse.
 
 ## Validation

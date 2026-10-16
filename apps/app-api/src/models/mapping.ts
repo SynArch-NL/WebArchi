@@ -3,7 +3,7 @@
  * the predicate of a feature, and the chunks in which a large set of objects is searched.
  */
 
-import { RDF_CLASSES, RDF_FEATURES, type RdfClassMapping } from '@webarchi/core';
+import { RDF_CLASSES, RDF_FEATURES, isSubtypeOf, type RdfClassMapping } from '@webarchi/core';
 
 /** The mapped classes by their IRI, with their names. */
 export const CLASS_BY_IRI: ReadonlyMap<string, readonly [string, RdfClassMapping]> = new Map(
@@ -18,6 +18,16 @@ export const OWNED_CLASSES: readonly string[] = Object.values(
 )
   .filter((mapping) => mapping.iriKind === undefined)
   .map((mapping) => mapping.iri);
+
+/**
+ * The classes of the objects that can show an image by its path: the diagram objects with an image
+ * and specializations (`DiagramModelImageProvider`), not the images themselves.
+ */
+export const IMAGE_USER_CLASSES: readonly string[] = Object.entries(
+  RDF_CLASSES as Readonly<Record<string, RdfClassMapping>>,
+)
+  .filter(([name]) => isSubtypeOf(name, 'DiagramModelImageProvider'))
+  .map(([, mapping]) => mapping.iri);
 
 /** The predicate of a stored feature, such as `ArchimateRelationship.source`. */
 export function predicateOf(feature: string): string {

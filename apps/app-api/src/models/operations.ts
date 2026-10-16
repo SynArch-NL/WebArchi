@@ -175,7 +175,13 @@ import type {
 import type { LastChange } from './read-contract.ts';
 import { copyObject } from './duplicate.ts';
 import { layeredLayout } from './layout.ts';
-import { CLASS_BY_IRI, OWNED_CLASSES, chunked, predicateOf } from './mapping.ts';
+import {
+  CLASS_BY_IRI,
+  IMAGE_USER_CLASSES,
+  OWNED_CLASSES,
+  chunked,
+  predicateOf,
+} from './mapping.ts';
 import { overlayClient } from './overlay.ts';
 import { belongsTo, objectVersion, storedRdf, storedVersion } from './versions.ts';
 import { firstNonXmlCharacter } from './xml-text.ts';
@@ -1243,7 +1249,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
 
     /**
      * Adds an image (Archi: ArchiveManager.addImageFromFile and addByteContentEntry): bytes that the
-     * model holds keep their path and change nothing; others take the path of the operation.
+     * model holds keep their path and change nothing; others take the path of the operation. A
+     * restore, the inverse of a delete, puts the image back under its path as it was.
      */
     async function buildAddImage(
       model: string,
@@ -1261,7 +1268,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           `The image has ${String(bytes.length)} bytes; at most ${String(MAX_IMAGE_BYTES)} can be stored`,
         );
       }
-      if (imageFormat(bytes) === undefined) {
+      const restore = operation.restore === true;
+      if (!restore && imageFormat(bytes) === undefined) {
         throw new OperationError(
           'UnsupportedImage',
           'Not a supported image file: a PNG, JPEG, GIF, BMP, TIFF, ICO, or SVG file is',
@@ -1272,7 +1280,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
         throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
       }
-      const existing = await pathOfBytes(model, bytes);
+      const existing = restore ? undefined : await pathOfBytes(model, bytes);
       if (existing !== undefined) {
         return { change: undefined, versions: [], inverse: operation, image: existing };
       }
@@ -1317,6 +1325,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
               predicate: RDF_TERMS.imagePath,
               objects: [{ termType: 'literal', value: operation.path, datatype: 'xsd:string' }],
             },
+            {
+              predicate: RDF_TERMS.type,
+              objects: IMAGE_USER_CLASSES.map((value) => ({ termType: 'iri' as const, value })),
+            },
           ]),
         ]),
       );
@@ -1348,7 +1360,9 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           insert: last.insert.map(toTripleInput),
         },
         versions: [],
-        inverse: { type: 'addImage', path: operation.path, data: base64Text(bytes) },
+        // The image as it was: an imported model may hold a format that an upload is not, or the
+        // same bytes under two paths.
+        inverse: { type: 'addImage', path: operation.path, data: base64Text(bytes), restore: true },
       };
     }
 
@@ -1407,12 +1421,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       const owners = new Map<string, PropertyOwner>();
       for (const subject of unique) {
         const ref = refOf(model, subject);
+        // The object of the ID, when it is of the kind of the target.
+        const graph = ref === undefined ? undefined : graphs.get(ref.id);
         const own =
-          subject === model
-            ? modelOwn
-            : ref === undefined
-              ? undefined
-              : graphs.get(ref.id)?.triples;
+          subject === model ? modelOwn : graph?.subject === subject ? graph.triples : undefined;
         if (own === undefined || own.length === 0) {
           throw new OperationError(
             subject === model ? 'ModelNotFound' : 'ObjectNotFound',
@@ -1879,6 +1891,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       }
       checkConceptType(operation.conceptType);
       assertXmlText(operation.name, 'name');
+      for (const feature of operation.features ?? []) {
+        assertXmlText(feature.name, 'feature name');
+        assertXmlText(feature.value, 'feature value');
+      }
       const conceptIds = (operation.concepts ?? []).map((concept) => concept.id);
       const [taken, profiles, concepts] = await Promise.all([
         byIds(model, [operation.id]),
@@ -1941,11 +1957,18 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         }
         return graph;
       });
+      // Each concept takes it beside the specializations it has. A concept's specializations are
+      // stored without an order (ADR-0007, `mdl:profile`); Archi gives a concept one.
       const given = await rewriteConcepts(
         model,
         modelId,
         graphs,
-        (concept) => ({ ...concept, profiles: [operation.id] }) as ModelObject,
+        (concept) => {
+          const profiles = (concept as unknown as { profiles?: readonly string[] }).profiles ?? [];
+          return profiles.includes(operation.id)
+            ? concept
+            : ({ ...concept, profiles: [...profiles, operation.id] } as ModelObject);
+        },
         new Map((operation.concepts ?? []).map((concept) => [concept.id, concept.expected])),
       );
       const version = objectVersion(subject, triples);

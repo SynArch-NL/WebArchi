@@ -1718,7 +1718,7 @@ export interface paths {
     };
     /**
      * An image of a model
-     * @description The bytes of an image that the model holds (ADR-0007), by its path, for the figures and specializations that show it. The bytes at a path never change: a model ID is new for every import, and Archi gives every new image a path of its own. The demo model keeps its ID across installations, but its file holds no images.
+     * @description The bytes of an image that the model holds (ADR-0007), by its path, for the figures and specializations that show it, with an ETag of its bytes: the browser asks again with it and gets 304 when the bytes are the same. A path rarely gets other bytes, as Archi and WebArchi give every new image a path of its own, but a deleted image frees its path.
      */
     get: {
       parameters: {
@@ -1743,6 +1743,16 @@ export interface paths {
           content: {
             'application/octet-stream': string;
             'image/*': string;
+          };
+        };
+        /** @description No body: the image has the bytes of the ETag that the request named. */
+        304: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/octet-stream': unknown;
+            'image/*': unknown;
           };
         };
         /** @description Default Response */
@@ -2837,6 +2847,8 @@ export interface paths {
                       data: string;
                       /** @description The path of the image in the archive: images/ and a name, which a new image takes in Archi's form (images/_ and 22 characters, with the extension of its file). */
                       path: string;
+                      /** @description Puts a deleted image back as it was, as the inverse of deleteImage does: under its path, without the check of its format and without taking the path of the same bytes, since an imported model may hold either. */
+                      restore?: boolean;
                       /** @enum {string} */
                       type: 'addImage';
                     }
@@ -2847,7 +2859,7 @@ export interface paths {
                       type: 'deleteImage';
                     }
                   | {
-                      /** @description Concepts that take the specialization, each of its concept type (400 NotApplicable otherwise) and of the version expected: the inverse of a delete gives it back to them. */
+                      /** @description Concepts that take the specialization, each of its concept type (400 NotApplicable otherwise) and of the version expected, beside the specializations they have: the inverse of a delete gives it back to them. */
                       concepts?: {
                         /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
                         expected: string;
@@ -3807,6 +3819,8 @@ export interface paths {
                         data: string;
                         /** @description The path of the image in the archive: images/ and a name, which a new image takes in Archi's form (images/_ and 22 characters, with the extension of its file). */
                         path: string;
+                        /** @description Puts a deleted image back as it was, as the inverse of deleteImage does: under its path, without the check of its format and without taking the path of the same bytes, since an imported model may hold either. */
+                        restore?: boolean;
                         /** @enum {string} */
                         type: 'addImage';
                       }
@@ -3817,7 +3831,7 @@ export interface paths {
                         type: 'deleteImage';
                       }
                     | {
-                        /** @description Concepts that take the specialization, each of its concept type (400 NotApplicable otherwise) and of the version expected: the inverse of a delete gives it back to them. */
+                        /** @description Concepts that take the specialization, each of its concept type (400 NotApplicable otherwise) and of the version expected, beside the specializations they have: the inverse of a delete gives it back to them. */
                         concepts?: {
                           /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
                           expected: string;
@@ -4822,6 +4836,8 @@ export interface paths {
                         data: string;
                         /** @description The path of the image in the archive: images/ and a name, which a new image takes in Archi's form (images/_ and 22 characters, with the extension of its file). */
                         path: string;
+                        /** @description Puts a deleted image back as it was, as the inverse of deleteImage does: under its path, without the check of its format and without taking the path of the same bytes, since an imported model may hold either. */
+                        restore?: boolean;
                         /** @enum {string} */
                         type: 'addImage';
                       }
@@ -4832,7 +4848,7 @@ export interface paths {
                         type: 'deleteImage';
                       }
                     | {
-                        /** @description Concepts that take the specialization, each of its concept type (400 NotApplicable otherwise) and of the version expected: the inverse of a delete gives it back to them. */
+                        /** @description Concepts that take the specialization, each of its concept type (400 NotApplicable otherwise) and of the version expected, beside the specializations they have: the inverse of a delete gives it back to them. */
                         concepts?: {
                           /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
                           expected: string;
@@ -5792,6 +5808,8 @@ export interface paths {
                           data: string;
                           /** @description The path of the image in the archive: images/ and a name, which a new image takes in Archi's form (images/_ and 22 characters, with the extension of its file). */
                           path: string;
+                          /** @description Puts a deleted image back as it was, as the inverse of deleteImage does: under its path, without the check of its format and without taking the path of the same bytes, since an imported model may hold either. */
+                          restore?: boolean;
                           /** @enum {string} */
                           type: 'addImage';
                         }
@@ -5802,7 +5820,7 @@ export interface paths {
                           type: 'deleteImage';
                         }
                       | {
-                          /** @description Concepts that take the specialization, each of its concept type (400 NotApplicable otherwise) and of the version expected: the inverse of a delete gives it back to them. */
+                          /** @description Concepts that take the specialization, each of its concept type (400 NotApplicable otherwise) and of the version expected, beside the specializations they have: the inverse of a delete gives it back to them. */
                           concepts?: {
                             /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
                             expected: string;

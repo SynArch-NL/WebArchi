@@ -1252,9 +1252,6 @@ export const GenerateViewOperation = Type.Object(
 );
 export type GenerateViewOperation = Static<typeof GenerateViewOperation>;
 
-/** The longest base64 text of an image: 2 MiB of bytes, with the padding. */
-const MAX_IMAGE_BASE64 = 4 * Math.ceil((2 * 1024 * 1024) / 3);
-
 const ImagePath = Type.String({
   minLength: 8,
   maxLength: 1000,
@@ -1268,10 +1265,16 @@ export const AddImageOperation = Type.Object(
   {
     type: Type.Literal('addImage'),
     path: ImagePath,
-    data: Type.String({
-      maxLength: MAX_IMAGE_BASE64,
-      description: 'The bytes of the image file in base64.',
-    }),
+    // No length here: a larger image is 413 ImageTooLarge, within the body limit of the route.
+    data: Type.String({ description: 'The bytes of the image file in base64.' }),
+    restore: Type.Optional(
+      Type.Boolean({
+        description:
+          'Puts a deleted image back as it was, as the inverse of deleteImage does: under its ' +
+          'path, without the check of its format and without taking the path of the same bytes, ' +
+          'since an imported model may hold either.',
+      }),
+    ),
   },
   {
     description:
@@ -1295,7 +1298,7 @@ export const DeleteImageOperation = Type.Object(
     description:
       'Deletes an image that no diagram object or specialization of the model shows (400 ' +
       'ImageInUse otherwise), as the image gallery deletes one; Archi drops such images when it ' +
-      'saves a model. The inverse adds it again under its path.',
+      'saves a model. The inverse adds it again under its path (restore).',
   },
 );
 export type DeleteImageOperation = Static<typeof DeleteImageOperation>;
@@ -1353,7 +1356,8 @@ export const CreateProfileOperation = Type.Object(
         maxItems: 100_000,
         description:
           'Concepts that take the specialization, each of its concept type (400 NotApplicable ' +
-          'otherwise) and of the version expected: the inverse of a delete gives it back to them.',
+          'otherwise) and of the version expected, beside the specializations they have: the ' +
+          'inverse of a delete gives it back to them.',
       }),
     ),
   },

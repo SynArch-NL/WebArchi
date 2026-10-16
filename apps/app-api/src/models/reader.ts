@@ -75,7 +75,7 @@ import {
   type SubjectPattern,
 } from '../healthydata/client.ts';
 import { summaryOf } from './catalog.ts';
-import { CLASS_BY_IRI, OWNED_CLASSES } from './mapping.ts';
+import { CLASS_BY_IRI, IMAGE_USER_CLASSES, OWNED_CLASSES } from './mapping.ts';
 import { markdownText } from './markdown-text.ts';
 import type { CopySnapshot } from './operations-contract.ts';
 import { storedVersion } from './versions.ts';
@@ -1972,21 +1972,14 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
           // The objects that show an image: diagram objects and specializations with its path
           // (ArchiveManager.getImagePaths), the images themselves aside.
           const users = await searchByObjects(
-            [{ predicate: RDF_TERMS.model, objects: [iriObject(model)] }],
+            [
+              { predicate: RDF_TERMS.model, objects: [iriObject(model)] },
+              { predicate: RDF_TERMS.type, objects: IMAGE_USER_CLASSES.map(iriObject) },
+            ],
             RDF_TERMS.imagePath,
             found.map(({ path }) => idObject(path)),
           );
-          const used = new Set(
-            users
-              .filter(
-                (graph) =>
-                  !graph.triples.some(
-                    (triple) =>
-                      triple.predicate === RDF_TERMS.type && triple.object === RDF_TERMS.imageClass,
-                  ),
-              )
-              .map((graph) => valueOf(graph, RDF_TERMS.imagePath)),
-          );
+          const used = new Set(users.map((graph) => valueOf(graph, RDF_TERMS.imagePath)));
           const items = found.map((item) => ({ ...item, used: used.has(item.path) }));
           items.sort(
             (a, b) => a.bytes - b.bytes || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0),

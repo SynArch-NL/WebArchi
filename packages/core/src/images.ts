@@ -192,6 +192,8 @@ export function scaledSize(width: number, height: number, maxSize: number): Imag
   }
   const f = Math.fround;
   const ratio = Math.min(f(maxSize / width), f(maxSize / height));
-  const round = (value: number) => Math.floor(f(f(value) + 0.5));
+  // Java's Math.round of a float since Java 7: the nearest integer, a half up, without rounding the
+  // sum to a float.
+  const round = (value: number) => Math.floor(f(value) + 0.5);
   return { width: round(f(width * ratio)), height: round(f(height * ratio)) };
 }

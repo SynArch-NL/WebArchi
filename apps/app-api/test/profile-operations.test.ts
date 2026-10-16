@@ -223,6 +223,10 @@ describe('createProfile', { timeout: 30_000 }, () => {
     );
     expect(await refused(instance, create({ id: 'p-partner' }), 409)).toBe('ObjectExists');
     expect(await refused(instance, create({ id: ACTOR }), 409)).toBe('ObjectExists');
+    // A property of a specialization is text that the export writes as XML, as every other.
+    expect(await refused(instance, create({ features: [{ name: 'icon', value: 'a' }] }), 400)).toBe(
+      'InvalidText',
+    );
     // The same name for another type, and an image of an element type, are fine.
     await ok(
       instance,
@@ -445,6 +449,42 @@ describe('deleteProfile', { timeout: 30_000 }, () => {
       concepts: [{ id: ROLE, expected: await versionOf(instance, { kind: 'concept', id: ROLE }) }],
     };
     expect(await refused(instance, createWithRole, 400)).toBe('NotApplicable');
+  });
+
+  it('gives a concept with another specialization this one back beside it', async () => {
+    const model = testModel();
+    visitModel(model, (object) => {
+      if ((object as { id?: string }).id === ACTOR) {
+        (object as unknown as { profiles: string[] }).profiles = ['p-customer', 'p-partner'];
+      }
+    });
+    const { app: instance } = await operationsApp([['m1', model]], {
+      images: { m1: new Map([[IMAGE_PATH, IMAGE]]) },
+    });
+    const deleted = await ok(instance, {
+      type: 'deleteProfile',
+      target: profile('p-customer'),
+      expected: await versionOfProfile(instance, 'p-customer'),
+    });
+    expect(await specializationOf(instance, ACTOR)).toEqual(['p-partner']);
+    await ok(instance, deleted.inverse);
+    // A concept's specializations are stored without an order (ADR-0007).
+    expect((await specializationOf(instance, ACTOR)).sort()).toEqual(['p-customer', 'p-partner']);
+    // A new specialization comes beside the ones that a concept has.
+    await ok(instance, {
+      type: 'createProfile',
+      id: 'p-more',
+      name: 'More',
+      conceptType: 'BusinessActor',
+      concepts: [
+        { id: ACTOR, expected: await versionOf(instance, { kind: 'concept', id: ACTOR }) },
+      ],
+    });
+    expect((await specializationOf(instance, ACTOR)).sort()).toEqual([
+      'p-customer',
+      'p-more',
+      'p-partner',
+    ]);
   });
 });
 

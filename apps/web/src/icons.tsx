@@ -10,7 +10,6 @@ export function iconUrl(type: string): string | undefined {
   return icon === undefined ? undefined : `${ICONS_URL}${icon.file}`;
 }
 
-/** The icon of a class, decorative: the text next to it names the object. */
 /** The start of a menu or palette icon that is an image, such as a specialization's. */
 export const IMAGE_ICON = 'image:';
 
@@ -37,6 +36,7 @@ export function MenuIcon({ icon, className }: { icon: string; className?: string
   return <ClassIcon type={icon} {...(className === undefined ? {} : { className })} />;
 }
 
+/** The icon of a class, decorative: the text next to it names the object. */
 export function ClassIcon({ type, className }: { type: string; className?: string }) {
   const icon = CLASS_ICONS[type];
   if (icon === undefined) {

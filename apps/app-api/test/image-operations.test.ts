@@ -112,7 +112,7 @@ describe('addImage (ArchiveManager.addImageFromFile)', { timeout: 30_000 }, () =
 
     const undone = await ok(instance, result.inverse);
     expect(undone.changed).toBe(true);
-    expect(undone.inverse).toEqual(addImage(NEW_PNG, IMG_3));
+    expect(undone.inverse).toEqual({ ...addImage(NEW_PNG, IMG_3), restore: true });
     expect((await imageBytes(instance, NEW_PNG)).statusCode).toBe(404);
     // The redo adds it again under the same path.
     await ok(instance, undone.inverse);
@@ -164,6 +164,10 @@ describe('addImage (ArchiveManager.addImageFromFile)', { timeout: 30_000 }, () =
     const large = new Uint8Array(2 * 1024 * 1024 + 1);
     large.set(IMG_1.slice(0, 8));
     expect((await refused(instance, addImage(NEW_PNG, large), 413)).code).toBe('ImageTooLarge');
+    // Far above it too, within the body limit of the route.
+    const larger = new Uint8Array(3 * 1024 * 1024);
+    larger.set(IMG_1.slice(0, 8));
+    expect((await refused(instance, addImage(NEW_PNG, larger), 413)).code).toBe('ImageTooLarge');
     expect((await refused(instance, addImage('images/a\u0001.png', IMG_2), 400)).code).toBe(
       'InvalidText',
     );
@@ -186,10 +190,42 @@ describe('deleteImage', { timeout: 30_000 }, () => {
     const instance = await app(new Map([[STORED, IMG_2]]));
     const result = await ok(instance, { type: 'deleteImage', path: STORED });
     expect(result.changed).toBe(true);
-    expect(result.inverse).toEqual(addImage(STORED, IMG_2));
+    expect(result.inverse).toEqual({ ...addImage(STORED, IMG_2), restore: true });
     expect(await images(instance)).toEqual([]);
     await ok(instance, result.inverse);
     expect(await images(instance)).toEqual([{ path: STORED, bytes: IMG_2.length, used: false }]);
+  });
+
+  it('puts back an image that an upload refuses, and one whose bytes another path has, under its path', async () => {
+    // An imported model may hold a format that an upload is not, and the same bytes twice.
+    const webp = new TextEncoder().encode('RIFF    WEBPVP8 ');
+    const instance = await app(
+      new Map([
+        ['images/a.webp', webp],
+        [STORED, IMG_2],
+        ['images/_copyCopyCopyCopyCopyCopyC.png', IMG_2],
+      ]),
+    );
+    for (const path of ['images/a.webp', STORED]) {
+      const result = await ok(instance, { type: 'deleteImage', path });
+      const undone = await ok(instance, result.inverse);
+      expect(undone.changed, path).toBe(true);
+      expect(undone.image, path).toBe(path);
+      expect(new Uint8Array((await imageBytes(instance, path)).rawPayload), path).toEqual(
+        path === STORED ? IMG_2 : webp,
+      );
+    }
+    expect((await images(instance)).map(({ path }) => path).sort()).toEqual(
+      ['images/_copyCopyCopyCopyCopyCopyC.png', STORED, 'images/a.webp'].sort(),
+    );
+    // A restore keeps the size and the free path.
+    const restore: Operation = {
+      type: 'addImage',
+      path: STORED,
+      data: base64(IMG_3),
+      restore: true,
+    };
+    expect((await refused(instance, restore, 409)).code).toBe('ObjectExists');
   });
 
   it('refuses an image that an object shows, and one that the model does not hold', async () => {

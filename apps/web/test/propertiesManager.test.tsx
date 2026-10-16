@@ -124,6 +124,19 @@ describe('the Properties Manager', () => {
     });
   });
 
+  it('gives a New Name back its value on Escape, and stays open', async () => {
+    const sent = routes();
+    const dialog = await open();
+    const input = newName(dialog, 'owner');
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: 'Holder' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(input.value).toBe('owner');
+    expect(screen.getByRole('dialog', { name: 'Properties Manager' })).toBeTruthy();
+    expect(within(dialog).getByRole('button', { name: 'OK' })).toHaveProperty('disabled', true);
+    expect(sent).toHaveLength(0);
+  });
+
   it('changes nothing on Cancel', async () => {
     const sent = routes();
     const dialog = await open();

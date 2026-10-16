@@ -190,4 +190,11 @@ describe('scaled sizes (ImageFactoryTests)', () => {
     expect(scaledSize(268, 100, 16)).toEqual({ width: 16, height: 6 });
     expect(scaledSize(0, 10, 16)).toEqual({ width: 0, height: 0 });
   });
+
+  it("rounds as Java's Math.round of a float, without rounding the sum to a float", () => {
+    // 41 times 16/1312 is 0.49999997 as a float: Java rounds it to 0, not to 1.
+    expect(scaledSize(41, 1312, 16)).toEqual({ width: 0, height: 16 });
+    expect(scaledSize(1312, 41, 16)).toEqual({ width: 16, height: 0 });
+    expect(scaledSize(47, 1504, 16)).toEqual({ width: 0, height: 16 });
+  });
 });

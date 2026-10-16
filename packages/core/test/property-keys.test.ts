@@ -135,7 +135,7 @@ describe("Java's comparisons of strings", () => {
     expect(javaTrim(' a ')).toBe(' a ');
   });
 
-  it('compares without case per UTF-16 unit', () => {
+  it('compares without case', () => {
     expect(compareToIgnoreCase('abc', 'ABC')).toBe(0);
     expect(compareToIgnoreCase('a', 'B')).toBeLessThan(0);
     expect(compareToIgnoreCase('_', 'a')).toBeLessThan(0);
@@ -145,5 +145,18 @@ describe("Java's comparisons of strings", () => {
     // Java maps İ to i in lower case, by its simple mapping.
     expect(equalsIgnoreCase('İ', 'i')).toBe(true);
     expect(equalsIgnoreCase('ı', 'I')).toBe(true);
+  });
+
+  it('compares a surrogate pair as one character, as Java does since Java 16', () => {
+    // Deseret capital and small long I (U+10400, U+10428).
+    expect(equalsIgnoreCase('𐐀', '𐐨')).toBe(true);
+    expect(equalsIgnoreCase('a𐐀b', 'A𐐨B')).toBe(true);
+    expect(compareToIgnoreCase('𐐀x', '𐐨y')).toBeLessThan(0);
+    // A character after U+FFFF is above one of U+E000 to U+FFFF, not below it as its unit is.
+    expect(compareToIgnoreCase('𐐨', '')).toBeGreaterThan(0);
+    expect(compareToIgnoreCase('', '𐐨')).toBeLessThan(0);
+    // A surrogate without its other half is compared as a unit.
+    expect(compareToIgnoreCase('�', '�')).toBe(0);
+    expect(compareToIgnoreCase('�a', '�B')).toBeLessThan(0);
   });
 });

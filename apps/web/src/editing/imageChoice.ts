@@ -15,7 +15,7 @@ import { applyOperation } from './operations.ts';
 /** What the gallery chose. */
 export type ImageChoice =
   | { readonly kind: 'stored'; readonly path: string }
-  | { readonly kind: 'file'; readonly fileName: string; readonly bytes: Uint8Array }
+  | { readonly kind: 'file'; readonly file: File }
   | { readonly kind: 'model'; readonly modelId: string; readonly path: string };
 
 export type AddImage = Extract<Operation, { type: 'addImage' }>;
@@ -41,9 +41,26 @@ export function base64Of(bytes: Uint8Array): string {
   return btoa(text);
 }
 
-/** The bytes of a file that the browser picked or that was dropped. */
+/**
+ * The bytes of a file that the browser picked or that was dropped, read only when its size is at
+ * most 2 MiB.
+ */
 export async function fileBytes(file: Blob): Promise<Uint8Array> {
-  return new Uint8Array(await file.arrayBuffer());
+  if (file.size > MAX_IMAGE_BYTES) {
+    throw tooLarge(file.size);
+  }
+  try {
+    return new Uint8Array(await file.arrayBuffer());
+  } catch {
+    throw new ImageRefused('unreadable', 'The file could not be read');
+  }
+}
+
+function tooLarge(size: number): ImageRefused {
+  return new ImageRefused(
+    'tooLarge',
+    `The image has ${String(size)} bytes; at most ${String(MAX_IMAGE_BYTES)} can be stored`,
+  );
 }
 
 /**
@@ -52,10 +69,7 @@ export async function fileBytes(file: Blob): Promise<Uint8Array> {
  */
 export function checkImageFile(bytes: Uint8Array): void {
   if (bytes.length > MAX_IMAGE_BYTES) {
-    throw new ImageRefused(
-      'tooLarge',
-      `The image has ${String(bytes.length)} bytes; at most ${String(MAX_IMAGE_BYTES)} can be stored`,
-    );
+    throw tooLarge(bytes.length);
   }
   if (imageFormat(bytes) === undefined) {
     throw new ImageRefused('unsupported', 'Not a supported image file');
@@ -84,7 +98,7 @@ export async function imageEdit(
   }
   const [fileName, bytes] =
     choice.kind === 'file'
-      ? [choice.fileName, choice.bytes]
+      ? [choice.file.name, await fileBytes(choice.file)]
       : [choice.path, await bytesOfImage(choice.modelId, choice.path)];
   checkImageFile(bytes);
   const add: AddImage = {

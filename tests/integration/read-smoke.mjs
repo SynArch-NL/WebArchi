@@ -634,11 +634,14 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
         if (json.items.length > 0) {
           const ids = json.items.map((item) => `ids=${encodeURIComponent(item.id)}`).join('&');
           const versions = await read(`/api/models/${id}/versions?${ids}`);
+          // Every one of them: the route answers an ID that it does not know as missing.
           assert(
-            versions.json.items.every(
-              (item, index) =>
-                item.target.kind === 'profile' && item.version === json.items[index].version,
-            ),
+            versions.json.missing.length === 0 &&
+              versions.json.items.length === json.items.length &&
+              versions.json.items.every(
+                (item, index) =>
+                  item.target.kind === 'profile' && item.version === json.items[index].version,
+              ),
             'the versions route answers the specializations differently from their read',
           );
         }

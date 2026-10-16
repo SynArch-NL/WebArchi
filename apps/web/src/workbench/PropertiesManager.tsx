@@ -7,7 +7,8 @@
 //   with it;
 // - OK, enabled once something changed, applies the renames and deletes as one "Change
 //   Properties" (the app-api's changePropertyKeys, each property decided by the key it had);
-//   Cancel changes nothing.
+//   Cancel changes nothing; Escape in a New Name gives it back the name it had before the edit;
+// - a row is selected by a click, or when the focus comes into it by the keyboard.
 // The model's metadata entries are no user properties in WebArchi (the refinement of iteration 15).
 
 import { useQuery } from '@tanstack/react-query';
@@ -55,6 +56,9 @@ export function PropertiesManager({ onClose }: { onClose: () => void }) {
   const [deleted, setDeleted] = useState<readonly string[]>([]);
   const [selected, setSelected] = useState<readonly string[]>([]);
   const inputs = useRef(new Map<string, HTMLInputElement>());
+  const pointer = useRef(false);
+  // The New Name of the row being edited, as it was when the edit began.
+  const editStart = useRef('');
   const c = (key: string, values?: Record<string, string>) =>
     (t as unknown as (key: string, values?: Record<string, string>) => string)(
       `managers.properties.${key}`,
@@ -63,13 +67,23 @@ export function PropertiesManager({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     const element = dialog.current;
-    if (element !== null && !element.open) {
+    if (element === null) {
+      return;
+    }
+    // The focus goes back to what opened the manager when it closes, as in the other dialogs.
+    const opener = document.activeElement;
+    if (!element.open) {
       if (typeof element.showModal === 'function') {
         element.showModal();
       } else {
         element.setAttribute('open', '');
       }
     }
+    return () => {
+      if (opener instanceof HTMLElement) {
+        opener.focus();
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -144,7 +158,17 @@ export function PropertiesManager({ onClose }: { onClose: () => void }) {
                     key={row.key}
                     aria-selected={selected.includes(row.key)}
                     className={styles.row}
+                    onMouseDown={() => {
+                      pointer.current = true;
+                    }}
+                    onFocus={() => {
+                      if (!pointer.current && !selected.includes(row.key)) {
+                        setSelected([row.key]);
+                      }
+                      pointer.current = false;
+                    }}
                     onClick={(event) => {
+                      pointer.current = false;
                       select(row.key, event.ctrlKey || event.metaKey);
                     }}
                   >
@@ -161,6 +185,9 @@ export function PropertiesManager({ onClose }: { onClose: () => void }) {
                         className={`${styles.cell ?? ''} ${row.newName === row.key ? '' : (styles.changed ?? '')}`}
                         aria-label={c('newNameOf', { key: row.key })}
                         value={row.newName}
+                        onFocus={() => {
+                          editStart.current = row.newName;
+                        }}
                         onChange={(event) => {
                           const newName = event.currentTarget.value;
                           setRows((current) =>
@@ -172,6 +199,17 @@ export function PropertiesManager({ onClose }: { onClose: () => void }) {
                         onKeyDown={(event) => {
                           if (event.key === 'Enter') {
                             event.preventDefault();
+                            event.currentTarget.blur();
+                          } else if (event.key === 'Escape') {
+                            // Escape ends the edit of the cell, not the dialog.
+                            event.preventDefault();
+                            event.stopPropagation();
+                            const newName = editStart.current;
+                            setRows((current) =>
+                              current?.map((each) =>
+                                each.key === row.key ? { ...each, newName } : each,
+                              ),
+                            );
                             event.currentTarget.blur();
                           }
                         }}

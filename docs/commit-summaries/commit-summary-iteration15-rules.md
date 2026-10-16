@@ -36,7 +36,7 @@ Archi's own code, MIT; each module names its sources in its header and in `THIRD
 
 - **Image formats** are recognised by their first bytes, and SVG by its text; Archi decodes an image with SWT, which reads SVG from Archi 5.10.
 - **The Properties Manager's keys leave out the model's metadata entries,** which Archi counts too and fails to delete.
-- **Keys that differ only in case** sort in a fixed order (without case, then exactly); Archi's order of such keys depends on a hash map.
+- **Keys that differ only in case** sort in a fixed order (without case, then exactly); Archi lists such keys in the order of their first property in the model (a `LinkedHashMap`, sorted stably).
 
 ## Tests
 

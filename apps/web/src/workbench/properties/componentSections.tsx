@@ -267,9 +267,17 @@ export function componentTabs(
     // DiagramModelImageSection: the image, chosen from the model's images, and documentation.
     tabs.main = <ImageObjectMain selection={selection} version={version} t={t} />;
   }
-  // A component with properties of its own (UserPropertiesSection): a group, a note, an image, or
-  // a plain connection; one that shows a concept has the concept's, and a view reference none.
-  if (concept === undefined && isSubtypeOf(eClass, 'Properties')) {
+  // Components with properties of their own (UserPropertiesSection): a group, a note, an image, or
+  // a plain connection; one that shows a concept has the concept's, and a view reference none. The
+  // tab shows when every selected component has them, as the tab edits each.
+  const ownProperties = (each: Fields) =>
+    textOf(each, 'archimateElement') === '' &&
+    textOf(each, 'archimateRelationship') === '' &&
+    isSubtypeOf(textOf(each, 'eClass'), 'Properties');
+  if (
+    concept === undefined &&
+    selection.components.every(({ component: each }) => ownProperties(each))
+  ) {
     tabs.properties = <PropertiesTab />;
   }
   if (eClass !== 'DiagramModelImage' && !junction) {

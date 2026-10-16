@@ -8,7 +8,8 @@
 // Where WebArchi differs (the refinement of iteration 15): the models are the open model and the
 // other models of the library, where Archi lists the open models that hold images; the open model
 // shows every image it holds, used or not, and Delete takes one that no object uses, which Archi
-// leaves to its save.
+// leaves to its save. Delete is an edit of its own, so a dialog whose Cancel changes nothing, such
+// as the Specializations Manager, opens the gallery without it.
 
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState } from 'react';
@@ -16,7 +17,7 @@ import { useTranslation } from 'react-i18next';
 
 import { imageUrl, modelImagesQuery, useModel, useModels } from '../api/queries.ts';
 import { useEditing } from '../editing/EditingContext.tsx';
-import { fileBytes, type ImageChoice } from '../editing/imageChoice.ts';
+import type { ImageChoice } from '../editing/imageChoice.ts';
 import styles from './ConfirmDialog.module.css';
 
 /** The files that Archi's dialog offers (ImageManagerDialog.handleOpenAction). */
@@ -28,6 +29,8 @@ export interface ImageGalleryDialogProps {
   readonly current: string | null;
   readonly onChoose: (choice: ImageChoice) => void;
   readonly onCancel: () => void;
+  /** Whether Delete is offered for an image of the open model that no object uses. */
+  readonly deletable?: boolean;
 }
 
 export function ImageGalleryDialog({
@@ -35,6 +38,7 @@ export function ImageGalleryDialog({
   current,
   onChoose,
   onCancel,
+  deletable = true,
 }: ImageGalleryDialogProps) {
   const { t } = useTranslation();
   const { run } = useEditing();
@@ -96,6 +100,13 @@ export function ImageGalleryDialog({
   const openFile = () => {
     file.current?.click();
   };
+  /** Shows the images of a model, with the current image chosen in the open model. */
+  const show = (id: string) => {
+    if (id !== source) {
+      setSource(id);
+      setChosen(id === modelId ? current : null);
+    }
+  };
   return (
     <dialog
       ref={dialog}
@@ -145,15 +156,12 @@ export function ImageGalleryDialog({
                 aria-selected={each.id === source}
                 className={styles.source}
                 onClick={() => {
-                  if (each.id !== source) {
-                    setSource(each.id);
-                    setChosen(each.id === modelId ? current : null);
-                  }
+                  show(each.id);
                 }}
                 onKeyDown={(event) => {
                   if (event.key === ' ') {
                     event.preventDefault();
-                    setSource(each.id);
+                    show(each.id);
                   }
                 }}
               >
@@ -167,6 +175,12 @@ export function ImageGalleryDialog({
               className={styles.source}
               data-open-file=""
               onClick={openFile}
+              onKeyDown={(event) => {
+                if (event.key === ' ') {
+                  event.preventDefault();
+                  openFile();
+                }
+              }}
             >
               {c('openFromFile')}
             </li>
@@ -181,9 +195,7 @@ export function ImageGalleryDialog({
               const [picked] = event.currentTarget.files ?? [];
               event.currentTarget.value = '';
               if (picked !== undefined) {
-                void fileBytes(picked).then((bytes) => {
-                  onChoose({ kind: 'file', fileName: picked.name, bytes });
-                });
+                onChoose({ kind: 'file', file: picked });
               }
             }}
           />
@@ -236,7 +248,7 @@ export function ImageGalleryDialog({
         </div>
       </div>
       <div className={styles.buttons}>
-        {source === modelId ? (
+        {deletable && source === modelId ? (
           <button
             type="button"
             className={styles.button}

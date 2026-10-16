@@ -10,8 +10,10 @@
 //   chooses or removes the image of the selected rows that can have one, shown in the preview, which
 //   a double click also lets choose;
 // - OK applies every change as one "Change Specializations" (the app-api's compound of
-//   createProfile, setProfile, and deleteProfile, with the addImage of a new image first); Cancel
-//   changes nothing.
+//   createProfile, setProfile, and deleteProfile, with the addImage of a new image first), against
+//   the specializations that the manager read when it opened; Cancel changes nothing, so its gallery
+//   has no Delete;
+// - a row is selected by a click, or when the focus comes into it by the keyboard.
 
 import { useQuery } from '@tanstack/react-query';
 import type { Operation } from '@webarchi/app-api-client';
@@ -22,6 +24,7 @@ import {
   compareLabels,
   createArchiId,
   defaultName,
+  equalsIgnoreCase,
   newProfileName,
   PROFILE_CONCEPT_TYPES,
 } from '@webarchi/core';
@@ -60,6 +63,38 @@ interface Row {
 /** The types of the Restricted To column, by their names. */
 const TYPES = PROFILE_CONCEPT_TYPES.map((type) => ({ type, name: defaultName(type) }));
 
+/** Whether a row's name or type changes. */
+function renames(row: Row): boolean {
+  return (
+    row.stored !== undefined &&
+    (row.name !== row.stored.name || row.conceptType !== row.stored.conceptType)
+  );
+}
+
+/**
+ * The rows whose changes come first: a row takes the name and type that another changed row has
+ * until it changes, so it waits for that row (the app-api checks every step of a compound). Rows
+ * that wait for each other, as when two swap their names, stay in their order, which the app-api
+ * refuses.
+ */
+function inChangeOrder(rows: readonly Row[]): Row[] {
+  const waitsFor = (row: Row, other: Row) =>
+    other !== row &&
+    other.stored !== undefined &&
+    renames(other) &&
+    row.conceptType === other.stored.conceptType &&
+    equalsIgnoreCase(row.name, other.stored.name);
+  const ordered: Row[] = [];
+  let rest = [...rows];
+  while (rest.length > 0) {
+    const free = rest.filter((row) => !rest.some((other) => waitsFor(row, other)));
+    const next = free.length > 0 ? free : rest;
+    ordered.push(...next);
+    rest = rest.filter((row) => !next.includes(row));
+  }
+  return ordered;
+}
+
 /** The edits that turn the model's specializations into the working copy, in one compound. */
 export function managerOperations(
   rows: readonly Row[],
@@ -74,7 +109,7 @@ export function managerOperations(
       target: { kind: 'profile', id: profile.id },
       expected: profile.version,
     }));
-  const changes: Single[] = rows.flatMap((row): Single[] => {
+  const changes: Single[] = inChangeOrder(rows).flatMap((row): Single[] => {
     if (row.stored === undefined) {
       return [];
     }
@@ -129,6 +164,9 @@ export function SpecializationsManager({
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const [rows, setRows] = useState<Row[] | undefined>(undefined);
+  // The stored specializations of the read that the working copy starts from, for the deletes.
+  const [stored, setStored] = useState<readonly { id: string; version: string }[]>([]);
+  const pointer = useRef(false);
   const [selected, setSelected] = useState<readonly string[]>([]);
   const [focusName, setFocusName] = useState<string | undefined>(undefined);
   const [newImages, setNewImages] = useState<ReadonlyMap<string, AddImage>>(new Map());
@@ -142,18 +180,29 @@ export function SpecializationsManager({
 
   useEffect(() => {
     const element = dialog.current;
-    if (element !== null && !element.open) {
+    if (element === null) {
+      return;
+    }
+    // The focus goes back to what opened the manager when it closes, as in the other dialogs.
+    const opener = document.activeElement;
+    if (!element.open) {
       if (typeof element.showModal === 'function') {
         element.showModal();
       } else {
         element.setAttribute('open', '');
       }
     }
+    return () => {
+      if (opener instanceof HTMLElement) {
+        opener.focus();
+      }
+    };
   }, []);
 
   // The working copy, made once from the model's specializations, sorted by name.
   useEffect(() => {
     if (rows === undefined && read.data !== undefined && read.isFetchedAfterMount) {
+      setStored(read.data.items.map(({ id, version }) => ({ id, version })));
       setRows(
         [...read.data.items]
           .sort((a, b) => compareLabels(a.name, b.name))
@@ -213,7 +262,7 @@ export function SpecializationsManager({
     return add === undefined ? imageUrl(modelId, path) : imageSource(add);
   };
   const apply = () => {
-    const operations = managerOperations(all, read.data?.items ?? [], newImages);
+    const operations = managerOperations(all, stored, newImages);
     onClose();
     const [only] = operations;
     if (operations.length === 1 && only !== undefined) {
@@ -266,7 +315,17 @@ export function SpecializationsManager({
                     key={row.id}
                     aria-selected={selected.includes(row.id)}
                     className={styles.row}
+                    onMouseDown={() => {
+                      pointer.current = true;
+                    }}
+                    onFocus={() => {
+                      if (!pointer.current && !selected.includes(row.id)) {
+                        setSelected([row.id]);
+                      }
+                      pointer.current = false;
+                    }}
                     onClick={(event) => {
+                      pointer.current = false;
                       select(row.id, event.ctrlKey || event.metaKey);
                     }}
                   >
@@ -419,6 +478,7 @@ export function SpecializationsManager({
         <ImageGalleryDialog
           modelId={modelId}
           current={first?.imagePath ?? null}
+          deletable={false}
           onCancel={() => {
             setGallery(false);
           }}
@@ -426,10 +486,15 @@ export function SpecializationsManager({
             setGallery(false);
             imageEdit(modelId, choice).then(
               ({ path, add }) => {
-                if (add !== undefined) {
+                // The same bytes chosen again keep the path of the new image that has them.
+                const same =
+                  add === undefined
+                    ? undefined
+                    : [...newImages].find(([, each]) => each.data === add.data)?.[0];
+                if (add !== undefined && same === undefined) {
                   setNewImages((current) => new Map([...current, [path, add]]));
                 }
-                setImage(path);
+                setImage(same ?? path);
               },
               (error: unknown) => {
                 report(c('chooseImage'), error);
