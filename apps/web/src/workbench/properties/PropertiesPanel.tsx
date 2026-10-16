@@ -35,6 +35,7 @@ import {
   viewQuery,
 } from '../../api/queries.ts';
 import { ClassIcon } from '../../icons.tsx';
+import { openSpecializationsManager } from '../managers.ts';
 import { useWorkbench, type Selected, type SelectedComponent } from '../WorkbenchContext.tsx';
 import { ArmSettingsTab } from './ArmSettingsTab.tsx';
 import { ColoursTab, FiguresTab } from './AppearanceDefaultsTabs.tsx';
@@ -622,6 +623,13 @@ function SpecializationField({
         { value: '', label: t('properties.none') },
         ...profiles.map((each) => ({ value: each.id, label: each.name })),
       ]}
+      button={{
+        text: ' ... ',
+        title: t('managers.specializations.open'),
+        onClick: () => {
+          openSpecializationsManager(conceptType);
+        },
+      }}
       onChange={(chosen) => {
         edit(t('editing.labels.setSpecialization'), version, ({ target, expected }, selected) =>
           target.kind === 'concept' && (chosen === '' || selected.type === conceptType)

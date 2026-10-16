@@ -113,7 +113,9 @@ export function ContextMenu(props: ContextMenuProps) {
         }}
       />
     </div>,
-    document.body,
+    // Inside a modal dialog, the menu goes into the dialog: what lies outside it is inert.
+    (opener.current instanceof Element ? opener.current.closest('dialog[open]') : null) ??
+      document.body,
   );
 }
 

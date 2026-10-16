@@ -11,6 +11,32 @@ export function iconUrl(type: string): string | undefined {
 }
 
 /** The icon of a class, decorative: the text next to it names the object. */
+/** The start of a menu or palette icon that is an image, such as a specialization's. */
+export const IMAGE_ICON = 'image:';
+
+/**
+ * The icon of a menu or palette entry: the image after {@link IMAGE_ICON}, fitted into 16 pixels
+ * without growing, as Archi fits a specialization's image (ArchiLabelProvider
+ * getImageDescriptorForSpecialization); or else the icon of a class.
+ */
+export function MenuIcon({ icon, className }: { icon: string; className?: string }) {
+  if (icon.startsWith(IMAGE_ICON)) {
+    return (
+      <img
+        className={className}
+        src={icon.slice(IMAGE_ICON.length)}
+        width={16}
+        height={16}
+        style={{ objectFit: 'scale-down' }}
+        alt=""
+        draggable={false}
+        data-specialization-icon=""
+      />
+    );
+  }
+  return <ClassIcon type={icon} {...(className === undefined ? {} : { className })} />;
+}
+
 export function ClassIcon({ type, className }: { type: string; className?: string }) {
   const icon = CLASS_ICONS[type];
   if (icon === undefined) {

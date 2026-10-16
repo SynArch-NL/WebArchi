@@ -46,6 +46,7 @@ test('opens several views from the context menu, and the menu with Shift+F10', a
     'DuplicateCtrl+D',
     'Rename...F2',
     'Generate View For...Ctrl+G',
+    'Specializations Manager',
     'Find/Replace...Ctrl+F',
     'PropertiesAlt+Enter',
   ]);
@@ -65,6 +66,7 @@ test('opens several views from the context menu, and the menu with Shift+F10', a
     'Expand',
     'Rename...F2',
     'Generate View For...Ctrl+G',
+    'Specializations Manager',
     'Find/Replace...Ctrl+F',
     'PropertiesAlt+Enter',
   ]);

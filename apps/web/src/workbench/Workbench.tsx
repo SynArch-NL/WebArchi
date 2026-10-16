@@ -24,6 +24,8 @@ import {
 } from './layout.ts';
 import { closeFindReplace } from './findReplace.ts';
 import { FindReplaceDialog } from './FindReplaceDialog.tsx';
+import { ManagerDialogs } from './ManagerDialogs.tsx';
+import { closeManager } from './managers.ts';
 import { PANELS } from './panels.tsx';
 import styles from './Workbench.module.css';
 import { WorkbenchProvider, type OpenView, type ShownPanel } from './WorkbenchContext.tsx';
@@ -140,6 +142,9 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
     }
   };
 
+  // A manager belongs to the model of the workbench.
+  useEffect(() => closeManager, [modelId]);
+
   return (
     <WorkbenchProvider
       modelId={modelId}
@@ -204,6 +209,7 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
           />
         )}
         <FindReplaceDialog />
+        <ManagerDialogs />
       </div>
     </WorkbenchProvider>
   );

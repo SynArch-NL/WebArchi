@@ -1,0 +1,450 @@
+// The Specializations Manager of Archi (archi-master/com.archimatetool.editor/src/com/
+// archimatetool/editor/tools/ProfilesManagerDialog.java), rebuilt with the rules of `core`
+// (profiles.ts):
+// - a working copy of the model's specializations, sorted by name, in a table of Name, Restricted
+//   To, and Instances (empty when no concept has it);
+// - a name is taken when it differs only in case or no other specialization of the type has it, and
+//   refused without a message otherwise; the type of one in use does not change; a type without
+//   images takes the image away;
+// - New makes "Specialization N" of the default type and edits its name; Delete asks first; Image...
+//   chooses or removes the image of the selected rows that can have one, shown in the preview, which
+//   a double click also lets choose;
+// - OK applies every change as one "Change Specializations" (the app-api's compound of
+//   createProfile, setProfile, and deleteProfile, with the addImage of a new image first); Cancel
+//   changes nothing.
+
+import { useQuery } from '@tanstack/react-query';
+import type { Operation } from '@webarchi/app-api-client';
+import {
+  canChangeProfileType,
+  canHaveProfileImage,
+  canRenameProfile,
+  compareLabels,
+  createArchiId,
+  defaultName,
+  newProfileName,
+  PROFILE_CONCEPT_TYPES,
+} from '@webarchi/core';
+import { useEffect, useId, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { imageUrl, profilesQuery, useModel } from '../api/queries.ts';
+import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
+import { ImageGalleryDialog } from '../dialog/ImageGalleryDialog.tsx';
+import { useEditing } from '../editing/EditingContext.tsx';
+import { imageEdit, imageSource, type AddImage } from '../editing/imageChoice.ts';
+import { ClassIcon } from '../icons.tsx';
+import { MenuButton } from './properties/formatControls.tsx';
+import dialogStyles from '../dialog/ConfirmDialog.module.css';
+import styles from './Managers.module.css';
+import { useWorkbench } from './WorkbenchContext.tsx';
+
+type Single = Extract<Operation, { type: 'compound' }>['operations'][number];
+
+/** A specialization of the working copy, and what the model holds of it. */
+interface Row {
+  readonly id: string;
+  readonly name: string;
+  readonly conceptType: string;
+  readonly imagePath?: string;
+  readonly usage: number;
+  /** The stored specialization; none for a new one. */
+  readonly stored?: {
+    readonly name: string;
+    readonly conceptType: string;
+    readonly imagePath?: string;
+    readonly version: string;
+  };
+}
+
+/** The types of the Restricted To column, by their names. */
+const TYPES = PROFILE_CONCEPT_TYPES.map((type) => ({ type, name: defaultName(type) }));
+
+/** The edits that turn the model's specializations into the working copy, in one compound. */
+export function managerOperations(
+  rows: readonly Row[],
+  stored: readonly { readonly id: string; readonly version: string }[],
+  newImages: ReadonlyMap<string, AddImage>,
+): Single[] {
+  const kept = new Set(rows.map((row) => row.id));
+  const deletes: Single[] = stored
+    .filter((profile) => !kept.has(profile.id))
+    .map((profile) => ({
+      type: 'deleteProfile',
+      target: { kind: 'profile', id: profile.id },
+      expected: profile.version,
+    }));
+  const changes: Single[] = rows.flatMap((row): Single[] => {
+    if (row.stored === undefined) {
+      return [];
+    }
+    const name = row.name !== row.stored.name;
+    const type = row.conceptType !== row.stored.conceptType;
+    const image = row.imagePath !== row.stored.imagePath;
+    return name || type || image
+      ? [
+          {
+            type: 'setProfile',
+            target: { kind: 'profile', id: row.id },
+            ...(name ? { name: row.name } : {}),
+            ...(type ? { conceptType: row.conceptType } : {}),
+            ...(image ? { imagePath: row.imagePath ?? null } : {}),
+            expected: row.stored.version,
+          },
+        ]
+      : [];
+  });
+  const creates: Single[] = rows
+    .filter((row) => row.stored === undefined)
+    .map((row) => ({
+      type: 'createProfile',
+      id: row.id,
+      name: row.name,
+      conceptType: row.conceptType,
+      ...(row.imagePath === undefined ? {} : { imagePath: row.imagePath }),
+    }));
+  // The new images that the result shows, added first; the deletes come before the changes and
+  // the new ones, so that a name or an image that a deleted specialization held is free.
+  const shown = new Set(
+    rows.flatMap((row) => (row.imagePath === undefined ? [] : [row.imagePath])),
+  );
+  const adds: Single[] = [...newImages].filter(([path]) => shown.has(path)).map(([, add]) => add);
+  return [...adds, ...deletes, ...changes, ...creates];
+}
+
+export function SpecializationsManager({
+  conceptType,
+  onClose,
+}: {
+  /** The type of a new specialization (setDefaultClass). */
+  conceptType: string;
+  onClose: () => void;
+}) {
+  const { t } = useTranslation();
+  const { modelId } = useWorkbench();
+  const { run, report } = useEditing();
+  const model = useModel(modelId);
+  // The working copy starts from a read made when the manager opens, not from an older one.
+  const read = useQuery({ ...profilesQuery(modelId), refetchOnMount: 'always' });
+  const dialog = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const [rows, setRows] = useState<Row[] | undefined>(undefined);
+  const [selected, setSelected] = useState<readonly string[]>([]);
+  const [focusName, setFocusName] = useState<string | undefined>(undefined);
+  const [newImages, setNewImages] = useState<ReadonlyMap<string, AddImage>>(new Map());
+  const [gallery, setGallery] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const c = (key: string, values?: Record<string, string>) =>
+    (t as unknown as (key: string, values?: Record<string, string>) => string)(
+      `managers.specializations.${key}`,
+      values,
+    );
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (element !== null && !element.open) {
+      if (typeof element.showModal === 'function') {
+        element.showModal();
+      } else {
+        element.setAttribute('open', '');
+      }
+    }
+  }, []);
+
+  // The working copy, made once from the model's specializations, sorted by name.
+  useEffect(() => {
+    if (rows === undefined && read.data !== undefined && read.isFetchedAfterMount) {
+      setRows(
+        [...read.data.items]
+          .sort((a, b) => compareLabels(a.name, b.name))
+          .map((item) => ({
+            id: item.id,
+            name: item.name,
+            conceptType: item.conceptType,
+            ...(item.imagePath === undefined ? {} : { imagePath: item.imagePath }),
+            usage: item.usage,
+            stored: {
+              name: item.name,
+              conceptType: item.conceptType,
+              ...(item.imagePath === undefined ? {} : { imagePath: item.imagePath }),
+              version: item.version,
+            },
+          })),
+      );
+    }
+  }, [rows, read.data, read.isFetchedAfterMount]);
+
+  const all = rows ?? [];
+  const chosen = all.filter((row) => selected.includes(row.id));
+  const canChoose =
+    chosen.length > 0 && chosen.every((row) => canHaveProfileImage(row.conceptType));
+  const canRemove = chosen.some((row) => row.imagePath !== undefined);
+  const [first] = chosen;
+  const update = (id: string, change: (row: Row) => Row) => {
+    setRows((current) => current?.map((row) => (row.id === id ? change(row) : row)));
+  };
+  const select = (id: string, add: boolean) => {
+    setSelected((current) =>
+      add
+        ? current.includes(id)
+          ? current.filter((each) => each !== id)
+          : [...current, id]
+        : [id],
+    );
+  };
+  const addNew = () => {
+    const name = newProfileName(all, conceptType);
+    const id = createArchiId();
+    setRows([...all, { id, name, conceptType, usage: 0 }]);
+    setSelected([id]);
+    setFocusName(id);
+  };
+  const setImage = (path: string | undefined) => {
+    setRows((current) =>
+      current?.map((row) =>
+        selected.includes(row.id) && (path === undefined || canHaveProfileImage(row.conceptType))
+          ? withImage(row, path)
+          : row,
+      ),
+    );
+  };
+  const previewOf = (path: string): string => {
+    const add = newImages.get(path);
+    return add === undefined ? imageUrl(modelId, path) : imageSource(add);
+  };
+  const apply = () => {
+    const operations = managerOperations(all, read.data?.items ?? [], newImages);
+    onClose();
+    const [only] = operations;
+    if (operations.length === 1 && only !== undefined) {
+      void run(c('label'), only);
+    } else if (operations.length > 1) {
+      void run(c('label'), { type: 'compound', operations });
+    }
+  };
+
+  return (
+    <dialog
+      ref={dialog}
+      className={`${dialogStyles.dialog ?? ''} ${dialogStyles.wide ?? ''}`}
+      aria-labelledby={titleId}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          onClose();
+        }
+      }}
+    >
+      <h2 id={titleId} className={dialogStyles.title}>
+        {c('title')}
+      </h2>
+      <p className={dialogStyles.question}>{c('message', { model: model.data?.name ?? '' })}</p>
+      {read.isError ? (
+        <p role="alert">{c('failed')}</p>
+      ) : rows === undefined ? (
+        <p>{c('loading')}</p>
+      ) : (
+        <div className={styles.manager}>
+          <div className={styles.tableFrame}>
+            <table className={styles.table} aria-label={c('title')}>
+              <thead>
+                <tr>
+                  <th aria-label={c('icon')} />
+                  <th>{c('name')}</th>
+                  <th>{c('restrictedTo')}</th>
+                  <th>{c('instances')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {all.map((row) => (
+                  <tr
+                    key={row.id}
+                    aria-selected={selected.includes(row.id)}
+                    className={styles.row}
+                    onClick={(event) => {
+                      select(row.id, event.ctrlKey || event.metaKey);
+                    }}
+                  >
+                    <td>
+                      <ClassIcon type={row.conceptType} />
+                    </td>
+                    <td>
+                      <input
+                        key={`${row.id}:${row.name}`}
+                        className={styles.cell}
+                        aria-label={c('nameOf', { name: row.name })}
+                        defaultValue={row.name}
+                        autoFocus={focusName === row.id}
+                        onFocus={(event) => {
+                          if (focusName === row.id) {
+                            event.currentTarget.select();
+                            setFocusName(undefined);
+                          }
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault();
+                            event.currentTarget.blur();
+                          } else if (event.key === 'Escape') {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            event.currentTarget.value = row.name;
+                            event.currentTarget.blur();
+                          }
+                        }}
+                        onBlur={(event) => {
+                          const name = event.currentTarget.value;
+                          if (name !== row.name && canRenameProfile(all, row, name)) {
+                            update(row.id, (each) => ({ ...each, name }));
+                          } else {
+                            event.currentTarget.value = row.name;
+                          }
+                        }}
+                      />
+                    </td>
+                    <td>
+                      <select
+                        className={styles.cell}
+                        aria-label={c('typeOf', { name: row.name })}
+                        value={row.conceptType}
+                        // The type of a specialization in use stays (TypeCellEditingSupport).
+                        disabled={row.usage > 0}
+                        onChange={(event) => {
+                          const type = event.currentTarget.value;
+                          if (canChangeProfileType(all, row, type, row.usage > 0)) {
+                            update(row.id, (each) =>
+                              canHaveProfileImage(type)
+                                ? { ...each, conceptType: type }
+                                : withImage({ ...each, conceptType: type }, undefined),
+                            );
+                          }
+                        }}
+                      >
+                        {TYPES.map(({ type, name }) => (
+                          <option key={type} value={type}>
+                            {name}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className={styles.count}>{row.usage === 0 ? '' : String(row.usage)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className={styles.side}>
+            <button type="button" className={dialogStyles.button} onClick={addNew}>
+              {c('new')}
+            </button>
+            <button
+              type="button"
+              className={dialogStyles.button}
+              disabled={chosen.length === 0}
+              onClick={() => {
+                setAsking(true);
+              }}
+            >
+              {c('delete')}
+            </button>
+            <span className={styles.imageButton}>
+              {c('image')}
+              <MenuButton
+                label={c('imageMenu')}
+                entries={[
+                  { kind: 'action', id: 'choose', label: c('chooseImage'), disabled: !canChoose },
+                  { kind: 'action', id: 'remove', label: c('removeImage'), disabled: !canRemove },
+                ]}
+                onChoose={(id) => {
+                  if (id === 'choose') {
+                    setGallery(true);
+                  } else {
+                    setImage(undefined);
+                  }
+                }}
+              />
+            </span>
+            <span
+              className={styles.preview}
+              role="img"
+              aria-label={c('preview')}
+              onDoubleClick={() => {
+                if (canChoose) {
+                  setGallery(true);
+                }
+              }}
+            >
+              {first?.imagePath === undefined ? null : (
+                <img src={previewOf(first.imagePath)} alt="" draggable={false} />
+              )}
+            </span>
+          </div>
+        </div>
+      )}
+      <div className={dialogStyles.buttons}>
+        <button
+          type="button"
+          className={dialogStyles.button}
+          disabled={rows === undefined}
+          onClick={apply}
+        >
+          {c('ok')}
+        </button>
+        <button type="button" className={dialogStyles.button} onClick={onClose}>
+          {c('cancel')}
+        </button>
+      </div>
+      {asking ? (
+        <ConfirmDialog
+          title={c('deleteTitle')}
+          question={c('deleteQuestion')}
+          confirmLabel={c('yes')}
+          cancelLabel={c('no')}
+          onConfirm={() => {
+            setAsking(false);
+            setRows((current) => current?.filter((row) => !selected.includes(row.id)));
+            setSelected([]);
+          }}
+          onCancel={() => {
+            setAsking(false);
+          }}
+        />
+      ) : null}
+      {gallery ? (
+        <ImageGalleryDialog
+          modelId={modelId}
+          current={first?.imagePath ?? null}
+          onCancel={() => {
+            setGallery(false);
+          }}
+          onChoose={(choice) => {
+            setGallery(false);
+            imageEdit(modelId, choice).then(
+              ({ path, add }) => {
+                if (add !== undefined) {
+                  setNewImages((current) => new Map([...current, [path, add]]));
+                }
+                setImage(path);
+              },
+              (error: unknown) => {
+                report(c('chooseImage'), error);
+              },
+            );
+          }}
+        />
+      ) : null}
+    </dialog>
+  );
+}
+
+/** A row with another image, or none. */
+function withImage(row: Row, path: string | undefined): Row {
+  const copy: { -readonly [Key in keyof Row]: Row[Key] } = { ...row };
+  delete copy.imagePath;
+  return path === undefined ? copy : { ...copy, imagePath: path };
+}

@@ -331,6 +331,37 @@ export const en = {
       properties: 'Properties',
     },
   },
+  // The managers of Archi's Tools menu (ProfilesManagerDialog, UserPropertiesManagerDialog).
+  managers: {
+    specializations: {
+      menu: 'Specializations Manager',
+      open: 'Open Specializations Manager...',
+      title: 'Specializations Manager',
+      message: "Create and Edit Specializations in '{{model}}'.",
+      loading: 'Reading the specializations…',
+      failed: 'The specializations could not be read.',
+      icon: 'Concept type',
+      name: 'Name',
+      restrictedTo: 'Restricted To',
+      instances: 'Instances',
+      nameOf: 'Name of {{name}}',
+      typeOf: 'Restricted To of {{name}}',
+      new: 'New',
+      delete: 'Delete',
+      image: 'Image...',
+      imageMenu: 'Image menu',
+      chooseImage: 'Choose Image...',
+      removeImage: 'Remove Image',
+      preview: 'Preview',
+      deleteTitle: 'Delete',
+      deleteQuestion: 'Are you sure you want to delete these entries?',
+      yes: 'Yes',
+      no: 'No',
+      ok: 'OK',
+      cancel: 'Cancel',
+      label: 'Change Specializations',
+    },
+  },
   properties: {
     // The Image tab and the image gallery (IconSection, ImageSourceSection, ImageManagerDialog).
     image: {

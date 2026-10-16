@@ -164,7 +164,7 @@ import { invalidateModel, useEditing } from '../../editing/EditingContext.tsx';
 import { applyOperation, OperationFailure } from '../../editing/operations.ts';
 import { nameText } from '../../editing/text.ts';
 import { ConfirmDialog } from '../../dialog/ConfirmDialog.tsx';
-import { ClassIcon } from '../../icons.tsx';
+import { ClassIcon, MenuIcon } from '../../icons.tsx';
 import { ContextMenu, type MenuEntry } from '../../menu/ContextMenu.tsx';
 import { useRevealInTree } from '../properties/sections.tsx';
 import { useDelete } from '../tree/removeAndDuplicate.tsx';
@@ -173,7 +173,7 @@ import { componentIn } from '../componentIn.ts';
 import { openFindReplace } from '../findReplace.ts';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import type { ActiveDiagram } from '../diagrams.ts';
-import type { MenuProfile } from '../tree/treeMenu.ts';
+import { menuProfiles, type MenuProfile } from '../tree/treeMenu.ts';
 import { ArmDialog } from './ArmDialog.tsx';
 import { armOperations, armPlan, type ArmInput, type ArmObject, type ArmPlan } from './arm.ts';
 import { graphOf, matrixOf } from './connectionRules.ts';
@@ -436,7 +436,7 @@ function ViewEditor({
   // The top-level folders, for the folder of a new element, and the model's specializations.
   const tree = useQuery(treeQuery(modelId));
   const model = useQuery(modelQuery(modelId));
-  const profiles: readonly MenuProfile[] = model.data?.profiles ?? [];
+  const profiles: readonly MenuProfile[] = menuProfiles(modelId, model.data?.profiles);
   /** The new objects to select once the view that holds them is read. */
   const pendingSelect = useRef<readonly string[]>([]);
   /** The copy that the clipboard holds, in this tab or another (clipboard.ts). */
@@ -3216,7 +3216,7 @@ function ViewEditor({
           label={t('views.magic.menu')}
           entries={magicMenu.entries}
           at={magicMenu.at}
-          icon={(type) => <ClassIcon type={type} />}
+          icon={(type) => <MenuIcon icon={type} />}
           onChoose={(id) => {
             const choice = magicChoiceOf(id);
             setMagicMenu(undefined);

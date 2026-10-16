@@ -72,6 +72,10 @@ export type TreePathResponse = GetResponse<'/api/models/{modelId}/tree-path/{obj
 export type LabelPreviewResponse =
   GetResponse<'/api/models/{modelId}/views/{viewId}/label-preview'>;
 export type ImagesResponse = GetResponse<'/api/models/{modelId}/images'>;
+/** The specializations of a model with their usage and versions (the Specializations Manager). */
+export type ProfilesResponse = GetResponse<'/api/models/{modelId}/profiles'>;
+/** The keys of the user properties with their usage (the Properties Manager). */
+export type PropertyKeyUsageResponse = GetResponse<'/api/models/{modelId}/property-key-usage'>;
 /** The snapshot of a copy (Archi: CopySnapshot), as the snapshot read answers it. */
 export type CopySnapshot = Json<
   paths['/api/models/{modelId}/views/{viewId}/snapshot']['post']['responses'][200]

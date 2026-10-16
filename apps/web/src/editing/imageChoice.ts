@@ -7,7 +7,7 @@
 // tells (ADR-0007).
 
 import type { Operation } from '@webarchi/app-api-client';
-import { createImagePath, imageFormat, MAX_IMAGE_BYTES } from '@webarchi/core';
+import { createImagePath, IMAGE_MEDIA_TYPES, imageFormat, MAX_IMAGE_BYTES } from '@webarchi/core';
 
 import { imageUrl } from '../api/queries.ts';
 import { applyOperation } from './operations.ts';
@@ -95,4 +95,12 @@ export async function imageEdit(
   const result = await applyOperation(modelId, add, { dryRun: true });
   const path = result.image ?? add.path;
   return result.changed ? { path, add } : { path };
+}
+
+/** A data URL of a new image, for a preview before an edit stores it. */
+export function imageSource(add: AddImage): string {
+  const bytes = Uint8Array.from(atob(add.data), (character) => character.charCodeAt(0));
+  const format = imageFormat(bytes);
+  const type = format === undefined ? 'application/octet-stream' : IMAGE_MEDIA_TYPES[format];
+  return `data:${type};base64,${add.data}`;
 }

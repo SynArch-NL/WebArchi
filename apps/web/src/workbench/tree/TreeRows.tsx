@@ -33,10 +33,11 @@ import { useTranslation } from 'react-i18next';
 
 import { useModel } from '../../api/queries.ts';
 import { ConfirmDialog } from '../../dialog/ConfirmDialog.tsx';
-import { ClassIcon } from '../../icons.tsx';
+import { ClassIcon, MenuIcon } from '../../icons.tsx';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import { openFindReplace } from '../findReplace.ts';
+import { openSpecializationsManager } from '../managers.ts';
 import { useGenerateView } from '../views/GenerateView.tsx';
 import { useTreeFind } from './treeFind.ts';
 import type { Expected } from '../../editing/operations.ts';
@@ -54,6 +55,7 @@ import {
 } from './items.ts';
 import styles from './ModelTree.module.css';
 import {
+  menuProfiles,
   treeMenu,
   type MenuItemState,
   type MenuProfile,
@@ -427,7 +429,7 @@ export function TreeRows({
   const { t } = useTranslation();
   const { modelId, activeView, showPanel } = useWorkbench();
   const model = useModel(modelId);
-  const profiles: readonly MenuProfile[] = model.data?.profiles ?? [];
+  const profiles: readonly MenuProfile[] = menuProfiles(modelId, model.data?.profiles);
   const [pendingRename, setPendingRename] = useState<Expected | undefined>(undefined);
   const create = useCreate({ profiles, onCreated: setPendingRename });
   const clipboard = useTreeClipboard();
@@ -607,6 +609,9 @@ export function TreeRows({
             return { id: data.id, type: data.type, label: item.getItemName() };
           }),
         );
+        break;
+      case 'specializationsManager':
+        openSpecializationsManager();
         break;
       case 'findReplace':
         openFindReplace(findOwner);
@@ -815,7 +820,7 @@ export function TreeRows({
             canPaste: pasteTarget() !== undefined,
           })}
           at={menuAt}
-          icon={(type) => <ClassIcon type={type} />}
+          icon={(type) => <MenuIcon icon={type} />}
           onChoose={(id) => {
             act(id as TreeActionId);
           }}

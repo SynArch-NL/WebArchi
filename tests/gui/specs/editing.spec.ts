@@ -197,7 +197,13 @@ test('edits documentation and a viewpoint in the Main tab, undone with their lab
 }) => {
   await openFolders(page, ['Business', 2], ['Actors', 3]);
   await treeRow(page, 'Client', 4).click();
+  // The Main tab shows Client's own read before its field is edited, so that the read does not
+  // arrive after the typing and set the field back.
+  await expect(
+    page.getByRole('heading', { level: 2, name: 'Client (Business Actor)' }),
+  ).toBeVisible();
   const documentation = page.getByRole('textbox', { name: 'Documentation:' });
+  await expect(documentation).toBeEditable();
   await documentation.fill('A client of Archisurance.');
   await documentation.press('Enter');
   await documentation.pressSequentially('Second line.');
