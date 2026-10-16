@@ -4,7 +4,8 @@
 // Undo and Redo; Cut, Copy, Paste, and Paste Special; Delete (from the view), Delete from Model,
 // Delete from View (keep children), and Delete Bendpoints, each of the last three only when it
 // applies; Invert Connection Direction when it applies, Rename, Select in Model Tree, and Select
-// Objects of Same Type; Order ▸; Position ▸; Connection Router ▸ (Manual, Manhattan); Properties.
+// Objects of Same Type; Generate View For... when it applies; Order ▸; Position ▸; Connection
+// Router ▸ (Manual, Manhattan); Properties.
 // Every item is present with its key; Select Objects of Same Type is disabled until its workset of
 // iteration 14 brings it.
 
@@ -29,6 +30,7 @@ export type ViewActionId =
   | 'rename'
   | 'selectInTree'
   | 'selectSameType'
+  | 'generateView'
   | 'bringToFront'
   | 'bringForward'
   | 'sendToBack'
@@ -69,6 +71,8 @@ export interface ViewMenuState {
   }[];
   /** Whether Copy and Cut can copy the selection: it holds an object (CopyAction). */
   readonly copy?: boolean;
+  /** Whether a selected object shows an element, for Generate View For... (GenerateViewAction). */
+  readonly generate?: boolean;
   /** Whether the clipboard holds a copy that this view can take (PasteAction). */
   readonly paste?: boolean;
   /** The labels of the commands that Undo and Redo apply to, if any. */
@@ -101,6 +105,7 @@ const AVAILABLE: ReadonlySet<ViewActionId> = new Set<ViewActionId>([
   'copy',
   'paste',
   'pasteSpecial',
+  'generateView',
   'delete',
   'deleteKeepChildren',
   'deleteFromModel',
@@ -214,6 +219,10 @@ export function viewMenu(state: ViewMenuState, t: TFunction): MenuEntry[] {
           ]
         : []),
     ],
+    // GenerateViewAction, shown when it applies: a selected object shows an element.
+    state.generate === true
+      ? [action('generateView', t('views.menu.generateView'), { keys: 'Ctrl+G' })]
+      : [],
     [
       ...(any
         ? [

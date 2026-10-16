@@ -58,6 +58,7 @@ import {
   isPaintable,
   paintedFormats,
   isAllowedConcept,
+  isElementType,
   isValidConnection,
   isValidRelationship,
   isMagicConnectorTarget,
@@ -163,6 +164,7 @@ import {
 } from './copyPaste.ts';
 import { conceptIn, connectRulesFor, drawnConnectionOperation, endIn } from './drawConnection.ts';
 import { ExportMenu } from './ExportMenu.tsx';
+import { useGenerateView, type GenerateElement } from './GenerateView.tsx';
 import {
   elementsFirstEntries,
   magicChoiceOf,
@@ -395,6 +397,7 @@ function ViewEditor({
   const queries = useQueryClient();
   const { modelId, selected, selection, linked } = workbench;
   const { start: startDeleteFromModel, dialog: deleteDialog } = useDelete();
+  const generate = useGenerateView();
   const content = useQuery(viewQuery(modelId, viewId));
   // The top-level folders, for the folder of a new element, and the model's specializations.
   const tree = useQuery(treeQuery(modelId));
@@ -1429,6 +1432,28 @@ function ViewEditor({
       return;
     }
     void runEdit(t('editing.labels.deleteFromView'), { type: 'delete', targets });
+  };
+
+  /** The elements that the selected objects show, for Generate View For... (GenerateViewAction). */
+  const generateElements = (): GenerateElement[] => {
+    const current = diagram.current;
+    if (current === undefined) {
+      return [];
+    }
+    const figure = current.scene();
+    return current.selection().ids.flatMap((id) => {
+      const elementId = figure.objects.find((object) => object.id === id)?.elementId;
+      const concept = elementId === undefined ? undefined : concepts.get(elementId);
+      return concept === undefined
+        ? []
+        : [
+            {
+              id: concept.id,
+              type: concept.type,
+              label: concept.name === '' ? defaultName(concept.type) : concept.name,
+            },
+          ];
+    });
   };
 
   /** Selects new objects of an edit at once when the view shows them, or else once it does. */
@@ -2605,6 +2630,7 @@ function ViewEditor({
       redo: editing.state.redo,
       grid,
       copy: canCopySelection(latest.current.view, chosen.ids),
+      generate: generateElements().some((element) => isElementType(element.type)),
       paste: canPasteInto(held, latest.current.view, modelId),
       invertible: invertibleRelationships().length > 0,
       router: diagram.current?.scene().router === 'manhattan' ? 'manhattan' : 'manual',
@@ -2640,6 +2666,9 @@ function ViewEditor({
         break;
       case 'redo':
         void editing.redo();
+        break;
+      case 'generateView':
+        generate.start(generateElements());
         break;
       case 'cut':
         void cutSelection();
@@ -2754,6 +2783,10 @@ function ViewEditor({
       event.preventDefault();
       current.cancel();
       void (key === 'c' ? copySelection() : cutSelection());
+    } else if (command && key === 'g' && !event.shiftKey) {
+      event.preventDefault();
+      current.cancel();
+      act('generateView');
     } else if (command && key === 'v') {
       event.preventDefault();
       current.cancel();
@@ -2941,6 +2974,7 @@ function ViewEditor({
         />
       </div>
       {deleteDialog}
+      {generate.dialog}
       {pasteSpecial === undefined ? null : (
         <ConfirmDialog
           title={t('views.pasteSpecial.title')}

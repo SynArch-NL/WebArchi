@@ -455,6 +455,15 @@ const steps: ((app: AppInstance) => Promise<Operation>)[] = [
         { target: { kind: 'view', id: firstOf('ArchimateDiagramModel') } },
       ],
     }),
+  // A view generated for the actor, with every connection between its elements.
+  () =>
+    Promise.resolve({
+      type: 'generateView',
+      elements: [actor.id],
+      viewpoint: '',
+      name: 'Generated View for the actor',
+      allConnections: true,
+    }),
   // A copy of the group with what it holds, pasted into its own view: copies of its concepts.
   async (app) => {
     const response = await app.inject({

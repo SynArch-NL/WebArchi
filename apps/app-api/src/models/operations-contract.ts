@@ -1201,6 +1201,45 @@ export const PasteOperation = Type.Object(
 );
 export type PasteOperation = Static<typeof PasteOperation>;
 
+export const GenerateViewOperation = Type.Object(
+  {
+    type: Type.Literal('generateView'),
+    id: NewId,
+    elements: Type.Array(ArchiId, {
+      minItems: 1,
+      maxItems: 1000,
+      description: 'The selected elements, in the order of the selection.',
+    }),
+    viewpoint: Type.String({
+      maxLength: 200,
+      description:
+        "The view's viewpoint: an installed one that allows every selected element, as the " +
+        "dialog of Generate View offers them (GenerateViewDialog), or '' for None.",
+    }),
+    name: Type.String({
+      description: 'The name of the view; Archi proposes "Generated View for" the first element.',
+    }),
+    allConnections: Type.Boolean({
+      description:
+        '"Add all available connections": a connection for every relationship between the ' +
+        'elements of the view, not only for those of a selected element.',
+    }),
+  },
+  {
+    description:
+      'Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level ' +
+      'Views folder: the selected elements and the elements related to them in either direction ' +
+      'that the viewpoint allows, each once, at the default size of its figure under the ' +
+      "model's appearance defaults; a connection for every relationship that touches a selected " +
+      'element, or for all of them, and for the relationships to those connections. The view ' +
+      "is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi " +
+      'places them in columns). An element that is not one is 400 NotApplicable, and so is one ' +
+      'that the viewpoint does not allow; a viewpoint that is not installed is 400 ' +
+      'UnknownViewpoint. The inverse deletes the view.',
+  },
+);
+export type GenerateViewOperation = Static<typeof GenerateViewOperation>;
+
 export const SingleOperation = Type.Union(
   [
     RenameOperation,
@@ -1241,6 +1280,7 @@ export const SingleOperation = Type.Union(
     SetLabelExpressionOperation,
     SetAppearanceDefaultsOperation,
     PasteOperation,
+    GenerateViewOperation,
   ],
   { description: 'One edit of a model.' },
 );

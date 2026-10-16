@@ -545,6 +545,7 @@ describe('the selection and the menu of a view', { timeout: 30_000 }, () => {
       'RenameF2',
       'Select in Model Tree',
       'Select Objects of Same Type',
+      'Generate View For...Ctrl+G',
       'Order▸',
       'Position▸',
       'Connection Router▸',
@@ -1327,6 +1328,69 @@ describe('dropping objects of the tree on a view', { timeout: 30_000 }, () => {
       items: [{ id: '1337', kind: 'element', type: 'BusinessActor' }],
     });
     expect(dataTransfer.effectAllowed).toBe('copyMove');
+  });
+});
+
+describe('Generate View For...', { timeout: 30_000 }, () => {
+  afterEach(() => {
+    window.localStorage.clear();
+  });
+
+  it('asks for the name, the viewpoint, and the connections, generates the view, and opens it', async () => {
+    await openLayeredView();
+    const sent = operationsRoute((body) => ({
+      dryRun: false,
+      changed: true,
+      valid: true,
+      violations: [],
+      versions: [],
+      inverse: body.operation,
+      lastChange: { by: 'test', at: '2026-10-16T00:00:00.000Z', operation: body.operation.type },
+    }));
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    const host = document.querySelector<HTMLElement>(`[data-view="${LAYERED}"]`);
+    if (host === null) {
+      throw new Error('No view');
+    }
+    fireEvent.keyDown(host, { key: 'g', ctrlKey: true });
+    const dialog = await screen.findByRole('dialog', { name: 'Generate View' });
+    expect(within(dialog).getByText('Generate View for Elements: Client.')).toBeTruthy();
+    const name = within(dialog).getByRole('textbox', { name: 'View Name:' });
+    expect((name as HTMLInputElement).value).toBe('Generated View for Client');
+    const viewpoint = within(dialog).getByRole('combobox', { name: 'Viewpoint:' });
+    const offered = within(viewpoint)
+      .getAllByRole('option')
+      .map((option) => option.textContent);
+    // None first; only viewpoints that allow a business actor.
+    expect(offered[0]).toBe('None');
+    expect(offered).toContain('Organization');
+    expect(offered).not.toContain('Technology');
+    fireEvent.change(viewpoint, { target: { value: 'organization' } });
+    fireEvent.click(
+      within(dialog).getByRole('checkbox', { name: 'Add all available connections' }),
+    );
+    fireEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'generateView',
+      elements: ['1337'],
+      viewpoint: 'organization',
+      name: 'Generated View for Client',
+      allConnections: true,
+    });
+    await waitFor(() => {
+      expect(tabTitles()).toContain('Generated View for Client');
+    });
+    // The next dialog starts from the last viewpoint and option.
+    expect(JSON.parse(window.localStorage.getItem('webarchi.generateView') ?? '{}')).toEqual({
+      viewpoint: 'organization',
+      allConnections: true,
+    });
   });
 });
 

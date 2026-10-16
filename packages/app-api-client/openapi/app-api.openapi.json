@@ -5158,6 +5158,45 @@
                             },
                             "required": ["type", "view", "snapshot", "offset"],
                             "type": "object"
+                          },
+                          {
+                            "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The inverse deletes the view.",
+                            "properties": {
+                              "allConnections": {
+                                "description": "\"Add all available connections\": a connection for every relationship between the elements of the view, not only for those of a selected element.",
+                                "type": "boolean"
+                              },
+                              "elements": {
+                                "description": "The selected elements, in the order of the selection.",
+                                "items": {
+                                  "description": "An Archi ID, unique within its model.",
+                                  "maxLength": 200,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "maxItems": 1000,
+                                "minItems": 1,
+                                "type": "array"
+                              },
+                              "id": {
+                                "description": "The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists.",
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "name": {
+                                "description": "The name of the view; Archi proposes \"Generated View for\" the first element.",
+                                "type": "string"
+                              },
+                              "type": { "enum": ["generateView"], "type": "string" },
+                              "viewpoint": {
+                                "description": "The view's viewpoint: an installed one that allows every selected element, as the dialog of Generate View offers them (GenerateViewDialog), or '' for None.",
+                                "maxLength": 200,
+                                "type": "string"
+                              }
+                            },
+                            "required": ["type", "elements", "viewpoint", "name", "allConnections"],
+                            "type": "object"
                           }
                         ],
                         "description": "One edit of a model."
@@ -7270,6 +7309,51 @@
                                     }
                                   },
                                   "required": ["type", "view", "snapshot", "offset"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The inverse deletes the view.",
+                                  "properties": {
+                                    "allConnections": {
+                                      "description": "\"Add all available connections\": a connection for every relationship between the elements of the view, not only for those of a selected element.",
+                                      "type": "boolean"
+                                    },
+                                    "elements": {
+                                      "description": "The selected elements, in the order of the selection.",
+                                      "items": {
+                                        "description": "An Archi ID, unique within its model.",
+                                        "maxLength": 200,
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "maxItems": 1000,
+                                      "minItems": 1,
+                                      "type": "array"
+                                    },
+                                    "id": {
+                                      "description": "The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists.",
+                                      "maxLength": 200,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    "name": {
+                                      "description": "The name of the view; Archi proposes \"Generated View for\" the first element.",
+                                      "type": "string"
+                                    },
+                                    "type": { "enum": ["generateView"], "type": "string" },
+                                    "viewpoint": {
+                                      "description": "The view's viewpoint: an installed one that allows every selected element, as the dialog of Generate View offers them (GenerateViewDialog), or '' for None.",
+                                      "maxLength": 200,
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "type",
+                                    "elements",
+                                    "viewpoint",
+                                    "name",
+                                    "allConnections"
+                                  ],
                                   "type": "object"
                                 }
                               ],
@@ -9474,6 +9558,51 @@
                               },
                               "required": ["type", "view", "snapshot", "offset"],
                               "type": "object"
+                            },
+                            {
+                              "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The inverse deletes the view.",
+                              "properties": {
+                                "allConnections": {
+                                  "description": "\"Add all available connections\": a connection for every relationship between the elements of the view, not only for those of a selected element.",
+                                  "type": "boolean"
+                                },
+                                "elements": {
+                                  "description": "The selected elements, in the order of the selection.",
+                                  "items": {
+                                    "description": "An Archi ID, unique within its model.",
+                                    "maxLength": 200,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  "maxItems": 1000,
+                                  "minItems": 1,
+                                  "type": "array"
+                                },
+                                "id": {
+                                  "description": "The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists.",
+                                  "maxLength": 200,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "description": "The name of the view; Archi proposes \"Generated View for\" the first element.",
+                                  "type": "string"
+                                },
+                                "type": { "enum": ["generateView"], "type": "string" },
+                                "viewpoint": {
+                                  "description": "The view's viewpoint: an installed one that allows every selected element, as the dialog of Generate View offers them (GenerateViewDialog), or '' for None.",
+                                  "maxLength": 200,
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "type",
+                                "elements",
+                                "viewpoint",
+                                "name",
+                                "allConnections"
+                              ],
+                              "type": "object"
                             }
                           ],
                           "description": "One edit of a model."
@@ -11597,6 +11726,51 @@
                                       }
                                     },
                                     "required": ["type", "view", "snapshot", "offset"],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "description": "Generates a view for elements (Archi: GenerateViewCommand) at the end of the top-level Views folder: the selected elements and the elements related to them in either direction that the viewpoint allows, each once, at the default size of its figure under the model's appearance defaults; a connection for every relationship that touches a selected element, or for all of them, and for the relationships to those connections. The view is laid out by ELK's layered algorithm on the grid, so that no two objects overlap (Archi places them in columns). An element that is not one is 400 NotApplicable, and so is one that the viewpoint does not allow; a viewpoint that is not installed is 400 UnknownViewpoint. The inverse deletes the view.",
+                                    "properties": {
+                                      "allConnections": {
+                                        "description": "\"Add all available connections\": a connection for every relationship between the elements of the view, not only for those of a selected element.",
+                                        "type": "boolean"
+                                      },
+                                      "elements": {
+                                        "description": "The selected elements, in the order of the selection.",
+                                        "items": {
+                                          "description": "An Archi ID, unique within its model.",
+                                          "maxLength": 200,
+                                          "minLength": 1,
+                                          "type": "string"
+                                        },
+                                        "maxItems": 1000,
+                                        "minItems": 1,
+                                        "type": "array"
+                                      },
+                                      "id": {
+                                        "description": "The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists.",
+                                        "maxLength": 200,
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      "name": {
+                                        "description": "The name of the view; Archi proposes \"Generated View for\" the first element.",
+                                        "type": "string"
+                                      },
+                                      "type": { "enum": ["generateView"], "type": "string" },
+                                      "viewpoint": {
+                                        "description": "The view's viewpoint: an installed one that allows every selected element, as the dialog of Generate View offers them (GenerateViewDialog), or '' for None.",
+                                        "maxLength": 200,
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "type",
+                                      "elements",
+                                      "viewpoint",
+                                      "name",
+                                      "allConnections"
+                                    ],
                                     "type": "object"
                                   }
                                 ],

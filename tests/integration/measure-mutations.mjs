@@ -3,7 +3,8 @@
 // mutation budget (below 1 s), on an imported copy of Archisurance and on the largest generated
 // model within the capacity budget (about 197,000 triples). Includes a delete of the element with
 // the most relationships, the duplicate of the largest view and its delete, a compound of ten
-// renames, the paste of the largest view into itself and into an empty view (iteration 14), and the
+// renames, the paste of the largest view into itself and into an empty view, a generated view for
+// the element with the most relationships (iteration 14), and the
 // delete of each model. Not part of the smoke suite: the import of the large model
 // takes about a minute. Starts from a clean smoke stack, which is rebuilt afterwards:
 //
@@ -229,6 +230,24 @@ async function measureModel(label, modelId, model, times) {
   results.duplicateElement = await measure(modelId, 'duplicate of an element', times, () =>
     Promise.resolve({ type: 'duplicate', targets: [{ target: concept(first.id) }] }),
   );
+  // Generate View (iteration 14) for the element with the most relationships, with every
+  // connection between the elements of the view, laid out by ELK.
+  results.generateView = {
+    relationships: degree.get(hub.id) ?? 0,
+    ...(await measure(
+      modelId,
+      `generateView for the element with ${degree.get(hub.id) ?? 0} relationships`,
+      times,
+      () =>
+        Promise.resolve({
+          type: 'generateView',
+          elements: [hub.id],
+          viewpoint: '',
+          name: 'Measured',
+          allConnections: true,
+        }),
+    )),
+  };
   results.compound = await measure(modelId, 'compound of ten renames', times, async (run) => ({
     type: 'compound',
     operations: await Promise.all(

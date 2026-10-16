@@ -71,6 +71,8 @@ export const en = {
       paste: 'Paste',
       delete: 'Delete',
       duplicate: 'Duplicate',
+      // GenerateViewAction_0 of views/tree/actions/messages.properties.
+      generateView: 'Generate View For...',
       deleteTitle: 'Delete',
       deleteReferenced:
         'One or more of the elements you have selected is referenced in one or more Views.',
@@ -297,6 +299,8 @@ export const en = {
       routerManhattan: 'Manhattan',
       selectInTree: 'Select in Model Tree',
       selectSameType: 'Select Objects of Same Type',
+      // GenerateViewAction_0 of diagram/actions/messages.properties.
+      generateView: 'Generate View For...',
       order: 'Order',
       bringToFront: 'Bring to Front',
       bringForward: 'Bring Forward',
@@ -574,6 +578,8 @@ export const en = {
     },
     labels: {
       rename: 'Rename',
+      // GenerateViewCommand_0 of tools/messages.properties.
+      generateView: 'Generate View',
       // CopySnapshot_0 and CutAction_1 of diagram/actions/messages.properties.
       paste: 'Paste',
       cut: 'Cut',
@@ -670,6 +676,18 @@ export const en = {
   dialog: {
     yes: 'Yes',
     no: 'No',
+  },
+  // The dialog of Generate View For... (GenerateViewDialog_0 to _6 of tools/messages.properties).
+  generateView: {
+    title: 'Generate View',
+    forElements: 'Generate View for Elements: {{labels}}.',
+    name: 'View Name:',
+    viewpoint: 'Viewpoint:',
+    options: 'Options',
+    allConnections: 'Add all available connections',
+    generatedFor: 'Generated View for {{label}}',
+    ok: 'OK',
+    cancel: 'Cancel',
   },
   status: {
     heading: 'System status',

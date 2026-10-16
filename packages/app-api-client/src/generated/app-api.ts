@@ -2619,6 +2619,20 @@ export interface paths {
                       /** @description An Archi ID, unique within its model. */
                       view: string;
                     }
+                  | {
+                      /** @description "Add all available connections": a connection for every relationship between the elements of the view, not only for those of a selected element. */
+                      allConnections: boolean;
+                      /** @description The selected elements, in the order of the selection. */
+                      elements: string[];
+                      /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                      id?: string;
+                      /** @description The name of the view; Archi proposes "Generated View for" the first element. */
+                      name: string;
+                      /** @enum {string} */
+                      type: 'generateView';
+                      /** @description The view's viewpoint: an installed one that allows every selected element, as the dialog of Generate View offers them (GenerateViewDialog), or '' for None. */
+                      viewpoint: string;
+                    }
                 )
               | {
                   /** @description The operations in their order; each sees the changes of the ones before it. */
@@ -3464,6 +3478,20 @@ export interface paths {
                         type: 'paste';
                         /** @description An Archi ID, unique within its model. */
                         view: string;
+                      }
+                    | {
+                        /** @description "Add all available connections": a connection for every relationship between the elements of the view, not only for those of a selected element. */
+                        allConnections: boolean;
+                        /** @description The selected elements, in the order of the selection. */
+                        elements: string[];
+                        /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                        id?: string;
+                        /** @description The name of the view; Archi proposes "Generated View for" the first element. */
+                        name: string;
+                        /** @enum {string} */
+                        type: 'generateView';
+                        /** @description The view's viewpoint: an installed one that allows every selected element, as the dialog of Generate View offers them (GenerateViewDialog), or '' for None. */
+                        viewpoint: string;
                       }
                   )[];
                   /** @enum {string} */
@@ -4354,6 +4382,20 @@ export interface paths {
                         /** @description An Archi ID, unique within its model. */
                         view: string;
                       }
+                    | {
+                        /** @description "Add all available connections": a connection for every relationship between the elements of the view, not only for those of a selected element. */
+                        allConnections: boolean;
+                        /** @description The selected elements, in the order of the selection. */
+                        elements: string[];
+                        /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                        id?: string;
+                        /** @description The name of the view; Archi proposes "Generated View for" the first element. */
+                        name: string;
+                        /** @enum {string} */
+                        type: 'generateView';
+                        /** @description The view's viewpoint: an installed one that allows every selected element, as the dialog of Generate View offers them (GenerateViewDialog), or '' for None. */
+                        viewpoint: string;
+                      }
                   )
                 | {
                     /** @description The operations in their order; each sees the changes of the ones before it. */
@@ -5199,6 +5241,20 @@ export interface paths {
                           type: 'paste';
                           /** @description An Archi ID, unique within its model. */
                           view: string;
+                        }
+                      | {
+                          /** @description "Add all available connections": a connection for every relationship between the elements of the view, not only for those of a selected element. */
+                          allConnections: boolean;
+                          /** @description The selected elements, in the order of the selection. */
+                          elements: string[];
+                          /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                          id?: string;
+                          /** @description The name of the view; Archi proposes "Generated View for" the first element. */
+                          name: string;
+                          /** @enum {string} */
+                          type: 'generateView';
+                          /** @description The view's viewpoint: an installed one that allows every selected element, as the dialog of Generate View offers them (GenerateViewDialog), or '' for None. */
+                          viewpoint: string;
                         }
                     )[];
                     /** @enum {string} */

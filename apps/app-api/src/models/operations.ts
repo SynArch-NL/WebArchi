@@ -37,16 +37,22 @@ import {
   defaultName,
   FORMAT_NAMES,
   formatsOf,
+  generatedViewContent,
+  getViewpoint,
   formatValueProblem,
   getValidRelationships,
   hasFormat,
   hasLabelExpression,
+  isAllowedConcept,
+  isElementType,
   isModelClass,
   isSubtypeOf,
   invertedBendpoints,
   LABEL_EXPRESSION,
   isValidPlainConnection,
   matchingProfile,
+  newComponent,
+  newComponentFormats,
   pasteMakesCopies,
   pastePlan,
   snapshotComponents,
@@ -63,6 +69,7 @@ import {
   type Formats as CoreFormats,
   type ConceptRef,
   type ConceptType,
+  type AppearanceDefaults,
   type CopySnapshot as CoreCopySnapshot,
   type Feature,
   type ModelObject,
@@ -88,6 +95,7 @@ import {
   type RdfTriple,
   type StoredRdfTriple,
 } from '@webarchi/model-rdf';
+import { defaultSize } from '@webarchi/notation';
 
 import type {
   HealthyDataClient,
@@ -127,6 +135,7 @@ import type {
   CreateViewOperation,
   DeleteOperation,
   DuplicateOperation,
+  GenerateViewOperation,
   MoveOperation,
   Operation,
   OperationRequest,
@@ -143,6 +152,7 @@ import type {
 } from './operations-contract.ts';
 import type { LastChange } from './read-contract.ts';
 import { copyObject } from './duplicate.ts';
+import { layeredLayout } from './layout.ts';
 import { CLASS_BY_IRI, OWNED_CLASSES, chunked, predicateOf } from './mapping.ts';
 import { overlayClient } from './overlay.ts';
 import { belongsTo, objectVersion, storedRdf, storedVersion } from './versions.ts';
@@ -337,6 +347,7 @@ type TextOperation = Exclude<
   | InvertRelationshipsOperation
   | SetConnectionEndsOperation
   | PasteOperation
+  | GenerateViewOperation
   | CompoundOperation
 >;
 
@@ -3056,6 +3067,277 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       };
     }
 
+    /** The model's appearance defaults, which new components take (setAppearanceDefaults). */
+    async function appearanceOf(model: string, modelId: string): Promise<AppearanceDefaults> {
+      const read = await snapshot(model, modelId, { kind: 'model' });
+      const object = triplesToObjects(
+        read.stored.map(({ triple }) => triple),
+        model,
+        [read.subject],
+      ).get(read.subject);
+      const features = (object as { readonly features?: unknown } | undefined)?.features;
+      return appearanceDefaultsOf(Array.isArray(features) ? (features as Feature[]) : []);
+    }
+
+    /**
+     * Generates a view for elements (Archi: GenerateViewCommand) with the rules of `core`
+     * (generate-view.ts): it reads the relationships of the selected elements, of the elements
+     * related to them, and of the relationships that get a connection, lays the objects out with
+     * ELK (layout.ts), and writes the view as one restore into the top-level Views folder, so that
+     * the inverse deletes it.
+     */
+    async function buildGenerateView(
+      model: string,
+      modelId: string,
+      operation: GenerateViewOperation,
+      at: string,
+    ): Promise<Built> {
+      assertXmlText(operation.name, 'name');
+      if (operation.viewpoint !== '' && !(await viewpoints()).includes(operation.viewpoint)) {
+        throw new OperationError(
+          'UnknownViewpoint',
+          `No viewpoint ${operation.viewpoint} is installed`,
+        );
+      }
+      const viewpoint = getViewpoint(operation.viewpoint);
+      /** The class of every concept read so far, and the ends of every relationship. */
+      const classes = new Map<string, string>();
+      const ends = new Map<string, { readonly source: string; readonly target: string }>();
+      const endsOf = (triples: readonly StoredTriple[]) => {
+        const source = refOf(model, valueIn(triples, COMPONENT_PREDICATES.source) ?? '')?.id;
+        const target = refOf(model, valueIn(triples, COMPONENT_PREDICATES.target) ?? '')?.id;
+        return source === undefined || target === undefined ? undefined : { source, target };
+      };
+      const loadClasses = async (ids: Iterable<string>) => {
+        const missing = [...new Set(ids)].filter((id) => !classes.has(id));
+        if (missing.length === 0) {
+          return;
+        }
+        for (const [id, graph] of await byIds(model, missing)) {
+          const found = classOf(graph.triples);
+          if (found?.[1].iriKind === 'concept') {
+            classes.set(id, found[0]);
+            const pair = endsOf(graph.triples);
+            if (pair !== undefined) {
+              ends.set(id, pair);
+            }
+          }
+        }
+      };
+      await loadClasses(operation.elements);
+      for (const id of operation.elements) {
+        const type = classes.get(id);
+        if (type === undefined) {
+          throw new OperationError('ObjectNotFound', `The model has no element ${id}`);
+        }
+        if (!isElementType(type)) {
+          throw new OperationError('NotApplicable', `${id} is a ${type}, not an element`);
+        }
+        if (!isAllowedConcept(viewpoint, type)) {
+          throw new OperationError(
+            'NotApplicable',
+            `The viewpoint ${viewpoint.name} does not allow ${type}`,
+          );
+        }
+      }
+      // The relationships at concepts, read once per concept, with the classes of their ends and
+      // the ends of a relationship at an end.
+      const readAt = new Set<string>();
+      const readRelationships = async (ids: readonly string[]): Promise<number> => {
+        const todo = ids.filter((id) => !readAt.has(id));
+        todo.forEach((id) => readAt.add(id));
+        if (todo.length === 0) {
+          return 0;
+        }
+        const iris = todo.map((id) => resourceIri(model, 'concept', id));
+        const graphs = (
+          await Promise.all(
+            chunked(iris).flatMap((chunk) =>
+              [COMPONENT_PREDICATES.source, COMPONENT_PREDICATES.target].map((predicate) =>
+                read(() =>
+                  client.subjectGraphsMatching([
+                    {
+                      predicate,
+                      objects: chunk.map((value) => ({ termType: 'iri' as const, value })),
+                    },
+                  ]),
+                ),
+              ),
+            ),
+          )
+        ).flat();
+        let added = 0;
+        for (const graph of graphs) {
+          const id = refOf(model, graph.subject)?.id;
+          const found = classOf(graph.triples);
+          const pair = endsOf(graph.triples);
+          if (id !== undefined && found !== undefined && pair !== undefined && !ends.has(id)) {
+            classes.set(id, found[0]);
+            ends.set(id, pair);
+            added++;
+          }
+        }
+        const atEnds = [...ends.values()].flatMap(({ source, target }) => [source, target]);
+        await loadClasses(atEnds);
+        await loadClasses(
+          [...ends.values()]
+            .flatMap(({ source, target }) => [source, target])
+            .flatMap((id) => {
+              const pair = ends.get(id);
+              return pair === undefined ? [] : [pair.source, pair.target];
+            }),
+        );
+        return added;
+      };
+      const conceptRef = (id: string): ConceptRef => ({
+        id,
+        type: (classes.get(id) ?? 'AssociationRelationship') as ConceptType,
+      });
+      // In the order of their IDs, so that the same model gives the same view.
+      const relationships = (): RelationshipRef[] =>
+        [...ends]
+          .filter(([id]) => classes.has(id))
+          .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+          .map(([id, pair]) => ({
+            ...(conceptRef(id) as RelationshipRef),
+            source: conceptRef(pair.source),
+            target: conceptRef(pair.target),
+          }));
+      const selected = operation.elements.map(conceptRef);
+      await readRelationships(operation.elements);
+      let content = generatedViewContent(
+        selected,
+        relationships(),
+        viewpoint,
+        operation.allConnections,
+      );
+      await readRelationships([...content.selected, ...content.related].map(({ id }) => id));
+      // The connections to connections, along their chains.
+      for (let round = 0; round < 50; round++) {
+        content = generatedViewContent(
+          selected,
+          relationships(),
+          viewpoint,
+          operation.allConnections,
+        );
+        if ((await readRelationships(content.connections.map(({ id }) => id))) === 0) {
+          break;
+        }
+      }
+      content = generatedViewContent(
+        selected,
+        relationships(),
+        viewpoint,
+        operation.allConnections,
+      );
+
+      // The objects at the default size of their figures, laid out, and their connections.
+      const defaults = await appearanceOf(model, modelId);
+      const nodes = [...content.selected, ...content.related].map((concept) => {
+        const kind: ComponentKind = {
+          eClass: 'DiagramModelArchimateObject',
+          conceptType: concept.type,
+        };
+        const figure = newComponentFormats(kind, defaults).figure ?? 0;
+        return {
+          concept,
+          kind,
+          id: createArchiId(),
+          ...defaultSize('DiagramModelArchimateObject', concept.type, figure),
+        };
+      });
+      const componentOf = new Map(nodes.map((node) => [node.concept.id, node.id]));
+      const connections = content.connections.map((relationship) => ({
+        relationship,
+        id: createArchiId(),
+      }));
+      for (const connection of connections) {
+        componentOf.set(connection.relationship.id, connection.id);
+      }
+      const places = await layeredLayout(
+        nodes,
+        connections.map(({ relationship, id }) => ({
+          id,
+          source: componentOf.get(relationship.source.id) ?? '',
+          target: componentOf.get(relationship.target.id) ?? '',
+        })),
+      );
+      const objects = new Map<string, Record<string, unknown>>();
+      for (const node of nodes) {
+        const place = places.get(node.id) ?? { x: 0, y: 0 };
+        objects.set(
+          node.id,
+          newComponent(
+            createObject('DiagramModelArchimateObject', {
+              id: node.id,
+              archimateElement: node.concept.id,
+              bounds: createObject('Bounds', {
+                x: place.x,
+                y: place.y,
+                width: node.width,
+                height: node.height,
+              }),
+            }) as unknown as Record<string, unknown>,
+            node.kind,
+            defaults,
+          ),
+        );
+      }
+      // Each connection in the list of its source: an object, or a connection before it.
+      const owners = new Map(objects);
+      for (const { relationship, id } of connections) {
+        const source = componentOf.get(relationship.source.id) ?? '';
+        const target = componentOf.get(relationship.target.id) ?? '';
+        const circular = source === target ? nodes.find((node) => node.id === source) : undefined;
+        const connection = newComponent(
+          createObject('DiagramModelArchimateConnection', {
+            id,
+            source,
+            target,
+            archimateRelationship: relationship.id,
+            bendpoints:
+              circular === undefined
+                ? []
+                : circularConnectionBendpoints(circular.width, circular.height).map((offsets) =>
+                    createObject('DiagramModelBendpoint', offsets),
+                  ),
+          }) as unknown as Record<string, unknown>,
+          { eClass: 'DiagramModelArchimateConnection', conceptType: relationship.type },
+          defaults,
+        );
+        const owner = owners.get(source);
+        if (owner === undefined) {
+          throw new Error(`No component ${source} holds the connection ${id}`);
+        }
+        owner.sourceConnections = [...(owner.sourceConnections as unknown[]), connection];
+        owners.set(id, connection);
+      }
+      const viewId = operation.id ?? createArchiId();
+      const view = createObject('ArchimateDiagramModel', {
+        id: viewId,
+        name: operation.name,
+        viewpoint: operation.viewpoint,
+        children: [...objects.values()] as unknown,
+      } as Record<string, unknown>);
+      return buildRestore(
+        model,
+        modelId,
+        {
+          type: 'restore',
+          targets: [{ kind: 'view', id: viewId }],
+          objects: [
+            {
+              container: { kind: 'folder', id: await topFolderId(model, modelId, 'diagrams') },
+              object: view as unknown as Record<string, unknown>,
+            },
+          ],
+          targetPositions: {},
+        },
+        at,
+        operation.type,
+      );
+    }
+
     type ComponentEditOperation =
       | SetBoundsOperation
       | ReparentComponentsOperation
@@ -4227,6 +4509,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           return buildDuplicate(model, modelId, operation, at);
         case 'paste':
           return buildPaste(model, modelId, operation, at);
+        case 'generateView':
+          return buildGenerateView(model, modelId, operation, at);
         default:
           return buildText(model, modelId, operation, at);
       }

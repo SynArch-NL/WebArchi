@@ -687,6 +687,44 @@ export async function operationsSmoke({
   );
 
   await step(
+    'app-api generates a view for an element, laid out without overlap, and its inverse deletes it',
+    async () => {
+      const { response, json, durationMs } = await operate({
+        type: 'generateView',
+        elements: [actor.id],
+        viewpoint: '',
+        name: 'Smoke generated view',
+        allConnections: true,
+      });
+      assert(
+        response.status === 200,
+        `the generated view answered HTTP ${response.status}: ${json.code ?? ''}`,
+      );
+      const viewId = json.versions[0]?.target.id;
+      const url = `${base}/views/${encodeURIComponent(viewId)}`;
+      const generated = await readJson(url);
+      const objects = generated.view.children ?? [];
+      assert(objects.length > 1, `the generated view shows ${objects.length} objects`);
+      for (const [index, a] of objects.entries()) {
+        for (const b of objects.slice(index + 1)) {
+          const [p, q] = [a.bounds, b.bounds];
+          const overlap =
+            p.x < q.x + q.width &&
+            q.x < p.x + p.width &&
+            p.y < q.y + q.height &&
+            q.y < p.y + p.height;
+          assert(!overlap, `${a.id} and ${b.id} overlap`);
+        }
+      }
+      const removed = await operate(json.inverse);
+      assert(removed.response.status === 200, `the undo answered HTTP ${removed.response.status}`);
+      const gone = await fetch(url, { signal: AbortSignal.timeout(writeBudgetMs) });
+      assert(gone.status === 404, `the deleted view answered HTTP ${gone.status}`);
+      return `generateView of ${objects.length} objects ${Math.round(durationMs)} ms`;
+    },
+  );
+
+  await step(
     'app-api applies a compound of renames in one edit, and its inverse undoes it',
     async () => {
       const targets = find('BusinessActor')

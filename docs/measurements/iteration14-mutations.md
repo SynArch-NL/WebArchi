@@ -64,3 +64,19 @@ The last run, on 2026-10-16, with the change to the overlay of workset 3 (below)
   Nearly all of it is HealthyData's: the calls take 2.12 s of the 2.15 s, and the transaction validates the large insert, which every write validates twice (the backlog item on the mutation budget of writes that add many triples).
 - **The overlay read every new resource of the paste:** in the first runs (2026-10-15), a paste of a view as copies made 82 calls on Archisurance and 144 to 150 on the large model, 58 of them reads of a new concept or what it holds, which the searches of `addComponents` asked the overlay for. `apply` now takes the subjects that a change creates, so a paste makes 24 and 25 calls. The duration hardly changed (2.12 s to 2.15 s on Archisurance), since the reads were short beside the validation of the write.
 - **The other operations** take what they took in iteration 13, within the variation between runs. The p95 of a rename on Archisurance (1.25 s) is the first of the run, before the caches are warm, as before.
+
+## Generate View, workset 5
+
+One run on 2026-10-16 (`pnpm measure:mutations`, on a clean smoke stack), with the app-api and web of workset 5 and HealthyData `main` `a7c0f3a`. The machine had less to do beside it than in the run above, so every operation took less.
+
+| Operation | Archisurance | p95 | Inverse | Calls | Large model | p95 | Inverse | Calls |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| rename | 0.13 s | 0.73 s | 0.12 s | 5 | 0.18 s | 0.27 s | 0.20 s | 5 |
+| **generateView for the element with the most relationships (17; 13), every connection** | 0.75 s | 0.97 s | 0.26 s | 19 | 0.67 s | 0.69 s | 0.34 s | 19 |
+| duplicate of a view (37 objects, 28 connections; 42, 42) | 0.97 s | 1.07 s | 0.34 s | 11 | 1.12 s | 1.18 s | 0.37 s | 9 |
+| paste of one object into its view | 0.19 s | 0.25 s | 0.14 s | 21 | 0.30 s | 0.31 s | 0.20 s | 19 |
+| paste of a view into itself, copies | 1.40 s | 1.64 s | 0.55 s | 24 | 1.99 s | 2.18 s | 0.65 s | 25 |
+| paste of a view into an empty view, references | 0.90 s | 1.06 s | 0.34 s | 13 | 1.07 s | 1.20 s | 0.40 s | 13 |
+
+- **Generate View meets the budget** on both models: 0.75 s and 0.67 s for a view of the element with the most relationships with every connection. It reads in 19 calls (the elements, the relationships at three steps, the classes of their ends, the model's appearance defaults, and the folder), and ELK lays the view out in a few milliseconds.
+- **The writes that add many triples** stay where they were against each other: the paste of a whole view as copies over the budget, as references just at it, and the duplicate of a view around it. The user accepted these on 2026-10-12 and 2026-10-16.

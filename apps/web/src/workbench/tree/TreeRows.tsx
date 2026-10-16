@@ -35,6 +35,7 @@ import { ConfirmDialog } from '../../dialog/ConfirmDialog.tsx';
 import { ClassIcon } from '../../icons.tsx';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
+import { useGenerateView } from '../views/GenerateView.tsx';
 import type { Expected } from '../../editing/operations.ts';
 import { useCreate, type CreateIn } from './create.ts';
 import { canMove, pasteable, placedOf, useMove, useTreeClipboard } from './move.tsx';
@@ -417,6 +418,7 @@ export function TreeRows({
   const clipboard = useTreeClipboard();
   const move = useMove();
   const remove = useDelete();
+  const generate = useGenerateView();
   const duplicate = useDuplicate(treeState.selectItems);
   const viewpoint =
     activeView?.viewpoint === undefined ? undefined : getViewpoint(activeView.viewpoint);
@@ -581,6 +583,14 @@ export function TreeRows({
         }
         break;
       }
+      case 'generateView':
+        generate.start(
+          selection.map((item) => {
+            const data = item.getItemData();
+            return { id: data.id, type: data.type, label: item.getItemName() };
+          }),
+        );
+        break;
       case 'properties':
         showPanel('properties');
         break;
@@ -631,6 +641,8 @@ export function TreeRows({
       act('delete');
     } else if (event.key.toLowerCase() === 'd' && control && !event.shiftKey) {
       act('duplicate');
+    } else if (event.key.toLowerCase() === 'g' && control && !event.shiftKey) {
+      act('generateView');
     } else if (event.key.toLowerCase() === 'x' && control && !event.shiftKey) {
       act('cut');
     } else if (event.key.toLowerCase() === 'v' && control && !event.shiftKey) {
@@ -773,6 +785,7 @@ export function TreeRows({
         })}
       </div>
       {remove.dialog}
+      {generate.dialog}
       {menuAt === undefined ? null : (
         <ContextMenu
           label={t('workbench.tree.menu')}
