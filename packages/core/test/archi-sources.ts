@@ -9,6 +9,16 @@ export function readArchiModelFile(path: string): string {
   return readFileSync(new URL(path, MODEL_DIR), 'utf8');
 }
 
+const EDITOR_TEST_DATA = new URL(
+  '../../../archi-master/tests/com.archimatetool.editor.tests/testdata/',
+  import.meta.url,
+);
+
+/** Test data of Archi's editor tests (`testdata/` of com.archimatetool.editor.tests) as bytes. */
+export function readArchiTestData(path: string): Uint8Array {
+  return new Uint8Array(readFileSync(new URL(path, EDITOR_TEST_DATA)));
+}
+
 export interface MatrixEntry {
   readonly source: string;
   readonly target: string;

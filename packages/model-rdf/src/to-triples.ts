@@ -4,6 +4,7 @@
 // stored, and `targetConnections` stored as `mdl:targetPosition` on each connection.
 
 import {
+  MAX_IMAGE_BYTES,
   RDF_CLASSES,
   RDF_TERMS,
   isSubtypeOf,
@@ -32,8 +33,8 @@ import {
   type RdfTriple,
 } from './triples.ts';
 
-/** The largest image that a model can store (ADR-0007); its hexadecimal form is twice as large. */
-export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+/** The largest image that a model can store (ADR-0007), from `core`. */
+export { MAX_IMAGE_BYTES };
 
 export interface ModelToTriplesOptions {
   /** The base of instance IRIs (`SEMANTIC_BASE_IRI`), ending with a slash. */

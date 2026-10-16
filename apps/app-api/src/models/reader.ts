@@ -26,11 +26,13 @@ import {
   appearanceDefaultsOf,
   armSettingsOf,
   compareLabels,
+  compareToIgnoreCase,
   compareTreeNodes,
   copySnapshot,
   findNext,
   matchesInTree,
   isSubtypeOf,
+  javaTrim,
   LABEL_EXPRESSION,
   labelExpressionOf,
   normaliseLineBreaks,
@@ -2331,7 +2333,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
               keys.add(key);
             }
           }
-          return { keys: [...keys].sort(compareIgnoringCase) };
+          return { keys: [...keys].sort(compareToIgnoreCase) };
         }),
       ),
 
@@ -2363,7 +2365,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
               }
             }
           }
-          return { values: [...values].sort(compareIgnoringCase) };
+          return { values: [...values].sort(compareToIgnoreCase) };
         }),
       ),
 
@@ -2621,37 +2623,4 @@ function compileRegex(text: string, matchCase: boolean): RE2JS {
       `Invalid regular expression: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
-}
-
-/** Java's `String.trim`: removes the characters up to U+0020 at both ends. */
-function javaTrim(value: string): string {
-  let start = 0;
-  let end = value.length;
-  while (start < end && value.charCodeAt(start) <= 0x20) {
-    start++;
-  }
-  while (end > start && value.charCodeAt(end - 1) <= 0x20) {
-    end--;
-  }
-  return value.slice(start, end);
-}
-
-/** Java's `String.compareToIgnoreCase`: per UTF-16 unit, upper case and then lower case. */
-function compareIgnoringCase(a: string, b: string): number {
-  const fold = (unit: string) => {
-    const upper = unit.toUpperCase();
-    const single = upper.length === 1 ? upper : unit;
-    const lower = single.toLowerCase();
-    return (lower.length === 1 ? lower : single).charCodeAt(0);
-  };
-  for (let index = 0; index < Math.min(a.length, b.length); index++) {
-    const [unitA, unitB] = [a.charAt(index), b.charAt(index)];
-    if (unitA !== unitB) {
-      const difference = fold(unitA) - fold(unitB);
-      if (difference !== 0) {
-        return difference;
-      }
-    }
-  }
-  return a.length - b.length;
 }

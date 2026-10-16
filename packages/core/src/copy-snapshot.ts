@@ -19,6 +19,7 @@
 //   to the deleted concept, which then is in no folder.
 // - A paste is plain data for the app-api's operation instead of a command.
 
+import { profileByNameAndType } from './profiles.ts';
 import type {
   AnyArchimateConcept,
   AnyDiagramModel,
@@ -517,8 +518,5 @@ export function matchingProfile(
   name: string,
   conceptType: string,
 ): Profile | undefined {
-  const lower = name.toLowerCase();
-  return profiles.find(
-    (profile) => profile.name.toLowerCase() === lower && profile.conceptType === conceptType,
-  );
+  return profileByNameAndType(profiles, name, conceptType);
 }
