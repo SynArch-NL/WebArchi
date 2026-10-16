@@ -1116,13 +1116,47 @@ At the start of an iteration, the contents are refined into worksets and recorde
 
 #### Iteration 15: Specializations, Properties Manager, and images (decision K)
 
+- **Goal:** manage what a model shares across its objects: its specializations, its property keys, and its images.
 - **Contents:**
   - **Managing specializations:** name, concept type, and image; specializations in the palette.
   - **Properties Manager:** rename and delete property keys model-wide.
-  - **Uploading and managing images** (image manager), also for views and specializations. Image storage is decided according to ADR K.
+  - **Uploading and managing images** (image manager), also for image objects and specializations. Image storage follows decision K ([ADR-0007](adr/0007-rdf-mapping-of-models.md)).
   - **Images** in `.archimate` archives, round trip.
 - **Archi sources:** `tools/ProfilesManagerDialog`, `propertysections/{SpecializationSection,ImageChooserSection,ImageManagerDialog,UserPropertiesManagerDialog}`, `ArchiveManager`.
-- **Size:** M.
+- **Acceptance** (set at the refinement, since the plan named none):
+  - Archi's test cases of the parts that Archi tests pass: the specializations of `ArchimateModelUtilsTests` and `ProfileTests`, the archive manager of `ArchiveManagerTests` (bytes kept once, unsupported files refused, a new path when one is taken), and the scaled sizes of `ImageFactoryTests`.
+  - A model with uploaded images (PNG and SVG), specializations with images, and renamed and deleted property keys exports as an archive that Archi's checker accepts, and imports again equal, with byte-equal images.
+  - The Playwright flow of every manager and of the upload, with the export checked after each.
+- **Depends on:** 14.
+- **Size:** M in the plan; L after the refinement, with ten worksets.
+- **Refinement (2026-10-16):** ten worksets in `docs/todo.md`. What shapes them:
+  - **What exists and what does not.**
+    - **Storage:** specializations (`mdl:Profile`), user properties (`mdl:Property`), and images (`mdl:Image`, SVG as text and other images as bytes, at most 2 MiB) are stored, imported, and exported, and their shapes are installed; nothing in the semantic assets changes.
+    - **The app-api:** a concept gets or loses a specialization (`setSpecialization`), and an element or relationship is created with one; the properties of one object are edited by six operations; an object shows an image that the model holds (`setFormat`); a paste into another model matches or copies specializations and copies images. No operation creates, changes, or deletes a specialization, renames or deletes a property key across the model, or adds or deletes an image. A specialization has no version and is no operation target; the model's read lists the specializations without their usage. The images read lists every image that the model holds; the export writes only the images in use, as Archi saves. A paste names an image whose path is taken `images/id-…`, not in Archi's form.
+    - **The web:** the specialization combo of the Main tab, the Specializations group of the palette and New ▸ (with the icon of the class), the Properties tab of the model, folders, concepts, and views, and the image gallery with the model's own images. There is no Specializations Manager, Properties Manager, upload, or Manage... button, and the properties of a group, note, image, or plain connection are shown read-only.
+  - **New reads and operations:**
+    - `addImage`: the bytes of an image under a new path in Archi's form (`images/_` and 22 characters, with the file's extension), or, when the model holds the same bytes, no change and that path, as `ArchiveManager.addByteContentEntry` keeps bytes once; `deleteImage` for an image that no object uses. Each is the inverse of the other. The images read says whether each image is used.
+    - `createProfile`, `setProfile` (name, concept type, image), and `deleteProfile`, on a specialization addressed by its Archi ID with a version of its own. The concepts of a deleted specialization lose it, and its inverse gives it back to them. The specializations read answers each with its usage, as the manager's Instances column shows it.
+    - `changePropertyKeys`: renames and deletes of keys across the model's user properties, as one edit; its inverse sets the earlier lists of properties back. The property keys read answers each key with its usage.
+    - The managers' OK is one compound of these operations ("Change Specializations"), or one `changePropertyKeys` ("Change Properties"); Set Image with a new file is the compound of `addImage` and `setFormat` or `setProfile`.
+  - **Archi's behaviour** (`tools/ProfilesManagerDialog`, `propertysections/{SpecializationSection,UserPropertiesSection,UserPropertiesManagerDialog,ImageChooserSection,ImageManagerDialog,IconSection,ImageSourceSection,DiagramModelImageSection}`, `model/impl/ArchiveManager`, `model/commands/SetProfileCommand`, `diagram/ArchimateDiagramEditorPalette`, `views/tree/actions/TreeModelViewActionFactory`, `ui/ImageFactory`, `model/util/ArchimateModelUtils`; Archi's own code, MIT):
+    - **the Specializations Manager** (Tools ▸ Specializations Manager, and " ... " beside the Main tab's specialization): a working copy of the specializations, sorted by name; the columns Name, Restricted To, and Instances (empty when unused); New makes "Specialization N" of the default type (Business Actor, or the class of the selected concept) and edits its name; a name is accepted when it differs only in case, or when it is not blank and no other specialization of the type has it, ignoring case, and refused silently otherwise; the type is chosen from the elements, relationships, and Junction, sorted by name, and cannot change while a concept uses the specialization; only element types but Junction can have an image, and a change to another type removes it; Delete asks always ("Are you sure you want to delete these entries?"); Image... chooses or removes the image of the selected rows, with a preview of 100 pixels; OK applies everything as one "Change Specializations", and a deleted specialization is taken from its concepts;
+    - **the Specialization combo:** "(none)" and the specializations of the first selected concept's class, by name, one "Set Specialization"; concepts of another class are skipped;
+    - **the palette and New ▸:** the Specializations group after the View group, elements (by viewpoint) and then relationships, each by name; an element's entry shows the specialization's image fitted into 16 pixels, or the class's icon; a new element is named after its specialization;
+    - **the Properties Manager** (Tools ▸ Properties Manager, and Manage... in the Properties tab): every property key of the model with its usage, sorted ignoring case; New Name edits a key, Delete removes keys without a question; OK renames first and then deletes, per property, as one "Change Properties"; a rename onto an existing key merges them;
+    - **the image gallery** ("My Images", from the Image tab, an image object's Main tab, and the Specializations Manager): the open models with images and "Open from File..." (PNG, JPG, JPEG, GIF, TIF, TIFF, BMP, ICO, SVG); a model's images in use, the smallest first; the Image tab's preview takes a dropped file, and a double click chooses; an image of another model is copied with its bytes;
+    - **the archive:** bytes that are there already keep their path; a path in use gets a new name of Archi's form; only the images in use are saved, as a zip with `model.xml`, and a model without images is saved as plain XML.
+  - **Where WebArchi differs from Archi's desktop:**
+    - **the managers are in the model tree's menu,** after Generate View For..., where Archi's Tools menu has them, since WebArchi has no menu bar; Manage... and " ... " open them as in Archi;
+    - **an image is at most 2 MiB** (decision K), where Archi has no limit; **its format is decided by its first bytes**, or SVG as text, where Archi decodes it with its image library;
+    - **the gallery shows every image that the model holds, used or not, and deletes one that no object uses;** Archi's shows the images in use, and its save drops the others. The export writes only the images in use;
+    - **the gallery offers the images of the library's other models,** where Archi offers those of the models that are open;
+    - **Set Image with a new file is one edit,** whose undo takes the image away again; Archi keeps the image unsaved until the model closes;
+    - **the Specializations Manager conflicts as a whole** when someone else changed or deleted one of its specializations meanwhile;
+    - **the Properties Manager changes user properties only:** the model's metadata entries are no user properties in WebArchi; Archi counts them, and fails when one of them is deleted;
+    - **the Properties tab of a group, note, image, or plain connection becomes editable,** as Archi's is.
+  - **The reference tests:** `ArchimateModelUtilsTests` (the specializations by name and type, their usage, matching) and `ProfileTests`, `ArchiveManagerTests` (with `img1.png`, `img1-copy.png`, and `model_zipped.archimate`), and `ImageFactoryTests` (scaled sizes). Archi has no tests of the managers, the specialization combo, the gallery, the image sections, or the palette.
+  - **Not in this iteration:** Archi's preferences of specializations (in the palette, in New ▸, their icons in the model tree, all on by default but the icons; the preferences dialog is in the backlog); Set Concept Type, which drops a specialization (backlog); Archi's folder format of a model next to a `.git` folder, which has no meaning for a model stored in OneDB.
 
 #### Iteration 16: Validator
 
