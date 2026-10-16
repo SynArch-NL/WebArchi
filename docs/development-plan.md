@@ -1083,6 +1083,34 @@ At the start of an iteration, the contents are refined into worksets and recorde
     - **Copy As Image writes a PNG** through the browser's clipboard, which a page has only in a secure context (localhost or HTTPS): on the preview over the local network the action is disabled, and the Export menu saves the image.
   - **The reference tests:** `CopySnapshotTests` (with `testCopySnapshot.archimate`), `AbstractFindReplaceProviderTests`, `DiagramEditorFindReplaceProviderTests`, and `TreeModelViewerFindReplaceProviderTests` (with `testFindReplace.archimate` and Archisurance), and `SelectAllActionTests`. Archi has no tests of Paste Special, the tree's paste, Generate View, the select actions but Select All, Quick Add, or the clipboard image.
   - **Not in this iteration:** the preferences dialog (backlog); copying in the tree, which Archi does not have; pasting into another view class (sketch and canvas wait for iteration 19).
+- **Result (done 2026-10-16, ten worksets, commit summaries `commit-summary-iteration14-*.md`):**
+  - **Delivered:**
+    - **The rules in `core`, ported with Archi's tests** (workset 2): the copy snapshot and the paste's choice between references and copies, with its names, offsets, and anchor; find and replace, with the order of a view and of the model tree; Select Objects of Same Type and Select in Model Tree; the content of a generated view; and Quick Add's entries and filter.
+    - **The snapshot read and the `paste` operation** (workset 3): references or copies, new IDs, " (copy)", the default folders, specializations matched or copied and images copied into another model, view references to another model left out, the pasted objects in the answer, and the inverse.
+    - **Copy, Cut, Paste, and Paste Special in a view** (workset 4): WebArchi's clipboard, shared by the browser's tabs, the last point pressed and the steps of 10, the pasted objects selected, Cut as one "Cut", and Paste Special's question.
+    - **Generate View** (workset 5): the `generateView` operation, laid out by ELK's layered algorithm on the grid, and its dialog from the model tree and the view (Ctrl+G), with the viewpoints and the remembered choice.
+    - **Find/Replace** (workset 6): the find read of the model tree in its order, the modeless dialog (Ctrl+F, and the menus of the tree and the view), and Find, Find All, Replace, and Replace All in the tree and in a view, Replace All as one edit.
+    - **The select actions and Copy As Image to Clipboard** (workset 7): Select in Model Tree for the whole selection, Select Objects of Same Type, and the whole view as a PNG on the browser's clipboard (Ctrl+Shift+C).
+    - **Quick Add** (workset 8): the popup at the pointer (Shift+A) with its filter, and the chosen entry created as the palette creates it, with ARM and its name edited in place.
+  - **Acceptance:**
+    - **The cases of Archi's tests:** `CopySnapshotTests` (in `core`, and through the snapshot read and `paste`, on Archisurance and `testCopySnapshot.archimate`), `AbstractFindReplaceProviderTests`, `DiagramEditorFindReplaceProviderTests`, `TreeModelViewerFindReplaceProviderTests` (in `core` and through the find read, on `testFindReplace.archimate` and Archisurance), and `SelectAllActionTests` pass. Archi has no tests of Paste Special, Generate View, the other select actions, Quick Add, or the clipboard image; WebArchi's own tests cover them.
+    - **A paste into another model** makes copies with new IDs, matches or copies their specializations, and copies their images (workset 3).
+    - **Generated views without overlap:** the views of Archisurance's six busiest elements, alone and together, random graphs of up to 30 objects (fast-check), and the views of the busiest element of Archisurance and of the large model in every run of the measurement (workset 9).
+    - **A Playwright flow of every feature,** with the export checked by Archi's checker after each one that edits: `clipboard.spec.ts`, `generate-view.spec.ts`, `find-replace.spec.ts`, `select-actions.spec.ts`, and `quick-add.spec.ts`; and the conflict of two browser sessions on a Replace All (`acceptance.spec.ts`).
+    - **The mutation budget** ([measurements/iteration14-mutations.md](measurements/iteration14-mutations.md)): a paste of one object takes 0.32 to 0.46 s at the median, a generated view 0.67 to 0.75 s, and a Replace All, a compound of renames, 0.21 to 0.29 s for ten. A paste of a whole view stays over the budget (1.15 to 2.79 s), as the duplicate of a view does, which the user accepted on 2026-10-16.
+    - **The golden images:** all 38 views of the four reference models are within the tolerance against Archi 5.5's images, with the shares of iteration 13; this iteration changed nothing in the drawing.
+  - **Findings that the refinement did not foresee:**
+    - **A paste read every new resource back** through the overlay, 82 calls for a view as copies; the overlay now knows the subjects that a change creates, and a paste makes 24 (workset 3).
+    - **A replace could overwrite a rename made meanwhile by someone else,** as it read the names before the versions, and the single Replace in the tree took the name from the tree as it was last read; a replace now reads the versions first (workset 9).
+    - **Replace All is limited to 1000 changes,** the most operations that one compound edit holds; with more matches it changes nothing and says so (workset 6).
+    - **A paste right after a copy found the clipboard still empty,** since the snapshot of a copy is a read of the app-api; a paste now waits for a copy that is being read, as Archi's copy is done before a paste can start (workset 4).
+  - **Deviations from Archi, recorded in the commit summaries:**
+    - the clipboard is WebArchi's own and lasts until the next Copy or Cut; Paste Special asks which of the preference's values to apply; a pasted object takes the position it had when it was copied; a concept that no longer exists is copied;
+    - Generate View lays the view out with ELK, so that no two objects overlap;
+    - find/replace searches the open model, Whole Word applies to Replace, the replacement is inserted as typed, the dialog acts on the part from which it was opened last, and Find/Replace... is in the context menus;
+    - Copy As Image is disabled outside a secure context, and its image is at 100% of the view's coordinates;
+    - Quick Add finds its container as the palette does.
+  - **Waiting for the user:** the merge of the pull request of iteration 14, and the image of legends from Archi 5.10 (`docs/todo.md`).
 
 ### Phase D: Parity with Archi (milestone M3)
 
