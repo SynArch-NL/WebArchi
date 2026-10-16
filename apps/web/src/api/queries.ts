@@ -252,12 +252,14 @@ const flag = (value: boolean) => (value ? ('true' as const) : ('false' as const)
 
 /**
  * Archi's find in the model tree, read when the dialog asks: the matches in the order of the tree
- * and the next one from `from` (the first selected object; undefined for none, null for no next).
+ * and the next one from `from` (the first selected object; undefined for none, null for no next),
+ * at most `limit` of them (the app-api's default of 1000 without it).
  */
 export function findInModel(
   modelId: string,
   options: FindOptions,
   from: string | undefined | null,
+  limit?: number,
 ) {
   return expectData(
     api.GET('/api/models/{modelId}/find', {
@@ -271,6 +273,7 @@ export function findInModel(
           relations: flag(options.includeRelations),
           backward: flag(!options.forward),
           ...(from === undefined ? {} : { from: from ?? '' }),
+          ...(limit === undefined ? {} : { limit }),
         },
       },
     }),
@@ -314,6 +317,16 @@ export const viewQuery = (modelId: string, viewId: string) =>
         }),
       ),
   });
+
+/**
+ * The view as it is now, past the cache: a read of it that is already under way may have begun
+ * before something else that a replace reads first, such as the versions it expects.
+ */
+export function readView(modelId: string, viewId: string) {
+  return expectData(
+    api.GET('/api/models/{modelId}/views/{viewId}', { params: { path: { modelId, viewId } } }),
+  );
+}
 
 /** Where the browser finds an image of a model. */
 export function imageUrl(modelId: string, path: string): string {

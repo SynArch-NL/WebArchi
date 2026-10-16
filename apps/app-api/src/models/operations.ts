@@ -2802,6 +2802,13 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       }
       const sameModel = snapshot.model === modelId;
       const conceptIds = snapshotConceptIds(copied);
+      // Every concept that a component shows comes with the snapshot, as the snapshot read answers
+      // it; a copy is made from it.
+      const inSnapshot = new Set(snapshot.concepts.map((concept) => String(concept.id)));
+      const absent = conceptIds.find((id) => !inSnapshot.has(id));
+      if (absent !== undefined) {
+        throw new OperationError('InvalidObject', `The snapshot has no concept ${absent}`);
+      }
       const referencedViews = snapshotComponents(copied).flatMap((component) =>
         component.eClass === 'DiagramModelReference' &&
         typeof component.referencedModel === 'string'

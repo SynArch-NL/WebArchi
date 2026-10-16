@@ -45,7 +45,13 @@ function hold(value: HeldCopy | undefined): void {
       window.localStorage.setItem(KEY, JSON.stringify(value));
     }
   } catch {
-    // A copy too large for the storage, or storage that is blocked: this tab keeps it.
+    // A copy too large for the storage, or storage that is blocked: this tab keeps it, and the
+    // other tabs no longer find the copy before it there.
+    try {
+      window.localStorage.removeItem(KEY);
+    } catch {
+      // Blocked storage holds nothing.
+    }
   }
   for (const listener of listeners) {
     listener();
@@ -63,8 +69,15 @@ if (typeof window !== 'undefined') {
   });
 }
 
+/**
+ * The number of the last copy or clearing: a copy whose read answers after a later one began, or
+ * after the clipboard was emptied, is not kept.
+ */
+let turn = 0;
+
 /** Keeps a new copy, replacing what the clipboard held (CopyAction). */
 export function holdCopy(snapshot: CopySnapshot): void {
+  turn += 1;
   hold({ snapshot, offset: { x: 0, y: 0 } });
 }
 
@@ -73,7 +86,13 @@ let copying: Promise<unknown> = Promise.resolve();
 
 /** Keeps the copy that the app-api reads, once it is read; a paste meanwhile waits for it. */
 export function holdCopyOf(reading: Promise<CopySnapshot>): Promise<void> {
-  const done = reading.then(holdCopy);
+  turn += 1;
+  const mine = turn;
+  const done = reading.then((snapshot) => {
+    if (mine === turn) {
+      holdCopy(snapshot);
+    }
+  });
   copying = done.catch(() => undefined);
   return done;
 }
@@ -92,6 +111,7 @@ export function setPasteOffset(offset: Point): void {
 
 /** Empties the clipboard of copied components, as a cut in the tree does. */
 export function clearCopy(): void {
+  turn += 1;
   if (held !== undefined) {
     hold(undefined);
   }

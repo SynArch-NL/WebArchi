@@ -23,7 +23,12 @@ import type {
   TripleInput,
 } from '../healthydata/client.ts';
 
-const PENDING = 'pending:';
+/**
+ * The overlays made so far. Each one numbers its inserts under a prefix of its own, so that an
+ * overlay over another one (a paste or a reconnect within a compound) tells its own inserts from
+ * the other's, whose IDs it reads as stored.
+ */
+let overlays = 0;
 
 export interface Overlay {
   /** Reads through HealthyData, as if the pending change were applied. */
@@ -49,6 +54,7 @@ function matches(triples: readonly StoredTriple[], patterns: readonly SubjectPat
 }
 
 export function overlayClient(client: HealthyDataClient): Overlay {
+  const pending = `pending:${String(++overlays)}:`;
   const deleted = new Set<string>();
   const inserted = new Map<
     string,
@@ -161,14 +167,14 @@ export function overlayClient(client: HealthyDataClient): Overlay {
         }
       }
       for (const id of change.deleteTripleIds) {
-        if (id.startsWith(PENDING)) {
+        if (id.startsWith(pending)) {
           inserted.delete(id);
         } else {
           deleted.add(id);
         }
       }
       for (const input of change.insert) {
-        const id = `${PENDING}${String(++next)}`;
+        const id = `${pending}${String(++next)}`;
         inserted.set(id, {
           stored: {
             id,

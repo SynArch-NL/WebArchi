@@ -315,19 +315,29 @@ export function PropertiesTable({
 
 /**
  * Shows objects in the model tree: their folders open, they are selected, and the first is scrolled
- * to.
+ * to. An object whose place cannot be read, such as one deleted meanwhile, is left out; when none
+ * can be read, the first failure is the answer.
  */
 export function useRevealInTree(): (ids: string | readonly string[]) => Promise<void> {
   const { modelId, reveal } = useWorkbench();
   const client = useQueryClient();
   return async (ids) => {
     const all = typeof ids === 'string' ? [ids] : ids;
-    const paths = await Promise.all(
+    const reads = await Promise.allSettled(
       all.map((id) => uncancelled(() => client.query(treePathQuery(modelId, id)))),
     );
-    const [first, ...others] = all.map((id, index) => ({ id, path: paths[index]?.path ?? [] }));
+    const found = all.flatMap((id, index) => {
+      const read = reads[index];
+      return read?.status === 'fulfilled' ? [{ id, path: read.value.path }] : [];
+    });
+    const [first, ...others] = found;
     if (first !== undefined) {
       reveal(first.id, first.path, others);
+      return;
+    }
+    const failed = reads.find((read) => read.status === 'rejected');
+    if (failed !== undefined) {
+      throw failed.reason;
     }
   };
 }

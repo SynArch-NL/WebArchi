@@ -153,6 +153,7 @@ import {
   metamodelQuery,
   modelQuery,
   readSnapshot,
+  readView,
   relationsQuery,
   treeQuery,
   uncancelled,
@@ -737,8 +738,8 @@ function ViewEditor({
             view: content.data.view as unknown as AnyDiagramModel,
             source: findSourceOf(content.data, hiddenConnection),
           },
-    readAgain: () =>
-      uncancelled(() => queries.query({ ...viewQuery(modelId, viewId), staleTime: 0 })),
+    // A read of its own, not one under way that began before the versions were read.
+    readAgain: () => readView(modelId, viewId),
     hidden: hiddenConnection,
     selection: () => diagram.current?.selection().ids ?? [],
     select: (ids) => {
@@ -1557,8 +1558,10 @@ function ViewEditor({
   const selectWhenShown = (ids: readonly string[]) => {
     pendingSelect.current = ids;
     const taken = shown.current;
+    // Only the selection: the read shown, and its versions, stay what they are; the scene of a
+    // gesture under way has no versions.
     if (taken !== undefined) {
-      sceneShown.current(taken);
+      createdShown.current(taken);
     }
   };
 
@@ -1574,8 +1577,13 @@ function ViewEditor({
     // The copy forgets the point pressed at once: a press after it, while the snapshot is read,
     // is where the next paste goes.
     lastPress.current = undefined;
+    // A move by the keys that still rests is made now, and the snapshot is read once the edits
+    // under way are done, so that the copy holds them: an edit waiting for its question is handed
+    // over (`order`), and the command stack has run what it was handed.
+    diagram.current?.flush();
+    const before = order.current.then(() => editing.settled());
     try {
-      await holdCopyOf(readSnapshot(modelId, viewId, ids));
+      await holdCopyOf(before.then(() => readSnapshot(modelId, viewId, ids)));
       setClipboardFailure(undefined);
       return true;
     } catch (error: unknown) {
@@ -2354,10 +2362,14 @@ function ViewEditor({
    * the name of a created one). The engine itself takes out of the selection what the read lacks.
    */
   const onSceneShown = (taken: Scene) => {
-    const current = diagram.current;
     shown.current = taken;
     shownRead.current = taken;
     shownVersions.current = versionsOfScene.current.get(taken);
+    selectCreated(taken);
+  };
+  /** Selects the new objects that wait for a scene that holds them, and edits a new one's name. */
+  const selectCreated = (taken: Scene) => {
+    const current = diagram.current;
     const created = pendingSelect.current.filter(
       (id) =>
         taken.objects.some((object) => object.id === id) ||
@@ -2376,6 +2388,8 @@ function ViewEditor({
   };
   const sceneShown = useRef(onSceneShown);
   sceneShown.current = onSceneShown;
+  const createdShown = useRef(selectCreated);
+  createdShown.current = selectCreated;
 
   // The engine, mounted once the scene is there and kept while the view is read again.
   useEffect(() => {

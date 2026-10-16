@@ -1438,6 +1438,28 @@ describe('the select actions of a view', { timeout: 30_000 }, () => {
     expect(row('Client').getAttribute('aria-selected')).toBe('false');
   });
 
+  it('selects what it finds in the model tree when the place of another cannot be read', async () => {
+    // Insurant was deleted elsewhere meanwhile: its tree path answers 404.
+    server.use(
+      http.get('*/api/models/:modelId/tree-path/1368', () =>
+        HttpResponse.json(
+          { statusCode: 404, message: 'No object 1368', code: 'ObjectNotFound' },
+          { status: 404 },
+        ),
+      ),
+    );
+    await openLayeredView();
+    clickOn('Client');
+    const at = clickOn('Insurant', { ctrlKey: true });
+    await waitFor(() => {
+      expect(heading()).toBe('(Multiple Selection)');
+    });
+    await choose(at, /^Select in Model Tree/);
+    await waitFor(() => {
+      expect(row('Client').getAttribute('aria-selected')).toBe('true');
+    });
+  });
+
   it('selects every object of the same class (SelectSameObjectTypeAction)', async () => {
     await openLayeredView();
     const at = clickOn('Client');
@@ -1678,6 +1700,33 @@ describe('copying and pasting in a view', { timeout: 30_000 }, () => {
       },
     });
     expect(await screen.findByRole('button', { name: 'Undo Cut' })).toBeTruthy();
+  });
+
+  it('copies after a move by the keys that still rests, so that the copy holds it', async () => {
+    await openLayeredView();
+    const { snapshot } = snapshotRoute();
+    const log: string[] = [];
+    server.use(
+      http.post(`*/api/models/:modelId/views/${LAYERED}/snapshot`, () => {
+        log.push('snapshot');
+        return HttpResponse.json(snapshot);
+      }),
+    );
+    operationsRoute((body) => {
+      log.push(body.operation.type);
+      return done(body);
+    });
+    clickOn('Client');
+    await waitFor(() => {
+      expect(heading()).toBe('Client (Business Actor)');
+    });
+    fireEvent.keyDown(canvasHost(), { key: 'ArrowRight' });
+    fireEvent.keyDown(canvasHost(), { key: 'c', ctrlKey: true });
+    await waitFor(() => {
+      expect(log).toContain('snapshot');
+    });
+    // The move is made first, and the snapshot read after it.
+    expect(log).toEqual(['setBounds', 'snapshot']);
   });
 
   it('asks Paste Special for a reference or a duplicate, and keeps the answer', async () => {

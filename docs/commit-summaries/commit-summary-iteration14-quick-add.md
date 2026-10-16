@@ -46,3 +46,11 @@ Eclipse's `SearchPattern`, `StyledStringHighlighter`, and `FilteredTableBaseHand
 - **The smoke suite** is not affected: this workset changes no app-api route, contract, fixture, or operation. It passed 82 of 82 steps for workset 6 on the same app-api.
 - **Preview:** updated with `pnpm stack:preview:update`, with the install profile `demo` and the imported models kept; Shift+A in the Layered View of the demo model opened the popup at the pointer, and "BuAc" left Business Actor with its matching parts in bold. The popup was closed without adding anything.
 - **HealthyData:** `main` `a7c0f3a`.
+
+## Known limitations and follow-up
+
+- **"Hide by viewpoint"** is Archi's preference; WebArchi always limits the element types to the viewpoint until a preferences dialog comes (backlog).
+- **Quick Add opens only with the pointer over the view,** as Archi's; a keyboard user without a pointer creates through the palette.
+- **The popup has no specializations,** as Archi's has none; the palette offers them.
+
+(This section was added by the review fixes of iteration 14, as AGENTS.md asks for it in every commit summary.)

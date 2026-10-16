@@ -25,6 +25,12 @@ import { MODEL_ITEM, type TreeItem } from './items.ts';
 
 type Match = Awaited<ReturnType<typeof findInModel>>['matches'][number];
 
+/**
+ * The most matches that the find read answers (`MAX_SEARCH_LIMIT` of the app-api): a replace
+ * reads the names again with it, so that a match far down the tree is among them.
+ */
+const READ_ALL = 5000;
+
 /** What the find sees of an item of the tree: its kind, folder type, and stored name. */
 function candidateOf(item: TreeItem): TreeFindCandidate | undefined {
   switch (item.kind) {
@@ -95,7 +101,7 @@ export function useTreeFind(owner: string, selected: () => readonly TreeItem[]):
     const versionOf = new Map(
       expected.map((each) => [each.target.kind === 'model' ? modelId : each.target.id, each]),
     );
-    const { matches } = await findInModel(modelId, parameters, null);
+    const { matches } = await findInModel(modelId, parameters, null, READ_ALL);
     const operations = matches.flatMap((match) => {
       const target = versionOf.get(match.id);
       const name = replacedText(

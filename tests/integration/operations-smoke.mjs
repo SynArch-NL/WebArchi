@@ -3,6 +3,8 @@
 // demo model, whose steps expect it as installed. Runs after the read smoke, outside its window of
 // a dataset fingerprint.
 
+import { reportedCalls } from './read-smoke.mjs';
+
 /**
  * @param {object} options
  * @param {(name: string, run: () => Promise<string | void> | string | void) => Promise<void>} options.step
@@ -621,6 +623,17 @@ export async function operationsSmoke({
       );
       assert(snapshotResponse.ok, `the snapshot answered HTTP ${snapshotResponse.status}`);
       const snapshot = await snapshotResponse.json();
+      // The bound of ADR-0011: the reads of the view, plus one for what the concepts hold.
+      const viewRead = await fetch(`${base}/views/${encodeURIComponent(view.id)}`, {
+        headers: { accept: 'application/json' },
+        signal: AbortSignal.timeout(writeBudgetMs),
+      });
+      await viewRead.arrayBuffer();
+      const snapshotCalls = reportedCalls(snapshotResponse);
+      assert(
+        snapshotCalls <= reportedCalls(viewRead) + 1,
+        `the snapshot took ${snapshotCalls} calls, more than the view read and one`,
+      );
       const views = model.folders.find((folder) => folder.type === 'diagrams');
 
       /** Pastes into a new view of a model, and answers the view read after it. */

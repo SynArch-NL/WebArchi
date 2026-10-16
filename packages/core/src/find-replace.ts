@@ -13,6 +13,9 @@
 //   replacement, so that `$1` fails.
 // - The order of the model tree is the app-api's (`sortTreeNodes`); the tree's candidates come
 //   from it in that order.
+// - Whole Word takes the letters, marks, and digits of every script as word characters, so that
+//   "Café" is a whole word in "Café Bar" and "Co" is none in "Coördinatie"; JavaScript's `\b`
+//   knows the ASCII ones only (review of iteration 14).
 
 import type { AnyDiagramModel } from './generated/model-types.ts';
 
@@ -37,10 +40,28 @@ export function canReplace(find: string | undefined, replace: string | undefined
 
 const SYNTAX = /[.*+?^${}()|[\]\\/]/g;
 
+/** A word character of any script: a letter, a mark, a digit, or the underscore. */
+const WORD = '[\\p{L}\\p{M}\\p{N}_]';
+const WORD_CHARACTER = new RegExp(`^${WORD}$`, 'u');
+
+/**
+ * The text between word boundaries, as `\b` sets them, with the word characters of every script:
+ * a text that starts or ends with a word character has none beside it there, and one that starts
+ * or ends with another character has one beside it.
+ */
+function wholeWordSource(literal: string, find: string): string {
+  const isWord = (character: string | undefined) =>
+    character !== undefined && WORD_CHARACTER.test(character);
+  // The first and the last code point, also beyond the Basic Multilingual Plane.
+  const before = isWord(/^./su.exec(find)?.[0]) ? `(?<!${WORD})` : `(?<=${WORD})`;
+  const after = isWord(/.$/su.exec(find)?.[0]) ? `(?!${WORD})` : `(?=${WORD})`;
+  return `${before}${literal}${after}`;
+}
+
 /** The pattern of a text to find, taken literally (`getSearchStringPattern`). */
 function findPattern(find: string, options: FindOptions, global: boolean): RegExp {
   const literal = find.replace(SYNTAX, '\\$&');
-  const source = options.wholeWord === true ? `\\b${literal}\\b` : literal;
+  const source = options.wholeWord === true ? wholeWordSource(literal, find) : literal;
   return new RegExp(source, `${global ? 'g' : ''}${options.caseSensitive === true ? 'u' : 'iu'}`);
 }
 

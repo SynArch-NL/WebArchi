@@ -139,7 +139,6 @@ export interface StoredImage {
   readonly bytes: Uint8Array;
 }
 
-/** The criteria of the search, as Archi's `SearchFilter` has them. */
 /** The criteria of a find: those of the dialog, and where Find Next starts. */
 export interface FindCriteria {
   readonly text: string;
@@ -157,6 +156,7 @@ export interface FindCriteria {
   readonly limit?: number;
 }
 
+/** The criteria of the search, as Archi's `SearchFilter` has them. */
 export interface SearchCriteria {
   readonly text?: string;
   /** Where to find the text; without it, the name. */

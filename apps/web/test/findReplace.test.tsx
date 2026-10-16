@@ -86,22 +86,24 @@ function conceptOf(componentId: string): string {
 }
 
 async function openWorkbench() {
-  renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />);
+  const { client } = renderWithProviders(<Workbench modelId={fixtures.MODEL_ID} />);
   await waitFor(
     () => {
       expect(row('Layered View')).toBeTruthy();
     },
     { timeout: 5000 },
   );
+  return client;
 }
 
 async function openLayeredView() {
-  await openWorkbench();
+  const client = await openWorkbench();
   fireEvent.click(row('Layered View'));
   fireEvent.doubleClick(row('Layered View'));
   await waitFor(() => {
     expect(layer(0).length).toBeGreaterThan(0);
   });
+  return client;
 }
 
 /** Clicks the figure with this text; in happy-dom the view is at (0, 0) and not zoomed. */
@@ -279,9 +281,12 @@ describe('Find/Replace in a view', { timeout: 30_000 }, () => {
     await waitFor(() => {
       expect(sent).toHaveLength(2);
     });
-    // The versions of the concepts first, then the view: a rename by someone else in between
-    // conflicts instead of being overwritten.
-    expect(order.slice(0, 3)).toEqual(['versions', 'view', 'operation']);
+    // The versions of the concepts first, then a read of the view of its own: a rename by someone
+    // else in between conflicts instead of being overwritten. (The re-read after the Replace
+    // before may come in between too.)
+    const edit = order.indexOf('operation');
+    expect(order.slice(0, edit)).toContain('versions');
+    expect(order.indexOf('versions')).toBeLessThan(order.lastIndexOf('view', edit));
     expect(sent[1]?.operation).toEqual({
       type: 'compound',
       operations: ['4103', '4123', '4080'].map((id) => ({
@@ -292,6 +297,64 @@ describe('Find/Replace in a view', { timeout: 30_000 }, () => {
           ?.name.replace('Customer', 'Client'),
         expected: `v-${conceptOf(id)}`,
       })),
+    });
+  });
+});
+
+describe('a replace in a view while the view is read', { timeout: 30_000 }, () => {
+  it('replaces the names as they are now, not as a read of the view under way has them', async () => {
+    const client = await openLayeredView();
+    const sent = editRoutes();
+    fireEvent.keyDown(viewHost(), { key: 'f', ctrlKey: true });
+    await screen.findByRole('dialog', { name: 'Find/Replace' });
+    fill('Find:', 'mutation');
+    fill('Replace With:', 'change');
+    press('Find');
+    await waitFor(() => {
+      expect(layer(3)).toHaveLength(9);
+    });
+
+    // A read of the view begins, which answers late with the names as they were; meanwhile
+    // someone else renames the match, which every later read shows.
+    const fixture = fixtures.views[LAYERED];
+    if (fixture === undefined) {
+      throw new Error('No view');
+    }
+    const renamed = {
+      ...fixture,
+      concepts: fixture.concepts.map((concept) =>
+        concept.id === conceptOf('4103')
+          ? { ...concept, name: 'Customer data mutation Service 2' }
+          : concept,
+      ),
+    };
+    let reads = 0;
+    server.use(
+      http.get(`*/api/models/:modelId/views/${LAYERED}`, async () => {
+        reads += 1;
+        if (reads === 1) {
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          return HttpResponse.json(fixture);
+        }
+        return HttpResponse.json(renamed);
+      }),
+    );
+    void client.refetchQueries({
+      predicate: (query) => JSON.stringify(query.queryKey).includes(`"${LAYERED}"`),
+    });
+    await waitFor(() => {
+      expect(reads).toBe(1);
+    });
+
+    press('Replace');
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    // Before the review fixes of iteration 14, the replace took the names of the read under way.
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'rename',
+      target: { kind: 'concept', id: conceptOf('4103') },
+      name: 'Customer data change Service 2',
     });
   });
 });
@@ -365,7 +428,7 @@ describe('Find/Replace in the model tree', { timeout: 30_000 }, () => {
 
   it('renames every match as one edit with Replace All', async () => {
     await openWorkbench();
-    findRoute();
+    const reads = findRoute();
     const sent = editRoutes();
     fireEvent.click(row('Layered View'));
     fireEvent.keyDown(row('Layered View'), { key: 'f', ctrlKey: true });
@@ -380,6 +443,9 @@ describe('Find/Replace in the model tree', { timeout: 30_000 }, () => {
     });
     // The matches, their versions, then their names again, which the renames start from.
     expect(order.slice(0, 4)).toEqual(['find', 'versions', 'find', 'operation']);
+    // The names are read again with the find read's maximum, so that a match far down the tree is
+    // among them.
+    expect(reads.map((read) => read.get('limit'))).toEqual([null, '5000']);
     expect(sent[0]?.operation).toEqual({
       type: 'compound',
       operations: [

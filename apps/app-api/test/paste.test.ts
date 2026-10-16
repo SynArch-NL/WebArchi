@@ -361,6 +361,44 @@ describe('pasting (CopySnapshotTests through the operation)', { timeout: 60_000 
   });
 });
 
+describe('a paste within a compound', { timeout: 60_000 }, () => {
+  it('keeps the concepts it copies whole after another operation of the compound', async () => {
+    // The paste builds on an overlay of its own over the compound's: before the review fixes of
+    // iteration 14 both numbered their pending triples alike, and the copied concepts lost their
+    // names and folders.
+    const { app } = await operationsApp([['m1', archisurance]]);
+    const before = new Set(componentsOf((await viewOf(app, LAYERED_VIEW)).view).map(conceptOf));
+    const snapshot = await snapshotOf(app, LAYERED_VIEW, ['4096']);
+    const renamed = await concept(app, '1220');
+
+    await apply(app, {
+      type: 'compound',
+      operations: [
+        {
+          type: 'rename',
+          target: { kind: 'concept', id: '1220' },
+          name: 'Renamed in the compound',
+          expected: renamed?.version ?? '',
+        },
+        { type: 'paste', view: LAYERED_VIEW, snapshot, offset: ORIGIN },
+      ],
+    });
+
+    const copied = componentsOf((await viewOf(app, LAYERED_VIEW)).view)
+      .map(conceptOf)
+      .filter((id): id is string => id !== undefined && !before.has(id));
+    expect(copied.length).toBeGreaterThan(0);
+    for (const id of copied) {
+      const details = await concept(app, id);
+      expect(details?.folderId, id).not.toBe('');
+      if (details?.kind === 'element') {
+        expect(details.name, id).toMatch(/ \(copy\)$/);
+      }
+    }
+    expect((await concept(app, '1220'))?.name).toBe('Renamed in the compound');
+  });
+});
+
 describe('the paste operation', { timeout: 60_000 }, () => {
   it('places the copy at the offset, and its inverse deletes what it added', async () => {
     const { app } = await operationsApp([['m1', archisurance]]);
@@ -643,5 +681,18 @@ describe('the paste operation', { timeout: 60_000 }, () => {
       offset: ORIGIN,
     });
     expect([wrong.status, wrong.body.code]).toEqual([400, 'InvalidObject']);
+
+    // A snapshot without a concept that one of its components shows (review of iteration 14: it
+    // answered 500 when the paste made copies).
+    for (const model of ['m1', 'another-model']) {
+      const incomplete = await refused(app, {
+        type: 'paste',
+        view: LAYERED_VIEW,
+        snapshot: { ...snapshot, model, concepts: [] },
+        offset: ORIGIN,
+      });
+      expect([incomplete.status, incomplete.body.code], model).toEqual([400, 'InvalidObject']);
+      expect(incomplete.body.message).toMatch(/^The snapshot has no concept /);
+    }
   });
 });

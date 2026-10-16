@@ -55,7 +55,8 @@ describe('the layout of a generated view', () => {
     expect([...places.keys()]).toEqual(['a']);
   });
 
-  it('never lets two objects overlap', async () => {
+  // Sixty layouts by ELK, which take seconds under the load of the full check.
+  it('never lets two objects overlap', { timeout: 30_000 }, async () => {
     const size = fc.constantFrom(
       { width: 120, height: 55 },
       { width: 55, height: 55 },

@@ -1,5 +1,5 @@
 // The layout of a generated view (iteration 14): ELK's layered algorithm (elkjs, EPL-2.0 or
-// GPL-3.0, used unmodified as a library; docs/technology-choices.md) places the objects along the
+// GPL-3.0-or-later, used unmodified as a library; docs/technology-choices.md) places the objects along the
 // relationships between them, left to right, with room between them, and the places are snapped
 // to the grid of the view so that no two objects overlap. Archi's GenerateViewCommand places the
 // selected elements in a column and the related ones in columns of nine, where a grouping overlaps

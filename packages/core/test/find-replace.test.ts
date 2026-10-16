@@ -79,6 +79,21 @@ describe('the text to find (Archi AbstractFindReplaceProviderTests)', () => {
 });
 
 describe('a replace (deviations from Archi)', () => {
+  it('takes the letters of every script as word characters with Whole Word', () => {
+    expect(matchesFindText('Café Bar', 'Café', { wholeWord: true })).toBe(true);
+    expect(matchesFindText('Één klant', 'één', { wholeWord: true })).toBe(true);
+    expect(matchesFindText('Coördinatie', 'Co', { wholeWord: true })).toBe(false);
+    // A letter with a combining mark of its own.
+    expect(matchesFindText('Cördinatie', 'Co', { wholeWord: true })).toBe(false);
+    expect(matchesFindText('Zürich Büro', 'büro', { wholeWord: true })).toBe(true);
+    expect(replacedText('Café Cafés', 'Café', 'Bar', { wholeWord: true })).toBe('Bar Cafés');
+    // A text that starts or ends with another character needs a word character beside it, as
+    // with `\b`.
+    expect(matchesFindText('Actor (copy)', '(copy)', { wholeWord: true })).toBe(false);
+    expect(matchesFindText('a-b', '-', { wholeWord: true })).toBe(true);
+    expect(matchesFindText('a - b', '-', { wholeWord: true })).toBe(false);
+  });
+
   it('replaces whole words only with Whole Word, where Archi replaces every occurrence', () => {
     expect(replacedText('Find Finder', 'Find', 'X', { wholeWord: true })).toBe('X Finder');
     expect(replacedText('Find Finder', 'Find', 'X')).toBe('X Xer');

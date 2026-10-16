@@ -717,7 +717,15 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
       assert(all.json.next?.id === after, 'the next match after the first differs');
       const back = await read(`/api/models/${id}/find?text=a&backward=true&from=${first}`);
       assert(back.json.next === undefined, 'the find went back before the first match');
-      return `${plain.json.total} matches, ${all.json.total} with folders and relations, in ${plain.calls} calls`;
+
+      // The bound of ADR-0011: the reads of the search without its criteria, so never more calls
+      // than the search of the same text.
+      const search = await read(`/api/models/${id}/search?text=a`);
+      assert(
+        plain.calls <= search.calls,
+        `the find took ${plain.calls} calls, more than the search's ${search.calls}`,
+      );
+      return `${plain.json.total} matches, ${all.json.total} with folders and relations, in ${plain.calls} calls (the search ${search.calls})`;
     });
 
     await step(`the property keys of ${label} are those of its file`, async () => {

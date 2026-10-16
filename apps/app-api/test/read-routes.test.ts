@@ -87,19 +87,24 @@ describe('the read routes', () => {
     return { response, calls: healthyData.calls() - before };
   };
 
-  it('answers the tree and a folder, and reports their calls in Server-Timing', async () => {
-    const tree = await get('/api/models/m1/tree');
-    expect(tree.response.statusCode).toBe(200);
-    const { items } = tree.response.json<TreeResponse>();
-    expect(items.map((item) => item.label)).toEqual(model.folders.map((folder) => folder.name));
-    expect(reportedCalls(tree.response.headers['server-timing'])).toBe(tree.calls);
+  // The first test of the file starts the app, which takes seconds under the load of the full check.
+  it(
+    'answers the tree and a folder, and reports their calls in Server-Timing',
+    { timeout: 30_000 },
+    async () => {
+      const tree = await get('/api/models/m1/tree');
+      expect(tree.response.statusCode).toBe(200);
+      const { items } = tree.response.json<TreeResponse>();
+      expect(items.map((item) => item.label)).toEqual(model.folders.map((folder) => folder.name));
+      expect(reportedCalls(tree.response.headers['server-timing'])).toBe(tree.calls);
 
-    const business = items[1];
-    const folder = await get(`/api/models/m1/tree/${business?.id ?? ''}`);
-    expect(folder.response.statusCode).toBe(200);
-    expect(folder.response.json<FolderResponse>().folder).toMatchObject({ id: business?.id });
-    expect(reportedCalls(folder.response.headers['server-timing'])).toBe(folder.calls);
-  });
+      const business = items[1];
+      const folder = await get(`/api/models/m1/tree/${business?.id ?? ''}`);
+      expect(folder.response.statusCode).toBe(200);
+      expect(folder.response.json<FolderResponse>().folder).toMatchObject({ id: business?.id });
+      expect(reportedCalls(folder.response.headers['server-timing'])).toBe(folder.calls);
+    },
+  );
 
   it('answers a concept with its relations and views, and a view', async () => {
     const elementsOf = (

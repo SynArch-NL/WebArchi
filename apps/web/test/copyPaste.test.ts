@@ -5,12 +5,13 @@
 // Cut deletes, the clipboard that another tab sees, and the answer that Paste Special keeps.
 
 import type { CopySnapshot } from '@webarchi/app-api-client';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   clearCopy,
   heldCopy,
   holdCopy,
+  holdCopyOf,
   onCopyChange,
   setPasteOffset,
 } from '../src/workbench/clipboard.ts';
@@ -95,6 +96,46 @@ describe('the clipboard (LocalClipboard)', () => {
     };
     expect(stored.snapshot?.model).toBe('m1');
     expect(stored.offset).toEqual({ x: 0, y: 0 });
+  });
+
+  it('keeps the copy started last, also when an earlier one answers after it', async () => {
+    let answerFirst: (value: CopySnapshot) => void = () => undefined;
+    const first = holdCopyOf(
+      new Promise<CopySnapshot>((resolve) => {
+        answerFirst = resolve;
+      }),
+    );
+    await holdCopyOf(Promise.resolve({ ...snapshot, model: 'second' }));
+    answerFirst({ ...snapshot, model: 'first' });
+    await first;
+    expect(heldCopy()?.snapshot.model).toBe('second');
+
+    // A copy that answers after the clipboard was emptied, as a cut in the tree empties it.
+    let answerLate: (value: CopySnapshot) => void = () => undefined;
+    const late = holdCopyOf(
+      new Promise<CopySnapshot>((resolve) => {
+        answerLate = resolve;
+      }),
+    );
+    clearCopy();
+    answerLate({ ...snapshot, model: 'late' });
+    await late;
+    expect(heldCopy()).toBeUndefined();
+  });
+
+  it('leaves no older copy in the browser when a copy does not fit there', () => {
+    holdCopy(snapshot);
+    const setItem = vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    });
+    try {
+      holdCopy({ ...snapshot, model: 'large' });
+    } finally {
+      setItem.mockRestore();
+    }
+    // This tab keeps the large copy; another tab finds none, rather than the one before it.
+    expect(heldCopy()?.snapshot.model).toBe('large');
+    expect(window.localStorage.getItem('webarchi.clipboard')).toBeNull();
   });
 });
 
