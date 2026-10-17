@@ -26,7 +26,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Validating a
 | 5 | The rules to check: the panel's Preferences... with Archi's eight checkboxes ("Rules to check"), kept per browser as the grid is, with every rule on by default; only the rules that are on are asked of the app-api and shown; the Playwright flow | done | `commit-summary-iteration16-rules-to-check.md` |
 | 6 | The results of the import's checks: a refused import shows Archi's dialog ("There was an error in model: <name>", the problems sorted and named by their object); an accepted import shows the warnings of Archi's compatibility handlers and the file (a later model version, unknown features, illegal values, a missing image) before the model opens, as Archi shows them when a model opens; the web tests with the Archi 5.5 fixtures and the Playwright flow | done | `commit-summary-iteration16-import-results.md` |
 | 7 | The acceptance: the translated hammer tests; Archisurance's validation with the counts per check, offered to the user to compare with Archi 5.5's Validator; the read budget of the validation of Archisurance and of the large model; the import results with every warning kind; the smoke and GUI suites; the golden images | done | `commit-summary-iteration16-acceptance.md` |
-| 8 | Iteration close: plan update, the full smoke and GUI suites, acceptance, pull request with GitHub review | todo | `commit-summary-iteration16-close.md` |
+| 8 | Iteration close: plan update, the full smoke and GUI suites, acceptance, pull request with GitHub review | done | `commit-summary-iteration16-close.md` |
 
 **Choices of the refinement, with a default until the user decides otherwise** (the refinement of iteration 16 in the development plan):
 
@@ -43,6 +43,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Validating a
 
 ## Waiting for the user
 
+- **The merge of the pull request of iteration 16,** reviewed on GitHub, with green CI.
 - **Archisurance in Archi 5.5's Validator** (workset 7): WebArchi finds 72 issues in Archisurance: 8 Possible duplicate (phone, LAN, Unix Server, and Firewall, each twice) and 64 Visual Nesting, and nothing else. The user can compare them with Archi 5.5's Validator on the same file (Tools ▸ Validate Model), as Archi has no command line for its Validator and its own tests only check that the categories are not empty.
 - **Two edits over the mutation budget** (iteration 15, [measurements/iteration15-mutations.md](measurements/iteration15-mutations.md)): adding an image of 2 MiB takes 1.9 to 2.1 s (one of 26 KB 0.29 to 0.45 s), and the Properties Manager's change of a key that 1,688 properties of the large model have takes 10 to 12 s (a key of 40 properties 0.52 to 0.66 s); nearly all of both is in HealthyData, which writes and validates the change. The default is to accept them, as the duplicate of a view is (iteration 9); making them faster would need a change in HealthyData.
 - **An image of a legend from Archi 5.10.** Archi 5.5, which made the reference images, has no legends. Iteration 13 built legends from Archi's source and checks them by unit tests; an image of a legend from Archi 5.10 would let the drawing be compared with Archi's. Either install Archi 5.10 next to 5.5 (the agent may then draw the reference images with its command line), or allow the agent to download and install it.
@@ -50,7 +51,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Validating a
 
 ## Next step
 
-Workset 8 of iteration 16: the close: the result in the development plan, the pull request to `main`, and its review on GitHub; then `commit-summary-iteration16-close.md`.
+The pull request of iteration 16 (`iteration16` to `main`) is opened and reviewed on GitHub; its fixes follow on the branch (`commit-summary-iteration16-review-fixes.md`), with a reply on each comment. The merge is the user's, with green CI. After the merge: the refinement of iteration 17 (exchange), on a new branch that the user asks for.
 
 ## Decisions taken
 

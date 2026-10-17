@@ -1229,6 +1229,27 @@ At the start of an iteration, the contents are refined into worksets and recorde
     - **the duplicate check groups by class and name,** with Archi's result, where Archi compares every pair.
   - **The reference tests:** `ValidatorTests` (Archisurance: the categories, and 120 elements, 176 relationships, and 17 views), `InvalidRelationsCheckerTests`, `JunctionsCheckerTests`, `UnusedElementsCheckerTests`, `UnusedRelationsCheckerTests`, `EmptyViewsCheckerTests`, `NestedElementsCheckerTests`, `DuplicateElementCheckerTests`, `ViewpointCheckerTests`, the type tests (`ErrorTypeTests`, `WarningTypeTests`, `AdviceTypeTests`, `OKTypeTests`, on `AbstractIssueTypeTests`), and the category tests (`ErrorsCategoryTests`, `WarningsCategoryTests`, `AdviceCategoryTests`, on `AbstractIssueCategoryTests`); the adapter cases of the type tests (a component's issue answers its concept) become the test of the issue's object and concept. Archi has no tests of the view, the handlers, or the preference page.
   - **Not in this iteration:** validating on every edit, which Archi does not do; the problems of Archi's model checker in a stored model (the export answers `StoredModelInvalid`) in the panel; the AND and OR semantics of Junctions, which Archi does not check; checking connections against the viewpoint, which Archi's loop never reaches; sketch and canvas views (iteration 19); the preferences dialog (backlog).
+- **Result (done 2026-10-17, eight worksets, commit summaries `commit-summary-iteration16-*.md`):**
+  - **Delivered:**
+    - **The checks in `core`** (workset 2): `validateModel` with the eight checks of Archi's Validator, their levels and order, the installed matrix, and the duplicate check in linear time; Archi's hammer tests translated.
+    - **The validation read** (workset 3): `GET /api/models/:modelId/validation?checks=`, which reads the whole model as the export does, with the model's last change; in the read smoke and measured.
+    - **The Validator panel** (workset 4): next to Properties, with the categories, the sortable columns, Archi's texts and icons, the issue's object as the selection and its explanation as the hint, and Reveal Object to the tree, a view, or a component in its view; Validate Model in the model tree's menu and Ctrl+Shift+8.
+    - **The rules to check** (workset 5): Archi's preference page behind Preferences..., kept per browser.
+    - **The import's results** (workset 6): Archi's "Error in model" for a model that the model checker refuses, with its name, and the warnings of an accepted import before it opens.
+  - **Acceptance:**
+    - **The translated hammer tests:** the 16 concrete test classes of `com.archimatetool.hammer.tests`, in `core`, `archimate-io` (`ValidatorTests` on Archisurance), and the web (the texts of the issue types and categories).
+    - **The budgets:** the checks 0.3 s of 2 s on the large model; the validation of Archisurance 0.20 to 0.50 s of 1 s, and at the capacity budget 4.2 to 5.2 s of 10 s ([measurements/iteration16-validation.md](measurements/iteration16-validation.md)).
+    - **The Playwright flows:** `validator.spec.ts` and `import-results.spec.ts`, with the export through Archi's checker.
+    - **Archisurance:** 64 Visual Nesting and 8 Possible duplicate; the comparison with Archi 5.5's Validator waits for the user.
+  - **Findings that the refinement did not foresee:**
+    - **Archisurance has 64 Visual Nesting advice:** its nested views (Organisation Structure, Business Function, Layered, and others) nest elements without a nesting relationship in the model, which Archi's check also reports.
+    - **Archi's Validator view has no tests:** its behaviour is taken from its source and covered by WebArchi's web tests and Playwright flows.
+  - **Deviations from Archi, recorded in the commit summaries:**
+    - the validation runs in the app-api as one read; Validate Model is in the model tree's menu; the panel validates the open model, shows when it validated and whether the model changed since, says so when an object is gone, and selects one issue at a time;
+    - the duplicate check groups the elements, with Archi's result; the texts correct Archi's two typing errors;
+    - the rules to check are kept per browser, and with every rule off nothing is asked;
+    - a refused import shows Error in model and stores nothing, and the warnings of an accepted import show once before it opens.
+  - **Waiting for the user:** the merge of the pull request of iteration 16, the comparison of Archisurance with Archi 5.5's Validator, the two edits over the mutation budget of iteration 15, and the image of legends from Archi 5.10 (`docs/todo.md`).
 
 #### Iteration 17: Exchange
 
