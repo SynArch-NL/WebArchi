@@ -13,6 +13,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import i18next from 'i18next';
 
 import { HintsPanel } from '../src/workbench/hints/HintsPanel.tsx';
+import { RULE_ORDER, enabledRules, setEnabledRules } from '../src/workbench/validator/rules.ts';
 import { categoryRows, issueTexts, placeOf } from '../src/workbench/validator/validation.ts';
 import { ValidatorPanel } from '../src/workbench/validator/ValidatorPanel.tsx';
 import {
@@ -357,5 +358,106 @@ describe('the Validator panel', { timeout: 20_000 }, () => {
     );
     renderPanel();
     expect(await screen.findByText('The model has changed since.')).toBeDefined();
+  });
+});
+
+describe('the rules to check (ValidatorPreferencePage)', { timeout: 20_000 }, () => {
+  afterEach(() => {
+    setEnabledRules(RULE_ORDER);
+    window.localStorage.removeItem('webarchi.validator.rules');
+  });
+
+  it('has every rule on by default, and keeps the rules that are off for this browser', () => {
+    expect(enabledRules()).toEqual([
+      'invalidRelations',
+      'unusedElements',
+      'unusedRelations',
+      'emptyViews',
+      'viewpoint',
+      'nesting',
+      'duplicateElements',
+      'junctions',
+    ]);
+    setEnabledRules(['nesting', 'emptyViews']);
+    expect(enabledRules()).toEqual(['emptyViews', 'nesting']);
+    expect(JSON.parse(window.localStorage.getItem('webarchi.validator.rules') ?? '{}')).toEqual({
+      off: [
+        'invalidRelations',
+        'unusedElements',
+        'unusedRelations',
+        'viewpoint',
+        'duplicateElements',
+        'junctions',
+      ],
+    });
+  });
+
+  it('asks only for the rules that are on, after OK in Preferences...', async () => {
+    const asked: string[][] = [];
+    server.events.on('request:start', ({ request }) => {
+      const url = new URL(request.url);
+      if (url.pathname.endsWith('/validation')) {
+        asked.push(url.searchParams.getAll('checks'));
+      }
+    });
+    renderPanel();
+    await row('Warnings (8 items)');
+    fireEvent.click(screen.getByRole('button', { name: 'Preferences...' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Validator' });
+    const group = within(dialog).getByRole('group', { name: 'Rules to check' });
+    expect(
+      within(group)
+        .getAllByRole('checkbox')
+        .map((box) => box.closest('label')?.textContent),
+    ).toEqual([
+      'Empty views',
+      'Invalid relations',
+      'Invalid nested elements',
+      'Unused elements',
+      'Unused relations',
+      'Invalid elements in viewpoints',
+      'Possible duplicate elements',
+      'Relations to Junctions',
+    ]);
+    fireEvent.click(within(group).getByRole('checkbox', { name: 'Invalid nested elements' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
+    // The rules apply to the next validation, as in Archi.
+    expect(await row('Advice (64 items)')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Validate' }));
+    await waitFor(() => {
+      expect(
+        within(screen.getByRole('treegrid')).queryByRole('row', { name: /Advice/ }),
+      ).toBeNull();
+    });
+    expect(asked.at(-1)).toEqual([
+      'invalidRelations',
+      'unusedElements',
+      'unusedRelations',
+      'emptyViews',
+      'viewpoint',
+      'duplicateElements',
+      'junctions',
+    ]);
+    server.events.removeAllListeners();
+  });
+
+  it('restores the defaults, and says so when every rule is off', async () => {
+    setEnabledRules([]);
+    renderPanel();
+    expect(
+      await screen.findByText(
+        'Every rule is off, so nothing is checked. Turn rules on with Preferences...',
+      ),
+    ).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Preferences...' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Validator' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Restore Defaults' }));
+    expect(
+      within(dialog)
+        .getAllByRole('checkbox')
+        .every((box) => (box as HTMLInputElement).checked),
+    ).toBe(true);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
+    expect(await row('Warnings (8 items)')).toBeDefined();
   });
 });

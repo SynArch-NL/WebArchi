@@ -137,3 +137,55 @@ test('validates a model from the model tree, and reveals the objects of its issu
     await deleteModel(request, modelId);
   }
 });
+
+test('checks only the rules that are on in Preferences..., kept for this browser', async ({
+  page,
+  request,
+}) => {
+  const imported = await request.post('/api/models/import?fileName=Validator.archimate', {
+    headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
+    data: Buffer.from(MODEL),
+    timeout: 60_000,
+  });
+  expect(imported.status()).toBe(201);
+  const modelId = ((await imported.json()) as { id: string }).id;
+  try {
+    await page.goto(`/#/models/${encodeURIComponent(modelId)}`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Validator Test' })).toBeVisible();
+    await page.keyboard.press('Control+Shift+Digit8');
+    const grid = issues(page);
+    await expect(grid.getByRole('row', { name: /^Errors/ })).toBeVisible();
+
+    // Only Empty views stays on.
+    await page.getByRole('button', { name: 'Preferences...' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Validator' });
+    const group = dialog.getByRole('group', { name: 'Rules to check' });
+    for (const box of await group.getByRole('checkbox').all()) {
+      if (
+        (await box.isChecked()) &&
+        (await box.locator('xpath=..').textContent()) !== 'Empty views'
+      ) {
+        await box.uncheck();
+      }
+    }
+    await dialog.getByRole('button', { name: 'OK' }).click();
+    await page.getByRole('button', { name: 'Validate', exact: true }).click();
+    await expect(grid.getByRole('row', { name: 'Advice (1 item)' })).toBeVisible();
+    await expect(grid.getByRole('row', { name: /^Errors|^Warnings/ })).toHaveCount(0);
+
+    // The rules are kept for this browser.
+    await page.reload();
+    await expect(issues(page).getByRole('row', { name: 'Advice (1 item)' })).toBeVisible();
+
+    // Restore Defaults turns them all on again.
+    await page.getByRole('button', { name: 'Preferences...' }).click();
+    await dialog.getByRole('button', { name: 'Restore Defaults' }).click();
+    await dialog.getByRole('button', { name: 'OK' }).click();
+    await page.getByRole('button', { name: 'Validate', exact: true }).click();
+    await expect(issues(page).getByRole('row', { name: /^Errors/ })).toBeVisible();
+
+    await exportPassesTheChecker(request, modelId);
+  } finally {
+    await deleteModel(request, modelId);
+  }
+});

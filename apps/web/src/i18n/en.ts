@@ -807,6 +807,24 @@ export const en = {
     validated: '{{model}}: validated at {{time}}',
     changed: 'The model has changed since.',
     missing: 'The object of this issue is no longer in the model.',
+    noRules: 'Every rule is off, so nothing is checked. Turn rules on with Preferences...',
+    // ValidatorPreferencePage_0 to _8 of preferences/messages.properties.
+    rules: {
+      title: 'Validator',
+      message: 'The rules that Validate checks, kept for this browser.',
+      group: 'Rules to check',
+      emptyViews: 'Empty views',
+      invalidRelations: 'Invalid relations',
+      nesting: 'Invalid nested elements',
+      unusedElements: 'Unused elements',
+      unusedRelations: 'Unused relations',
+      viewpoint: 'Invalid elements in viewpoints',
+      duplicateElements: 'Possible duplicate elements',
+      junctions: 'Relations to Junctions',
+      restoreDefaults: 'Restore Defaults',
+      ok: 'OK',
+      cancel: 'Cancel',
+    },
     issues: {
       invalidRelations: {
         name: 'Illegal relation',

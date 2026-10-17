@@ -2,7 +2,8 @@
 // archimatetool/hammer/view/ValidatorView.java and ValidatorViewer.java; Archi's own code, MIT):
 // a tree of the categories Errors, Warnings, and Advice, with their counts, and their issues in the
 // columns Type, Description, and Object, sortable by a column's text and expanded after every
-// validation; "OK" when nothing is found. It validates when it opens and on Validate. The selected
+// validation; "OK" when nothing is found. It validates when it opens and on Validate, with the
+// rules to check of Preferences... (rules.ts, kept per browser). The selected
 // issue's object is the workbench's selection, so the Properties panel shows it, with the issue's
 // explanation as its hint (Show Explanation Hint); a double click, Enter, or Reveal Object shows the
 // object: a concept in the model tree, a view opened, a component selected in its opened view.
@@ -13,9 +14,16 @@
 // rebuilt as a tree grid.
 
 import type { ValidationIssue } from '@webarchi/app-api-client';
-import { VALIDATION_CHECKS } from '@webarchi/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+  type MouseEvent,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { uncancelled, useModel, viewQuery } from '../../api/queries.ts';
@@ -23,6 +31,7 @@ import { ClassIcon } from '../../icons.tsx';
 import { ContextMenu, type MenuEntry } from '../../menu/ContextMenu.tsx';
 import { useRevealInTree } from '../properties/sections.tsx';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
+import { enabledRules, subscribeRules } from './rules.ts';
 import {
   categoryRows,
   placeOf,
@@ -36,6 +45,7 @@ import {
   type IssueSort,
 } from './validation.ts';
 import styles from './ValidatorPanel.module.css';
+import { ValidatorPreferences } from './ValidatorPreferences.tsx';
 
 /** Archi's icons of the levels (IHammerImages), generated from its images. */
 export const LEVEL_ICONS: Readonly<Record<IssueLevel, string>> = {
@@ -76,7 +86,13 @@ export function ValidatorPanel() {
   const { modelId, select, showPanel, openView } = workbench;
   const client = useQueryClient();
   const model = useModel(modelId);
-  const validation = useQuery(validationQuery(modelId, () => VALIDATION_CHECKS));
+  // The rules that are on when a validation runs; a change applies to the next one, as in Archi.
+  const rules = useSyncExternalStore(subscribeRules, enabledRules);
+  const validation = useQuery({
+    ...validationQuery(modelId, enabledRules),
+    enabled: rules.length > 0,
+  });
+  const [preferences, setPreferences] = useState(false);
   const revealInTree = useRevealInTree();
   const [sort, setSort] = useState<IssueSort | undefined>(undefined);
   const [collapsed, setCollapsed] = useState<ReadonlySet<IssueLevel>>(new Set());
@@ -246,6 +262,8 @@ export function ValidatorPanel() {
       label: t('validator.reveal'),
       disabled: selectedIssue === undefined,
     },
+    { kind: 'separator' },
+    { kind: 'action', id: 'preferences', label: t('validator.preferences') },
   ];
   const onChoose = (id: string) => {
     if (id === 'validate') {
@@ -254,6 +272,8 @@ export function ValidatorPanel() {
       showPanel('hints');
     } else if (id === 'reveal' && selectedIssue !== undefined) {
       void reveal(selectedIssue.issue);
+    } else if (id === 'preferences') {
+      setPreferences(true);
     }
   };
 
@@ -284,7 +304,7 @@ export function ValidatorPanel() {
           className={styles.button}
           title={t('validator.validateTitle')}
           onClick={validate}
-          disabled={validation.isFetching}
+          disabled={validation.isFetching || rules.length === 0}
         >
           <ClassIcon type="Validator" />
           {t('validator.validate')}
@@ -311,8 +331,21 @@ export function ValidatorPanel() {
         >
           {t('validator.reveal')}
         </button>
+        <button
+          type="button"
+          className={styles.button}
+          onClick={() => {
+            setPreferences(true);
+          }}
+        >
+          {t('validator.preferences')}
+        </button>
       </div>
-      {validation.isError ? (
+      {rules.length === 0 ? (
+        <p role="status" className={styles.message}>
+          {t('validator.noRules')}
+        </p>
+      ) : validation.isError ? (
         <p role="alert" className={styles.message}>
           {t('validator.failed', { message: validation.error.message })}
         </p>
@@ -457,6 +490,13 @@ export function ValidatorPanel() {
           </div>
         </>
       )}
+      {preferences ? (
+        <ValidatorPreferences
+          onClose={() => {
+            setPreferences(false);
+          }}
+        />
+      ) : null}
       {menu === undefined ? null : (
         <ContextMenu
           label={t('validator.menuLabel')}
