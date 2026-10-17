@@ -31,3 +31,4 @@ export * from './java-strings.ts';
 export * from './images.ts';
 export * from './profiles.ts';
 export * from './property-keys.ts';
+export * from './validator.ts';

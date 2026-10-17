@@ -91,6 +91,8 @@ The budgets leave room for slower CI runners. They catch costs that grow faster 
 | Map to triples (`modelToTriples`) | 2 s | 0.25 s alone, 0.3 s under the load of `pnpm check` |
 | Read back (`triplesToModel`) | 3 s | 0.5 s |
 
+`packages/core/test/validator.performance.ts` holds the validator's budget of iteration 16 on the same model: all eight checks of `validateModel` within 2 s; measured 0.3 s on the development machine. The validation read of the app-api reads a whole model as the export does, so the checks have to stay well within the hard limit of 10 s of a read.
+
 ## Docker stacks
 
 | Stack | Web | App-api | HealthyData | PostgreSQL |
