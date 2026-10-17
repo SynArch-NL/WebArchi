@@ -3,6 +3,7 @@
 // model's edits (EditingContext.tsx), with their keys, and the messages of edits that were not
 // made.
 
+import { useQueryClient } from '@tanstack/react-query';
 import { DockviewReact, themeDark, themeLight, type DockviewApi } from 'dockview-react';
 import 'dockview-react/dist/styles/dockview.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -27,6 +28,7 @@ import { FindReplaceDialog } from './FindReplaceDialog.tsx';
 import { ManagerDialogs } from './ManagerDialogs.tsx';
 import { closeManager } from './managers.ts';
 import { PANELS } from './panels.tsx';
+import { requestValidation } from './validator/validation.ts';
 import styles from './Workbench.module.css';
 import { WorkbenchProvider, type OpenView, type ShownPanel } from './WorkbenchContext.tsx';
 
@@ -133,12 +135,17 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
   // The Find/Replace dialog belongs to the model's workbench: it closes when the workbench goes.
   useEffect(() => closeFindReplace, []);
 
-  // Ctrl+Shift+8 shows the Validator, which validates when it opens (Archi's key of Show
-  // Validator, M1+M2+8).
+  // Ctrl+Shift+8 shows the Validator (Archi's key of Show Validator, M1+M2+8). A Validator that
+  // was closed opens anew and validates, as Archi's view does when it is created; an open one comes
+  // to the front with its results.
+  const client = useQueryClient();
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.code === 'Digit8') {
         event.preventDefault();
+        if (dockview.current?.getPanel('validator') === undefined) {
+          void requestValidation(client, modelId);
+        }
         showPanel('validator');
       }
     };
@@ -146,7 +153,7 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
     return () => {
       window.removeEventListener('keydown', onKey);
     };
-  }, [showPanel]);
+  }, [showPanel, client, modelId]);
 
   const resetLayout = () => {
     const api = dockview.current;

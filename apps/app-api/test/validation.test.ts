@@ -92,6 +92,10 @@ describe('the validation route', { timeout: 20_000 }, () => {
     const response = await app.inject({ url: '/api/models/m1/validation' });
     expect(response.statusCode).toBe(503);
     expect(response.json<{ code: string }>().code).toBe('MetamodelUnavailable');
+    // A model that is not there is not found, also while the rules are not loaded.
+    const unknown = await app.inject({ url: '/api/models/no-such-model/validation' });
+    expect(unknown.statusCode).toBe(404);
+    expect(unknown.json<{ code: string }>().code).toBe('ModelNotFound');
   });
 
   it('answers the last change of the model that it validated', async () => {

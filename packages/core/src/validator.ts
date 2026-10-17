@@ -206,6 +206,13 @@ function componentObject(
   };
 }
 
+/** What NestedElementsChecker looks at of a parent, once for all its children. */
+interface NestingParent {
+  readonly connections: readonly DiagramModelArchimateConnection[];
+  /** The ends of the parent element's nesting relationships in the model. */
+  readonly related: ReadonlySet<string>;
+}
+
 class Validator {
   readonly #targets: ValidationTargets;
   readonly #index;
@@ -356,16 +363,23 @@ class Validator {
         if (parent.eClass !== 'DiagramModelArchimateObject') {
           return;
         }
+        const parentElement = this.#element(parent);
+        if (parentElement === undefined) {
+          return;
+        }
+        // What the parent has for all its children: its drawn ArchiMate connections, and the
+        // elements that a nesting relationship in the model joins it to, in either direction.
+        let nesting: NestingParent | undefined;
         for (const child of parent.children) {
           if (child.eClass !== 'DiagramModelArchimateObject') {
             continue;
           }
-          const parentElement = this.#element(parent);
           const childElement = this.#element(child);
-          if (parentElement === undefined || childElement === undefined) {
+          if (childElement === undefined) {
             continue;
           }
-          if (this.#isNestedWithoutValidRelation(parent, parentElement, child, childElement)) {
+          nesting ??= this.#nestingParent(parent, parentElement);
+          if (this.#isNestedWithoutValidRelation(nesting, child, childElement)) {
             issues.push({
               check: 'nesting',
               level: 'advice',
@@ -380,9 +394,35 @@ class Validator {
     return issues;
   }
 
-  #isNestedWithoutValidRelation(
+  #nestingParent(
     parent: DiagramModelArchimateObject,
     parentElement: IdentifiableObject,
+  ): NestingParent {
+    const connections: DiagramModelArchimateConnection[] = [];
+    const add = (connection: ModelObject | undefined) => {
+      if (connection?.eClass === 'DiagramModelArchimateConnection') {
+        connections.push(connection);
+      }
+    };
+    parent.sourceConnections.forEach(add);
+    for (const id of parent.targetConnections) {
+      add(this.#index.byId.get(id));
+    }
+    const related = new Set<string>();
+    for (const relationship of getAllRelationshipsForConcept(
+      this.#graph,
+      conceptRef(parentElement),
+    )) {
+      if (NESTING_TYPES.has(relationship.type)) {
+        related.add(relationship.source.id);
+        related.add(relationship.target.id);
+      }
+    }
+    return { connections, related };
+  }
+
+  #isNestedWithoutValidRelation(
+    parent: NestingParent,
     child: DiagramModelArchimateObject,
     childElement: IdentifiableObject,
   ): boolean {
@@ -392,18 +432,7 @@ class Validator {
     }
 
     // The drawn connections between the parent and the child.
-    const connections: ModelObject[] = [...parent.sourceConnections];
-    for (const id of parent.targetConnections) {
-      const connection = this.#index.byId.get(id);
-      if (connection !== undefined) {
-        connections.push(connection);
-      }
-    }
-    for (const connection of connections) {
-      if (connection.eClass !== 'DiagramModelArchimateConnection') {
-        continue;
-      }
-      const drawn: DiagramModelArchimateConnection = connection;
+    for (const drawn of parent.connections) {
       if (drawn.source !== child.id && drawn.target !== child.id) {
         continue;
       }
@@ -426,19 +455,7 @@ class Validator {
     }
 
     // A nesting relationship between the two elements in the model, in either direction.
-    for (const relationship of getAllRelationshipsForConcept(
-      this.#graph,
-      conceptRef(parentElement),
-    )) {
-      if (
-        (relationship.target.id === childElement.id ||
-          relationship.source.id === childElement.id) &&
-        NESTING_TYPES.has(relationship.type)
-      ) {
-        return false;
-      }
-    }
-    return true;
+    return !parent.related.has(childElement.id);
   }
 
   /**

@@ -17,15 +17,13 @@ import type {
   ValidationResponse,
 } from '@webarchi/app-api-client';
 import { expectData } from '@webarchi/app-api-client';
-import { defaultName } from '@webarchi/core';
+import { defaultName, issueCategories } from '@webarchi/core';
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 
 import { api } from '../../api/queries.ts';
 
 export type IssueLevel = ValidationIssue['level'];
-
-export const ISSUE_LEVELS: readonly IssueLevel[] = ['error', 'warning', 'advice'];
 
 export const validationKey = (modelId: string) => ['validation', modelId] as const;
 
@@ -187,20 +185,25 @@ export function categoryRows(
   sort: IssueSort | undefined,
   t: TFunction,
 ): CategoryRows[] {
-  return ISSUE_LEVELS.flatMap((level) => {
-    const issues: IssueRow[] = validation.issues.flatMap((issue, index) =>
-      issue.level === level ? [{ key: String(index), issue, texts: issueTexts(issue, t) }] : [],
-    );
-    if (issues.length === 0) {
-      return [];
-    }
+  return issueCategories(validation.issues).map((category) => {
+    // A key of the check and the object, which an issue has once, so that a selection keeps to
+    // its issue in another result.
+    const issues: IssueRow[] = category.issues.map((issue) => ({
+      key: `${issue.check}:${issue.object.id}`,
+      issue: issue,
+      texts: issueTexts(issue as ValidationIssue, t),
+    }));
     if (sort !== undefined) {
       issues.sort((a, b) => {
         const order = collator.compare(columnText(a, sort.column), columnText(b, sort.column));
         return sort.descending ? -order : order;
       });
     }
-    return [{ level, text: categoryText(level, issues.length, t), issues }];
+    return {
+      level: category.level,
+      text: categoryText(category.level, issues.length, t),
+      issues,
+    };
   });
 }
 

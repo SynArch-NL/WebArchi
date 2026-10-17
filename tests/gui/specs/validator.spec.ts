@@ -132,6 +132,31 @@ test('validates a model from the model tree, and reveals the objects of its issu
     await page.keyboard.press('Control+Shift+Digit8');
     await expect(issues(page)).toBeVisible();
 
+    // A Validator that was closed validates again when Ctrl+Shift+8 opens it: the empty view,
+    // deleted meanwhile, is gone from its issues.
+    await page
+      .locator('.dv-default-tab', { hasText: 'Validator' })
+      .locator('.dv-default-tab-action')
+      .click();
+    await expect(page.getByRole('tab', { name: 'Validator' })).toHaveCount(0);
+    const versions = (await (
+      await request.get(`/api/models/${modelId}/versions?ids=vt-empty`)
+    ).json()) as { items: { version: string }[] };
+    const deleted = await request.post(`/api/models/${modelId}/operations`, {
+      data: {
+        operation: {
+          type: 'delete',
+          targets: [
+            { target: { kind: 'view', id: 'vt-empty' }, expected: versions.items[0]?.version },
+          ],
+        },
+      },
+    });
+    expect(deleted.status()).toBe(200);
+    await page.keyboard.press('Control+Shift+Digit8');
+    await expect(issues(page).getByRole('row', { name: /^Errors/ })).toBeVisible();
+    await expect(issues(page).getByRole('row', { name: /'Empty' is empty/ })).toHaveCount(0);
+
     await exportPassesTheChecker(request, modelId);
   } finally {
     await deleteModel(request, modelId);

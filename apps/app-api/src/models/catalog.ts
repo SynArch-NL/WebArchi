@@ -35,7 +35,9 @@ import {
   type HealthyDataClient,
   type StoredTriple,
 } from '../healthydata/client.ts';
+import { lastChangeFrom } from './last-change.ts';
 import { ModelStoreError, type ModelStore } from './model-store.ts';
+import type { LastChange } from './read-contract.ts';
 
 const RDFS_LABEL = 'http://www.w3.org/2000/01/rdf-schema#label';
 
@@ -75,20 +77,13 @@ export interface ModelFile {
   readonly bytes: Uint8Array;
 }
 
-/** Who changed a model last, when, and with which operation (ADR-0009, ADR-0014). */
-export interface ModelLastChange {
-  readonly by: string;
-  readonly at: string;
-  readonly operation: string;
-}
-
 export interface ModelValidation {
   /** The checks that ran, in their order. */
   readonly checks: readonly ValidationCheck[];
   /** When the model was validated. */
   readonly validatedAt: string;
   /** The last change of the model that was validated, when it has one. */
-  readonly lastChange?: ModelLastChange;
+  readonly lastChange?: LastChange;
   readonly issues: readonly ValidationIssue[];
 }
 
@@ -127,19 +122,12 @@ function storedExtra(predicate: string, raw: string): RdfObject | undefined {
 }
 
 /** The last change of the model from its triples, when it has one. */
-function lastChangeOf(
-  iri: string,
-  triples: readonly RdfTriple[],
-): { lastChange?: ModelLastChange } {
-  const value = (predicate: string) =>
-    triples.find((triple) => triple.subject === iri && triple.predicate === predicate)?.object
-      .value;
-  const by = value(RDF_TERMS.lastChangedBy);
-  const at = value(RDF_TERMS.lastChangedAt);
-  const operation = value(RDF_TERMS.lastOperation);
-  return by === undefined || at === undefined || operation === undefined
-    ? {}
-    : { lastChange: { by, at: new Date(at).toISOString(), operation } };
+function lastChangeOf(iri: string, triples: readonly RdfTriple[]): { lastChange?: LastChange } {
+  return lastChangeFrom(
+    (predicate) =>
+      triples.find((triple) => triple.subject === iri && triple.predicate === predicate)?.object
+        .value,
+  );
 }
 
 const ARCHI_ID = (() => {
@@ -273,7 +261,9 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
     },
 
     async validate(id, checks) {
-      const [{ iri, triples, stored }, matrix] = await Promise.all([readStored(id), rules()]);
+      // The model first: an unknown model is not found, whether the rules are loaded or not.
+      const { iri, triples, stored } = await readStored(id);
+      const matrix = await rules();
       const asked = VALIDATION_CHECKS.filter(
         (check) => checks === undefined || checks.includes(check),
       );
