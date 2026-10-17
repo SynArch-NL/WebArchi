@@ -31,6 +31,11 @@ export interface Selected {
   readonly folderType?: string;
   /** The diagram component selected in a view, whose own properties show too. */
   readonly component?: SelectedComponent;
+  /**
+   * The hint that the Hints panel shows instead of the object's, as Archi's Hints view shows the
+   * explanation of a Validator issue (IHelpHintProvider); HTML of simple tags, values escaped.
+   */
+  readonly hint?: { readonly title: string; readonly html: string; readonly icon: string };
 }
 
 /** A diagram component selected in a view. */
@@ -57,7 +62,7 @@ export interface Revealed {
   readonly serial: number;
 }
 
-/** A view to open in the editor area, and the concept to select in it. */
+/** A view to open in the editor area, and the concept or component to select in it. */
 export interface OpenView {
   readonly id: string;
   readonly label: string;
@@ -67,7 +72,7 @@ export interface OpenView {
 }
 
 /** The panels of the workbench that an action can show. */
-export type ShownPanel = 'properties' | 'tree';
+export type ShownPanel = 'properties' | 'tree' | 'hints' | 'validator';
 
 export interface Workbench {
   readonly modelId: string;

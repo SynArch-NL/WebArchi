@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { HintsPanel } from './hints/HintsPanel.tsx';
 import { PropertiesPanel } from './properties/PropertiesPanel.tsx';
 import { TreePanel } from './tree/TreePanel.tsx';
+import { ValidatorPanel } from './validator/ValidatorPanel.tsx';
 import { OutlinePanel } from './views/OutlinePanel.tsx';
 import { ViewPanel } from './views/ViewEditor.tsx';
 import styles from './Workbench.module.css';
@@ -26,5 +27,6 @@ export const PANELS: Record<string, FunctionComponent<IDockviewPanelProps>> = {
   properties: PropertiesPanel,
   outline: OutlinePanel,
   hints: HintsPanel,
+  validator: ValidatorPanel,
   view: ViewPanel,
 };

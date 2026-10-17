@@ -7,7 +7,9 @@
 // - com.archimatetool.editor/src/com/archimatetool/editor/ui/factory/**/*UIProvider.java
 // - com.archimatetool.canvas/src/com/archimatetool/canvas/ICanvasImages.java
 // - com.archimatetool.canvas/src/com/archimatetool/canvas/factory/*UIProvider.java
-// - the images in com.archimatetool.editor/img/ and com.archimatetool.canvas/img/ (MIT)
+// - com.archimatetool.hammer/src/com/archimatetool/hammer/IHammerImages.java, the Validator's images
+// - the images in com.archimatetool.editor/img/, com.archimatetool.canvas/img/, and
+//   com.archimatetool.hammer/img/ (MIT)
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -37,6 +39,12 @@ export const TOOL_ICONS = [
     imageInterface: 'IArchiImages',
     constant: 'CURSOR_FORMAT_PAINTER_GREY',
   },
+  // The Validator (iteration 16): its own icon, and those of its levels and of its OK.
+  { name: 'Validator', imageInterface: 'IHammerImages', constant: 'ICON_APP' },
+  { name: 'ValidatorError', imageInterface: 'IHammerImages', constant: 'ICON_ERROR' },
+  { name: 'ValidatorWarning', imageInterface: 'IHammerImages', constant: 'ICON_WARNING' },
+  { name: 'ValidatorAdvice', imageInterface: 'IHammerImages', constant: 'ICON_ADVICE' },
+  { name: 'ValidatorOk', imageInterface: 'IHammerImages', constant: 'ICON_OK' },
 ];
 
 /** The plugins with UI providers: their image interface, providers, and where their icons go. */
@@ -54,6 +62,14 @@ export const ICON_PLUGINS = [
     imagesSource: 'src/com/archimatetool/canvas/ICanvasImages.java',
     providersDir: 'src/com/archimatetool/canvas/factory',
     target: 'canvas/',
+  },
+  // The Validator has no UI providers, only the images of TOOL_ICONS.
+  {
+    plugin: 'com.archimatetool.hammer',
+    imageInterface: 'IHammerImages',
+    imagesSource: 'src/com/archimatetool/hammer/IHammerImages.java',
+    providersDir: undefined,
+    target: 'hammer/',
   },
 ];
 
@@ -156,6 +172,9 @@ export function readClassIcons(archiDir) {
   /** @type {Map<string, ClassIcon>} */
   const icons = new Map();
   for (const plugin of ICON_PLUGINS) {
+    if (plugin.providersDir === undefined) {
+      continue;
+    }
     const dir = join(archiDir, plugin.plugin, plugin.providersDir);
     for (const file of javaFiles(dir)) {
       const provider = parseProvider(readFileSync(join(dir, file), 'utf8'));

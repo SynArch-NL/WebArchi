@@ -387,12 +387,22 @@ const textOf = (object: Record<string, unknown>, key: string): string => {
   return typeof value === 'string' ? value : '';
 };
 
-/** The figures of a concept in the scene: the objects of an element, the connections of a relationship. */
-function figuresOf(scene: Scene, conceptId: string): string[] {
+/**
+ * The figures to select for an ID: the component with that ID, as a Validator issue reveals one;
+ * or else the figures of a concept, the objects of an element and the connections of a
+ * relationship. Archi IDs are unique within a model, so the two cannot be confused.
+ */
+function figuresOf(scene: Scene, id: string): string[] {
+  if (
+    scene.objects.some((object) => object.id === id) ||
+    scene.connections.some((connection) => connection.id === id)
+  ) {
+    return [id];
+  }
   return [
-    ...scene.objects.filter((object) => object.elementId === conceptId).map((object) => object.id),
+    ...scene.objects.filter((object) => object.elementId === id).map((object) => object.id),
     ...scene.connections
-      .filter((connection) => connection.relationshipId === conceptId && !connection.hidden)
+      .filter((connection) => connection.relationshipId === id && !connection.hidden)
       .map((connection) => connection.id),
   ];
 }
@@ -2587,7 +2597,7 @@ function ViewEditor({
     storeGrid(grid);
   }, [grid]);
 
-  // The concept that the view was opened for: each request selects and shows it.
+  // The concept or component that the view was opened for: each request selects and shows it.
   useEffect(() => {
     const current = diagram.current;
     if (current === undefined || select === undefined) {

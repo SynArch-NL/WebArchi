@@ -21,6 +21,7 @@ const MODEL_ID = 'demo-archisurance';
 const TARGET = 'apps/web/test/fixtures/archisurance.ts';
 const OPERATIONS_TARGET = 'apps/web/test/fixtures/operations.ts';
 const METAMODEL_TARGET = 'apps/web/test/fixtures/metamodel.ts';
+const VALIDATION_TARGET = 'apps/web/test/fixtures/validation.ts';
 const ARCHISURANCE_FILE = join(
   REPO_ROOT,
   'archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
@@ -273,6 +274,21 @@ const metamodelSource = [
 ].join('\n');
 const metamodelFile = join(REPO_ROOT, METAMODEL_TARGET);
 writeFileSync(metamodelFile, await format(metamodelSource, { ...config, filepath: metamodelFile }));
+// The validation of the demo model with all eight checks (iteration 16), for the Validator panel.
+const validationSource = [
+  '// Recorded by scripts/record-web-fixtures.mjs from the app-api of the smoke stack: the validation',
+  '// of the demo model (Archisurance) with all checks. Frozen: record again only deliberately. Do not',
+  '// edit.',
+  '',
+  "import type { ValidationResponse } from '@webarchi/app-api-client';",
+  '',
+  constant('validation', 'ValidationResponse', await get(`${model}/validation`)),
+].join('\n');
+const validationFile = join(REPO_ROOT, VALIDATION_TARGET);
+writeFileSync(
+  validationFile,
+  await format(validationSource, { ...config, filepath: validationFile }),
+);
 console.log(
-  `Wrote ${TARGET}: ${String(Object.keys(folders).length)} folders, ${String(conceptIds.length)} concepts, 1 view, ${String(Object.keys(searches).length)} searches; ${OPERATIONS_TARGET}; and ${METAMODEL_TARGET}.`,
+  `Wrote ${TARGET}: ${String(Object.keys(folders).length)} folders, ${String(conceptIds.length)} concepts, 1 view, ${String(Object.keys(searches).length)} searches; ${OPERATIONS_TARGET}; ${METAMODEL_TARGET}; and ${VALIDATION_TARGET}.`,
 );

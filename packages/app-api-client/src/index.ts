@@ -76,6 +76,11 @@ export type ImagesResponse = GetResponse<'/api/models/{modelId}/images'>;
 export type ProfilesResponse = GetResponse<'/api/models/{modelId}/profiles'>;
 /** The keys of the user properties with their usage (the Properties Manager). */
 export type PropertyKeyUsageResponse = GetResponse<'/api/models/{modelId}/property-key-usage'>;
+/** The issues of Archi's Validator in a model (iteration 16). */
+export type ValidationResponse = GetResponse<'/api/models/{modelId}/validation'>;
+export type ValidationIssue = ValidationResponse['issues'][number];
+export type IssueObject = ValidationIssue['object'];
+export type ValidationCheckName = ValidationResponse['checks'][number];
 /** The snapshot of a copy (Archi: CopySnapshot), as the snapshot read answers it. */
 export type CopySnapshot = Json<
   paths['/api/models/{modelId}/views/{viewId}/snapshot']['post']['responses'][200]

@@ -133,6 +133,21 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
   // The Find/Replace dialog belongs to the model's workbench: it closes when the workbench goes.
   useEffect(() => closeFindReplace, []);
 
+  // Ctrl+Shift+8 shows the Validator, which validates when it opens (Archi's key of Show
+  // Validator, M1+M2+8).
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.code === 'Digit8') {
+        event.preventDefault();
+        showPanel('validator');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [showPanel]);
+
   const resetLayout = () => {
     const api = dockview.current;
     if (api !== undefined) {

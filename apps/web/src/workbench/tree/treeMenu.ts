@@ -36,6 +36,7 @@ export type TreeActionId =
   | 'generateView'
   | 'propertiesManager'
   | 'specializationsManager'
+  | 'validateModel'
   | 'findReplace'
   | 'properties'
   | NewId;
@@ -281,6 +282,11 @@ export function treeMenu(
         id: 'specializationsManager',
         label: t('managers.specializations.menu'),
       },
+    ]);
+    // Archi's model tree has Validate Model among its extensions, and its Tools menu after the
+    // managers; WebArchi has no menu bar (refinement of iteration 16).
+    groups.push([
+      { kind: 'action', id: 'validateModel', label: t('validator.menu'), icon: 'Validator' },
     ]);
     // Archi has Find/Replace... in its Edit menu only; WebArchi has no menu bar (refinement of
     // iteration 14).

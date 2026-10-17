@@ -48,6 +48,7 @@ test('opens several views from the context menu, and the menu with Shift+F10', a
     'Generate View For...Ctrl+G',
     'Properties Manager',
     'Specializations Manager',
+    'Validate Model',
     'Find/Replace...Ctrl+F',
     'PropertiesAlt+Enter',
   ]);
@@ -69,6 +70,7 @@ test('opens several views from the context menu, and the menu with Shift+F10', a
     'Generate View For...Ctrl+G',
     'Properties Manager',
     'Specializations Manager',
+    'Validate Model',
     'Find/Replace...Ctrl+F',
     'PropertiesAlt+Enter',
   ]);
