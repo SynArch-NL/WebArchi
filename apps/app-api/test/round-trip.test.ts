@@ -70,6 +70,24 @@ const role = concept(firstOf('BusinessRole'));
 const access = concept(firstOf('AccessRelationship'));
 const association = concept(firstOf('AssociationRelationship'));
 
+const SVG_PATH = 'images/_roundTripRoundTripRoundTr.svg';
+const SVG = new TextEncoder().encode(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>',
+);
+/** The smallest PNG file: one transparent pixel. */
+const PNG = Uint8Array.from(
+  Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+    'base64',
+  ),
+);
+
+/** The version of a specialization, from the versions route. */
+async function profileVersion(app: AppInstance, id: string): Promise<string> {
+  const response = await app.inject({ url: `/api/models/m1/versions?ids=${id}` });
+  return response.json<{ items: { version: string }[] }>().items[0]?.version ?? '';
+}
+
 /** The types of the contract: every single operation, and the compound. */
 const CONTRACT_TYPES = [
   ...SingleOperation.anyOf.map((schema) => schema.properties.type.const),
@@ -248,6 +266,54 @@ const steps: ((app: AppInstance) => Promise<Operation>)[] = [
     },
     expected: await versionOf(app, { kind: 'model' }),
   }),
+  // An image added and deleted again, and an SVG image that the component below shows.
+  () =>
+    Promise.resolve({
+      type: 'addImage',
+      path: 'images/_unusedUnusedUnusedUnused.png',
+      data: Buffer.from(PNG).toString('base64'),
+    }),
+  () => Promise.resolve({ type: 'deleteImage', path: 'images/_unusedUnusedUnusedUnused.png' }),
+  () =>
+    Promise.resolve({
+      type: 'addImage',
+      path: SVG_PATH,
+      data: Buffer.from(SVG).toString('base64'),
+    }),
+  // Specializations: one created with the SVG image, renamed, given to the actor, and one
+  // created and deleted again.
+  () =>
+    Promise.resolve({
+      type: 'createProfile',
+      id: 'id-profile',
+      name: 'Supplier',
+      conceptType: 'BusinessActor',
+      imagePath: SVG_PATH,
+    }),
+  async (app) => ({
+    type: 'setProfile',
+    target: { kind: 'profile', id: 'id-profile' },
+    name: 'Client',
+    expected: await profileVersion(app, 'id-profile'),
+  }),
+  async (app) => ({
+    type: 'setSpecialization',
+    target: actor,
+    profile: 'id-profile',
+    expected: await versionOf(app, actor),
+  }),
+  () =>
+    Promise.resolve({
+      type: 'createProfile',
+      id: 'id-gone',
+      name: 'Gone',
+      conceptType: 'Node',
+    }),
+  async (app) => ({
+    type: 'deleteProfile',
+    target: { kind: 'profile', id: 'id-gone' },
+    expected: await profileVersion(app, 'id-gone'),
+  }),
   // The formats of a component, a label expression, and the model's appearance defaults.
   async (app) => ({
     type: 'setFormat',
@@ -269,6 +335,7 @@ const steps: ((app: AppInstance) => Promise<Operation>)[] = [
       figure: 1,
       iconVisible: 1,
       imageSource: 1,
+      imagePath: SVG_PATH,
       imagePosition: 9,
     },
     expected: await versionOf(app, { kind: 'component', id: 'id-object' }),
@@ -334,6 +401,22 @@ const steps: ((app: AppInstance) => Promise<Operation>)[] = [
     index: 1,
     expected: await versionOf(app, actor),
   }),
+  // The Properties Manager: the key of the actor's property renamed, deleted, and set back by the
+  // inverse of the delete.
+  () =>
+    Promise.resolve({
+      type: 'changePropertyKeys',
+      renames: [{ key: 'k', newKey: 'renamed' }],
+      deletes: [],
+    }),
+  async (app) => {
+    const deleted = await operate(app, {
+      type: 'changePropertyKeys',
+      renames: [],
+      deletes: ['renamed'],
+    });
+    return deleted.json<OperationResult>().inverse;
+  },
   () =>
     Promise.resolve({
       type: 'createFolder',
@@ -521,6 +604,9 @@ describe('the round trip of every operation', { timeout: 60_000 }, () => {
     expect(exported.statusCode).toBe(200);
     const file = loadArchimateFile(new Uint8Array(exported.rawPayload));
     expect(file.modelCheck).toEqual([]);
+    // The image in use, and only that one, is in the archive.
+    expect([...file.images.keys()]).toEqual([SVG_PATH]);
+    expect(file.images.get(SVG_PATH)).toEqual(SVG);
     const stored = triplesToModel(
       healthyData.stored().map(({ triple }) => triple),
       modelIri(BASE_IRI, 'm1'),

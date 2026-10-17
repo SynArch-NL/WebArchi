@@ -538,6 +538,7 @@ if (imported.has('archisurance')) {
     modelId: imported.get('archisurance').id,
     model: loadArchimateFile(readFileSync(MODEL_FILES.archisurance.path)).model,
     load: (bytes) => loadArchimateFile(bytes).model,
+    loadFile: (bytes) => loadArchimateFile(bytes),
     importModel,
     save: (model) => writeArchimateFile(model),
   });

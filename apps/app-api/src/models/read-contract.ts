@@ -270,13 +270,52 @@ export const ImagesResponse = Type.Object(
       Type.Object({
         path: Type.String({ description: 'The path of the image in the archive.' }),
         bytes: Type.Integer({ minimum: 0, description: 'The size of the image in bytes.' }),
+        used: Type.Boolean({
+          description:
+            'Whether a diagram object or a specialization of the model shows the image. The ' +
+            'export writes only the images in use, as Archi saves them; deleteImage takes an ' +
+            'image that is not.',
+        }),
       }),
       { description: 'The images, the smallest first.' },
     ),
   },
-  { description: "The images that a model holds, for the Image tab's gallery." },
+  { description: 'The images that a model holds, used or not, for the image gallery.' },
 );
 export type ImagesResponse = Static<typeof ImagesResponse>;
+
+export const ProfilesResponse = Type.Object(
+  {
+    items: Type.Array(
+      Type.Object({
+        id: Type.String(),
+        name: Type.String(),
+        conceptType: Type.String({
+          description: 'The class it specializes, such as BusinessActor.',
+        }),
+        imagePath: Type.Optional(
+          Type.String({ description: 'Its image, as a path for the image route.' }),
+        ),
+        specialization: Type.Boolean({
+          description:
+            "Archi's flag of a specialization; a profile without it is not offered to concepts.",
+        }),
+        usage: Type.Integer({
+          minimum: 0,
+          description: "How many concepts have it, as the manager's Instances column shows.",
+        }),
+        version: Version,
+      }),
+      { description: 'The specializations, in the order of the model.' },
+    ),
+  },
+  {
+    description:
+      "The specializations of a model with their usage and versions, for Archi's Specializations " +
+      'Manager (ProfilesManagerDialog).',
+  },
+);
+export type ProfilesResponse = Static<typeof ProfilesResponse>;
 
 export const ModelDetails = Type.Object(
   {
@@ -461,6 +500,11 @@ export const ImageResponse = Type.Unsafe<Uint8Array>({
   description: 'The bytes of the image, as the imported file held them.',
 });
 
+/** No body: the image has the bytes of the ETag that the request named (If-None-Match). */
+export const ImageNotModified = Type.Unsafe<undefined>({
+  description: 'No body: the image has the bytes of the ETag that the request named.',
+});
+
 const Flag = Type.Union([Type.Literal('true'), Type.Literal('false')]);
 const List = (description: string) => Type.String({ maxLength: 4000, description });
 
@@ -589,6 +633,24 @@ export const PropertyKeysResponse = Type.Object({
 });
 export type PropertyKeysResponse = Static<typeof PropertyKeysResponse>;
 
+export const PropertyKeyUsageResponse = Type.Object(
+  {
+    items: Type.Array(
+      Type.Object({
+        key: Type.String({ description: 'The key, exactly; empty for properties without one.' }),
+        count: Type.Integer({ minimum: 1, description: 'How many properties have it.' }),
+      }),
+      { description: 'Every key once, sorted without case and then exactly.' },
+    ),
+  },
+  {
+    description:
+      "The keys of the model's user properties with their usage, as Archi's Properties Manager " +
+      "lists them (UserPropertiesManagerDialog); the model's metadata entries are none.",
+  },
+);
+export type PropertyKeyUsageResponse = Static<typeof PropertyKeyUsageResponse>;
+
 /** How many objects one read of versions answers at most. */
 export const MAX_VERSION_IDS = 100;
 
@@ -597,7 +659,8 @@ export const VersionsQuery = Type.Object({
     minItems: 1,
     maxItems: MAX_VERSION_IDS,
     description:
-      'The Archi IDs of folders, concepts, views, and diagram components, as a repeated ' +
+      'The Archi IDs of folders, concepts, views, diagram components, and specializations, as a ' +
+      'repeated ' +
       'parameter (ids=a&ids=b). A client keeps the query short, as proxies limit the length of ' +
       'a URL.',
   }),
@@ -613,6 +676,7 @@ export const ObjectVersion = Type.Object(
           Type.Literal('concept'),
           Type.Literal('view'),
           Type.Literal('component'),
+          Type.Literal('profile'),
         ]),
         id: Type.String(),
       },
@@ -625,7 +689,10 @@ export const ObjectVersion = Type.Object(
         'from it, as a replace does, expects that version (empty when the object has none).',
     }),
   },
-  { description: 'The version and the name of a folder, concept, view, or diagram component.' },
+  {
+    description:
+      'The version and the name of a folder, concept, view, diagram component, or specialization.',
+  },
 );
 export type ObjectVersion = Static<typeof ObjectVersion>;
 
@@ -635,7 +702,8 @@ export const VersionsResponse = Type.Object({
   }),
   missing: Type.Array(Type.String(), {
     description:
-      'The IDs of the request that name no folder, concept, view, or component of the model, such as an ' +
+      'The IDs of the request that name no folder, concept, view, component, or specialization ' +
+      'of the model, such as an ' +
       'object deleted since it was read.',
   }),
 });

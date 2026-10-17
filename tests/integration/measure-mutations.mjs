@@ -4,9 +4,10 @@
 // model within the capacity budget (about 197,000 triples). Includes a delete of the element with
 // the most relationships, the duplicate of the largest view and its delete, a compound of ten
 // renames, the paste of the largest view into itself and into an empty view, a generated view for
-// the element with the most relationships (iteration 14), and the
-// delete of each model. Not part of the smoke suite: the import of the large model
-// takes about a minute. Starts from a clean smoke stack, which is rebuilt afterwards:
+// the element with the most relationships (iteration 14), specializations and images added,
+// changed, and deleted (iteration 15), and the delete of each model. Not part of the smoke suite:
+// the import of the large model takes about a minute. Starts from a clean smoke stack, which is
+// rebuilt afterwards:
 //
 //   pnpm stack:test:down && pnpm stack:test:up && pnpm measure:mutations
 //
@@ -35,6 +36,28 @@ const LARGE_SIZE = {
   objectsPerView: 40,
   foldersPerLayer: 20,
 };
+
+/** An image of Archi's tests (26 KB), an SVG image, and an image of 2 MiB (decision K). */
+const PNG = readFileSync(
+  join(REPO_ROOT, 'archi-master/tests/com.archimatetool.editor.tests/testdata/img/img2.png'),
+);
+const SVG = new TextEncoder().encode(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200">${Array.from(
+    { length: 40 },
+    (_, index) => `<circle cx="${5 * index}" cy="${5 * index}" r="${index}" fill="#ffb000"/>`,
+  ).join('')}</svg>`,
+);
+const LARGEST_IMAGE = (() => {
+  // A PNG signature and pseudo-random bytes: storage takes the bytes as they are.
+  const bytes = new Uint8Array(2 * 1024 * 1024);
+  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  let seed = 1;
+  for (let index = 8; index < bytes.length; index++) {
+    seed = (seed * 1_103_515_245 + 12_345) % 2 ** 31;
+    bytes[index] = seed >> 16;
+  }
+  return bytes;
+})();
 
 const log = (message) => {
   console.log(`${new Date().toISOString().slice(11, 19)} ${message}`);
@@ -690,6 +713,153 @@ async function measureModel(label, modelId, model, times) {
     )),
   };
   await request('POST', `${base}/operations`, { operation: created.json.inverse });
+
+  // Specializations (iteration 15): one created and deleted by its inverse, one renamed, and the
+  // delete of one that the twenty elements of the most common type have, which its inverse gives
+  // back to them.
+  const byType = new Map();
+  for (const element of elements) {
+    byType.set(element.type, [...(byType.get(element.type) ?? []), element.id]);
+  }
+  const [commonType, ofType] = [...byType].sort((a, b) => b[1].length - a[1].length)[0];
+  const profileVersion = async (id) =>
+    (await readJson(`${base}/versions?ids=${encodeURIComponent(id)}`)).items[0].version;
+  results.createProfile = await measure(modelId, 'createProfile', times, () =>
+    Promise.resolve({
+      type: 'createProfile',
+      id: 'id-measured-profile',
+      name: 'Measured',
+      conceptType: commonType,
+    }),
+  );
+  const shared = await request('POST', `${base}/operations`, {
+    operation: {
+      type: 'createProfile',
+      id: 'id-measured-shared',
+      name: 'Shared',
+      conceptType: commonType,
+    },
+  });
+  results.setProfile = await measure(modelId, 'setProfile (rename)', times, async (run) => ({
+    type: 'setProfile',
+    target: { kind: 'profile', id: 'id-measured-shared' },
+    name: `Shared ${run}`,
+    expected: await profileVersion('id-measured-shared'),
+  }));
+  const given = ofType.slice(0, 20);
+  const gave = await request('POST', `${base}/operations`, {
+    operation: {
+      type: 'compound',
+      operations: await Promise.all(
+        given.map(async (id) => ({
+          type: 'setSpecialization',
+          target: concept(id),
+          profile: 'id-measured-shared',
+          expected: await version('concept', id),
+        })),
+      ),
+    },
+  });
+  if (gave.status !== 200) {
+    throw new Error(`giving the specialization answered HTTP ${gave.status}`);
+  }
+  results.deleteProfile = {
+    concepts: given.length,
+    ...(await measure(
+      modelId,
+      `deleteProfile of a specialization of ${given.length} elements`,
+      times,
+      async () => ({
+        type: 'deleteProfile',
+        target: { kind: 'profile', id: 'id-measured-shared' },
+        expected: await profileVersion('id-measured-shared'),
+      }),
+    )),
+  };
+  await request('POST', `${base}/operations`, { operation: gave.json.inverse });
+  await request('POST', `${base}/operations`, {
+    operation: {
+      ...shared.json.inverse,
+      expected: await profileVersion('id-measured-shared'),
+    },
+  });
+
+  // Property keys (iteration 15): the key of a property that forty elements have renamed, and
+  // in the large model the key "Key 0" of its elements, set back by the inverse each time.
+  const keyed = elements.slice(0, 40);
+  const keying = await request('POST', `${base}/operations`, {
+    operation: {
+      type: 'compound',
+      operations: await Promise.all(
+        keyed.map(async (element) => ({
+          type: 'addProperty',
+          target: concept(element.id),
+          key: 'Measured key',
+          value: element.id,
+          expected: await version('concept', element.id),
+        })),
+      ),
+    },
+  });
+  if (keying.status !== 200) {
+    throw new Error(`adding the measured key answered HTTP ${keying.status}`);
+  }
+  results.changePropertyKeys = {
+    properties: keyed.length,
+    ...(await measure(
+      modelId,
+      `changePropertyKeys of a key of ${keyed.length} properties`,
+      times,
+      (run) =>
+        Promise.resolve({
+          type: 'changePropertyKeys',
+          renames: [{ key: 'Measured key', newKey: `Renamed key ${run}` }],
+          deletes: [],
+        }),
+    )),
+  };
+  await request('POST', `${base}/operations`, { operation: keying.json.inverse });
+  const usage = await readJson(`${base}/property-key-usage`);
+  const busiest = [...usage.items].sort((a, b) => b.count - a.count)[0];
+  if (busiest !== undefined && busiest.count > keyed.length) {
+    results.changeBusiestKey = {
+      properties: busiest.count,
+      ...(await measure(
+        modelId,
+        `changePropertyKeys of the key of ${busiest.count} properties`,
+        Math.min(times, 3),
+        () =>
+          Promise.resolve({
+            type: 'changePropertyKeys',
+            renames: [{ key: busiest.key, newKey: `${busiest.key} renamed` }],
+            deletes: [],
+          }),
+      )),
+    };
+  }
+
+  // Images (iteration 15): an image of Archi's tests, an SVG image, and the largest image that a
+  // model stores (2 MiB, decision K), each added and deleted by its inverse.
+  const addImage = (path, bytes) => () =>
+    Promise.resolve({ type: 'addImage', path, data: Buffer.from(bytes).toString('base64') });
+  results.addImage = await measure(
+    modelId,
+    `addImage of a PNG of ${PNG.length} bytes`,
+    times,
+    addImage('images/_measuredMeasuredMeasuredM.png', PNG),
+  );
+  results.addSvgImage = await measure(
+    modelId,
+    `addImage of an SVG of ${SVG.length} bytes`,
+    times,
+    addImage('images/_measuredMeasuredMeasuredM.svg', SVG),
+  );
+  results.addLargestImage = await measure(
+    modelId,
+    `addImage of an image of ${LARGEST_IMAGE.length} bytes`,
+    Math.min(times, 5),
+    addImage('images/_largestLargestLargestLarg.png', LARGEST_IMAGE),
+  );
   return results;
 }
 

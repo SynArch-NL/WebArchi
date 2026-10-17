@@ -3,7 +3,25 @@
 // demo model, whose steps expect it as installed. Runs after the read smoke, outside its window of
 // a dataset fingerprint.
 
+import { readFileSync } from 'node:fs';
+
 import { reportedCalls } from './read-smoke.mjs';
+
+/** An image of Archi's tests (26 KB), and an SVG image, for the image steps. */
+const PNG = new Uint8Array(
+  readFileSync(
+    new URL(
+      '../../archi-master/tests/com.archimatetool.editor.tests/testdata/img/img2.png',
+      import.meta.url,
+    ),
+  ),
+);
+const SVG = new TextEncoder().encode(
+  '<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24">' +
+    '<circle cx="12" cy="12" r="10" fill="#ffb000"/></svg>\n',
+);
+const base64 = (bytes) => Buffer.from(bytes).toString('base64');
 
 /**
  * @param {object} options
@@ -14,6 +32,7 @@ import { reportedCalls } from './read-smoke.mjs';
  * @param {string} options.modelId the imported Archisurance
  * @param {import('@webarchi/core').ArchimateModel} options.model its file
  * @param {(bytes: Uint8Array) => import('@webarchi/core').ArchimateModel} options.load
+ * @param {(bytes: Uint8Array) => { model: import('@webarchi/core').ArchimateModel, images: ReadonlyMap<string, Uint8Array>, modelCheck: unknown[] }} options.loadFile
  * @param {(bytes: Uint8Array, fileName: string) => Promise<{ response: Response, json: any }>} options.importModel
  * @param {(model: import('@webarchi/core').ArchimateModel) => Uint8Array} options.save
  */
@@ -25,6 +44,7 @@ export async function operationsSmoke({
   modelId,
   model,
   load,
+  loadFile,
   importModel,
   save,
 }) {
@@ -1625,6 +1645,280 @@ export async function operationsSmoke({
           JSON.stringify(endModel.appearance) === JSON.stringify(startModel.appearance),
         'the inverses did not bring the view and the model back to what they were',
       );
+      return timings.join(', ');
+    },
+  );
+
+  await step(
+    'app-api renames and deletes property keys across the model, and the inverse sets the lists back',
+    async () => {
+      const timings = [];
+      const ok = async (operation) => {
+        const { response, json, durationMs } = await operate(operation);
+        assert(
+          response.status === 200,
+          `${operation.type} answered HTTP ${response.status}: ${json.code ?? ''} ${json.message ?? ''}`,
+        );
+        timings.push(`${operation.type} ${Math.round(durationMs)} ms`);
+        return json;
+      };
+      const usage = async () => (await readJson(`${base}/property-key-usage`)).items;
+      const countOf = (items, key) => items.find((item) => item.key === key)?.count ?? 0;
+      const [, other] = find('BusinessActor');
+      const otherTarget = { kind: 'concept', id: other.id };
+      // A compound expects the versions read before it, so each object takes one property.
+      const [role] = find('BusinessRole');
+      const roleTarget = { kind: 'concept', id: role.id };
+      const versionOf = async (target) =>
+        (await readJson(`${base}/concepts/${encodeURIComponent(target.id)}`)).version;
+      const added = await ok({
+        type: 'compound',
+        operations: [
+          {
+            type: 'addProperty',
+            target: actorTarget,
+            key: 'smoke-owner',
+            value: 'one',
+            expected: await versionOf(actorTarget),
+          },
+          {
+            type: 'addProperty',
+            target: otherTarget,
+            key: 'smoke-owner',
+            value: 'two',
+            expected: await versionOf(otherTarget),
+          },
+          {
+            type: 'addProperty',
+            target: roleTarget,
+            key: 'smoke-status',
+            value: 'draft',
+            expected: await versionOf(roleTarget),
+          },
+        ],
+      });
+      const renamed = await ok({
+        type: 'changePropertyKeys',
+        renames: [{ key: 'smoke-owner', newKey: 'smoke-responsible' }],
+        deletes: ['smoke-status'],
+      });
+      const after = await usage();
+      assert(
+        countOf(after, 'smoke-responsible') === 2 &&
+          countOf(after, 'smoke-owner') === 0 &&
+          countOf(after, 'smoke-status') === 0 &&
+          renamed.versions.length === 3,
+        `the change of keys left ${JSON.stringify(after.filter((item) => item.key.startsWith('smoke')))}`,
+      );
+      await ok(renamed.inverse);
+      const back = await usage();
+      assert(
+        countOf(back, 'smoke-owner') === 2 && countOf(back, 'smoke-status') === 1,
+        'the inverse did not set the lists back',
+      );
+      await ok(added.inverse);
+      const left = await usage();
+      assert(
+        countOf(left, 'smoke-owner') === 0 && countOf(left, 'smoke-status') === 0,
+        'the properties of the step are left',
+      );
+      return timings.join(', ');
+    },
+  );
+
+  await step(
+    'app-api manages specializations: creates one, renames it, gives it to a concept, refuses what Archi refuses, deletes it, and undoes',
+    async () => {
+      const timings = [];
+      const ok = async (operation) => {
+        const { response, json, durationMs } = await operate(operation);
+        assert(
+          response.status === 200,
+          `${operation.type} answered HTTP ${response.status}: ${json.code ?? ''} ${json.message ?? ''}`,
+        );
+        timings.push(`${operation.type} ${Math.round(durationMs)} ms`);
+        return json;
+      };
+      const refused = async (operation, code) => {
+        const { response, json } = await operate(operation);
+        assert(
+          response.status === 400 && json.code === code,
+          `${operation.type} answered HTTP ${response.status} ${json.code ?? ''}, not 400 ${code}`,
+        );
+      };
+      const profiles = async () => (await readJson(`${base}/profiles`)).items;
+      const target = { kind: 'profile', id: 'smoke-profile' };
+      const startActor = (await concept()).version;
+      const startCount = (await profiles()).length;
+
+      const created = await ok({
+        type: 'createProfile',
+        id: target.id,
+        name: 'Customer',
+        conceptType: actor.eClass,
+      });
+      await refused(
+        { type: 'createProfile', id: 'smoke-twin', name: 'CUSTOMER', conceptType: actor.eClass },
+        'InvalidName',
+      );
+      const renamed = await ok({
+        type: 'setProfile',
+        target,
+        name: 'Client',
+        expected: created.versions[0].version,
+      });
+      const given = await ok({
+        type: 'setSpecialization',
+        target: actorTarget,
+        profile: target.id,
+        expected: startActor,
+      });
+      const listed = await profiles();
+      const entry = listed.find((item) => item.id === target.id);
+      assert(
+        listed.length === startCount + 1 &&
+          entry?.name === 'Client' &&
+          entry.usage === 1 &&
+          entry.version === renamed.versions[0].version,
+        `the specializations read ${JSON.stringify(entry)}`,
+      );
+      await refused(
+        { type: 'setProfile', target, conceptType: 'BusinessRole', expected: entry.version },
+        'ProfileInUse',
+      );
+      // The delete takes it from the actor; its inverse gives it back, at the actor's version.
+      const deleted = await ok({ type: 'deleteProfile', target, expected: entry.version });
+      assert(
+        (await concept()).specializations.length === 0,
+        'the actor kept the deleted specialization',
+      );
+      const restored = await ok(deleted.inverse);
+      const actorAfter = await concept();
+      assert(
+        actorAfter.specializations.map((item) => item.id).join() === target.id &&
+          actorAfter.version === given.versions[0].version,
+        'the inverse of the delete did not give the actor its specialization back',
+      );
+      // Undo in reverse order: the specialization, the rename, and the creation.
+      await ok(given.inverse);
+      await ok({ ...renamed.inverse, expected: restored.versions[0].version });
+      const last = (await profiles()).find((item) => item.id === target.id);
+      await ok({ type: 'deleteProfile', target, expected: last.version });
+      assert(
+        (await profiles()).length === startCount && (await concept()).version === startActor,
+        'the model did not come back to where it was',
+      );
+      return timings.join(', ');
+    },
+  );
+
+  await step(
+    'app-api adds images, keeps their bytes once, shows one on a group, refuses to delete it, exports it, and undoes',
+    async () => {
+      const pngPath = 'images/_smokeSmokeSmokeSmokeSmo.png';
+      const svgPath = 'images/_smokeSmokeSmokeSmokeSvg.svg';
+      const group = { kind: 'component', id: 'ecc8b6ec' };
+      const timings = [];
+      const ok = async (operation, dryRun) => {
+        const { response, json, durationMs } = await operate(operation, dryRun);
+        assert(
+          response.status === 200,
+          `${operation.type} answered HTTP ${response.status}: ${json.code ?? ''} ${json.message ?? ''}`,
+        );
+        timings.push(`${operation.type} ${Math.round(durationMs)} ms`);
+        return json;
+      };
+      const images = async () => (await readJson(`${base}/images`)).items;
+
+      const added = await ok({ type: 'addImage', path: pngPath, data: base64(PNG) });
+      assert(
+        added.changed && added.image === pngPath && added.inverse.type === 'deleteImage',
+        'addImage did not add the image under its path, with deleteImage as its inverse',
+      );
+      // The same bytes under another name: nothing changes, and the answer names their path.
+      const again = await ok(
+        { type: 'addImage', path: 'images/_otherOtherOtherOtherOth.png', data: base64(PNG) },
+        true,
+      );
+      assert(
+        !again.changed && again.image === pngPath,
+        'a dry run of the same bytes did not answer the path they have',
+      );
+      // Set Image with a new SVG file: one compound of addImage and setFormat.
+      const groupVersion = (await readJson(`${base}/versions?ids=${group.id}`)).items[0].version;
+      const shown = await ok({
+        type: 'compound',
+        operations: [
+          { type: 'addImage', path: svgPath, data: base64(SVG) },
+          {
+            type: 'setFormat',
+            target: group,
+            formats: { imagePath: svgPath },
+            expected: groupVersion,
+          },
+        ],
+      });
+      const listed = await images();
+      assert(
+        listed.some((item) => item.path === pngPath && item.used === false) &&
+          listed.some((item) => item.path === svgPath && item.used === true),
+        `the images read does not tell which image is used: ${JSON.stringify(listed)}`,
+      );
+      const served = await fetch(`${base}/image?path=${encodeURIComponent(svgPath)}`, {
+        signal: AbortSignal.timeout(writeBudgetMs),
+      });
+      const servedBytes = new Uint8Array(await served.arrayBuffer());
+      assert(
+        served.headers.get('content-type') === 'image/svg+xml' &&
+          Buffer.compare(Buffer.from(servedBytes), Buffer.from(SVG)) === 0,
+        'the SVG image is not served as it was added',
+      );
+      const inUse = await operate({ type: 'deleteImage', path: svgPath });
+      assert(
+        inUse.response.status === 400 && inUse.json.code === 'ImageInUse',
+        `deleteImage of a shown image answered HTTP ${inUse.response.status} ${inUse.json.code ?? ''}`,
+      );
+      // The export is an archive with the image in use, and Archi's checker accepts it.
+      const exported = await fetch(`${base}/export`, {
+        signal: AbortSignal.timeout(writeBudgetMs),
+      });
+      const file = loadFile(new Uint8Array(await exported.arrayBuffer()));
+      assert(
+        file.modelCheck.length === 0 &&
+          [...file.images.keys()].join() === svgPath &&
+          Buffer.compare(Buffer.from(file.images.get(svgPath)), Buffer.from(SVG)) === 0,
+        `the export does not hold the image in use alone: ${[...file.images.keys()].join(', ')}`,
+      );
+      // The inverse of the compound takes the image away again; the inverse of addImage deletes
+      // the other one, and the undo of that delete puts it back as it was (restore).
+      await ok(shown.inverse);
+      const deleted = await ok(added.inverse);
+      const restored = await ok(deleted.inverse);
+      const image = await fetch(`${base}/image?path=${encodeURIComponent(pngPath)}`, {
+        signal: AbortSignal.timeout(writeBudgetMs),
+      });
+      const etag = image.headers.get('etag');
+      assert(
+        deleted.inverse.restore === true &&
+          restored.changed &&
+          restored.image === pngPath &&
+          Buffer.compare(Buffer.from(await image.arrayBuffer()), Buffer.from(PNG)) === 0,
+        'the undo of deleteImage did not put the image back under its path',
+      );
+      // The image route answers an ETag of the bytes, and 304 when it is asked again with it.
+      const unchanged = await fetch(`${base}/image?path=${encodeURIComponent(pngPath)}`, {
+        headers: { 'if-none-match': etag ?? '' },
+        signal: AbortSignal.timeout(writeBudgetMs),
+      });
+      assert(
+        etag !== null &&
+          image.headers.get('cache-control') === 'private, no-cache' &&
+          unchanged.status === 304,
+        `the image route answered ${unchanged.status} to its ETag ${etag ?? 'none'}`,
+      );
+      await ok(restored.inverse);
+      const left = await images();
+      assert(left.length === 0, `images are left after the inverses: ${JSON.stringify(left)}`);
       return timings.join(', ');
     },
   );

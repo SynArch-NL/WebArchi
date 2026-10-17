@@ -1,28 +1,20 @@
 // The media type of a stored image, for the image route. Archi takes PNG, JPEG, GIF, BMP, TIFF, ICO,
-// and SVG files as images and keeps their extension in the path; the bytes decide where they can,
-// so that a file with a misleading extension is not served as something else.
+// and SVG files as images and keeps their extension in the path; the bytes decide where they can
+// (`imageFormat` of `core`, SVG by its text), so that a file with a misleading extension is not
+// served as something else. An SVG file that is not one by its text keeps its type by its path.
 
-const SIGNATURES: readonly (readonly [string, readonly number[]])[] = [
-  ['image/png', [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]],
-  ['image/jpeg', [0xff, 0xd8, 0xff]],
-  ['image/gif', [0x47, 0x49, 0x46, 0x38]],
-  ['image/bmp', [0x42, 0x4d]],
-  ['image/tiff', [0x49, 0x49, 0x2a, 0x00]],
-  ['image/tiff', [0x4d, 0x4d, 0x00, 0x2a]],
-  ['image/vnd.microsoft.icon', [0x00, 0x00, 0x01, 0x00]],
-];
+import { IMAGE_MEDIA_TYPES, imageFormat } from '@webarchi/core';
 
 const SVG_PATH = /\.svg$/i;
 
 /**
- * The media type of an image: by its first bytes; an SVG file, which is text, by its extension;
+ * The media type of an image: by its first bytes or as SVG text; an SVG file by its extension;
  * anything else as bytes without a type.
  */
 export function imageContentType(path: string, bytes: Uint8Array): string {
-  for (const [type, signature] of SIGNATURES) {
-    if (signature.every((byte, index) => bytes[index] === byte)) {
-      return type;
-    }
+  const format = imageFormat(bytes);
+  if (format !== undefined) {
+    return IMAGE_MEDIA_TYPES[format];
   }
   return SVG_PATH.test(path) ? 'image/svg+xml' : 'application/octet-stream';
 }

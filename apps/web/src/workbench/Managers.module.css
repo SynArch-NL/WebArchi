@@ -1,0 +1,99 @@
+/* The managers of a model (Specializations Manager, Properties Manager): a table of rows that edit
+   in place, with the dialog's buttons beside it. */
+.manager {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+}
+
+@media (width <= 560px) {
+  .manager {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.tableFrame {
+  overflow: auto;
+  max-height: 50vh;
+  border: 1px solid var(--color-border);
+  border-radius: 3px;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.table th {
+  position: sticky;
+  top: 0;
+  padding: 3px 6px;
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+  font-weight: normal;
+  text-align: left;
+}
+
+.table td {
+  padding: 2px 6px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.row[aria-selected='true'] {
+  background: color-mix(in srgb, var(--color-accent) 18%, transparent);
+}
+
+.cell {
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  padding: 2px 4px;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+}
+
+.cell:focus {
+  border-color: var(--color-accent);
+  background: var(--color-surface);
+}
+
+.changed {
+  color: #d00000;
+}
+
+.count {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.imageButton {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100px;
+  height: 100px;
+  border: 1px solid var(--color-border);
+  background: #fff;
+}
+
+.preview img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: scale-down;
+}

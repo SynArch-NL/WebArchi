@@ -26,11 +26,14 @@ import {
   appearanceDefaultsOf,
   armSettingsOf,
   compareLabels,
+  comparePropertyKeys,
+  compareToIgnoreCase,
   compareTreeNodes,
   copySnapshot,
   findNext,
   matchesInTree,
   isSubtypeOf,
+  javaTrim,
   LABEL_EXPRESSION,
   labelExpressionOf,
   normaliseLineBreaks,
@@ -72,7 +75,7 @@ import {
   type SubjectPattern,
 } from '../healthydata/client.ts';
 import { summaryOf } from './catalog.ts';
-import { CLASS_BY_IRI, OWNED_CLASSES } from './mapping.ts';
+import { CLASS_BY_IRI, IMAGE_USER_CLASSES, OWNED_CLASSES } from './mapping.ts';
 import { markdownText } from './markdown-text.ts';
 import type { CopySnapshot } from './operations-contract.ts';
 import { storedVersion } from './versions.ts';
@@ -85,6 +88,7 @@ import type {
   FindResponse,
   FolderResponse,
   ImagesResponse,
+  ProfilesResponse,
   LabelPreviewResponse,
   KeyValue,
   LastChange,
@@ -93,6 +97,7 @@ import type {
   Profile,
   Relation,
   PropertyKeysResponse,
+  PropertyKeyUsageResponse,
   PropertyValuesResponse,
   RelationsResponse,
   TreePathResponse,
@@ -208,6 +213,8 @@ export interface ModelReader {
   image(modelId: string, path: string): Promise<StoredImage>;
   /** The images of the model with their sizes, the smallest first. */
   images(modelId: string): Promise<ImagesResponse>;
+  /** The specializations of the model in its order, with their usage and versions. */
+  profiles(modelId: string): Promise<ProfilesResponse>;
   search(modelId: string, criteria: SearchCriteria): Promise<SearchResponse>;
   /**
    * Archi's find in the model tree (TreeModelViewerFindReplaceProvider): the names that hold a
@@ -216,6 +223,8 @@ export interface ModelReader {
   find(modelId: string, criteria: FindCriteria): Promise<FindResponse>;
   /** The keys of the user properties in the model, to filter the search on. */
   propertyKeys(modelId: string): Promise<PropertyKeysResponse>;
+  /** The keys of the model's user properties with their usage, for the Properties Manager. */
+  propertyKeyUsage(modelId: string): Promise<PropertyKeyUsageResponse>;
   /** The values used with a property key in the model, to suggest when a value is edited. */
   propertyValues(modelId: string, key: string): Promise<PropertyValuesResponse>;
   /** The versions of folders, concepts, and views, for an edit of a selection (ADR-0014). */
@@ -332,6 +341,7 @@ const PREDICATES = {
   value: predicateOf('Property.value'),
   featureName: predicateOf('Feature.name'),
   featureValue: predicateOf('Feature.value'),
+  profile: predicateOf('Profiles.profiles'),
 };
 
 function classIri(className: string): string {
@@ -1947,7 +1957,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
             await assertModel(model, modelId);
           }
           // Archi's image gallery (ImageManagerDialog) shows the smallest first.
-          const items = graphs.flatMap((graph) => {
+          const found = graphs.flatMap((graph) => {
             const path = valueOf(graph, RDF_TERMS.imagePath);
             const data = valueOf(graph, RDF_TERMS.imageData);
             const source = valueOf(graph, RDF_TERMS.imageSvg);
@@ -1959,9 +1969,83 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
                   : undefined;
             return path === undefined || bytes === undefined ? [] : [{ path, bytes }];
           });
+          // The objects that show an image: diagram objects and specializations with its path
+          // (ArchiveManager.getImagePaths), the images themselves aside.
+          const users = await searchByObjects(
+            [
+              { predicate: RDF_TERMS.model, objects: [iriObject(model)] },
+              { predicate: RDF_TERMS.type, objects: IMAGE_USER_CLASSES.map(iriObject) },
+            ],
+            RDF_TERMS.imagePath,
+            found.map(({ path }) => idObject(path)),
+          );
+          const used = new Set(users.map((graph) => valueOf(graph, RDF_TERMS.imagePath)));
+          const items = found.map((item) => ({ ...item, used: used.has(item.path) }));
           items.sort(
             (a, b) => a.bytes - b.bytes || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0),
           );
+          return { items };
+        }),
+      ),
+
+    profiles: (modelId) =>
+      guarded(() =>
+        consistent(modelId, async () => {
+          const model = modelIriOf(modelId);
+          const graphs = await search([
+            { predicate: RDF_TERMS.model, objects: [iriObject(model)] },
+            { predicate: RDF_TERMS.type, objects: [iriObject(classIri('Profile'))] },
+          ]);
+          if (graphs.length === 0) {
+            await assertModel(model, modelId);
+            return { items: [] };
+          }
+          const subjects = graphs.map((graph) => graph.subject);
+          // What the specializations own (their features), and the concepts that have them
+          // (ArchimateModelUtils.findProfilesUsage).
+          const [owned, users] = await Promise.all([
+            searchByObjects(
+              [{ predicate: RDF_TERMS.type, objects: OWNED_CLASSES.map(iriObject) }],
+              RDF_TERMS.container,
+              subjects.map(iriObject),
+            ),
+            searchByObjects(
+              [{ predicate: RDF_TERMS.model, objects: [iriObject(model)] }],
+              PREDICATES.profile,
+              subjects.map(iriObject),
+            ),
+          ]);
+          const usage = new Map<string, number>();
+          for (const triple of triplesOf(users)) {
+            if (triple.predicate === PREDICATES.profile) {
+              usage.set(triple.object, (usage.get(triple.object) ?? 0) + 1);
+            }
+          }
+          const ownedTriples = triplesOf(owned);
+          const objects = shallow(model, graphs);
+          const positionOf = (graph: SubjectGraph) =>
+            Number(valueOf(graph, RDF_TERMS.position) ?? Number.MAX_SAFE_INTEGER);
+          const items = [...graphs]
+            .sort((a, b) => positionOf(a) - positionOf(b))
+            .flatMap((graph) => {
+              const object = objects.get(graph.subject);
+              if (object === undefined) {
+                return [];
+              }
+              const imagePath = text(object, 'imagePath');
+              return [
+                {
+                  id: text(object, 'id'),
+                  name: text(object, 'name'),
+                  conceptType: text(object, 'conceptType'),
+                  ...(imagePath === '' ? {} : { imagePath }),
+                  specialization:
+                    (object as unknown as { specialization?: unknown }).specialization !== false,
+                  usage: usage.get(graph.subject) ?? 0,
+                  version: storedVersion(graph.subject, [...graph.triples, ...ownedTriples]),
+                },
+              ];
+            });
           return { items };
         }),
       ),
@@ -2331,7 +2415,36 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
               keys.add(key);
             }
           }
-          return { keys: [...keys].sort(compareIgnoringCase) };
+          return { keys: [...keys].sort(compareToIgnoreCase) };
+        }),
+      ),
+
+    propertyKeyUsage: (modelId) =>
+      guarded(() =>
+        consistent(modelId, async () => {
+          const model = modelIriOf(modelId);
+          const graphs = await search([
+            { predicate: RDF_TERMS.model, objects: [iriObject(model)] },
+            { predicate: RDF_TERMS.type, objects: [iriObject(classIri('Property'))] },
+          ]);
+          if (graphs.length === 0) {
+            await assertModel(model, modelId);
+          }
+          // Every user property under its exact key (an empty key is not stored), the model's
+          // metadata entries aside (core's propertyKeyUsage).
+          const metadata = `${model}/metadata`;
+          const counts = new Map<string, number>();
+          for (const graph of graphs) {
+            if (valueOf(graph, RDF_TERMS.container) !== metadata) {
+              const key = valueOf(graph, PREDICATES.key) ?? '';
+              counts.set(key, (counts.get(key) ?? 0) + 1);
+            }
+          }
+          return {
+            items: [...counts]
+              .map(([key, count]) => ({ key, count }))
+              .sort((a, b) => comparePropertyKeys(a.key, b.key)),
+          };
         }),
       ),
 
@@ -2363,7 +2476,7 @@ export function createModelReader(options: ModelReaderOptions): ModelReader {
               }
             }
           }
-          return { values: [...values].sort(compareIgnoringCase) };
+          return { values: [...values].sort(compareToIgnoreCase) };
         }),
       ),
 
@@ -2475,14 +2588,20 @@ const MAX_SUGGESTIONS = 20_000;
 type VersionKind = VersionsResponse['items'][number]['target']['kind'];
 
 /**
- * Whether a resource is a folder, concept, view, or diagram component, the objects that an
- * operation versions.
+ * Whether a resource is a folder, concept, view, diagram component, or specialization, the objects
+ * that an operation versions.
  */
 function versionKindOf(graph: SubjectGraph): VersionKind | undefined {
   for (const triple of graph.triples) {
     if (triple.predicate === RDF_TERMS.type) {
       const kind = CLASS_BY_IRI.get(triple.object)?.[1].iriKind;
-      if (kind === 'folder' || kind === 'concept' || kind === 'view' || kind === 'component') {
+      if (
+        kind === 'folder' ||
+        kind === 'concept' ||
+        kind === 'view' ||
+        kind === 'component' ||
+        kind === 'profile'
+      ) {
         return kind;
       }
     }
@@ -2621,37 +2740,4 @@ function compileRegex(text: string, matchCase: boolean): RE2JS {
       `Invalid regular expression: ${error instanceof Error ? error.message : String(error)}`,
     );
   }
-}
-
-/** Java's `String.trim`: removes the characters up to U+0020 at both ends. */
-function javaTrim(value: string): string {
-  let start = 0;
-  let end = value.length;
-  while (start < end && value.charCodeAt(start) <= 0x20) {
-    start++;
-  }
-  while (end > start && value.charCodeAt(end - 1) <= 0x20) {
-    end--;
-  }
-  return value.slice(start, end);
-}
-
-/** Java's `String.compareToIgnoreCase`: per UTF-16 unit, upper case and then lower case. */
-function compareIgnoringCase(a: string, b: string): number {
-  const fold = (unit: string) => {
-    const upper = unit.toUpperCase();
-    const single = upper.length === 1 ? upper : unit;
-    const lower = single.toLowerCase();
-    return (lower.length === 1 ? lower : single).charCodeAt(0);
-  };
-  for (let index = 0; index < Math.min(a.length, b.length); index++) {
-    const [unitA, unitB] = [a.charAt(index), b.charAt(index)];
-    if (unitA !== unitB) {
-      const difference = fold(unitA) - fold(unitB);
-      if (difference !== 0) {
-        return difference;
-      }
-    }
-  }
-  return a.length - b.length;
 }

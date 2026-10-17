@@ -99,28 +99,49 @@ export function SelectField({
   value,
   options,
   onChange,
+  button,
 }: {
   label: string;
   value: string;
   options: readonly { readonly value: string; readonly label: string }[];
   onChange: (value: string) => void;
+  /** A button beside the field, such as the specialization's " ... ". */
+  button?: { readonly text: string; readonly title: string; readonly onClick: () => void };
 }) {
+  const select = (
+    <select
+      className={styles.input}
+      value={value}
+      aria-label={label}
+      onChange={(event) => {
+        onChange(event.currentTarget.value);
+      }}
+    >
+      {options.map((option) => (
+        <option key={option.value} value={option.value}>
+          {option.label}
+        </option>
+      ))}
+    </select>
+  );
   return (
     <Field label={label}>
-      <select
-        className={styles.input}
-        value={value}
-        aria-label={label}
-        onChange={(event) => {
-          onChange(event.currentTarget.value);
-        }}
-      >
-        {options.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
+      {button === undefined ? (
+        select
+      ) : (
+        <span className={styles.withButton}>
+          {select}
+          <button
+            type="button"
+            className={styles.fieldButton}
+            title={button.title}
+            aria-label={button.title}
+            onClick={button.onClick}
+          >
+            {button.text}
+          </button>
+        </span>
+      )}
     </Field>
   );
 }

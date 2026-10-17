@@ -4,6 +4,7 @@
 // stored, and `targetConnections` stored as `mdl:targetPosition` on each connection.
 
 import {
+  MAX_IMAGE_BYTES,
   RDF_CLASSES,
   RDF_TERMS,
   isSubtypeOf,
@@ -32,8 +33,8 @@ import {
   type RdfTriple,
 } from './triples.ts';
 
-/** The largest image that a model can store (ADR-0007); its hexadecimal form is twice as large. */
-export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+/** The largest image that a model can store (ADR-0007), from `core`. */
+export { MAX_IMAGE_BYTES };
 
 export interface ModelToTriplesOptions {
   /** The base of instance IRIs (`SEMANTIC_BASE_IRI`), ending with a slash. */
@@ -325,25 +326,38 @@ export function modelToTriples(model: ArchimateModel, options: ModelToTriplesOpt
   // Images by path, so that the triples do not depend on the order of the archive.
   const images = [...(options.images ?? [])].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   for (const [path, bytes] of images) {
-    if (bytes.length > MAX_IMAGE_BYTES) {
-      throw new ModelRdfError(
-        'ImageTooLarge',
-        `The image ${path} has ${String(bytes.length)} bytes; at most ${String(MAX_IMAGE_BYTES)} can be stored`,
-        path,
-      );
-    }
-    const subject = imageIri(root, path);
-    add(subject, RDF_TERMS.type, iri(RDF_TERMS.imageClass));
-    add(subject, RDF_TERMS.model, iri(root));
-    add(subject, RDF_TERMS.imagePath, literal(path, XSD_STRING));
-    const source = svgSource(path, bytes);
-    if (source === undefined) {
-      add(subject, RDF_TERMS.imageData, literal(toHex(bytes), XSD_HEX_BINARY));
-    } else {
-      add(subject, RDF_TERMS.imageSvg, literal(source, XSD_STRING));
-    }
+    triples.push(...imageToTriples(root, path, bytes));
   }
   return triples;
+}
+
+/**
+ * The triples of one image of a model (decision K): its path, and its SVG source when it is an SVG
+ * file whose UTF-8 text gives back its bytes, or else its bytes. Throws {@link ModelRdfError}
+ * `ImageTooLarge` above {@link MAX_IMAGE_BYTES}.
+ */
+export function imageToTriples(model: string, path: string, bytes: Uint8Array): RdfTriple[] {
+  if (bytes.length > MAX_IMAGE_BYTES) {
+    throw new ModelRdfError(
+      'ImageTooLarge',
+      `The image ${path} has ${String(bytes.length)} bytes; at most ${String(MAX_IMAGE_BYTES)} can be stored`,
+      path,
+    );
+  }
+  const subject = imageIri(model, path);
+  const source = svgSource(path, bytes);
+  return [
+    { subject, predicate: RDF_TERMS.type, object: iri(RDF_TERMS.imageClass) },
+    { subject, predicate: RDF_TERMS.model, object: iri(model) },
+    { subject, predicate: RDF_TERMS.imagePath, object: literal(path, XSD_STRING) },
+    source === undefined
+      ? {
+          subject,
+          predicate: RDF_TERMS.imageData,
+          object: literal(toHex(bytes), XSD_HEX_BINARY),
+        }
+      : { subject, predicate: RDF_TERMS.imageSvg, object: literal(source, XSD_STRING) },
+  ];
 }
 
 /** An object of a part of a model to write, with where it sits. */

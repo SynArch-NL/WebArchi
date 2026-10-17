@@ -21,6 +21,7 @@ import {
   LEGEND_SORT_NAME,
   isRelationshipType,
   isSubtypeOf,
+  scaledSize,
   type LegendOptions,
 } from '@webarchi/core';
 
@@ -345,19 +346,11 @@ export function junctionIcon(colour: string): SvgElement[] {
 const ICON_SIZE = 16;
 
 /**
- * The size of a specialization's image in its icon (`ImageFactory.getScaledSize`): as it is when
- * it fits in 16 by 16, otherwise scaled to fit, rounded.
+ * The size of a specialization's image in its icon (`ImageFactory.getScaledSize`, core's
+ * `scaledSize`): as it is when it fits in 16 by 16, otherwise scaled to fit, rounded.
  */
 function iconImageSize(image: LegendImage): { width: number; height: number } {
-  const { width, height } = image;
-  if (width <= 0 || height <= 0) {
-    return { width: 0, height: 0 };
-  }
-  if (width <= ICON_SIZE && height <= ICON_SIZE) {
-    return { width, height };
-  }
-  const ratio = Math.min(Math.fround(ICON_SIZE / width), Math.fround(ICON_SIZE / height));
-  return { width: Math.round(width * ratio), height: Math.round(height * ratio) };
+  return scaledSize(image.width, image.height, ICON_SIZE);
 }
 
 /**

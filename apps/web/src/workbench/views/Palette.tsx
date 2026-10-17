@@ -15,10 +15,12 @@
 // it stays on (Archi's help view_palette_creation_tools; PROPERTY_UNLOAD_WHEN_FINISHED).
 
 import {
+  compareLabels,
   defaultName,
   ELEMENT_CATEGORIES,
   getViewpoint,
   isAllowedConcept,
+  isElementType,
   isRelationshipType,
   PLAIN_CONNECTION,
   RELATIONSHIP_TYPES,
@@ -29,8 +31,8 @@ import {
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 
-import { ClassIcon } from '../../icons.tsx';
-import type { MenuProfile } from '../tree/treeMenu.ts';
+import { MenuIcon } from '../../icons.tsx';
+import { profileIcon, type MenuProfile } from '../tree/treeMenu.ts';
 import { setPainterSource, usePainterSource } from './formatPainter.ts';
 import styles from './Palette.module.css';
 
@@ -127,7 +129,7 @@ const CLASSES: ReadonlyMap<ElementCategoryId, readonly string[]> = new Map(
 
 /** Specializations by name, as ArchimateModelUtils.sortProfiles sorts them with a Collator. */
 const byName = (profiles: readonly MenuProfile[]): MenuProfile[] =>
-  [...profiles].sort((a, b) => a.name.localeCompare(b.name));
+  [...profiles].sort((a, b) => compareLabels(a.name, b.name));
 
 /** The groups of the palette for a view with the viewpoint, and the model's specializations. */
 export function paletteGroups(
@@ -223,10 +225,9 @@ ${t('views.palette.formatPainterClear')}`,
       label: t('views.palette.specializations'),
       entries: [
         ...byName(
+          // Every element type, Junction included, that the viewpoint allows.
           profiles.filter(
-            (profile) =>
-              LAYERS.some((layer) => (CLASSES.get(layer) ?? []).includes(profile.conceptType)) &&
-              allowed(profile.conceptType),
+            (profile) => isElementType(profile.conceptType) && allowed(profile.conceptType),
           ),
         ).map((profile): PaletteEntry => ({
           tool: {
@@ -235,7 +236,8 @@ ${t('views.palette.formatPainterClear')}`,
             profile: { id: profile.id, name: profile.name },
           },
           label: profile.name,
-          icon: profile.conceptType,
+          icon: profileIcon(profile),
+          description: defaultName(profile.conceptType),
         })),
         // Archi does not hide the specializations of relationships by the viewpoint.
         ...byName(profiles.filter((profile) => isRelationshipType(profile.conceptType))).map(
@@ -284,7 +286,7 @@ function EntryIcon({ icon }: { icon: string }) {
       </svg>
     );
   }
-  return <ClassIcon type={icon} />;
+  return <MenuIcon icon={icon} />;
 }
 
 export function Palette({

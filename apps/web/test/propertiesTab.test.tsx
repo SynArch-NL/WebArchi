@@ -12,6 +12,7 @@ import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { UndoRedo } from '../src/editing/EditingControls.tsx';
+import { PropertiesPanel } from '../src/workbench/properties/PropertiesPanel.tsx';
 import { PropertiesTab } from '../src/workbench/properties/PropertiesTab.tsx';
 import {
   useWorkbench,
@@ -494,5 +495,77 @@ describe('the Properties tab', { timeout: 20_000 }, () => {
       value: 'Bob',
       expected: client.version,
     });
+  });
+});
+
+describe('the Properties tab of a diagram component (iteration 15)', { timeout: 20_000 }, () => {
+  it("edits the properties of a group, which has properties of its own, as Archi's tab does", async () => {
+    const sent = editingRoutes();
+    const group: Selected = {
+      id: '4096',
+      kind: 'component',
+      type: 'DiagramModelGroup',
+      label: 'External Application Services',
+      component: { viewId: '4056', id: '4096' },
+    };
+    renderTab([group]);
+    await screen.findByRole('table', { name: 'User properties' });
+    fireEvent.click(screen.getByRole('button', { name: 'New' }));
+    await waitFor(() => {
+      expect(sent).toHaveLength(1);
+    });
+    expect(sent[0]?.operation).toMatchObject({
+      type: 'addProperty',
+      target: { kind: 'component', id: '4096' },
+      key: '',
+      value: '',
+      expected: fixtures.views['4056']?.versions['4096'],
+    });
+    // Manage... opens the Properties Manager.
+    expect(screen.getByRole('button', { name: 'Manage...' })).toBeTruthy();
+  });
+
+  it('shows the tab only when every selected component has properties of its own', async () => {
+    const component = (id: string, type: string): Selected => ({
+      id,
+      kind: 'component',
+      type,
+      label: id,
+      component: { viewId: '4056', id },
+    });
+    renderWithProviders(
+      <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+        <Choose
+          selection={[
+            component('4096', 'DiagramModelGroup'),
+            component('4116', 'DiagramModelGroup'),
+          ]}
+        />
+        <PropertiesPanel />
+      </WorkbenchProvider>,
+    );
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: 'Choose' }));
+    });
+    expect(await screen.findByRole('tab', { name: 'Properties' })).toBeTruthy();
+    cleanup();
+    // A group and a figure of a concept, whose properties are the concept's: the tab would edit
+    // the figure, which the app-api refuses, so it does not show.
+    renderWithProviders(
+      <WorkbenchProvider modelId={fixtures.MODEL_ID}>
+        <Choose
+          selection={[
+            component('4096', 'DiagramModelGroup'),
+            component('4122', 'DiagramModelArchimateObject'),
+          ]}
+        />
+        <PropertiesPanel />
+      </WorkbenchProvider>,
+    );
+    act(() => {
+      fireEvent.click(screen.getByRole('button', { name: 'Choose' }));
+    });
+    expect(await screen.findByRole('tab', { name: 'Appearance' })).toBeTruthy();
+    expect(screen.queryByRole('tab', { name: 'Properties' })).toBeNull();
   });
 });

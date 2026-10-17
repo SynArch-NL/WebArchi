@@ -20,7 +20,8 @@ import { startI18n } from '../src/i18n/index.ts';
 import { markCreated, wasCreated } from '../src/library/newModel.ts';
 import type { MenuEntry } from '../src/menu/ContextMenu.tsx';
 import { ModelTree } from '../src/workbench/tree/ModelTree.tsx';
-import { newEntries } from '../src/workbench/tree/treeMenu.ts';
+import { menuProfiles, newEntries } from '../src/workbench/tree/treeMenu.ts';
+import { paletteGroups } from '../src/workbench/views/Palette.tsx';
 import {
   useWorkbench,
   WorkbenchProvider,
@@ -76,6 +77,47 @@ describe('the entries of New ▸', () => {
     expect(business.slice(0, 4)).toEqual(['Folder', '-', 'Business Actor', 'Business Role']);
     expect(business.slice(-3)).toEqual(['-', 'Agent', 'Broker']);
     expect(business).toHaveLength(2 + 13 + 3);
+  });
+
+  it("shows a specialization's image as its icon, fitted into 16 pixels, and its class's otherwise (iteration 15)", () => {
+    const pictured = menuProfiles('m1', [
+      { id: 'p-b', name: 'Broker', conceptType: 'BusinessActor', imagePath: 'images/b.png' },
+      { id: 'p-u', name: 'Uses', conceptType: 'ServingRelationship', imagePath: 'images/u.png' },
+      { id: 'p-a', name: 'Agent', conceptType: 'BusinessRole' },
+    ]);
+    // A relationship's specialization has no image (ProfilesManagerDialog.canHaveImage).
+    expect(pictured.map((profile) => profile.imageUrl)).toEqual([
+      '/api/models/m1/image?path=images%2Fb.png',
+      undefined,
+      undefined,
+    ]);
+    const business = newEntries({ topType: 'business', profiles: pictured }, t);
+    const icons = Object.fromEntries(
+      business.flatMap((entry) =>
+        entry.kind === 'action' && entry.id.startsWith('new:profile:')
+          ? [[entry.label, entry.icon]]
+          : [],
+      ),
+    );
+    expect(icons).toEqual({
+      Agent: 'BusinessRole',
+      Broker: 'image:/api/models/m1/image?path=images%2Fb.png',
+    });
+    const palette = paletteGroups(undefined, pictured, t).find(
+      (group) => group.id === 'specializations',
+    );
+    expect(palette?.entries.map((entry) => [entry.label, entry.icon])).toEqual([
+      ['Agent', 'BusinessRole'],
+      ['Broker', 'image:/api/models/m1/image?path=images%2Fb.png'],
+      ['Uses', 'ServingRelationship'],
+    ]);
+  });
+
+  it('offers the specializations of junctions in the palette, as Archi does', () => {
+    const palette = paletteGroups(undefined, profiles, t).find(
+      (group) => group.id === 'specializations',
+    );
+    expect(palette?.entries.map((entry) => entry.label)).toContain('Fork');
   });
 
   it('separates technology from physical, and other from the junction, as Archi does', () => {

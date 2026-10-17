@@ -3,6 +3,7 @@
 // source for validation, OpenAPI, and the TypeScript types.
 
 import { Type, type Static } from 'typebox';
+import { Compile } from 'typebox/compile';
 
 import { ErrorResponse } from '../errors.ts';
 import { Violation } from './contract.ts';
@@ -50,6 +51,18 @@ export const Target = Type.Union([ModelTarget, ObjectTarget], {
   description: 'The object that an operation changes.',
 });
 export type Target = Static<typeof Target>;
+
+export const ProfileTarget = Type.Object(
+  { kind: Type.Literal('profile'), id: ArchiId },
+  { description: 'A specialization (profile) of the model, by its Archi ID.' },
+);
+export type ProfileTarget = Static<typeof ProfileTarget>;
+
+/** Every object whose version an operation answers or expects. */
+export const VersionedTarget = Type.Union([ModelTarget, ObjectTarget, ProfileTarget], {
+  description: 'An object with a version: the model, an object of it, or a specialization.',
+});
+export type VersionedTarget = Static<typeof VersionedTarget>;
 
 const Expected = Type.String({
   description:
@@ -1240,6 +1253,218 @@ export const GenerateViewOperation = Type.Object(
 );
 export type GenerateViewOperation = Static<typeof GenerateViewOperation>;
 
+const ImagePath = Type.String({
+  minLength: 8,
+  maxLength: 1000,
+  pattern: '^images/[^/]',
+  description:
+    "The path of the image in the archive: images/ and a name, which a new image takes in Archi's " +
+    'form (images/_ and 22 characters, with the extension of its file).',
+});
+
+export const AddImageOperation = Type.Object(
+  {
+    type: Type.Literal('addImage'),
+    path: ImagePath,
+    // No length here: a larger image is 413 ImageTooLarge, within the body limit of the route.
+    data: Type.String({ description: 'The bytes of the image file in base64.' }),
+    restore: Type.Optional(
+      Type.Boolean({
+        description:
+          'Puts a deleted image back as it was, as the inverse of deleteImage does: under its ' +
+          'path, without the check of its format and without taking the path of the same bytes, ' +
+          'since an imported model may hold either.',
+      }),
+    ),
+  },
+  {
+    description:
+      "Adds an image to the model, as Archi's archive manager loads an image file " +
+      '(ArchiveManager.addImageFromFile, addByteContentEntry): a PNG, JPEG, GIF, BMP, TIFF, or ICO ' +
+      'file by its first bytes, or an SVG file by its text, of at most 2 MiB (decision K; 413 ' +
+      'ImageTooLarge above it, 400 UnsupportedImage for another file). When the model holds the ' +
+      'same bytes, nothing changes and the answer names the path they have (image); otherwise the ' +
+      'image takes the path, which no other image of the model may have (409 ObjectExists). A ' +
+      'dry run tells the path before an edit that shows the image. The inverse deletes the image.',
+  },
+);
+export type AddImageOperation = Static<typeof AddImageOperation>;
+
+export const DeleteImageOperation = Type.Object(
+  {
+    type: Type.Literal('deleteImage'),
+    path: ImagePath,
+  },
+  {
+    description:
+      'Deletes an image that no diagram object or specialization of the model shows (400 ' +
+      'ImageInUse otherwise), as the image gallery deletes one; Archi drops such images when it ' +
+      'saves a model. The inverse adds it again under its path (restore).',
+  },
+);
+export type DeleteImageOperation = Static<typeof DeleteImageOperation>;
+
+const ProfileName = Type.String({
+  maxLength: 10_000,
+  description:
+    'The name: not blank, and no other specialization of the concept type has it, compared ' +
+    'without case (400 InvalidName).',
+});
+
+const ProfileConceptType = Type.String({
+  maxLength: 200,
+  description:
+    'The class that it specializes: an element type, Junction included, or a relationship type ' +
+    "(400 UnknownType otherwise); '' for none, which only a restore gives, as an imported " +
+    'model may hold a specialization without a concept type.',
+});
+
+const ProfileImage = Type.String({
+  minLength: 1,
+  maxLength: 1000,
+  description:
+    'Its image, an image that the model holds (404 ObjectNotFound otherwise); only the ' +
+    'specializations of elements other than Junction have one (400 NotApplicable).',
+});
+
+export const CreateProfileOperation = Type.Object(
+  {
+    type: Type.Literal('createProfile'),
+    id: ArchiId,
+    name: ProfileName,
+    conceptType: ProfileConceptType,
+    imagePath: Type.Optional(ProfileImage),
+    specialization: Type.Optional(
+      Type.Boolean({ description: "Archi's flag of a specialization; true without it." }),
+    ),
+    features: Type.Optional(
+      Type.Array(Type.Object({ name: Type.String(), value: Type.String() }), {
+        maxItems: 1000,
+        description: 'Its features, as the inverse of a delete gives them back.',
+      }),
+    ),
+    position: Type.Optional(
+      Type.Integer({
+        minimum: 0,
+        description:
+          "Its place in the model's list of specializations, as stored, which the inverse of a " +
+          'delete gives; at the end without it. A place that another specialization has is 400 ' +
+          'InvalidIndex.',
+      }),
+    ),
+    concepts: Type.Optional(
+      Type.Array(Type.Object({ id: ArchiId, expected: Expected }), {
+        maxItems: 100_000,
+        description:
+          'Concepts that take the specialization, each of its concept type (400 NotApplicable ' +
+          'otherwise) and of the version expected, beside the specializations they have: the ' +
+          'inverse of a delete gives it back to them.',
+      }),
+    ),
+    restore: Type.Optional(
+      Type.Boolean({
+        description:
+          'Puts a specialization back as it was stored, as an inverse does: without the checks ' +
+          'of its name, its concept type, its image, and the classes of its concepts, since an ' +
+          'imported model may hold a specialization that a new one could not be, such as one ' +
+          'with a blank or a shared name or without a concept type.',
+      }),
+    ),
+  },
+  {
+    description:
+      "Creates a specialization at the end of the model's list, as Archi's Specializations " +
+      'Manager adds one (ProfilesManagerDialog, AddListMemberCommand). The ID comes from the ' +
+      'client; one that the model has is 409 ObjectExists. The inverse deletes it.',
+  },
+);
+export type CreateProfileOperation = Static<typeof CreateProfileOperation>;
+
+export const SetProfileOperation = Type.Object(
+  {
+    type: Type.Literal('setProfile'),
+    target: ProfileTarget,
+    name: Type.Optional(ProfileName),
+    conceptType: Type.Optional(ProfileConceptType),
+    imagePath: Type.Optional(
+      Type.Union([ProfileImage, Type.Null()], { description: 'Its image; null removes it.' }),
+    ),
+    expected: Expected,
+    restore: Type.Optional(
+      Type.Boolean({
+        description:
+          'Puts a specialization back as it was stored, as an inverse does: without the checks ' +
+          'of its name, its concept type, its image, and the classes of its concepts, since an ' +
+          'imported model may hold a specialization that a new one could not be, such as one ' +
+          'with a blank or a shared name or without a concept type.',
+      }),
+    ),
+  },
+  {
+    description:
+      "Changes a specialization's name, concept type, or image, as Archi's Specializations " +
+      'Manager does (ProfilesManagerDialog, ChangeProfileCommand): the concept type of a ' +
+      'specialization that a concept has does not change (400 ProfileInUse), and a type without ' +
+      'images takes the image away (400 NotApplicable while it keeps one). The inverse sets the ' +
+      'old values back (restore).',
+  },
+);
+export type SetProfileOperation = Static<typeof SetProfileOperation>;
+
+export const DeleteProfileOperation = Type.Object(
+  {
+    type: Type.Literal('deleteProfile'),
+    target: ProfileTarget,
+    expected: Expected,
+  },
+  {
+    description:
+      "Deletes a specialization, as Archi's Specializations Manager does (DeleteProfileCommand): " +
+      'the concepts that have it lose it first. The inverse creates it again at its place, as ' +
+      'it was (restore), and gives it back to them.',
+  },
+);
+export type DeleteProfileOperation = Static<typeof DeleteProfileOperation>;
+
+export const ChangePropertyKeysOperation = Type.Object(
+  {
+    type: Type.Literal('changePropertyKeys'),
+    renames: Type.Array(Type.Object({ key: PropertyKey, newKey: PropertyKey }), {
+      maxItems: 10_000,
+      description: 'The keys to rename, each with its new name.',
+    }),
+    deletes: Type.Array(PropertyKey, { maxItems: 10_000, description: 'The keys to delete.' }),
+  },
+  {
+    description:
+      "Renames and deletes keys of the model's user properties, as Archi's Properties Manager " +
+      'does (UserPropertiesManagerDialog: RenamePropertyKeyCommand, DeletePropertyKeyCommand): ' +
+      'each property is decided by the key it had, so a property of a deleted key goes and one ' +
+      'of a renamed key takes the new name; two keys can swap, and a key renamed to one that ' +
+      "exists merges with it. The model's metadata entries are no user properties. A key " +
+      'renamed or deleted twice is 400 NotApplicable. It expects no versions: it changes every ' +
+      'property with the keys, as Archi does. The inverse sets the earlier lists back.',
+  },
+);
+export type ChangePropertyKeysOperation = Static<typeof ChangePropertyKeysOperation>;
+
+export const SetPropertyListsOperation = Type.Object(
+  {
+    type: Type.Literal('setPropertyLists'),
+    lists: Type.Array(
+      Type.Object({ target: Target, properties: Type.Array(KeyValue), expected: Expected }),
+      { minItems: 1, maxItems: 100_000 },
+    ),
+  },
+  {
+    description:
+      'Sets the properties of several objects, each at the version it expects (409 ' +
+      'ConflictingChange otherwise, for all of them), as the inverse of a change of keys does. ' +
+      'An object without properties of its own is 400 NotApplicable.',
+  },
+);
+export type SetPropertyListsOperation = Static<typeof SetPropertyListsOperation>;
+
 export const SingleOperation = Type.Union(
   [
     RenameOperation,
@@ -1281,6 +1506,13 @@ export const SingleOperation = Type.Union(
     SetAppearanceDefaultsOperation,
     PasteOperation,
     GenerateViewOperation,
+    AddImageOperation,
+    DeleteImageOperation,
+    CreateProfileOperation,
+    SetProfileOperation,
+    DeleteProfileOperation,
+    ChangePropertyKeysOperation,
+    SetPropertyListsOperation,
   ],
   { description: 'One edit of a model.' },
 );
@@ -1307,6 +1539,18 @@ export const CompoundOperation = Type.Object(
 export const Operation = Type.Union([SingleOperation, CompoundOperation], {
   description: 'An edit of a model (ADR-0014).',
 });
+
+let operationCheck: { Check(value: unknown): boolean } | undefined;
+
+/**
+ * Whether a value is an operation of the contract, as the route's answer takes an inverse: an
+ * operation checks its inverse with it before it writes anything, so that no edit is stored without
+ * an undo that the client can send back.
+ */
+export function isOperation(value: unknown): boolean {
+  operationCheck ??= Compile(Operation);
+  return operationCheck.Check(value);
+}
 export type Operation = Static<typeof Operation>;
 export type SingleOperation = Static<typeof SingleOperation>;
 export type CompoundOperation = Static<typeof CompoundOperation>;
@@ -1345,7 +1589,7 @@ export const DeleteImpact = Type.Object(
   { description: 'What a delete takes along.' },
 );
 
-export const TargetVersion = Type.Object({ target: Target, version: Version });
+export const TargetVersion = Type.Object({ target: VersionedTarget, version: Version });
 export type TargetVersion = Static<typeof TargetVersion>;
 
 export const OperationResult = Type.Object(
@@ -1378,6 +1622,13 @@ export const OperationResult = Type.Object(
         description: 'The top-level objects that a paste added, which the view selects.',
       }),
     ),
+    image: Type.Optional(
+      Type.String({
+        description:
+          'The path of the image that addImage added, or of the same bytes that the model held ' +
+          'already.',
+      }),
+    ),
     lastChange: Type.Optional(LastChange),
   },
   {
@@ -1407,7 +1658,7 @@ export type SetConnectionEndsOperation = Static<typeof SetConnectionEndsOperatio
 export type SetArmSettingsOperation = Static<typeof SetArmSettingsOperation>;
 
 export const Conflict = Type.Object({
-  target: Target,
+  target: VersionedTarget,
   expected: Type.String({ description: 'The version that the operation expected.' }),
   version: Type.String({ description: 'The version that the object has now.' }),
 });

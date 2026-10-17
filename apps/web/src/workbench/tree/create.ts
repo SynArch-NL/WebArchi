@@ -86,7 +86,11 @@ export function useCreate(options: {
         },
       }).then((result) => {
         const [created] = result?.versions ?? [];
-        if (created !== undefined && created.target.kind !== 'model') {
+        if (
+          created !== undefined &&
+          created.target.kind !== 'model' &&
+          created.target.kind !== 'profile'
+        ) {
           show();
           onCreated({ target: created.target, expected: created.version });
         }

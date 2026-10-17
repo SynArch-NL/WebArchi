@@ -15,6 +15,7 @@
 // Documentation is Markdown in Archi; its conversion to text is the caller's
 // (`LabelOptions.documentationText`), so that this module needs no Markdown parser.
 
+import { javaTrim } from './java-strings.ts';
 import { defaultName } from './tree.ts';
 import { isRelationshipType, isSubtypeOf } from './metamodel.ts';
 import type { ModelIndex } from './model.ts';
@@ -463,19 +464,6 @@ const renderIf: Renderer = (_object, given) => {
   }
   return result;
 };
-
-/** Java's `String.trim`: without the characters up to the space at either end. */
-function javaTrim(value: string): string {
-  let start = 0;
-  let end = value.length;
-  while (start < end && value.charCodeAt(start) <= 0x20) {
-    start += 1;
-  }
-  while (end > start && value.charCodeAt(end - 1) <= 0x20) {
-    end -= 1;
-  }
-  return value.slice(start, end);
-}
 
 function wrapLine(line: string, lineLength: number): string {
   if (line.length === 0) {

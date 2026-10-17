@@ -12,18 +12,24 @@
 // Each tab shows only for the components that its sections' filters accept.
 
 import type { Operation, ViewContent } from '@webarchi/app-api-client';
-import { componentKindOf, hasAlternateFigure, hasFormat, hasLabelExpression } from '@webarchi/core';
+import {
+  componentKindOf,
+  hasAlternateFigure,
+  hasFormat,
+  hasLabelExpression,
+  isSubtypeOf,
+} from '@webarchi/core';
 import type { TFunction } from 'i18next';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useEditing } from '../../editing/EditingContext.tsx';
 import { Appearance, type FormatSelection } from './formatSections.tsx';
-import { FigureTab, ImageChooser, ImageTab } from './figureImageSections.tsx';
+import { FigureTab, ImageChooser, ImageTab, useImageEdit } from './figureImageSections.tsx';
 import { ComponentLabelTab } from './labelSection.tsx';
 import { LegendTab } from './legendSection.tsx';
-import { useFormatEdit } from './formatSections.tsx';
-import { Documentation, PropertiesTable, TextField, TextValue } from './sections.tsx';
+import { PropertiesTab } from './PropertiesTab.tsx';
+import { Documentation, TextField, TextValue } from './sections.tsx';
 
 export type ComponentTab =
   'main' | 'legend' | 'properties' | 'appearance' | 'label' | 'figure' | 'image';
@@ -152,7 +158,7 @@ function ImageObjectMain({
   version: string;
   t: TFunction;
 }) {
-  const edit = useFormatEdit(selection);
+  const editImage = useImageEdit(selection);
   const [first] = selection.components;
   if (first === undefined) {
     return null;
@@ -163,11 +169,7 @@ function ImageObjectMain({
       <ImageChooser
         label={t('properties.image.image')}
         path={path === '' ? null : path}
-        onImage={(imagePath) => {
-          edit(t(imagePath === null ? 'editing.labels.clearImage' : 'editing.labels.setImage'), {
-            imagePath,
-          });
-        }}
+        onImage={editImage}
       />
       <ComponentDocumentation
         componentId={first.id}
@@ -265,22 +267,18 @@ export function componentTabs(
     // DiagramModelImageSection: the image, chosen from the model's images, and documentation.
     tabs.main = <ImageObjectMain selection={selection} version={version} t={t} />;
   }
+  // Components with properties of their own (UserPropertiesSection): a group, a note, an image, or
+  // a plain connection; one that shows a concept has the concept's, and a view reference none. The
+  // tab shows when every selected component has them, as the tab edits each.
+  const ownProperties = (each: Fields) =>
+    textOf(each, 'archimateElement') === '' &&
+    textOf(each, 'archimateRelationship') === '' &&
+    isSubtypeOf(textOf(each, 'eClass'), 'Properties');
   if (
     concept === undefined &&
-    eClass !== 'DiagramModelImage' &&
-    eClass !== 'DiagramModelReference'
+    selection.components.every(({ component: each }) => ownProperties(each))
   ) {
-    const properties = Array.isArray(component.properties)
-      ? (component.properties as Fields[])
-      : [];
-    tabs.properties = (
-      <PropertiesTable
-        properties={properties.map((property) => ({
-          key: textOf(property, 'key'),
-          value: textOf(property, 'value'),
-        }))}
-      />
-    );
+    tabs.properties = <PropertiesTab />;
   }
   if (eClass !== 'DiagramModelImage' && !junction) {
     tabs.label = selection.components.every(({ kind }) => hasLabelExpression(kind)) ? (

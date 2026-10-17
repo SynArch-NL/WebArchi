@@ -81,9 +81,9 @@ describe('the read routes', () => {
     await app.close();
   });
 
-  const get = async (url: string) => {
+  const get = async (url: string, headers: Record<string, string> = {}) => {
     const before = healthyData.calls();
-    const response = await app.inject({ method: 'GET', url });
+    const response = await app.inject({ method: 'GET', url, headers });
     return { response, calls: healthyData.calls() - before };
   };
 
@@ -309,14 +309,16 @@ describe('the read routes', () => {
     }
   });
 
-  it('answers an image with its type from its bytes, in one call, to cache and never to run', async () => {
+  it('answers an image with its type from its bytes, in one call, to revalidate and never to run', async () => {
     const png = await get('/api/models/m1/image?path=images%2Fa.png');
     expect(png.response.statusCode).toBe(200);
     expect(png.response.headers['content-type']).toBe('image/png');
     expect(new Uint8Array(png.response.rawPayload)).toEqual(PNG);
     expect(png.calls).toBe(1);
     expect(reportedCalls(png.response.headers['server-timing'])).toBe(1);
-    expect(png.response.headers['cache-control']).toBe('private, max-age=31536000, immutable');
+    expect(png.response.headers['cache-control']).toBe('private, no-cache');
+    const etag = png.response.headers.etag;
+    expect(etag).toMatch(/^"[\w-]{43}"$/);
     expect(png.response.headers['x-content-type-options']).toBe('nosniff');
     expect(png.response.headers['content-security-policy']).toContain('sandbox');
     const svg = await get('/api/models/m1/image?path=images%2Fb.svg');
@@ -324,6 +326,17 @@ describe('the read routes', () => {
     expect(svg.response.body).toBe('<svg xmlns="http://www.w3.org/2000/svg"/>');
     const misnamed = await get('/api/models/m1/image?path=images%2Fc.svg');
     expect(misnamed.response.headers['content-type']).toBe('image/png');
+    // Asked again with its ETag, the same bytes answer 304 without a body; others answer 200.
+    const same = await get('/api/models/m1/image?path=images%2Fa.png', {
+      'if-none-match': String(etag),
+    });
+    expect(same.response.statusCode).toBe(304);
+    expect(same.response.rawPayload.length).toBe(0);
+    expect(same.response.headers.etag).toBe(etag);
+    const other = await get('/api/models/m1/image?path=images%2Fb.svg', {
+      'if-none-match': String(etag),
+    });
+    expect(other.response.statusCode).toBe(200);
   });
 
   it('refuses an image request without a path', async () => {

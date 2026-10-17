@@ -6,8 +6,9 @@
 // bendpoint, a reconnect, an inversion, the Magic Connector, the router, and ARM) with the export
 // checked afterwards, and the conflict of two sessions that bend the same connection; and of
 // iteration 13: the conflict of two sessions that format the same object; and of iteration 14: the
-// conflict of two sessions on a Replace All. On a copy of Archisurance that the tests import and
-// delete again: never on the demo model.
+// conflict of two sessions on a Replace All; and of iteration 15: the conflict of two sessions in
+// the Specializations Manager. On a copy of Archisurance that the tests import and delete again:
+// never on the demo model.
 
 import {
   expect,
@@ -747,6 +748,76 @@ test('two sessions on a Replace All: a rename meanwhile makes the whole Replace 
     await expect.poll(() => matching(request, 'Customer')).toBe(0);
     expect(await matching(request, 'Patron Desk')).toBe(1);
     expect(await matching(request, 'Patron')).toBe(customers);
+    await exportPassesTheChecker(request, modelId);
+  } finally {
+    await other.context().close();
+  }
+});
+
+/** The specializations of the copy, by their names. */
+async function profileNames(request: APIRequestContext): Promise<string[]> {
+  const response = await request.get(`/api/models/${modelId}/profiles`);
+  const { items } = (await response.json()) as { items: { name: string }[] };
+  return items.map((item) => item.name);
+}
+
+async function openSpecializations(page: Page) {
+  await openModel(page, modelId);
+  await treeRow(page, 'Archisurance', 1).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Specializations Manager' }).click();
+  return page.getByRole('dialog', { name: 'Specializations Manager' });
+}
+
+test('two sessions change the same specialization: the later Change Specializations meets the conflict as a whole', async ({
+  page,
+  browser,
+  baseURL,
+  request,
+}) => {
+  const created = await request.post(`/api/models/${modelId}/operations`, {
+    data: {
+      operation: {
+        type: 'createProfile',
+        id: 'id-acceptance-customer',
+        name: 'Customer',
+        conceptType: 'BusinessActor',
+      },
+    },
+  });
+  expect(created.status()).toBe(200);
+  const other = await secondSession(browser, baseURL);
+  try {
+    // Both sessions open the manager on the same specialization; the first renames it and adds
+    // one, but waits.
+    const manager = await openSpecializations(page);
+    const otherManager = await openSpecializations(other);
+    await manager.getByRole('textbox', { name: 'Name of Customer' }).fill('Client');
+    await manager.getByRole('button', { name: 'New' }).click();
+
+    // The second session renames it and applies its change.
+    const otherName = otherManager.getByRole('textbox', { name: 'Name of Customer' });
+    await otherName.fill('Buyer');
+    await otherName.press('Enter');
+    await otherManager.getByRole('button', { name: 'OK' }).click();
+    await expect(other.getByRole('button', { name: 'Undo Change Specializations' })).toBeEnabled();
+
+    // The first session's OK meets the change: nothing of it is done, not even the new one.
+    await manager.getByRole('button', { name: 'OK' }).click();
+    const notice = page.getByRole('region', { name: 'Messages' }).getByRole('alert');
+    await expect(notice).toContainText(
+      'Change Specializations was not done: what it changes was changed since it was read, perhaps by someone else. The model has been read again.',
+    );
+    expect(await profileNames(request)).toEqual(['Buyer']);
+
+    // Opened again, the manager shows the change of the second session, and the rename goes through.
+    await treeRow(page, 'Archisurance', 1).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Specializations Manager' }).click();
+    const again = page.getByRole('textbox', { name: 'Name of Buyer' });
+    await again.fill('Client');
+    await again.press('Enter');
+    await manager.getByRole('button', { name: 'OK' }).click();
+    await expect(page.getByRole('button', { name: 'Undo Change Specializations' })).toBeEnabled();
+    expect(await profileNames(request)).toEqual(['Client']);
     await exportPassesTheChecker(request, modelId);
   } finally {
     await other.context().close();

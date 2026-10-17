@@ -27,3 +27,7 @@ export * from './find-replace.ts';
 export * from './generate-view.ts';
 export * from './select-actions.ts';
 export * from './quick-add.ts';
+export * from './java-strings.ts';
+export * from './images.ts';
+export * from './profiles.ts';
+export * from './property-keys.ts';

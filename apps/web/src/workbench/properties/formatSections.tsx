@@ -73,6 +73,8 @@ export interface FormatSelection {
 }
 
 type SetFormat = Extract<Operation, { type: 'setFormat' }>;
+/** One operation of a compound. */
+type SingleOperation = Extract<Operation, { type: 'compound' }>['operations'][number];
 
 /**
  * Applies formats to every selected component that has them, under the command's label: one
@@ -80,12 +82,21 @@ type SetFormat = Extract<Operation, { type: 'setFormat' }>;
  * font dialog) passes the versions that its controls showed when it began, so that a change by
  * someone else read meanwhile conflicts rather than being overwritten (`useFormatDraft`).
  */
-export function useFormatEdit(
-  selection: FormatSelection,
-): (label: string, formats: Formats, versions?: FormatSelection['versions']) => void {
+export function useFormatEdit(selection: FormatSelection): (
+  label: string,
+  formats: Formats,
+  versions?: FormatSelection['versions'],
+  /** Operations that come first in the same edit, such as the addImage of a new image. */
+  first?: readonly SingleOperation[],
+) => void {
   const { run } = useEditing();
   return useCallback(
-    (label: string, formats: Formats, versions = selection.versions) => {
+    (
+      label: string,
+      formats: Formats,
+      versions = selection.versions,
+      first: readonly SingleOperation[] = [],
+    ) => {
       const names = Object.keys(formats) as FormatName[];
       const operations = selection.components.flatMap(({ id, kind }): SetFormat[] => {
         const own = Object.fromEntries(
@@ -102,11 +113,15 @@ export function useFormatEdit(
               },
             ];
       });
-      const [only] = operations;
-      if (operations.length === 1 && only !== undefined) {
+      const all = [...first, ...operations];
+      const [only] = all;
+      if (operations.length === 0) {
+        return;
+      }
+      if (all.length === 1 && only !== undefined) {
         void run(label, only);
-      } else if (operations.length > 1) {
-        void run(label, { type: 'compound', operations });
+      } else {
+        void run(label, { type: 'compound', operations: all });
       }
     },
     [selection, run],

@@ -21,7 +21,7 @@
 
 import type { Operation } from '@webarchi/app-api-client';
 
-import type { Target } from './targets.ts';
+import type { VersionedTarget as Target } from './targets.ts';
 
 /** A version that an operation expects of an object, with the type of the operation. */
 export interface Expectation {

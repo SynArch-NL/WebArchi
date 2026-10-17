@@ -27,10 +27,13 @@ import {
   appearanceDefaultsOf,
   appearanceDefaultsProblem,
   armSettingsOf,
+  canHaveProfileImage,
   canPaste,
+  changesPropertyKeys,
   componentKindOf,
   circularConnectionBendpoints,
   createArchiId,
+  createImagePath,
   createObject,
   createRelationshipGraph,
   defaultFolderType,
@@ -43,6 +46,7 @@ import {
   getValidRelationships,
   hasFormat,
   hasLabelExpression,
+  imageFormat,
   isAllowedConcept,
   isElementType,
   isModelClass,
@@ -50,6 +54,9 @@ import {
   invertedBendpoints,
   LABEL_EXPRESSION,
   isValidPlainConnection,
+  isValidProfileName,
+  MAX_IMAGE_BYTES,
+  PROFILE_CONCEPT_TYPES,
   matchingProfile,
   newComponent,
   newComponentFormats,
@@ -63,6 +70,7 @@ import {
   readFormat,
   visitModel,
   withAppearanceDefaults,
+  withChangedKeys,
   withArmSettings,
   writeFormats,
   type ComponentKind,
@@ -83,13 +91,18 @@ import {
   ModelRdfError,
   XSD_DATE_TIME,
   XSD_STRING,
+  fromHex,
   imageIri,
+  imageToTriples,
   iri,
   isModelId,
   literal,
   modelIri,
   objectsToTriples,
   resourceIri,
+  svgBytes,
+  svgSource,
+  toHex,
   triplesToObjects,
   tripleChange,
   type RdfTriple,
@@ -121,6 +134,15 @@ import {
 } from './model-store.ts';
 import type {
   AddComponentsOperation,
+  AddImageOperation,
+  ChangePropertyKeysOperation,
+  CreateProfileOperation,
+  DeleteImageOperation,
+  DeleteProfileOperation,
+  ProfileTarget,
+  SetProfileOperation,
+  SetPropertyListsOperation,
+  VersionedTarget,
   Bendpoint,
   Bounds,
   ComponentContainer,
@@ -150,10 +172,17 @@ import type {
   Target,
   TargetVersion,
 } from './operations-contract.ts';
+import { isOperation } from './operations-contract.ts';
 import type { LastChange } from './read-contract.ts';
 import { copyObject } from './duplicate.ts';
 import { layeredLayout } from './layout.ts';
-import { CLASS_BY_IRI, OWNED_CLASSES, chunked, predicateOf } from './mapping.ts';
+import {
+  CLASS_BY_IRI,
+  IMAGE_USER_CLASSES,
+  OWNED_CLASSES,
+  chunked,
+  predicateOf,
+} from './mapping.ts';
 import { overlayClient } from './overlay.ts';
 import { belongsTo, objectVersion, storedRdf, storedVersion } from './versions.ts';
 import { firstNonXmlCharacter } from './xml-text.ts';
@@ -198,6 +227,19 @@ export type OperationErrorCode =
   | 'MetamodelUnavailable'
   /** The stored model is not one Archi would save, such as a folder outside the top folders. */
   | 'StoredModelInvalid'
+  /** An image of more than 2 MiB (decision K). */
+  | 'ImageTooLarge'
+  /** A file that is no image that Archi shows: PNG, JPEG, GIF, BMP, TIFF, ICO, or SVG. */
+  | 'UnsupportedImage'
+  /** An image that a diagram object or a specialization of the model shows. */
+  | 'ImageInUse'
+  /**
+   * A specialization's name that is blank, or that another specialization of its concept type
+   * has, compared without case (ProfilesManagerDialog.isValidProfileNameAndType).
+   */
+  | 'InvalidName'
+  /** A change of the concept type of a specialization that a concept has. */
+  | 'ProfileInUse'
   | ModelStoreErrorCode;
 
 export class OperationError extends Error {
@@ -272,6 +314,55 @@ const LAST_CHANGE = [
   RDF_TERMS.lastOperation,
 ] as const;
 
+const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+/** The bytes of base64 text, or `undefined` when it is not base64. */
+function base64Bytes(text: string): Uint8Array | undefined {
+  return BASE64.test(text) ? new Uint8Array(Buffer.from(text, 'base64')) : undefined;
+}
+
+/** Bytes as base64 text. */
+function base64Text(bytes: Uint8Array): string {
+  return Buffer.from(bytes).toString('base64');
+}
+
+/**
+ * The resources that objects own without an Archi ID (properties, features, bendpoints), by the
+ * object that contains them; the entries of the model's metadata go to the model. A lookup per
+ * object, where a filter over all of them for every object grows with the square of their number.
+ */
+function ownedByContainer(
+  model: string,
+  graphs: readonly SubjectGraph[],
+): Map<string, SubjectGraph[]> {
+  const result = new Map<string, SubjectGraph[]>();
+  for (const graph of graphs) {
+    const container = graph.triples.find(
+      (triple) => triple.predicate === RDF_TERMS.container,
+    )?.object;
+    const owner = container === `${model}/metadata` ? model : container;
+    if (owner !== undefined) {
+      const list = result.get(owner);
+      if (list === undefined) {
+        result.set(owner, [graph]);
+      } else {
+        list.push(graph);
+      }
+    }
+  }
+  return result;
+}
+
+/** The bytes of a stored image, from its hexadecimal or its SVG source (decision K). */
+function imageBytes(triples: readonly StoredTriple[]): Uint8Array | undefined {
+  const data = triples.find((triple) => triple.predicate === RDF_TERMS.imageData)?.object;
+  if (data !== undefined) {
+    return fromHex(data);
+  }
+  const source = triples.find((triple) => triple.predicate === RDF_TERMS.imageSvg)?.object;
+  return source === undefined ? undefined : svgBytes(source);
+}
+
 function assertXmlText(text: string, what: string): void {
   const character = firstNonXmlCharacter(text);
   if (character !== undefined) {
@@ -297,6 +388,47 @@ function assertXmlTexts(value: unknown, where: string): void {
     for (const [name, item] of Object.entries(value)) {
       assertXmlTexts(item, `${where}.${name}`);
     }
+  }
+}
+
+/**
+ * Refuses an edit whose inverse the route could not answer, before anything is written: a stored
+ * value that the contract does not take would otherwise leave the edit stored without an undo.
+ */
+function assertInverse(built: { readonly inverse: Operation }): void {
+  if (!isOperation(built.inverse)) {
+    throw new OperationError(
+      'StoredModelInvalid',
+      `The ${built.inverse.type} that would undo this edit does not fit the operations contract`,
+    );
+  }
+}
+
+/**
+ * An operation of a compound with the path of each new image that an addImage before it found
+ * under another path: the model held the same bytes already, as when another session stored them
+ * after a dry run told the path (ADR-0007).
+ */
+function withImagePaths(
+  operation: SingleOperation,
+  moved: ReadonlyMap<string, string>,
+): SingleOperation {
+  const path = (value: string | null | undefined) =>
+    value === null || value === undefined ? undefined : moved.get(value);
+  switch (operation.type) {
+    case 'setFormat': {
+      const found = path(operation.formats.imagePath);
+      return found === undefined
+        ? operation
+        : { ...operation, formats: { ...operation.formats, imagePath: found } };
+    }
+    case 'createProfile':
+    case 'setProfile': {
+      const found = path(operation.imagePath);
+      return found === undefined ? operation : { ...operation, imagePath: found };
+    }
+    default:
+      return operation;
   }
 }
 
@@ -348,6 +480,13 @@ type TextOperation = Exclude<
   | SetConnectionEndsOperation
   | PasteOperation
   | GenerateViewOperation
+  | AddImageOperation
+  | DeleteImageOperation
+  | CreateProfileOperation
+  | SetProfileOperation
+  | DeleteProfileOperation
+  | ChangePropertyKeysOperation
+  | SetPropertyListsOperation
   | CompoundOperation
 >;
 
@@ -399,6 +538,20 @@ const ACCESS_VALUES = { write: 0, read: 1, access: 2, readWrite: 3 } as const;
 type AccessName = keyof typeof ACCESS_VALUES;
 
 const RELATIONSHIP_SOURCE = predicateOf('ArchimateRelationship.source');
+/** The reference from a concept to its specialization (Profiles.profiles). */
+const PROFILE_REFERENCE = predicateOf('Profiles.profiles');
+const NAME = predicateOf('Nameable.name');
+const CONCEPT_TYPE = predicateOf('Profile.conceptType');
+const PROPERTY_KEY = predicateOf('Property.key');
+const PROPERTY_VALUE = predicateOf('Property.value');
+
+/** The target of an object with properties, by its IRI. */
+function ownerTarget(subject: string, ref: ReturnType<typeof refOf>): Target {
+  if (ref === undefined || ref.kind === 'profile') {
+    throw new OperationError('NotApplicable', `${subject} has no properties of its own`);
+  }
+  return { kind: ref.kind, id: ref.id };
+}
 const CONNECTION_TARGET = predicateOf('DiagramModelConnection.target');
 const RELATIONSHIP_TARGET = predicateOf('ArchimateRelationship.target');
 
@@ -462,7 +615,7 @@ function idsIn(object: ModelObject): string[] {
   return ids;
 }
 
-function describe(target: Target): string {
+function describe(target: VersionedTarget): string {
   return target.kind === 'model' ? 'the model' : `${target.kind} ${target.id}`;
 }
 
@@ -512,6 +665,8 @@ interface Built {
   readonly affectedViews?: readonly string[];
   /** The top-level objects that a paste added. */
   readonly pasted?: readonly string[];
+  /** The path of the image that addImage added or found. */
+  readonly image?: string;
 }
 
 export function createModelEditor(options: ModelEditorOptions): ModelEditor {
@@ -521,7 +676,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
 
   /** The builders of the operations over a client: HealthyData, or the overlay of a compound. */
   function builderFor(client: HealthyDataClient) {
-    function subjectOf(model: string, target: Target): string {
+    function subjectOf(model: string, target: VersionedTarget): string {
       return target.kind === 'model' ? model : resourceIri(model, target.kind, target.id);
     }
 
@@ -544,7 +699,11 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       }
     }
 
-    async function snapshot(model: string, modelId: string, target: Target): Promise<Snapshot> {
+    async function snapshot(
+      model: string,
+      modelId: string,
+      target: VersionedTarget,
+    ): Promise<Snapshot> {
       const subject = subjectOf(model, target);
       const [own, owned, modelTriples] = await read(() =>
         Promise.all([
@@ -1079,6 +1238,981 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       ) {
         throw new OperationError('ObjectNotFound', `The model has no image ${path}`);
       }
+    }
+
+    const isImageResource = (triples: readonly StoredTriple[]) =>
+      triples.some(
+        (triple) => triple.predicate === RDF_TERMS.type && triple.object === RDF_TERMS.imageClass,
+      );
+
+    /**
+     * The path of the image of the model with the same bytes, if it holds one: Archi keeps bytes
+     * once (ArchiveManager.addByteContentEntry). The bytes are stored as hexadecimal, or as SVG
+     * source when they are the text of an SVG file, so both forms are searched; a stored value is
+     * found by its exact literal. Of several, the first path.
+     */
+    async function pathOfBytes(model: string, bytes: Uint8Array): Promise<string | undefined> {
+      const inModel = {
+        predicate: RDF_TERMS.model,
+        objects: [{ termType: 'iri' as const, value: model }],
+      };
+      const source = svgSource('image.svg', bytes);
+      const found = await read(() =>
+        Promise.all([
+          client.subjectGraphsMatching([
+            inModel,
+            {
+              predicate: RDF_TERMS.imageData,
+              objects: [{ termType: 'literal', value: toHex(bytes), datatype: 'xsd:hexBinary' }],
+            },
+          ]),
+          source === undefined
+            ? Promise.resolve([] as SubjectGraph[])
+            : client.subjectGraphsMatching([
+                inModel,
+                {
+                  predicate: RDF_TERMS.imageSvg,
+                  objects: [{ termType: 'literal', value: source, datatype: 'xsd:string' }],
+                },
+              ]),
+        ]),
+      );
+      const paths = found
+        .flat()
+        .filter((graph) => isImageResource(graph.triples))
+        .flatMap((graph) =>
+          graph.triples
+            .filter((triple) => triple.predicate === RDF_TERMS.imagePath)
+            .map((triple) => triple.object),
+        )
+        .sort();
+      return paths[0];
+    }
+
+    /**
+     * Adds an image (Archi: ArchiveManager.addImageFromFile and addByteContentEntry): bytes that the
+     * model holds keep their path and change nothing; others take the path of the operation. A
+     * restore, the inverse of a delete, puts the image back under its path as it was.
+     */
+    async function buildAddImage(
+      model: string,
+      modelId: string,
+      operation: AddImageOperation,
+      at: string,
+    ): Promise<Built> {
+      const bytes = base64Bytes(operation.data);
+      if (bytes === undefined) {
+        throw new OperationError('UnsupportedImage', 'The image data is not base64');
+      }
+      if (bytes.length > MAX_IMAGE_BYTES) {
+        throw new OperationError(
+          'ImageTooLarge',
+          `The image has ${String(bytes.length)} bytes; at most ${String(MAX_IMAGE_BYTES)} can be stored`,
+        );
+      }
+      const restore = operation.restore === true;
+      if (!restore && imageFormat(bytes) === undefined) {
+        throw new OperationError(
+          'UnsupportedImage',
+          'Not a supported image file: a PNG, JPEG, GIF, BMP, TIFF, ICO, or SVG file is',
+        );
+      }
+      assertXmlText(operation.path, 'image path');
+      const modelOwn = await read(() => client.triplesOfSubject(model));
+      if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
+        throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
+      }
+      const existing = restore ? undefined : await pathOfBytes(model, bytes);
+      if (existing !== undefined) {
+        return { change: undefined, versions: [], inverse: operation, image: existing };
+      }
+      if (isImageResource(await ownTriples(imageIri(model, operation.path)))) {
+        throw new OperationError(
+          'ObjectExists',
+          `The model holds another image under ${operation.path}`,
+        );
+      }
+      const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+      return {
+        change: {
+          deleteTripleIds: last.deleteIds,
+          insert: [...imageToTriples(model, operation.path, bytes), ...last.insert].map(
+            toTripleInput,
+          ),
+        },
+        versions: [],
+        inverse: { type: 'deleteImage', path: operation.path },
+        image: operation.path,
+      };
+    }
+
+    /**
+     * Deletes an image that no diagram object or specialization of the model shows, as the image
+     * gallery deletes one; Archi drops such images when it saves the model.
+     */
+    async function buildDeleteImage(
+      model: string,
+      modelId: string,
+      operation: DeleteImageOperation,
+      at: string,
+    ): Promise<Built> {
+      const subject = imageIri(model, operation.path);
+      const [modelOwn, own, users] = await read(() =>
+        Promise.all([
+          client.triplesOfSubject(model),
+          client.triplesOfSubject(subject),
+          client.subjectGraphsMatching([
+            { predicate: RDF_TERMS.model, objects: [{ termType: 'iri', value: model }] },
+            {
+              predicate: RDF_TERMS.imagePath,
+              objects: [{ termType: 'literal', value: operation.path, datatype: 'xsd:string' }],
+            },
+            {
+              predicate: RDF_TERMS.type,
+              objects: IMAGE_USER_CLASSES.map((value) => ({ termType: 'iri' as const, value })),
+            },
+          ]),
+        ]),
+      );
+      if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
+        throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
+      }
+      if (!isImageResource(own)) {
+        throw new OperationError('ObjectNotFound', `The model has no image ${operation.path}`);
+      }
+      const user = users.find((graph) => graph.subject !== subject);
+      if (user !== undefined) {
+        const id = refOf(model, user.subject)?.id;
+        throw new OperationError(
+          'ImageInUse',
+          `The image ${operation.path} is shown by ${id === undefined ? 'an object' : `the object ${id}`}`,
+        );
+      }
+      const bytes = imageBytes(own);
+      if (bytes === undefined) {
+        throw new OperationError(
+          'StoredModelInvalid',
+          `The stored image ${operation.path} has no readable bytes`,
+        );
+      }
+      const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+      return {
+        change: {
+          deleteTripleIds: [...own.map((triple) => triple.id), ...last.deleteIds],
+          insert: last.insert.map(toTripleInput),
+        },
+        versions: [],
+        // The image as it was: an imported model may hold a format that an upload is not, or the
+        // same bytes under two paths.
+        inverse: { type: 'addImage', path: operation.path, data: base64Text(bytes), restore: true },
+      };
+    }
+
+    /** An object with user properties, read for a change of its list. */
+    interface PropertyOwner {
+      readonly subject: string;
+      readonly target: Target;
+      readonly className: string;
+      /** Its stored triples and those of what it owns, with their IDs. */
+      readonly stored: readonly StoredRdfTriple[];
+      /** Its properties in their order, with the subjects that hold them. */
+      readonly properties: readonly PropertyItem[];
+      readonly version: string;
+    }
+
+    /**
+     * Objects with properties, read in a few searches: their own triples, and what they own
+     * (properties, features, bendpoints, and for the model its metadata).
+     */
+    async function propertyOwners(
+      model: string,
+      modelId: string,
+      subjects: readonly string[],
+    ): Promise<Map<string, PropertyOwner>> {
+      const unique = [...new Set(subjects)];
+      const ids = unique.flatMap((subject) => {
+        const ref = refOf(model, subject);
+        return ref === undefined ? [] : [ref.id];
+      });
+      const containers = unique.flatMap((subject) =>
+        subject === model ? [subject, `${model}/metadata`] : [subject],
+      );
+      const [modelOwn, graphs, owned] = await Promise.all([
+        unique.includes(model)
+          ? read(() => client.triplesOfSubject(model))
+          : Promise.resolve([] as readonly StoredTriple[]),
+        ids.length === 0 ? Promise.resolve(new Map<string, SubjectGraph>()) : byIds(model, ids),
+        read(() =>
+          Promise.all(
+            chunked(containers).map((chunk) =>
+              client.subjectGraphsMatching([
+                {
+                  predicate: RDF_TERMS.container,
+                  objects: chunk.map((value) => ({ termType: 'iri' as const, value })),
+                },
+                {
+                  predicate: RDF_TERMS.type,
+                  objects: OWNED_CLASSES.map((value) => ({ termType: 'iri' as const, value })),
+                },
+              ]),
+            ),
+          ),
+        ),
+      ]);
+      const ownedBy = ownedByContainer(model, owned.flat());
+      const owners = new Map<string, PropertyOwner>();
+      for (const subject of unique) {
+        const ref = refOf(model, subject);
+        // The object of the ID, when it is of the kind of the target.
+        const graph = ref === undefined ? undefined : graphs.get(ref.id);
+        const own =
+          subject === model ? modelOwn : graph?.subject === subject ? graph.triples : undefined;
+        if (own === undefined || own.length === 0) {
+          throw new OperationError(
+            subject === model ? 'ModelNotFound' : 'ObjectNotFound',
+            subject === model
+              ? `No model ${modelId} is stored`
+              : `The model has no ${ref === undefined ? 'object' : `${ref.kind} ${ref.id}`}`,
+          );
+        }
+        const mine = ownedBy.get(subject) ?? [];
+        const stored = storedRdf([...own, ...mine.flatMap((graph) => graph.triples)]).filter(
+          ({ triple }) => belongsTo(subject, triple.subject),
+        );
+        const properties = mine
+          .filter(
+            (graph) =>
+              graph.triples.some(
+                (triple) => triple.predicate === RDF_TERMS.container && triple.object === subject,
+              ) &&
+              graph.triples.some(
+                (triple) =>
+                  triple.predicate === RDF_TERMS.type && triple.object === RDF_CLASSES.Property.iri,
+              ),
+          )
+          .map((graph) => {
+            const value = (predicate: string) =>
+              graph.triples.find((triple) => triple.predicate === predicate)?.object;
+            return {
+              position: Number(value(RDF_TERMS.position) ?? 0),
+              item: { key: value(PROPERTY_KEY) ?? '', value: value(PROPERTY_VALUE) ?? '' },
+            };
+          })
+          .sort((a, b) => a.position - b.position)
+          .map(({ item }) => item);
+        const [className = ''] = classOf(own) ?? [];
+        owners.set(subject, {
+          subject,
+          target: subject === model ? { kind: 'model' } : ownerTarget(subject, ref),
+          className,
+          stored,
+          properties,
+          version: objectVersion(
+            subject,
+            stored.map(({ triple }) => triple),
+          ),
+        });
+      }
+      return owners;
+    }
+
+    /**
+     * The change that gives an object another list of properties, written as the partial mapping
+     * writes properties (`<owner>/property/<index>`), with the version after it.
+     */
+    function propertyListChange(
+      owner: PropertyOwner,
+      modelId: string,
+      items: readonly PropertyItem[],
+    ): {
+      readonly deleteIds: readonly string[];
+      readonly insert: readonly RdfTriple[];
+      readonly version: string;
+    } {
+      const prefix = `${owner.subject}/property/`;
+      const isProperty = (subject: string) => subject.startsWith(prefix);
+      const old = owner.stored.filter(({ triple }) => isProperty(triple.subject));
+      const next = objectsToTriples(
+        items.map((item, index) => ({
+          object: { eClass: 'Property', key: item.key, value: item.value },
+          container: owner.subject,
+          position: index,
+          iri: `${prefix}${String(index)}`,
+        })),
+        { baseIri: options.baseIri, modelId },
+      );
+      const set = tripleChange(old, next);
+      return {
+        deleteIds: set.deleteIds,
+        insert: set.insert,
+        version: objectVersion(owner.subject, [
+          ...owner.stored
+            .filter(({ triple }) => !isProperty(triple.subject))
+            .map(({ triple }) => triple),
+          ...next,
+        ]),
+      };
+    }
+
+    /**
+     * Renames and deletes keys of the user properties across the model (Archi:
+     * UserPropertiesManagerDialog, RenamePropertyKeyCommand, DeletePropertyKeyCommand), each
+     * property decided by the key it had (`withChangedKeys` of `core`). The model's metadata entries
+     * are no user properties.
+     */
+    async function buildChangePropertyKeys(
+      model: string,
+      modelId: string,
+      operation: ChangePropertyKeysOperation,
+      at: string,
+    ): Promise<Built> {
+      const renamed = operation.renames.map((rename) => rename.key);
+      const keys = [...renamed, ...operation.deletes];
+      if (new Set(keys).size !== keys.length) {
+        throw new OperationError(
+          'NotApplicable',
+          'A key is renamed or deleted more than once in one change',
+        );
+      }
+      for (const rename of operation.renames) {
+        assertXmlText(rename.newKey, 'key');
+      }
+      const change = {
+        renames: new Map(operation.renames.map((rename) => [rename.key, rename.newKey])),
+        deletes: new Set(operation.deletes),
+      };
+      const modelOwn = await read(() => client.triplesOfSubject(model));
+      if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
+        throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
+      }
+      const nothing: Operation = { type: 'changePropertyKeys', renames: [], deletes: [] };
+      if (!changesPropertyKeys(change)) {
+        return { change: undefined, versions: [], inverse: nothing };
+      }
+      // The properties with the keys; an empty key is not stored, so its properties are those
+      // without one.
+      const inModel = {
+        predicate: RDF_TERMS.model,
+        objects: [{ termType: 'iri' as const, value: model }],
+      };
+      const isProperty = {
+        predicate: RDF_TERMS.type,
+        objects: [{ termType: 'iri' as const, value: RDF_CLASSES.Property.iri }],
+      };
+      const stated = keys.filter((key) => key !== '');
+      const found = await read(() =>
+        keys.includes('')
+          ? client.subjectGraphsMatching([inModel, isProperty])
+          : Promise.all(
+              chunked(stated).map((chunk) =>
+                client.subjectGraphsMatching([
+                  inModel,
+                  isProperty,
+                  {
+                    predicate: PROPERTY_KEY,
+                    objects: chunk.map((value) => ({
+                      termType: 'literal' as const,
+                      value,
+                      datatype: 'xsd:string',
+                    })),
+                  },
+                ]),
+              ),
+            ).then((pages) => pages.flat()),
+      );
+      const metadata = `${model}/metadata`;
+      const containers = [
+        ...new Set(
+          found.flatMap((graph) => {
+            const key =
+              graph.triples.find((triple) => triple.predicate === PROPERTY_KEY)?.object ?? '';
+            const container = graph.triples.find(
+              (triple) => triple.predicate === RDF_TERMS.container,
+            )?.object;
+            return container === undefined || container === metadata || !keys.includes(key)
+              ? []
+              : [container];
+          }),
+        ),
+      ];
+      const owners = await propertyOwners(model, modelId, containers);
+      const deleteIds: string[] = [];
+      const insert: RdfTriple[] = [];
+      const versions: TargetVersion[] = [];
+      const lists: { target: Target; properties: PropertyItem[]; expected: string }[] = [];
+      for (const owner of owners.values()) {
+        const items = withChangedKeys(owner.properties, change);
+        if (items === undefined) {
+          continue;
+        }
+        const written = propertyListChange(owner, modelId, items);
+        deleteIds.push(...written.deleteIds);
+        insert.push(...written.insert);
+        versions.push({ target: owner.target, version: written.version });
+        lists.push({
+          target: owner.target,
+          properties: [...owner.properties],
+          expected: written.version,
+        });
+      }
+      if (lists.length === 0) {
+        return { change: undefined, versions: [], inverse: nothing };
+      }
+      const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+      return {
+        change: {
+          deleteTripleIds: [...deleteIds, ...last.deleteIds],
+          insert: [...insert, ...last.insert].map(toTripleInput),
+        },
+        versions,
+        inverse: { type: 'setPropertyLists', lists },
+      };
+    }
+
+    /** Sets the properties of several objects, each at its expected version. */
+    async function buildSetPropertyLists(
+      model: string,
+      modelId: string,
+      operation: SetPropertyListsOperation,
+      at: string,
+    ): Promise<Built> {
+      const modelOwn = await read(() => client.triplesOfSubject(model));
+      if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
+        throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
+      }
+      const subjects = operation.lists.map((list) => subjectOf(model, list.target));
+      if (new Set(subjects).size !== subjects.length) {
+        throw new OperationError('NotApplicable', 'An object has more than one list of properties');
+      }
+      const owners = await propertyOwners(model, modelId, subjects);
+      const conflicts = operation.lists.flatMap((list, index) => {
+        const owner = owners.get(subjects[index] ?? '');
+        return owner === undefined || owner.version === list.expected
+          ? []
+          : [{ target: list.target, expected: list.expected, version: owner.version }];
+      });
+      if (conflicts.length > 0) {
+        throw new OperationError('ConflictingChange', 'An object has changed since it was read', {
+          conflicts,
+        });
+      }
+      const deleteIds: string[] = [];
+      const insert: RdfTriple[] = [];
+      const versions: TargetVersion[] = [];
+      const lists: { target: Target; properties: PropertyItem[]; expected: string }[] = [];
+      operation.lists.forEach((list, index) => {
+        const owner = owners.get(subjects[index] ?? '');
+        if (owner === undefined) {
+          return;
+        }
+        if (!isSubtypeOf(owner.className, 'Properties')) {
+          throw new OperationError(
+            'NotApplicable',
+            `${describe(list.target)} is a ${owner.className}, which has no properties of its own`,
+          );
+        }
+        for (const item of list.properties) {
+          assertXmlText(item.key, 'key');
+          assertXmlText(item.value, 'value');
+        }
+        const written = propertyListChange(owner, modelId, list.properties);
+        deleteIds.push(...written.deleteIds);
+        insert.push(...written.insert);
+        versions.push({ target: list.target, version: written.version });
+        lists.push({
+          target: list.target,
+          properties: [...owner.properties],
+          expected: written.version,
+        });
+      });
+      const inverse: Operation = { type: 'setPropertyLists', lists };
+      if (deleteIds.length === 0 && insert.length === 0) {
+        return { change: undefined, versions, inverse };
+      }
+      const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+      return {
+        change: {
+          deleteTripleIds: [...deleteIds, ...last.deleteIds],
+          insert: [...insert, ...last.insert].map(toTripleInput),
+        },
+        versions,
+        inverse,
+      };
+    }
+
+    /** The specializations of a model with their stored triples. */
+    async function profilesOfModel(model: string): Promise<SubjectGraph[]> {
+      return read(() =>
+        client.subjectGraphsMatching([
+          { predicate: RDF_TERMS.model, objects: [{ termType: 'iri', value: model }] },
+          {
+            predicate: RDF_TERMS.type,
+            objects: [{ termType: 'iri', value: RDF_CLASSES.Profile.iri }],
+          },
+        ]),
+      );
+    }
+
+    /** What the rules of specializations need of a stored one. */
+    function profileOf(graph: SubjectGraph) {
+      const value = (predicate: string) =>
+        graph.triples.find((triple) => triple.predicate === predicate)?.object;
+      return {
+        subject: graph.subject,
+        name: value(NAME) ?? '',
+        conceptType: value(CONCEPT_TYPE) ?? '',
+        position: Number(value(RDF_TERMS.position) ?? -1),
+      };
+    }
+
+    /** The concepts of the model that have a specialization, with their own triples. */
+    function conceptsWithProfile(model: string, profile: string): Promise<SubjectGraph[]> {
+      return read(() =>
+        client.subjectGraphsMatching([
+          { predicate: RDF_TERMS.model, objects: [{ termType: 'iri', value: model }] },
+          { predicate: PROFILE_REFERENCE, objects: [{ termType: 'iri', value: profile }] },
+        ]),
+      );
+    }
+
+    /**
+     * Concepts written again with a change, as the partial mapping writes them: their own triples
+     * and what they own (properties, features), each checked against the version expected of it.
+     */
+    async function rewriteConcepts(
+      model: string,
+      modelId: string,
+      graphs: readonly SubjectGraph[],
+      change: (concept: ModelObject) => ModelObject,
+      expected: ReadonlyMap<string, string> = new Map(),
+    ): Promise<{
+      readonly deleteIds: string[];
+      readonly insert: RdfTriple[];
+      readonly versions: TargetVersion[];
+    }> {
+      const subjects = graphs.map((graph) => graph.subject);
+      const owned = await read(() =>
+        Promise.all(
+          chunked(subjects).map((chunk) =>
+            client.subjectGraphsMatching([
+              {
+                predicate: RDF_TERMS.container,
+                objects: chunk.map((value) => ({ termType: 'iri' as const, value })),
+              },
+              {
+                predicate: RDF_TERMS.type,
+                objects: OWNED_CLASSES.map((value) => ({ termType: 'iri' as const, value })),
+              },
+            ]),
+          ),
+        ),
+      );
+      const ownedBy = ownedByContainer(model, owned.flat());
+      const deleteIds: string[] = [];
+      const insert: RdfTriple[] = [];
+      const versions: TargetVersion[] = [];
+      const conflicts: Conflict[] = [];
+      for (const graph of graphs) {
+        const id = refOf(model, graph.subject)?.id ?? '';
+        const mine = (ownedBy.get(graph.subject) ?? []).flatMap((each) => each.triples);
+        const stored = storedRdf([...graph.triples, ...mine]).filter(({ triple }) =>
+          belongsTo(graph.subject, triple.subject),
+        );
+        const version = objectVersion(
+          graph.subject,
+          stored.map(({ triple }) => triple),
+        );
+        const wanted = expected.get(id);
+        if (wanted !== undefined && wanted !== version) {
+          conflicts.push({ target: { kind: 'concept', id }, expected: wanted, version });
+          continue;
+        }
+        const object = triplesToObjects(
+          stored.map(({ triple }) => triple),
+          model,
+          [graph.subject],
+        ).get(graph.subject);
+        if (object === undefined) {
+          throw new OperationError('ObjectNotFound', `The model has no concept ${id}`);
+        }
+        const value = (predicate: string) =>
+          graph.triples.find((triple) => triple.predicate === predicate)?.object;
+        const container = value(RDF_TERMS.container);
+        const position = value(RDF_TERMS.position);
+        const next = objectsToTriples(
+          [
+            {
+              object: change(object),
+              ...(container === undefined ? {} : { container }),
+              ...(position === undefined ? {} : { position: Number(position) }),
+            },
+          ],
+          { baseIri: options.baseIri, modelId },
+        );
+        const set = tripleChange(stored, next);
+        deleteIds.push(...set.deleteIds);
+        insert.push(...set.insert);
+        versions.push({
+          target: { kind: 'concept', id },
+          version: objectVersion(graph.subject, next),
+        });
+      }
+      if (conflicts.length > 0) {
+        throw new OperationError('ConflictingChange', 'A concept has changed since it was read', {
+          conflicts,
+        });
+      }
+      return { deleteIds, insert, versions };
+    }
+
+    /** The specialization that a profile operation addresses, checked against its version. */
+    async function profileSnapshot(
+      model: string,
+      modelId: string,
+      target: ProfileTarget,
+      expected: string,
+    ): Promise<{ readonly stored: Snapshot; readonly object: Readonly<Record<string, unknown>> }> {
+      const stored = await snapshot(model, modelId, target);
+      if (stored.version !== expected) {
+        throw new OperationError(
+          'ConflictingChange',
+          `${describe(target)} has changed since it was read`,
+          { conflicts: [{ target, expected, version: stored.version }] },
+        );
+      }
+      const object = triplesToObjects(
+        stored.stored.map(({ triple }) => triple),
+        model,
+        [stored.subject],
+      ).get(stored.subject);
+      if (object === undefined) {
+        throw new OperationError('ObjectNotFound', `The model has no ${describe(target)}`);
+      }
+      return { stored, object: object as unknown as Readonly<Record<string, unknown>> };
+    }
+
+    function checkConceptType(conceptType: string): void {
+      if (!PROFILE_CONCEPT_TYPES.includes(conceptType)) {
+        throw new OperationError(
+          'UnknownType',
+          `${conceptType} is no element or relationship type that a specialization can restrict to`,
+        );
+      }
+    }
+
+    function checkProfileImage(conceptType: string): void {
+      if (!canHaveProfileImage(conceptType)) {
+        throw new OperationError(
+          'NotApplicable',
+          `A specialization of ${conceptType} has no image: only those of elements other than a Junction have one`,
+        );
+      }
+    }
+
+    function invalidName(conceptType: string): OperationError {
+      return new OperationError(
+        'InvalidName',
+        `A specialization of ${conceptType} needs a name that is not blank and that no other one has`,
+      );
+    }
+
+    /**
+     * Creates a specialization (Archi: ProfilesManagerDialog, AddListMemberCommand) at the end of
+     * the model's list or at its stored place, and gives it to concepts, as the inverse of a
+     * delete does.
+     */
+    async function buildCreateProfile(
+      model: string,
+      modelId: string,
+      operation: CreateProfileOperation,
+      at: string,
+    ): Promise<Built> {
+      const modelOwn = await read(() => client.triplesOfSubject(model));
+      if (!classesOf(modelOwn).some((mapping) => mapping.iriKind === 'model')) {
+        throw new OperationError('ModelNotFound', `No model ${modelId} is stored`);
+      }
+      // A restore puts back what was stored, which an imported model may hold although a new
+      // specialization could not be (a blank or shared name, no concept type).
+      const restore = operation.restore === true;
+      if (!restore) {
+        checkConceptType(operation.conceptType);
+      }
+      assertXmlText(operation.name, 'name');
+      assertXmlText(operation.conceptType, 'concept type');
+      for (const feature of operation.features ?? []) {
+        assertXmlText(feature.name, 'feature name');
+        assertXmlText(feature.value, 'feature value');
+      }
+      const conceptIds = (operation.concepts ?? []).map((concept) => concept.id);
+      const [taken, profiles, concepts] = await Promise.all([
+        byIds(model, [operation.id]),
+        profilesOfModel(model),
+        conceptIds.length === 0
+          ? Promise.resolve(new Map<string, SubjectGraph>())
+          : byIds(model, conceptIds),
+      ]);
+      if (taken.size > 0) {
+        throw new OperationError('ObjectExists', `The model has an object ${operation.id} already`);
+      }
+      const others = profiles.map(profileOf);
+      if (!restore && !isValidProfileName(others, operation.name, operation.conceptType)) {
+        throw invalidName(operation.conceptType);
+      }
+      if (operation.imagePath !== undefined) {
+        if (!restore) {
+          checkProfileImage(operation.conceptType);
+        }
+        await checkImage(model, operation.imagePath);
+      }
+      if (
+        operation.position !== undefined &&
+        others.some((profile) => profile.position === operation.position)
+      ) {
+        throw new OperationError(
+          'InvalidIndex',
+          `Another specialization has the place ${String(operation.position)}`,
+        );
+      }
+      const position =
+        operation.position ?? Math.max(-1, ...others.map((profile) => profile.position)) + 1;
+      const profile = {
+        ...createObject('Profile', {
+          id: operation.id,
+          name: operation.name,
+          ...(operation.conceptType === '' ? {} : { conceptType: operation.conceptType }),
+          specialization: operation.specialization ?? true,
+          features: (operation.features ?? []).map((feature) =>
+            createObject('Feature', { name: feature.name, value: feature.value }),
+          ),
+        }),
+        ...(operation.imagePath === undefined ? {} : { imagePath: operation.imagePath }),
+      } as unknown as ModelObject;
+      const triples = objectsToTriples([{ object: profile, container: model, position }], {
+        baseIri: options.baseIri,
+        modelId,
+      });
+      const subject = resourceIri(model, 'profile', operation.id);
+      // The concepts that take it back, each of its concept type.
+      const graphs = conceptIds.map((id) => {
+        const graph = concepts.get(id);
+        if (graph === undefined) {
+          throw new OperationError('ObjectNotFound', `The model has no concept ${id}`);
+        }
+        const [className] = classOf(graph.triples) ?? [];
+        if (!restore && className !== operation.conceptType) {
+          throw new OperationError(
+            'NotApplicable',
+            `The concept ${id} is a ${className ?? 'resource'}, not a ${operation.conceptType}`,
+          );
+        }
+        return graph;
+      });
+      // Each concept takes it beside the specializations it has. A concept's specializations are
+      // stored without an order (ADR-0007, `mdl:profile`); Archi gives a concept one.
+      const given = await rewriteConcepts(
+        model,
+        modelId,
+        graphs,
+        (concept) => {
+          const profiles = (concept as unknown as { profiles?: readonly string[] }).profiles ?? [];
+          return profiles.includes(operation.id)
+            ? concept
+            : ({ ...concept, profiles: [...profiles, operation.id] } as ModelObject);
+        },
+        new Map((operation.concepts ?? []).map((concept) => [concept.id, concept.expected])),
+      );
+      const version = objectVersion(subject, triples);
+      const last = lastChange(model, modelOwn, { by: actor, at, operation: operation.type });
+      const target: ProfileTarget = { kind: 'profile', id: operation.id };
+      return {
+        change: {
+          deleteTripleIds: [...given.deleteIds, ...last.deleteIds],
+          insert: [...triples, ...given.insert, ...last.insert].map(toTripleInput),
+        },
+        versions: [{ target, version }, ...given.versions],
+        inverse: { type: 'deleteProfile', target, expected: version },
+      };
+    }
+
+    /**
+     * Changes the name, concept type, or image of a specialization (Archi: ProfilesManagerDialog,
+     * ChangeProfileCommand, which swaps the changed copy in; its ID and its concepts stay).
+     */
+    async function buildSetProfile(
+      model: string,
+      modelId: string,
+      operation: SetProfileOperation,
+      at: string,
+    ): Promise<Built> {
+      const { target } = operation;
+      const { stored, object } = await profileSnapshot(model, modelId, target, operation.expected);
+      const text = (name: string) => {
+        const value = object[name];
+        return typeof value === 'string' ? value : '';
+      };
+      const current = {
+        name: text('name'),
+        conceptType: text('conceptType'),
+        imagePath: text('imagePath') === '' ? undefined : text('imagePath'),
+      };
+      const next = {
+        name: operation.name ?? current.name,
+        conceptType: operation.conceptType ?? current.conceptType,
+        imagePath:
+          operation.imagePath === undefined
+            ? current.imagePath
+            : (operation.imagePath ?? undefined),
+      };
+      // A restore puts back what was stored, as the inverse of a change does (see createProfile).
+      const restore = operation.restore === true;
+      if (operation.name !== undefined) {
+        assertXmlText(operation.name, 'name');
+      }
+      if (next.conceptType !== current.conceptType) {
+        if (!restore) {
+          checkConceptType(next.conceptType);
+        }
+        assertXmlText(next.conceptType, 'concept type');
+        const users = await conceptsWithProfile(model, stored.subject);
+        if (users.length > 0) {
+          throw new OperationError(
+            'ProfileInUse',
+            `${String(users.length)} concepts have ${describe(target)}, so its concept type stays`,
+          );
+        }
+      }
+      if (!restore && (next.name !== current.name || next.conceptType !== current.conceptType)) {
+        const others = (await profilesOfModel(model))
+          .map(profileOf)
+          .filter((profile) => profile.subject !== stored.subject);
+        if (!isValidProfileName(others, next.name, next.conceptType)) {
+          throw invalidName(next.conceptType);
+        }
+      }
+      if (next.imagePath !== undefined) {
+        if (!restore) {
+          checkProfileImage(next.conceptType);
+        }
+        if (next.imagePath !== current.imagePath) {
+          await checkImage(model, next.imagePath);
+        }
+      }
+      const changed: Record<string, unknown> = { ...object, name: next.name };
+      // A specialization without a concept type stays without one, rather than taking ''.
+      if (next.conceptType === '') {
+        delete changed.conceptType;
+      } else {
+        changed.conceptType = next.conceptType;
+      }
+      if (next.imagePath === undefined) {
+        delete changed.imagePath;
+      } else {
+        changed.imagePath = next.imagePath;
+      }
+      const position = stored.own.find((triple) => triple.predicate === RDF_TERMS.position)?.object;
+      const triples = objectsToTriples(
+        [
+          {
+            object: changed as unknown as ModelObject,
+            container: model,
+            ...(position === undefined ? {} : { position: Number(position) }),
+          },
+        ],
+        { baseIri: options.baseIri, modelId },
+      );
+      const version = objectVersion(stored.subject, triples);
+      const set = tripleChange(stored.stored, triples);
+      const inverse: Operation = {
+        type: 'setProfile',
+        target,
+        ...(operation.name === undefined ? {} : { name: current.name }),
+        ...(operation.conceptType === undefined ? {} : { conceptType: current.conceptType }),
+        ...(operation.imagePath === undefined ? {} : { imagePath: current.imagePath ?? null }),
+        expected: version,
+        restore: true,
+      };
+      const versions = [{ target, version }];
+      if (set.deleteIds.length === 0 && set.insert.length === 0) {
+        return { change: undefined, versions, inverse };
+      }
+      const last = lastChange(model, stored.modelOwn, {
+        by: actor,
+        at,
+        operation: operation.type,
+      });
+      return {
+        change: {
+          deleteTripleIds: [...set.deleteIds, ...last.deleteIds],
+          insert: [...set.insert, ...last.insert].map(toTripleInput),
+        },
+        versions,
+        inverse,
+      };
+    }
+
+    /**
+     * Deletes a specialization (Archi: DeleteProfileCommand): the concepts that have it lose it
+     * first. The inverse creates it again at its place and gives it back to them.
+     */
+    async function buildDeleteProfile(
+      model: string,
+      modelId: string,
+      operation: DeleteProfileOperation,
+      at: string,
+    ): Promise<Built> {
+      const { target } = operation;
+      const { stored, object } = await profileSnapshot(model, modelId, target, operation.expected);
+      const users = await conceptsWithProfile(model, stored.subject);
+      const taken = await rewriteConcepts(model, modelId, users, (concept) => {
+        const profiles = (concept as unknown as { profiles?: readonly string[] }).profiles ?? [];
+        return { ...concept, profiles: profiles.filter((id) => id !== target.id) } as ModelObject;
+      });
+      const text = (name: string) => {
+        const value = object[name];
+        return typeof value === 'string' ? value : '';
+      };
+      const features = Array.isArray(object.features)
+        ? (object.features as readonly Record<string, unknown>[]).map((feature) => ({
+            name: typeof feature.name === 'string' ? feature.name : '',
+            value: typeof feature.value === 'string' ? feature.value : '',
+          }))
+        : [];
+      const position = stored.own.find((triple) => triple.predicate === RDF_TERMS.position)?.object;
+      const last = lastChange(model, stored.modelOwn, {
+        by: actor,
+        at,
+        operation: operation.type,
+      });
+      return {
+        change: {
+          deleteTripleIds: [
+            ...stored.stored.map(({ id }) => id),
+            ...taken.deleteIds,
+            ...last.deleteIds,
+          ],
+          insert: [...taken.insert, ...last.insert].map(toTripleInput),
+        },
+        versions: taken.versions,
+        inverse: {
+          type: 'createProfile',
+          id: target.id,
+          name: text('name'),
+          conceptType: text('conceptType'),
+          ...(text('imagePath') === '' ? {} : { imagePath: text('imagePath') }),
+          ...(object.specialization === false ? { specialization: false } : {}),
+          ...(features.length === 0 ? {} : { features }),
+          position: Number(position ?? 0),
+          restore: true,
+          ...(taken.versions.length === 0
+            ? {}
+            : {
+                concepts: taken.versions.map(({ target: concept, version }) => ({
+                  id: concept.kind === 'model' ? '' : concept.id,
+                  expected: version,
+                })),
+              }),
+        },
+      };
     }
 
     async function buildText(
@@ -2705,10 +3839,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
 
     /**
      * The images of a paste into another model (Archi: PasteCommand.copyImageToTargetModel and
-     * ArchiveManager.copyImageBytes): each path of the source model that the target holds with
-     * the same bytes stays; one that the target holds with other bytes gets a new path; one that
-     * the target lacks is copied under its path. An image that the source no longer holds is left
-     * out, and so is its path.
+     * ArchiveManager.copyImageBytes): an image whose bytes the target holds takes the path they
+     * have there; one whose path is free in the target is copied under it; one whose path the
+     * target holds with other bytes gets a new path of Archi's form. An image that the source no
+     * longer holds is left out, and so is its path.
      */
     async function pastedImages(
       source: string | undefined,
@@ -2732,7 +3866,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           ]),
         );
         const data = dataOf(from);
-        if (data === undefined) {
+        const bytes = imageBytes(from);
+        if (data === undefined || bytes === undefined) {
           continue;
         }
         const there = dataOf(at);
@@ -2740,11 +3875,12 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           result.set(path, path);
           continue;
         }
-        const dot = path.lastIndexOf('.');
-        const newPath =
-          there === undefined
-            ? path
-            : `images/${createArchiId()}${dot > path.lastIndexOf('/') ? path.slice(dot) : ''}`;
+        const same = await pathOfBytes(target, bytes);
+        if (same !== undefined) {
+          result.set(path, same);
+          continue;
+        }
+        const newPath = there === undefined ? path : createImagePath(path);
         result.set(path, newPath);
         const subject = imageIri(target, newPath);
         for (const { triple } of storedRdf(from)) {
@@ -4518,6 +5654,20 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           return buildPaste(model, modelId, operation, at);
         case 'generateView':
           return buildGenerateView(model, modelId, operation, at);
+        case 'addImage':
+          return buildAddImage(model, modelId, operation, at);
+        case 'deleteImage':
+          return buildDeleteImage(model, modelId, operation, at);
+        case 'createProfile':
+          return buildCreateProfile(model, modelId, operation, at);
+        case 'setProfile':
+          return buildSetProfile(model, modelId, operation, at);
+        case 'deleteProfile':
+          return buildDeleteProfile(model, modelId, operation, at);
+        case 'changePropertyKeys':
+          return buildChangePropertyKeys(model, modelId, operation, at);
+        case 'setPropertyLists':
+          return buildSetPropertyLists(model, modelId, operation, at);
         default:
           return buildText(model, modelId, operation, at);
       }
@@ -4542,8 +5692,15 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
     const builder = builderFor(overlay.client);
     const inverses: SingleOperation[] = [];
     const versions = new Map<string, TargetVersion>();
-    for (const item of operation.operations) {
+    // The paths of new images that the model held already under another path when the compound
+    // ran, as when another session stored the same bytes after a dry run told the path.
+    const moved = new Map<string, string>();
+    for (const original of operation.operations) {
+      const item = withImagePaths(original, moved);
       const built = await builder.build(model, modelId, item, at);
+      if (item.type === 'addImage' && built.image !== undefined && built.image !== item.path) {
+        moved.set(item.path, built.image);
+      }
       if (built.change !== undefined) {
         overlay.apply(built.change);
       }
@@ -4618,6 +5775,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       const { operation } = request;
       const at = now().toISOString();
       const first = await build(model, modelId, operation, at);
+      assertInverse(first);
       if (request.dryRun === true) {
         const check =
           first.change === undefined
@@ -4635,6 +5793,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           ...(first.impact === undefined ? {} : { impact: first.impact }),
           ...(first.affectedViews === undefined ? {} : { affectedViews: [...first.affectedViews] }),
           ...(first.pasted === undefined ? {} : { pasted: [...first.pasted] }),
+          ...(first.image === undefined ? {} : { image: first.image }),
         };
       }
       if (first.change === undefined) {
@@ -4645,6 +5804,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           violations: [],
           versions: first.versions,
           inverse: first.inverse,
+          ...(first.image === undefined ? {} : { image: first.image }),
         };
       }
       let latest = first;
@@ -4652,6 +5812,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         await store.change(async (attempt) => {
           if (attempt > 1) {
             latest = await build(model, modelId, operation, at);
+            assertInverse(latest);
           }
           return latest.change;
         });
@@ -4668,6 +5829,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         ...(latest.impact === undefined ? {} : { impact: latest.impact }),
         ...(latest.affectedViews === undefined ? {} : { affectedViews: [...latest.affectedViews] }),
         ...(latest.pasted === undefined ? {} : { pasted: [...latest.pasted] }),
+        ...(latest.image === undefined ? {} : { image: latest.image }),
         ...(latest.change === undefined
           ? {}
           : { lastChange: { by: actor, at, operation: operation.type } }),

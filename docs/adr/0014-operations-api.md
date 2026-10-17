@@ -99,6 +99,8 @@ For conflicts, which the user decided:
   - A redo therefore creates the same object again, as Archi's commands keep their instance.
   - An ID already in use is 409 `ObjectExists`.
 - **The inverse of a delete restores the deleted objects,** at their containers and positions. Its form is decided with the delete (iteration 9, workset 11).
+- **An inverse puts back what was stored, not what a new edit may give** (iteration 15). An imported model may hold values that the rules of a new object refuse, such as an image in another format, the same image bytes under two paths, or a specialization with a blank name or without a concept type. The inverses of `deleteImage`, `deleteProfile`, and `setProfile` therefore set `restore`, which skips those rules; the versions are still expected.
+- **No edit is stored without an inverse that the answer can carry.** An operation checks its inverse against the operations contract before it writes anything; one that does not fit, because a stored value is beyond what the contract takes, is 500 `StoredModelInvalid` and changes nothing (iteration 15).
 
 **Errors** (development agreements §7), in the app-api's error shape:
 

@@ -543,6 +543,34 @@
   object-fit: contain;
 }
 
+/* A field with a button beside it, such as the specialization's " ... ". */
+.withButton {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.withButton > select {
+  flex: 1;
+  min-width: 0;
+}
+
+.fieldButton {
+  border: 1px solid var(--color-border);
+  border-radius: 3px;
+  padding: 1px 6px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* The preview takes a dropped image file (IconSection). */
+.dropping {
+  outline: 2px dashed var(--color-accent);
+  outline-offset: 2px;
+}
+
 /* Two check boxes side by side, as the Legend tab's Elements and Relationships. */
 .checks {
   display: inline-flex;

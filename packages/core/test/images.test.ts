@@ -1,0 +1,200 @@
+// Image paths, formats, and adding images, with the cases of Archi's ArchiveManagerTests, and the
+// scaled sizes of ImageFactoryTests.
+
+import { describe, expect, it } from 'vitest';
+
+import {
+  addImage,
+  createImagePath,
+  createModel,
+  createObject,
+  fileNameExtension,
+  IMAGE_MEDIA_TYPES,
+  imageFormat,
+  imagePathsOf,
+  isImageName,
+  MAX_IMAGE_BYTES,
+  scaledSize,
+  type ArchimateModel,
+} from '../src/index.ts';
+import { readArchiTestData } from './archi-sources.ts';
+
+const IMAGE_1 = readArchiTestData('img/img1.png');
+const IMAGE_1_COPY = readArchiTestData('img/img1-copy.png');
+const IMAGE_2 = readArchiTestData('img/img2.png');
+
+describe('image names', () => {
+  it("recognises Archi's image names", () => {
+    expect(isImageName('_ad8YQI9BEfCZHKJivCqCyg.png')).toBe(true);
+    expect(isImageName('_ad8YQI9BEfCZHKJivCqCyg')).toBe(true);
+    expect(isImageName('_ad8YQI9BEfCZHK+ivCq/yg.jpeg')).toBe(true);
+    expect(isImageName('ad8YQI9BEfCZHKJivCqCyg.png')).toBe(false);
+    expect(isImageName('_ad8YQI9BEfCZHKJivCqCy')).toBe(false);
+    expect(isImageName('_ad8YQI9BEfCZHKJivCq!yg.png')).toBe(false);
+    expect(isImageName('1.png')).toBe(false);
+    expect(isImageName(undefined)).toBe(false);
+  });
+
+  it('takes the extension of a file name in lower case', () => {
+    expect(fileNameExtension('photo.PNG')).toBe('.png');
+    expect(fileNameExtension('archive.tar.gz')).toBe('.gz');
+    expect(fileNameExtension('.hidden')).toBe('');
+    expect(fileNameExtension('name.')).toBe('');
+    expect(fileNameExtension('name')).toBe('');
+  });
+
+  it('creates image paths in the form of Archi', () => {
+    const path = createImagePath('Photo.JPG', () => new Uint8Array(16).fill(0xff));
+    // 128 bits in 22 characters of 6 bits: the last character carries 2 bits and 4 zero bits.
+    expect(path).toBe(`images/_${'_'.repeat(21)}w.jpg`);
+    const random = createImagePath('a.png');
+    expect(random).toMatch(/^images\/_[A-Za-z0-9_-]{22}\.png$/);
+    expect(isImageName(random.slice('images/'.length))).toBe(true);
+    expect(createImagePath('a.png')).not.toBe(random);
+    expect(
+      createImagePath('no-extension', () => Uint8Array.from({ length: 16 }, (_, i) => i)),
+    ).toBe('images/_AAECAwQFBgcICQoLDA0ODw');
+  });
+});
+
+describe('adding images (ArchiveManager.addByteContentEntry)', () => {
+  it('keeps the path of bytes that are already there', () => {
+    const first = addImage(new Map(), 'images/one.png', IMAGE_1);
+    expect(first.path).toBe('images/one.png');
+    const again = addImage(first.images, 'images/other.png', IMAGE_1);
+    expect(again.path).toBe('images/one.png');
+    expect(again.images).toBe(first.images);
+    // img1-copy.png has the same bytes as img1.png.
+    expect(addImage(first.images, 'images/copy.png', IMAGE_1_COPY).path).toBe('images/one.png');
+  });
+
+  it('gives other bytes a new path when the path is in use', () => {
+    const first = addImage(new Map(), 'images/one.png', IMAGE_1);
+    const second = addImage(first.images, 'images/one.png', IMAGE_2, () => 'images/_new.png');
+    expect(second.path).toBe('images/_new.png');
+    expect([...second.images.keys()]).toEqual(['images/one.png', 'images/_new.png']);
+    expect(first.images.size).toBe(1);
+  });
+
+  it('rejects bytes that are not an image Archi can show', () => {
+    expect(() =>
+      addImage(new Map(), 'images/x.png', readArchiTestData('models/model_zipped.archimate')),
+    ).toThrow('Not a supported image file');
+  });
+
+  it('recognises the image formats that Archi shows', () => {
+    expect(imageFormat(IMAGE_1)).toBe('png');
+    expect(imageFormat(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]))).toBe('jpeg');
+    expect(imageFormat(new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61]))).toBe('gif');
+    expect(imageFormat(new Uint8Array([0x42, 0x4d, 0, 0]))).toBe('bmp');
+    expect(imageFormat(new Uint8Array([0, 0, 1, 0]))).toBe('ico');
+    expect(imageFormat(new Uint8Array([0x49, 0x49, 0x2a, 0]))).toBe('tiff');
+    expect(imageFormat(new Uint8Array([0x3c, 0x73, 0x76, 0x67]))).toBeUndefined();
+    expect(imageFormat(new Uint8Array(0))).toBeUndefined();
+  });
+});
+
+describe('SVG images (Archi 5.10 reads them through its image library)', () => {
+  const text = (value: string) => new TextEncoder().encode(value);
+  const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>';
+
+  it('recognises an SVG image by its root element, after a prolog', () => {
+    expect(imageFormat(text(SVG))).toBe('svg');
+    expect(imageFormat(text(`<?xml version="1.0" encoding="UTF-8"?>\n${SVG}`))).toBe('svg');
+    expect(imageFormat(text(`\uFEFF<!-- drawn by hand -->\n<svg>\n</svg>`))).toBe('svg');
+    expect(
+      imageFormat(
+        text(
+          '<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd" [<!ENTITY a "b">]>\n<svg></svg>',
+        ),
+      ),
+    ).toBe('svg');
+    expect(imageFormat(text('<svg:svg xmlns:svg="http://www.w3.org/2000/svg"/>'))).toBe('svg');
+  });
+
+  it('refuses other text and bytes that are not UTF-8', () => {
+    expect(imageFormat(text('<html><svg/></html>'))).toBeUndefined();
+    expect(imageFormat(text('<svgx/>'))).toBeUndefined();
+    expect(imageFormat(text('plain text'))).toBeUndefined();
+    expect(imageFormat(readArchiTestData('models/model_zipped.archimate'))).toBeUndefined();
+    expect(imageFormat(new Uint8Array([0x3c, 0x73, 0x76, 0x67, 0x20, 0xff, 0xfe]))).toBeUndefined();
+  });
+
+  it('adds an SVG image as Archi adds any image it can read', () => {
+    const added = addImage(new Map(), 'images/_drawing.svg', text(SVG));
+    expect(added.path).toBe('images/_drawing.svg');
+    expect(addImage(added.images, 'images/again.svg', text(SVG)).path).toBe('images/_drawing.svg');
+  });
+
+  it('names the media type of every format', () => {
+    expect(IMAGE_MEDIA_TYPES.svg).toBe('image/svg+xml');
+    expect(IMAGE_MEDIA_TYPES.ico).toBe('image/vnd.microsoft.icon');
+    expect(Object.keys(IMAGE_MEDIA_TYPES)).toHaveLength(7);
+  });
+});
+
+describe('the image paths of a model (ArchiveManager.getImagePaths)', () => {
+  it('lists the paths of diagram objects and specializations once, in the order of the model', () => {
+    const base = createObject('ArchimateDiagramModel', { id: 'view', name: 'View' });
+    const view = {
+      ...base,
+      children: [
+        createObject('DiagramModelImage', { id: 'image', imagePath: 'images/b.png' }),
+        createObject('DiagramModelNote', { id: 'note', imagePath: 'images/a.png' }),
+        createObject('DiagramModelImage', { id: 'again', imagePath: 'images/b.png' }),
+      ],
+    };
+    const empty = createModel('Images');
+    const model: ArchimateModel = {
+      ...empty,
+      profiles: [
+        createObject('Profile', {
+          id: 'p',
+          name: 'P',
+          conceptType: 'BusinessActor',
+          imagePath: 'images/c.png',
+        }),
+      ],
+      folders: empty.folders.map((folder) =>
+        folder.type === 'diagrams' ? { ...folder, elements: [view] } : folder,
+      ),
+    };
+    expect(imagePathsOf(model)).toEqual(['images/b.png', 'images/a.png', 'images/c.png']);
+  });
+});
+
+describe('the largest image (decision K)', () => {
+  it('is 2 MiB', () => {
+    expect(MAX_IMAGE_BYTES).toBe(2_097_152);
+  });
+});
+
+describe('scaled sizes (ImageFactoryTests)', () => {
+  it('getScaledSize', () => {
+    expect(scaledSize(800, -1, -1)).toEqual({ width: 0, height: 0 });
+    expect(scaledSize(800, 600, 400)).toEqual({ width: 400, height: 300 });
+    expect(scaledSize(800, 600, 40)).toEqual({ width: 40, height: 30 });
+    expect(scaledSize(790, 600, 60)).toEqual({ width: 60, height: 46 });
+    expect(scaledSize(20, 20, 60)).toEqual({ width: 20, height: 20 });
+    expect(scaledSize(60, 60, 60)).toEqual({ width: 60, height: 60 });
+    expect(scaledSize(61, 61, 60)).toEqual({ width: 60, height: 60 });
+  });
+
+  it('getScaledImageSize', () => {
+    expect(scaledSize(790, 600, 60)).toEqual({ width: 60, height: 46 });
+    expect(scaledSize(800, 600, 40)).toEqual({ width: 40, height: 30 });
+  });
+
+  it('fits the previews of Archi: 100 pixels, and 16 in the palette', () => {
+    expect(scaledSize(1024, 1024, 100)).toEqual({ width: 100, height: 100 });
+    expect(scaledSize(268, 100, 16)).toEqual({ width: 16, height: 6 });
+    expect(scaledSize(0, 10, 16)).toEqual({ width: 0, height: 0 });
+  });
+
+  it("rounds as Java's Math.round of a float, without rounding the sum to a float", () => {
+    // 41 times 16/1312 is 0.49999997 as a float: Java rounds it to 0, not to 1.
+    expect(scaledSize(41, 1312, 16)).toEqual({ width: 0, height: 16 });
+    expect(scaledSize(1312, 41, 16)).toEqual({ width: 16, height: 0 });
+    expect(scaledSize(47, 1504, 16)).toEqual({ width: 0, height: 16 });
+  });
+});

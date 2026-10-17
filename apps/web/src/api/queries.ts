@@ -74,6 +74,7 @@ export const queryKeys = {
   folder: (modelId: string, folderId: string) => ['models', modelId, 'tree', folderId] as const,
   search: (modelId: string, query: string) => ['models', modelId, 'search', query] as const,
   propertyKeys: (modelId: string) => ['models', modelId, 'property-keys'] as const,
+  propertyKeyUsage: (modelId: string) => ['models', modelId, 'property-key-usage'] as const,
   propertyValues: (modelId: string, key: string) =>
     ['models', modelId, 'property-values', key] as const,
   concept: (modelId: string, conceptId: string) =>
@@ -86,6 +87,7 @@ export const queryKeys = {
   images: (modelId: string, paths: readonly string[]) =>
     ['models', modelId, 'images', ...paths] as const,
   imageList: (modelId: string) => ['models', modelId, 'image-list'] as const,
+  profiles: (modelId: string) => ['models', modelId, 'profiles'] as const,
   treePath: (modelId: string, objectId: string) =>
     ['models', modelId, 'tree-path', objectId] as const,
   componentLabelPreview: (
@@ -389,6 +391,29 @@ export const modelImagesQuery = (modelId: string) =>
     queryFn: ({ signal }) =>
       expectData(
         api.GET('/api/models/{modelId}/images', { params: { path: { modelId } }, signal }),
+      ),
+  });
+
+/** The keys of a model's user properties with their usage: the Properties Manager. */
+export const propertyKeyUsageQuery = (modelId: string) =>
+  queryOptions({
+    queryKey: queryKeys.propertyKeyUsage(modelId),
+    queryFn: ({ signal }) =>
+      expectData(
+        api.GET('/api/models/{modelId}/property-key-usage', {
+          params: { path: { modelId } },
+          signal,
+        }),
+      ),
+  });
+
+/** The specializations of a model with their usage and versions: the Specializations Manager. */
+export const profilesQuery = (modelId: string) =>
+  queryOptions({
+    queryKey: queryKeys.profiles(modelId),
+    queryFn: ({ signal }) =>
+      expectData(
+        api.GET('/api/models/{modelId}/profiles', { params: { path: { modelId } }, signal }),
       ),
   });
 

@@ -51,7 +51,11 @@ async function apply(app: AppInstance, operation: Operation): Promise<OperationR
 /** Creates an object and answers its target. */
 async function create(app: AppInstance, operation: Operation): Promise<ObjectTarget> {
   const [created] = (await apply(app, operation)).versions;
-  if (created === undefined || created.target.kind === 'model') {
+  if (
+    created === undefined ||
+    created.target.kind === 'model' ||
+    created.target.kind === 'profile'
+  ) {
     throw new Error('The create answered no object');
   }
   return created.target;

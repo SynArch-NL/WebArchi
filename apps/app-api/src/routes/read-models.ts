@@ -1,6 +1,8 @@
 // The read routes of a stored model (ADR-0011), on the read layer of models/reader.ts. Every route
 // only reads; each reports its HealthyData calls through `Server-Timing` (app.ts).
 
+import { createHash } from 'node:crypto';
+
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import type { AppInstance } from '../app-instance.ts';
@@ -16,9 +18,11 @@ import {
   FolderParams,
   FolderResponse,
   ImageQuery,
+  ImageNotModified,
   ImageResponse,
   FolderLabelPreviewQuery,
   ImagesResponse,
+  ProfilesResponse,
   LabelPreviewQuery,
   LabelPreviewResponse,
   ModelDetails,
@@ -26,6 +30,7 @@ import {
   RelationsResponse,
   ObjectParams,
   PropertyKeysResponse,
+  PropertyKeyUsageResponse,
   PropertyValuesQuery,
   PropertyValuesResponse,
   SearchQuery,
@@ -334,20 +339,38 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
   );
 
   app.get(
+    '/api/models/:modelId/profiles',
+    {
+      schema: {
+        summary: 'The specializations of a model',
+        description:
+          'Every specialization (profile) of the model in its order, with its image, how many ' +
+          "concepts have it, and its version, for Archi's Specializations Manager " +
+          '(ProfilesManagerDialog).',
+        tags: ['models'],
+        params: ModelParams,
+        response: { 200: ProfilesResponse, ...ERRORS },
+      },
+    },
+    (request, reply) => answer(request, reply, () => reader.profiles(request.params.modelId)),
+  );
+
+  app.get(
     '/api/models/:modelId/image',
     {
       schema: {
         summary: 'An image of a model',
         description:
           'The bytes of an image that the model holds (ADR-0007), by its path, for the figures ' +
-          'and specializations that show it. The bytes at a path never change: a model ID is new ' +
-          'for every import, and Archi gives every new image a path of its own. The demo model ' +
-          'keeps its ID across installations, but its file holds no images.',
+          'and specializations that show it, with an ETag of its bytes: the browser asks again ' +
+          'with it and gets 304 when the bytes are the same. A path rarely gets other bytes, as ' +
+          'Archi and WebArchi give every new image a path of its own, but a deleted image frees ' +
+          'its path.',
         tags: ['views'],
         params: ModelParams,
         querystring: ImageQuery,
         produces: ['image/*', 'application/octet-stream'],
-        response: { 200: ImageResponse, ...ERRORS },
+        response: { 200: ImageResponse, 304: ImageNotModified, ...ERRORS },
       },
     },
     async (request, reply) => {
@@ -357,11 +380,15 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
       if (image === undefined) {
         return reply;
       }
+      const etag = `"${createHash('sha256').update(image.bytes).digest('base64url')}"`;
+      reply.header('etag', etag).header('cache-control', 'private, no-cache');
+      if (request.headers['if-none-match'] === etag) {
+        return reply.code(304).send(undefined);
+      }
       return (
         reply
           .code(200)
           .header('content-type', imageContentType(image.path, image.bytes))
-          .header('cache-control', 'private, max-age=31536000, immutable')
           // An SVG image is the model's content, not the app's: opened on its own it runs nothing.
           .header(
             'content-security-policy',
@@ -466,6 +493,23 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
   );
 
   app.get(
+    '/api/models/:modelId/property-key-usage',
+    {
+      schema: {
+        summary: 'The property keys of a model with their usage',
+        description:
+          "Every key of the model's user properties, with how many properties have it, for " +
+          "Archi's Properties Manager (UserPropertiesManagerDialog).",
+        tags: ['properties'],
+        params: ModelParams,
+        response: { 200: PropertyKeyUsageResponse, ...ERRORS },
+      },
+    },
+    (request, reply) =>
+      answer(request, reply, () => reader.propertyKeyUsage(request.params.modelId)),
+  );
+
+  app.get(
     '/api/models/:modelId/property-values',
     {
       schema: {
@@ -491,7 +535,8 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
       schema: {
         summary: 'The versions of a selection of objects',
         description:
-          'The versions of folders, concepts, views, and diagram components by their Archi IDs, ' +
+          'The versions of folders, concepts, views, diagram components, and specializations by ' +
+          'their Archi IDs, ' +
           'for an edit of a selection that names them as expected (ADR-0014), such as a move or ' +
           'a delete from the model tree, whose nodes carry no version. IDs that name no such ' +
           'object are missing.',

@@ -660,7 +660,7 @@ describe('the reads of the Label and Image tabs', { timeout: 30_000 }, () => {
     expect(missing.statusCode).toBe(404);
   });
 
-  it('lists the images of a model, the smallest first', async () => {
+  it('lists the images of a model, the smallest first, with whether an object shows each', async () => {
     const instance = (
       await operationsApp([['m1', testModel()]], {
         images: {
@@ -676,11 +676,28 @@ describe('the reads of the Label and Image tabs', { timeout: 30_000 }, () => {
     expect(response.statusCode, response.body).toBe(200);
     expect(response.json()).toEqual({
       items: [
-        { path: 'images/small.png', bytes: 3 },
-        { path: IMAGE_PATH, bytes: SVG.length },
-        { path: 'images/large.png', bytes: 200 },
+        { path: 'images/small.png', bytes: 3, used: false },
+        { path: IMAGE_PATH, bytes: SVG.length, used: false },
+        { path: 'images/large.png', bytes: 200, used: false },
       ],
     });
+    // The image object shows the SVG image once its image is set.
+    await operate(instance, {
+      type: 'setFormat',
+      target: { kind: 'component', id: IMAGE },
+      formats: { imagePath: IMAGE_PATH },
+      expected: await versionOf(instance, { kind: 'component', id: IMAGE }),
+    });
+    const after = await instance.inject({ url: '/api/models/m1/images' });
+    expect(
+      after
+        .json<{ items: { path: string; used: boolean }[] }>()
+        .items.map(({ path, used }) => [path, used]),
+    ).toEqual([
+      ['images/small.png', false],
+      [IMAGE_PATH, true],
+      ['images/large.png', false],
+    ]);
     const none = (await operationsApp([['m2', testModel()]])).app;
     expect((await none.inject({ url: '/api/models/m2/images' })).json()).toEqual({ items: [] });
     expect((await none.inject({ url: '/api/models/other/images' })).statusCode).toBe(404);

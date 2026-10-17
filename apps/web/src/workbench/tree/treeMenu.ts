@@ -8,6 +8,7 @@
 // Properties.
 
 import {
+  canHaveProfileImage,
   compareLabels,
   defaultName,
   ELEMENT_CATEGORIES,
@@ -15,6 +16,8 @@ import {
 } from '@webarchi/core';
 import type { TFunction } from 'i18next';
 
+import { imageUrl } from '../../api/queries.ts';
+import { IMAGE_ICON } from '../../icons.tsx';
 import type { MenuEntry } from '../../menu/ContextMenu.tsx';
 import { canRename, type TreeItem } from './items.ts';
 import { canMove } from './move.tsx';
@@ -31,6 +34,8 @@ export type TreeActionId =
   | 'duplicate'
   | 'rename'
   | 'generateView'
+  | 'propertiesManager'
+  | 'specializationsManager'
   | 'findReplace'
   | 'properties'
   | NewId;
@@ -48,6 +53,35 @@ export interface MenuProfile {
   readonly id: string;
   readonly name: string;
   readonly conceptType: string;
+  /** Where the browser finds its image, which is its icon; none without one. */
+  readonly imageUrl?: string;
+}
+
+/** The specializations of a model as the menus and the palette offer them, with their images. */
+export function menuProfiles(
+  modelId: string,
+  profiles:
+    | readonly {
+        readonly id: string;
+        readonly name: string;
+        readonly conceptType: string;
+        readonly imagePath?: string;
+      }[]
+    | undefined,
+): MenuProfile[] {
+  return (profiles ?? []).map(({ id, name, conceptType, imagePath }) => ({
+    id,
+    name,
+    conceptType,
+    ...(imagePath === undefined || !canHaveProfileImage(conceptType)
+      ? {}
+      : { imageUrl: imageUrl(modelId, imagePath) }),
+  }));
+}
+
+/** The icon of a specialization: its image, or the icon of its class. */
+export function profileIcon(profile: MenuProfile): string {
+  return profile.imageUrl === undefined ? profile.conceptType : `${IMAGE_ICON}${profile.imageUrl}`;
 }
 
 /** Where New ▸ creates: the folder of the first selected item, below its top-level folder. */
@@ -118,7 +152,7 @@ export function newEntries(place: NewIn, t: TFunction): MenuEntry[] {
           kind: 'action',
           id: `new:profile:${profile.id}`,
           label: profile.name,
-          icon: profile.conceptType,
+          icon: profileIcon(profile),
         }));
     }),
   );
@@ -236,6 +270,16 @@ export function treeMenu(
         label: t('workbench.tree.generateView'),
         keys: 'Ctrl+G',
         disabled: !items.some((item) => item.kind === 'element'),
+      },
+    ]);
+    // Archi's Tools menu has its managers after Generate View For...; WebArchi has no menu bar
+    // (refinement of iteration 15).
+    groups.push([
+      { kind: 'action', id: 'propertiesManager', label: t('managers.properties.menu') },
+      {
+        kind: 'action',
+        id: 'specializationsManager',
+        label: t('managers.specializations.menu'),
       },
     ]);
     // Archi has Find/Replace... in its Edit menu only; WebArchi has no menu bar (refinement of

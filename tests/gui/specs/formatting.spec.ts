@@ -306,9 +306,10 @@ test('chooses an image from the gallery, fills an object with it, and resets its
     await expect(page.getByRole('button', { name: 'Undo Image Source' })).toBeVisible();
     await properties.getByRole('button', { name: 'Choose an image' }).click();
     const gallery = page.getByRole('dialog', { name: 'My Images' });
-    await expect(gallery.getByRole('option')).toHaveCount(4);
+    const thumbnails = gallery.getByRole('listbox', { name: 'My Images' }).getByRole('option');
+    await expect(thumbnails).toHaveCount(4);
     // Archi gives every image a path of its own; the largest, the picture, comes last.
-    const picture = gallery.getByRole('option').last();
+    const picture = thumbnails.last();
     const path = await picture.getAttribute('aria-label');
     await picture.click();
     await gallery.getByRole('button', { name: 'OK' }).click();

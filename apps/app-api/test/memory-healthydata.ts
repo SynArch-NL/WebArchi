@@ -45,7 +45,14 @@ export interface MemoryViolation {
 }
 
 const XSD = 'http://www.w3.org/2001/XMLSchema#';
-const DATATYPE_TOKENS: Readonly<Record<string, string>> = { 'xsd:string': XSD_STRING };
+/** The datatype tokens of HealthyData's searches and writes, as IRIs. */
+const DATATYPE_TOKENS: Readonly<Record<string, string>> = {
+  'xsd:string': XSD_STRING,
+  'xsd:int': XSD_INT,
+  'xsd:boolean': XSD_BOOLEAN,
+  'xsd:hexBinary': `${XSD}hexBinary`,
+  'xsd:dateTime': `${XSD}dateTime`,
+};
 
 function rawValue(triple: RdfTriple): string | number | boolean {
   const { object } = triple;
