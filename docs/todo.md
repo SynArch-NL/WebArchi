@@ -51,7 +51,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Validating a
 
 ## Next step
 
-Pull request [#20](https://github.com/SynArch-NL/WebArchi/pull/20) (`iteration16` to `main`) is reviewed by Claude on GitHub (nine findings). Six are fixed on the branch and three stay as they are, with their reasons (`commit-summary-iteration16-review-fixes.md`); every comment has a reply. The merge is the user's, with green CI. After the merge: the refinement of iteration 17 (exchange), on a new branch that the user asks for.
+Pull request [#20](https://github.com/SynArch-NL/WebArchi/pull/20) (`iteration16` to `main`) is reviewed by Claude on GitHub (nine findings: six fixed, three kept with their reasons, `commit-summary-iteration16-review-fixes.md`) and by Codex (three findings, all fixed, `commit-summary-iteration16-codex-review-fixes.md`); every comment has a reply. The merge is the user's, with green CI. After the merge: the refinement of iteration 17 (exchange), on a new branch that the user asks for.
 
 ## Decisions taken
 

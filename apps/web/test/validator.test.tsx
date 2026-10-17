@@ -14,7 +14,12 @@ import i18next from 'i18next';
 
 import { HintsPanel } from '../src/workbench/hints/HintsPanel.tsx';
 import { RULE_ORDER, enabledRules, setEnabledRules } from '../src/workbench/validator/rules.ts';
-import { categoryRows, issueTexts, placeOf } from '../src/workbench/validator/validation.ts';
+import {
+  categoryRows,
+  issueTexts,
+  placeOf,
+  requestValidation,
+} from '../src/workbench/validator/validation.ts';
 import { ValidatorPanel } from '../src/workbench/validator/ValidatorPanel.tsx';
 import {
   useWorkbench,
@@ -200,6 +205,21 @@ function Revealed() {
   return <output aria-label="revealed">{revealed?.id ?? ''}</output>;
 }
 
+/** Selects another object, as the model tree or a view would. */
+function SelectOther() {
+  const { select } = useWorkbench();
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        select({ id: '521', kind: 'element', type: 'BusinessRole', label: 'Customer' });
+      }}
+    >
+      Select Customer
+    </button>
+  );
+}
+
 function renderPanel() {
   const openView = vi.fn<(view: OpenView) => void>();
   const showPanel = vi.fn<(panel: ShownPanel) => void>();
@@ -208,6 +228,7 @@ function renderPanel() {
       <ValidatorPanel />
       <HintsPanel />
       <Revealed />
+      <SelectOther />
     </WorkbenchProvider>,
   );
   return { ...rendered, openView, showPanel };
@@ -459,5 +480,84 @@ describe('the rules to check (ValidatorPreferencePage)', { timeout: 20_000 }, ()
     ).toBe(true);
     fireEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
     expect(await row('Warnings (8 items)')).toBeDefined();
+  });
+});
+
+describe('the review fixes of Codex', { timeout: 20_000 }, () => {
+  it('starts a validation again that was under way when it is asked for again', async () => {
+    let calls = 0;
+    let release: (() => void) | undefined;
+    server.use(
+      http.get('*/api/models/:modelId/validation', async () => {
+        calls += 1;
+        if (calls === 1) {
+          // The first answer is late, and from before an edit: one issue only.
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+          return HttpResponse.json({ ...validation, issues: validation.issues.slice(0, 1) });
+        }
+        return HttpResponse.json(validation);
+      }),
+    );
+    const { client } = renderPanel();
+    await waitFor(() => {
+      expect(calls).toBe(1);
+    });
+    const again = requestValidation(client, fixtures.MODEL_ID);
+    await waitFor(() => {
+      expect(calls).toBe(2);
+    });
+    release?.();
+    await again;
+    // The answer is the new request's, not the late one's.
+    expect(await row('Warnings (8 items)')).toBeDefined();
+    expect(await row('Advice (64 items)')).toBeDefined();
+  });
+
+  it("shows the selected issue's explanation after something else was selected", async () => {
+    renderPanel();
+    const [first] = within(await grid()).getAllByRole('row', { name: /Possible duplicate/ });
+    fireEvent.click(present(first));
+    await screen.findByRole('article', { name: /Possible duplicate/ });
+    fireEvent.click(screen.getByRole('button', { name: 'Select Customer' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('article', { name: /Possible duplicate/ })).toBeNull();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Show Explanation Hint' }));
+    expect(await screen.findByRole('article', { name: /Possible duplicate/ })).toBeDefined();
+  });
+
+  it('focuses the row of an object whose ID has a quote or a backslash', async () => {
+    const odd = 'actor"1\\x';
+    server.use(
+      http.get('*/api/models/:modelId/validation', () =>
+        HttpResponse.json({
+          ...validation,
+          issues: [
+            {
+              check: 'unusedElements',
+              level: 'warning',
+              object: {
+                id: odd,
+                kind: 'element',
+                type: 'BusinessActor',
+                name: 'Odd',
+                label: 'Odd',
+              },
+            },
+          ],
+        }),
+      ),
+    );
+    renderPanel();
+    const warnings = await row('Warnings (1 item)');
+    fireEvent.click(warnings);
+    fireEvent.keyDown(warnings, { key: 'ArrowDown' });
+    const issue = await row("'Odd' is not used in a View");
+    await waitFor(() => {
+      expect(issue.getAttribute('aria-selected')).toBe('true');
+      expect(document.activeElement).toBe(issue);
+    });
   });
 });

@@ -132,6 +132,17 @@ export function ValidatorPanel() {
   const selectedRow = visible.find((row) => row.key === selectedKey);
   const selectedIssue = selectedRow?.kind === 'issue' ? selectedRow.row : undefined;
 
+  /**
+   * Shows the selected issue's explanation (ShowExplanationHint): the issue is selected in the
+   * workbench again, as something else may have been selected since, and the hint follows it.
+   */
+  const showHint = () => {
+    if (selectedIssue !== undefined) {
+      select(selectionOf(selectedIssue));
+    }
+    showPanel('hints');
+  };
+
   const validate = () => {
     void requestValidation(client, modelId);
   };
@@ -142,7 +153,12 @@ export function ValidatorPanel() {
     if (row.kind === 'issue') {
       select(selectionOf(row.row));
     }
-    grid.current?.querySelector<HTMLElement>(`[data-key="${row.key}"]`)?.focus();
+    // The key holds the object's ID, which may have any character: compare it, not as a selector.
+    for (const element of grid.current?.querySelectorAll<HTMLElement>('[data-key]') ?? []) {
+      if (element.dataset.key === row.key) {
+        element.focus();
+      }
+    }
   };
 
   /** Shows an issue's object where it is (ValidatorView.selectObjects). */
@@ -269,7 +285,7 @@ export function ValidatorPanel() {
     if (id === 'validate') {
       validate();
     } else if (id === 'showHint') {
-      showPanel('hints');
+      showHint();
     } else if (id === 'reveal' && selectedIssue !== undefined) {
       void reveal(selectedIssue.issue);
     } else if (id === 'preferences') {
@@ -312,9 +328,7 @@ export function ValidatorPanel() {
         <button
           type="button"
           className={styles.button}
-          onClick={() => {
-            showPanel('hints');
-          }}
+          onClick={showHint}
           disabled={selectedIssue === undefined}
         >
           {t('validator.showHint')}

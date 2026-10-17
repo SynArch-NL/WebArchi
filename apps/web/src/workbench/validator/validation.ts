@@ -21,7 +21,7 @@ import { defaultName, issueCategories } from '@webarchi/core';
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 
-import { api } from '../../api/queries.ts';
+import { api, readAgain } from '../../api/queries.ts';
 
 export type IssueLevel = ValidationIssue['level'];
 
@@ -47,9 +47,13 @@ export const validationQuery = (modelId: string, checks: () => readonly Validati
     refetchOnWindowFocus: false,
   });
 
-/** Validates the model again: the panel reads it now, or when it opens. */
+/**
+ * Validates the model again: the panel reads it now, or when it opens. A validation under way began
+ * before the request, and may not see an edit or a change of the rules since, so it is cancelled
+ * and started again (`readAgain`): TanStack Query would hand its answer to the new request.
+ */
 export function requestValidation(client: QueryClient, modelId: string): Promise<void> {
-  return client.invalidateQueries({ queryKey: validationKey(modelId), refetchType: 'all' });
+  return readAgain(client, { queryKey: validationKey(modelId) });
 }
 
 /** The texts of an issue, as Archi's checkers bind them. */
