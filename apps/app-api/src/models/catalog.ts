@@ -1,18 +1,33 @@
 /**
  * The stored models (ADR-0007): the list of models with their provenance, the summary of one
- * model, and the export of one model as the `.archimate` file that Archi saves. All only read.
+ * model, the export of one model as the `.archimate` file that Archi saves, and the validation of
+ * one model with the checks of Archi's Validator (iteration 16). All only read.
  */
 
 import { ArchimateWriteError, writeArchimateFile } from '@webarchi/archimate-io';
-import { RDF_FEATURES, RDF_TERMS } from '@webarchi/core';
+import {
+  RDF_FEATURES,
+  RDF_TERMS,
+  VALIDATION_CHECKS,
+  relationshipsMatrix,
+  validateModel,
+  type RelationshipsMatrix,
+  type ValidationCheck,
+  type ValidationIssue,
+} from '@webarchi/core';
 import {
   ModelRdfError,
   PROVENANCE,
+  XSD_STRING,
   isModelId,
+  literal,
   modelIdOf,
   modelIri,
   provenanceObject,
   triplesToModel,
+  type RdfObject,
+  type RdfTriple,
+  type StoredModel,
 } from '@webarchi/model-rdf';
 
 import {
@@ -29,6 +44,8 @@ export type ModelCatalogErrorCode =
   | 'ModelNotFound'
   /** The stored triples do not form a model that Archi would save. */
   | 'StoredModelInvalid'
+  /** The relationship rules installed in OneDB are not loaded. */
+  | 'MetamodelUnavailable'
   /** HealthyData could not be read. */
   | 'StorageUnavailable';
 
@@ -58,11 +75,30 @@ export interface ModelFile {
   readonly bytes: Uint8Array;
 }
 
+/** Who changed a model last, when, and with which operation (ADR-0009, ADR-0014). */
+export interface ModelLastChange {
+  readonly by: string;
+  readonly at: string;
+  readonly operation: string;
+}
+
+export interface ModelValidation {
+  /** The checks that ran, in their order. */
+  readonly checks: readonly ValidationCheck[];
+  /** When the model was validated. */
+  readonly validatedAt: string;
+  /** The last change of the model that was validated, when it has one. */
+  readonly lastChange?: ModelLastChange;
+  readonly issues: readonly ValidationIssue[];
+}
+
 export interface ModelCatalog {
   /** The stored models under the base IRI, by name and then by import time. */
   list(): Promise<ModelSummary[]>;
   /** The `.archimate` file of a stored model. */
   exportFile(id: string): Promise<ModelFile>;
+  /** The issues of Archi's Validator in a stored model, of the given checks or all of them. */
+  validate(id: string, checks?: readonly ValidationCheck[]): Promise<ModelValidation>;
 }
 
 export interface ModelCatalogOptions {
@@ -70,6 +106,40 @@ export interface ModelCatalogOptions {
   readonly store: ModelStore;
   /** The base of instance IRIs (`SEMANTIC_BASE_IRI`). */
   readonly baseIri: string;
+  /** The relationship rules installed in OneDB (ADR-0003); core's generated matrix by default. */
+  readonly rules?: () => Promise<RelationshipsMatrix>;
+  readonly now?: () => Date;
+}
+
+/** The predicates of a model's last change, which the mapping of a model does not read. */
+const LAST_CHANGE: ReadonlySet<string> = new Set([
+  RDF_TERMS.lastChangedBy,
+  RDF_TERMS.lastChangedAt,
+  RDF_TERMS.lastOperation,
+]);
+
+/** The provenance and the last change of a model as triples of its raw stored values. */
+function storedExtra(predicate: string, raw: string): RdfObject | undefined {
+  return (
+    provenanceObject(predicate, raw) ??
+    (LAST_CHANGE.has(predicate) ? literal(raw, XSD_STRING) : undefined)
+  );
+}
+
+/** The last change of the model from its triples, when it has one. */
+function lastChangeOf(
+  iri: string,
+  triples: readonly RdfTriple[],
+): { lastChange?: ModelLastChange } {
+  const value = (predicate: string) =>
+    triples.find((triple) => triple.subject === iri && triple.predicate === predicate)?.object
+      .value;
+  const by = value(RDF_TERMS.lastChangedBy);
+  const at = value(RDF_TERMS.lastChangedAt);
+  const operation = value(RDF_TERMS.lastOperation);
+  return by === undefined || at === undefined || operation === undefined
+    ? {}
+    : { lastChange: { by, at: new Date(at).toISOString(), operation } };
 }
 
 const ARCHI_ID = (() => {
@@ -106,6 +176,54 @@ export function summaryOf(id: string, iri: string, triples: readonly StoredTripl
 }
 
 export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
+  /** The stored triples of a model and the model they form, as the export and validation read it. */
+  async function readStored(
+    id: string,
+  ): Promise<{ iri: string; triples: RdfTriple[]; stored: StoredModel }> {
+    if (!isModelId(id)) {
+      throw new ModelCatalogError('ModelNotFound', `No model ${id} is stored`);
+    }
+    const iri = modelIri(options.baseIri, id);
+    let triples;
+    try {
+      triples = await options.store.read(iri, storedExtra);
+    } catch (error: unknown) {
+      if (error instanceof ModelStoreError) {
+        throw unavailable(error);
+      }
+      throw error;
+    }
+    if (!triples.some((triple) => triple.subject === iri && triple.predicate === ARCHI_ID)) {
+      throw new ModelCatalogError('ModelNotFound', `No model ${id} is stored`);
+    }
+    try {
+      return { iri, triples, stored: triplesToModel(triples, iri) };
+    } catch (error: unknown) {
+      if (error instanceof ModelRdfError) {
+        throw new ModelCatalogError(
+          'StoredModelInvalid',
+          `The stored model ${id} cannot be read: ${error.message}`,
+        );
+      }
+      throw error;
+    }
+  }
+
+  /** The relationship rules installed in OneDB. */
+  async function rules(): Promise<RelationshipsMatrix> {
+    if (options.rules === undefined) {
+      return relationshipsMatrix;
+    }
+    try {
+      return await options.rules();
+    } catch (error: unknown) {
+      throw new ModelCatalogError(
+        'MetamodelUnavailable',
+        `The relationship rules are not loaded: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
+  }
+
   return {
     async list() {
       let graphs;
@@ -131,34 +249,7 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
     },
 
     async exportFile(id) {
-      if (!isModelId(id)) {
-        throw new ModelCatalogError('ModelNotFound', `No model ${id} is stored`);
-      }
-      const iri = modelIri(options.baseIri, id);
-      let triples;
-      try {
-        triples = await options.store.read(iri, provenanceObject);
-      } catch (error: unknown) {
-        if (error instanceof ModelStoreError) {
-          throw unavailable(error);
-        }
-        throw error;
-      }
-      if (!triples.some((triple) => triple.subject === iri && triple.predicate === ARCHI_ID)) {
-        throw new ModelCatalogError('ModelNotFound', `No model ${id} is stored`);
-      }
-      let stored;
-      try {
-        stored = triplesToModel(triples, iri);
-      } catch (error: unknown) {
-        if (error instanceof ModelRdfError) {
-          throw new ModelCatalogError(
-            'StoredModelInvalid',
-            `The stored model ${id} cannot be read: ${error.message}`,
-          );
-        }
-        throw error;
-      }
+      const { iri, triples, stored } = await readStored(id);
       let bytes: Uint8Array;
       try {
         bytes = writeArchimateFile(stored.model, stored.images);
@@ -178,6 +269,20 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
       return {
         fileName: /\.archimate$/i.test(fileName) ? fileName : `${fileName}.archimate`,
         bytes,
+      };
+    },
+
+    async validate(id, checks) {
+      const [{ iri, triples, stored }, matrix] = await Promise.all([readStored(id), rules()]);
+      const asked = VALIDATION_CHECKS.filter(
+        (check) => checks === undefined || checks.includes(check),
+      );
+      const issues = validateModel(stored.model, { checks: asked, matrix });
+      return {
+        checks: asked,
+        validatedAt: (options.now?.() ?? new Date()).toISOString(),
+        ...lastChangeOf(iri, triples),
+        issues,
       };
     },
   };

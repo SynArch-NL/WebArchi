@@ -15718,6 +15718,383 @@
         "tags": ["model tree"]
       }
     },
+    "/api/models/{modelId}/validation": {
+      "get": {
+        "description": "Reads the whole model, as the export does, and answers the issues of the asked checks (all of them by default) with the levels error, warning, and advice, as Archi's Validator finds them, with the relationship rules installed in OneDB. Only reads, and answers the last change of the model it validated, so a client can tell when the model changed since.",
+        "parameters": [
+          {
+            "description": "The checks to run, as a repeated parameter (checks=nesting&checks=viewpoint); all of them when it is left out.",
+            "in": "query",
+            "name": "checks",
+            "required": false,
+            "schema": {
+              "items": {
+                "description": "A check of Archi's Validator: invalidRelations, unusedElements, unusedRelations, emptyViews, viewpoint, nesting, duplicateElements, or junctions.",
+                "enum": [
+                  "invalidRelations",
+                  "unusedElements",
+                  "unusedRelations",
+                  "emptyViews",
+                  "viewpoint",
+                  "nesting",
+                  "duplicateElements",
+                  "junctions"
+                ],
+                "type": "string"
+              },
+              "maxItems": 8,
+              "minItems": 1,
+              "type": "array"
+            }
+          },
+          {
+            "description": "The ID of a stored model, as the import answered it.",
+            "in": "path",
+            "name": "modelId",
+            "required": true,
+            "schema": { "maxLength": 200, "pattern": "^[A-Za-z0-9._~-]+$", "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "checks": {
+                      "description": "The checks that ran, in their order.",
+                      "items": {
+                        "description": "A check of Archi's Validator: invalidRelations, unusedElements, unusedRelations, emptyViews, viewpoint, nesting, duplicateElements, or junctions.",
+                        "enum": [
+                          "invalidRelations",
+                          "unusedElements",
+                          "unusedRelations",
+                          "emptyViews",
+                          "viewpoint",
+                          "nesting",
+                          "duplicateElements",
+                          "junctions"
+                        ],
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "issues": {
+                      "description": "The errors, then the warnings, then the advice, each in the order of the checks and of the model, as Archi collects them.",
+                      "items": {
+                        "description": "One issue: the ends of an illegal relation (source, target), the view of a component (view), the viewpoint of a view (viewpoint), and the object a component is nested in (parent). The client words its texts.",
+                        "properties": {
+                          "check": {
+                            "description": "A check of Archi's Validator: invalidRelations, unusedElements, unusedRelations, emptyViews, viewpoint, nesting, duplicateElements, or junctions.",
+                            "enum": [
+                              "invalidRelations",
+                              "unusedElements",
+                              "unusedRelations",
+                              "emptyViews",
+                              "viewpoint",
+                              "nesting",
+                              "duplicateElements",
+                              "junctions"
+                            ],
+                            "type": "string"
+                          },
+                          "level": {
+                            "description": "error, warning, or advice.",
+                            "enum": ["error", "warning", "advice"],
+                            "type": "string"
+                          },
+                          "object": {
+                            "description": "An object of an issue: a concept, a view, or an ArchiMate object in a view.",
+                            "properties": {
+                              "conceptId": {
+                                "description": "For a component: the Archi ID of its element.",
+                                "type": "string"
+                              },
+                              "id": {
+                                "description": "An Archi ID, unique within its model.",
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "anyOf": [
+                                  { "enum": ["element"], "type": "string" },
+                                  { "enum": ["relationship"], "type": "string" },
+                                  { "enum": ["view"], "type": "string" },
+                                  { "enum": ["component"], "type": "string" }
+                                ]
+                              },
+                              "label": {
+                                "description": "Archi's label: the name, or the default name of the class when it has none.",
+                                "type": "string"
+                              },
+                              "name": {
+                                "description": "The name, empty when it has none; a component's is its element's.",
+                                "type": "string"
+                              },
+                              "type": {
+                                "description": "The class of the object, such as BusinessActor; for a component its element's.",
+                                "type": "string"
+                              }
+                            },
+                            "required": ["id", "kind", "type", "name", "label"],
+                            "type": "object"
+                          },
+                          "parent": {
+                            "description": "An object of an issue: a concept, a view, or an ArchiMate object in a view.",
+                            "properties": {
+                              "conceptId": {
+                                "description": "For a component: the Archi ID of its element.",
+                                "type": "string"
+                              },
+                              "id": {
+                                "description": "An Archi ID, unique within its model.",
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "anyOf": [
+                                  { "enum": ["element"], "type": "string" },
+                                  { "enum": ["relationship"], "type": "string" },
+                                  { "enum": ["view"], "type": "string" },
+                                  { "enum": ["component"], "type": "string" }
+                                ]
+                              },
+                              "label": {
+                                "description": "Archi's label: the name, or the default name of the class when it has none.",
+                                "type": "string"
+                              },
+                              "name": {
+                                "description": "The name, empty when it has none; a component's is its element's.",
+                                "type": "string"
+                              },
+                              "type": {
+                                "description": "The class of the object, such as BusinessActor; for a component its element's.",
+                                "type": "string"
+                              }
+                            },
+                            "required": ["id", "kind", "type", "name", "label"],
+                            "type": "object"
+                          },
+                          "source": {
+                            "description": "An object of an issue: a concept, a view, or an ArchiMate object in a view.",
+                            "properties": {
+                              "conceptId": {
+                                "description": "For a component: the Archi ID of its element.",
+                                "type": "string"
+                              },
+                              "id": {
+                                "description": "An Archi ID, unique within its model.",
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "anyOf": [
+                                  { "enum": ["element"], "type": "string" },
+                                  { "enum": ["relationship"], "type": "string" },
+                                  { "enum": ["view"], "type": "string" },
+                                  { "enum": ["component"], "type": "string" }
+                                ]
+                              },
+                              "label": {
+                                "description": "Archi's label: the name, or the default name of the class when it has none.",
+                                "type": "string"
+                              },
+                              "name": {
+                                "description": "The name, empty when it has none; a component's is its element's.",
+                                "type": "string"
+                              },
+                              "type": {
+                                "description": "The class of the object, such as BusinessActor; for a component its element's.",
+                                "type": "string"
+                              }
+                            },
+                            "required": ["id", "kind", "type", "name", "label"],
+                            "type": "object"
+                          },
+                          "target": {
+                            "description": "An object of an issue: a concept, a view, or an ArchiMate object in a view.",
+                            "properties": {
+                              "conceptId": {
+                                "description": "For a component: the Archi ID of its element.",
+                                "type": "string"
+                              },
+                              "id": {
+                                "description": "An Archi ID, unique within its model.",
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "anyOf": [
+                                  { "enum": ["element"], "type": "string" },
+                                  { "enum": ["relationship"], "type": "string" },
+                                  { "enum": ["view"], "type": "string" },
+                                  { "enum": ["component"], "type": "string" }
+                                ]
+                              },
+                              "label": {
+                                "description": "Archi's label: the name, or the default name of the class when it has none.",
+                                "type": "string"
+                              },
+                              "name": {
+                                "description": "The name, empty when it has none; a component's is its element's.",
+                                "type": "string"
+                              },
+                              "type": {
+                                "description": "The class of the object, such as BusinessActor; for a component its element's.",
+                                "type": "string"
+                              }
+                            },
+                            "required": ["id", "kind", "type", "name", "label"],
+                            "type": "object"
+                          },
+                          "view": {
+                            "description": "An object of an issue: a concept, a view, or an ArchiMate object in a view.",
+                            "properties": {
+                              "conceptId": {
+                                "description": "For a component: the Archi ID of its element.",
+                                "type": "string"
+                              },
+                              "id": {
+                                "description": "An Archi ID, unique within its model.",
+                                "maxLength": 200,
+                                "minLength": 1,
+                                "type": "string"
+                              },
+                              "kind": {
+                                "anyOf": [
+                                  { "enum": ["element"], "type": "string" },
+                                  { "enum": ["relationship"], "type": "string" },
+                                  { "enum": ["view"], "type": "string" },
+                                  { "enum": ["component"], "type": "string" }
+                                ]
+                              },
+                              "label": {
+                                "description": "Archi's label: the name, or the default name of the class when it has none.",
+                                "type": "string"
+                              },
+                              "name": {
+                                "description": "The name, empty when it has none; a component's is its element's.",
+                                "type": "string"
+                              },
+                              "type": {
+                                "description": "The class of the object, such as BusinessActor; for a component its element's.",
+                                "type": "string"
+                              }
+                            },
+                            "required": ["id", "kind", "type", "name", "label"],
+                            "type": "object"
+                          },
+                          "viewpoint": {
+                            "properties": {
+                              "id": { "type": "string" },
+                              "name": { "type": "string" }
+                            },
+                            "required": ["id", "name"],
+                            "type": "object"
+                          }
+                        },
+                        "required": ["check", "level", "object"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "lastChange": {
+                      "description": "The last change of a model.",
+                      "properties": {
+                        "at": { "format": "date-time", "type": "string" },
+                        "by": { "description": "The actor, as an IRI.", "type": "string" },
+                        "operation": {
+                          "description": "The type of the operation, such as rename.",
+                          "type": "string"
+                        }
+                      },
+                      "required": ["by", "at", "operation"],
+                      "type": "object"
+                    },
+                    "validatedAt": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["checks", "validatedAt", "issues"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Validate a stored model with the checks of Archi's Validator",
+        "tags": ["models"]
+      }
+    },
     "/api/models/{modelId}/versions": {
       "get": {
         "description": "The versions of folders, concepts, views, diagram components, and specializations by their Archi IDs, for an edit of a selection that names them as expected (ADR-0014), such as a move or a delete from the model tree, whose nodes carry no version. IDs that name no such object are missing.",

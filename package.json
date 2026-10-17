@@ -43,6 +43,7 @@
     "measure:storage": "node tests/integration/measure-storage.mjs",
     "measure:reads": "node tests/integration/measure-reads.mjs",
     "measure:mutations": "node tests/integration/measure-mutations.mjs",
+    "measure:validation": "node tests/integration/measure-validation.mjs",
     "make:formatting-model": "node tests/integration/make-formatting-model.mjs",
     "measure:restore": "node tests/integration/measure-restore.mjs",
     "measure:view": "pnpm --filter @webarchi/gui-tests measure:view"

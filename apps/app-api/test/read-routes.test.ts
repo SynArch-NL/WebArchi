@@ -43,6 +43,7 @@ async function appOver(fetch: typeof globalThis.fetch): Promise<AppInstance> {
     catalog: {
       list: () => Promise.reject(new Error('unused')),
       exportFile: () => Promise.reject(new Error('unused')),
+      validate: () => Promise.reject(new Error('unused')),
     },
     reader: createModelReader({ client, baseIri: BASE_IRI }),
     editor: UNUSED_EDITOR,

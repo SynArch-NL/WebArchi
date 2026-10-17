@@ -45,7 +45,12 @@ const models = createModelImporter({
   baseIri: config.semanticBaseIri,
   newModelId: randomUUID,
 });
-const catalog = createModelCatalog({ client: healthyData, store, baseIri: config.semanticBaseIri });
+const catalog = createModelCatalog({
+  client: healthyData,
+  store,
+  baseIri: config.semanticBaseIri,
+  rules: async () => (await metamodel.get()).matrix,
+});
 const reader = createModelReader({ client: healthyData, baseIri: config.semanticBaseIri });
 const editor = createModelEditor({
   client: healthyData,
