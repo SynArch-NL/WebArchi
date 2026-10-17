@@ -29,6 +29,17 @@ export const en = {
     importing: 'Importing {{fileName}}…',
     importFailed: 'The import of {{fileName}} failed: {{message}}',
     importIssues: 'Problems in the file',
+    // ModelChecker_0 and _1 of model/messages.properties (Archi's model checker).
+    modelError: {
+      title: 'Error in model',
+      message: 'There was an error in model: {{name}}',
+      ok: 'OK',
+    },
+    importWarnings: {
+      title: 'Imported with warnings',
+      message: '{{fileName}} was opened as Archi opens it, with these warnings:',
+      open: 'Open Model',
+    },
     newModel: 'New Empty Model',
     creating: 'Creating a model…',
     createFailed: 'The model could not be created: {{message}}',

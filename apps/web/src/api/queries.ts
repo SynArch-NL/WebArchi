@@ -449,10 +449,13 @@ export function exportUrl(modelId: string): string {
 /** A refused import: the app-api's reason, and the problems of the file when there are any. */
 export class ImportError extends AppApiError {
   readonly issues: ImportErrorResponse['issues'];
+  /** The name of the model that Archi's model checker refused (ModelCheckFailed). */
+  readonly model: string | undefined;
 
   constructor(status: number, body: Partial<ImportErrorResponse>) {
     super(status, body.message ?? String(status), body.code);
     this.issues = body.issues;
+    this.model = body.model;
   }
 }
 

@@ -76,6 +76,12 @@ export const ModelImportErrorResponse = Type.Object(
     violations: Type.Optional(
       Type.Array(Violation, { description: "HealthyData's SHACL violations (ValidationFailed)." }),
     ),
+    model: Type.Optional(
+      Type.String({
+        description:
+          "The name of the model with the problems (ModelCheckFailed), as Archi's error names it.",
+      }),
+    ),
   },
   { description: 'The error shape of the app-api, with the details of a refused import.' },
 );

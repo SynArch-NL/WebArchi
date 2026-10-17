@@ -303,6 +303,8 @@ export interface paths {
               }[];
               message: string;
               method: string;
+              /** @description The name of the model with the problems (ModelCheckFailed), as Archi's error names it. */
+              model?: string;
               path: string;
               statusCode: number;
               /** Format: date-time */
@@ -340,6 +342,8 @@ export interface paths {
               }[];
               message: string;
               method: string;
+              /** @description The name of the model with the problems (ModelCheckFailed), as Archi's error names it. */
+              model?: string;
               path: string;
               statusCode: number;
               /** Format: date-time */
@@ -377,6 +381,8 @@ export interface paths {
               }[];
               message: string;
               method: string;
+              /** @description The name of the model with the problems (ModelCheckFailed), as Archi's error names it. */
+              model?: string;
               path: string;
               statusCode: number;
               /** Format: date-time */
@@ -414,6 +420,8 @@ export interface paths {
               }[];
               message: string;
               method: string;
+              /** @description The name of the model with the problems (ModelCheckFailed), as Archi's error names it. */
+              model?: string;
               path: string;
               statusCode: number;
               /** Format: date-time */
@@ -451,6 +459,8 @@ export interface paths {
               }[];
               message: string;
               method: string;
+              /** @description The name of the model with the problems (ModelCheckFailed), as Archi's error names it. */
+              model?: string;
               path: string;
               statusCode: number;
               /** Format: date-time */
@@ -8346,6 +8356,8 @@ export interface paths {
               }[];
               message: string;
               method: string;
+              /** @description The name of the model with the problems (ModelCheckFailed), as Archi's error names it. */
+              model?: string;
               path: string;
               statusCode: number;
               /** Format: date-time */
@@ -8383,6 +8395,8 @@ export interface paths {
               }[];
               message: string;
               method: string;
+              /** @description The name of the model with the problems (ModelCheckFailed), as Archi's error names it. */
+              model?: string;
               path: string;
               statusCode: number;
               /** Format: date-time */
@@ -8420,6 +8434,8 @@ export interface paths {
               }[];
               message: string;
               method: string;
+              /** @description The name of the model with the problems (ModelCheckFailed), as Archi's error names it. */
+              model?: string;
               path: string;
               statusCode: number;
               /** Format: date-time */
@@ -8457,6 +8473,8 @@ export interface paths {
               }[];
               message: string;
               method: string;
+              /** @description The name of the model with the problems (ModelCheckFailed), as Archi's error names it. */
+              model?: string;
               path: string;
               statusCode: number;
               /** Format: date-time */
@@ -8494,6 +8512,8 @@ export interface paths {
               }[];
               message: string;
               method: string;
+              /** @description The name of the model with the problems (ModelCheckFailed), as Archi's error names it. */
+              model?: string;
               path: string;
               statusCode: number;
               /** Format: date-time */
@@ -8531,6 +8551,8 @@ export interface paths {
               }[];
               message: string;
               method: string;
+              /** @description The name of the model with the problems (ModelCheckFailed), as Archi's error names it. */
+              model?: string;
               path: string;
               statusCode: number;
               /** Format: date-time */

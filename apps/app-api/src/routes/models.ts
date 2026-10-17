@@ -338,6 +338,7 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
         const response: ModelImportErrorResponse = {
           ...errorBody(request, statusCode, error.message, error.code),
           ...(error.issues.length > 0 ? { issues: [...error.issues] } : {}),
+          ...(error.model === undefined ? {} : { model: error.model }),
           ...(error.violations.length > 0 ? { violations: [...error.violations] } : {}),
         };
         return reply.code(statusCode).send(response);

@@ -61,6 +61,8 @@ export class ModelImportError extends Error {
   readonly issues: readonly ImportIssue[];
   /** The SHACL violations, for `ValidationFailed`. */
   readonly violations: readonly HealthyDataViolation[];
+  /** The name of the model with the problems, for `ModelCheckFailed`. */
+  readonly model: string | undefined;
 
   constructor(
     code: ModelImportErrorCode,
@@ -68,12 +70,14 @@ export class ModelImportError extends Error {
     details: {
       readonly issues?: readonly ImportIssue[];
       readonly violations?: readonly HealthyDataViolation[];
+      readonly model?: string;
     } = {},
   ) {
     super(message);
     this.code = code;
     this.issues = details.issues ?? [];
     this.violations = details.violations ?? [];
+    this.model = details.model;
   }
 }
 
@@ -279,7 +283,7 @@ export function createModelImporter(options: ModelImporterOptions): ModelImporte
         throw new ModelImportError(
           'ModelCheckFailed',
           "Archi's model checker finds problems in the model, so Archi would not save it",
-          { issues: file.modelCheck.map(toIssue) },
+          { issues: file.modelCheck.map(toIssue), model: file.model.name },
         );
       }
 

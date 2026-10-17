@@ -2,8 +2,10 @@
 // creating an empty model, and deleting a model. Archi's counterpart is opening and saving model
 // files; the library replaces the file system. A new model opens in its workbench, which renames
 // it at once (NewArchimateModelAction). Deleting a model is not undoable, as closing a model in
-// Archi is not, so the library asks first.
+// Archi is not, so the library asks first. An import that Archi's model checker refuses shows
+// Archi's "Error in model"; the warnings of an accepted import show before its model opens.
 
+import type { ImportResponse } from '@webarchi/app-api-client';
 import { useRef, useState, type ChangeEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -18,6 +20,7 @@ import {
 import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
 import { hrefOf, navigate } from '../routing.ts';
 import { StatusPanel } from '../StatusPanel.tsx';
+import { ImportWarningsDialog, ModelErrorDialog } from './ImportReport.tsx';
 import styles from './ModelLibrary.module.css';
 import { markCreated } from './newModel.ts';
 
@@ -33,6 +36,10 @@ export function ModelLibrary() {
   const deleteModel = useDeleteModel();
   const [deleting, setDeleting] = useState<{ id: string; name: string } | undefined>(undefined);
   const [deleted, setDeleted] = useState<{ id: string; name: string } | undefined>(undefined);
+  /** The warnings of an accepted import, shown once before its model opens. */
+  const [warned, setWarned] = useState<{ id: string; fileName: string; result: ImportResponse }>();
+  /** Whether the "Error in model" of the last refused import was closed. */
+  const [errorSeen, setErrorSeen] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
   const dateFormat = new Intl.DateTimeFormat(i18n.language, {
     dateStyle: 'medium',
@@ -43,9 +50,14 @@ export function ModelLibrary() {
     const file = event.target.files?.[0];
     event.target.value = '';
     if (file !== undefined) {
+      setErrorSeen(false);
       importModel.mutate(file, {
         onSuccess: (result) => {
-          navigate({ screen: 'workbench', modelId: result.id });
+          if (result.warnings.length > 0) {
+            setWarned({ id: result.id, fileName: file.name, result });
+          } else {
+            navigate({ screen: 'workbench', modelId: result.id });
+          }
         },
       });
     }
@@ -54,6 +66,10 @@ export function ModelLibrary() {
   const importFileName = importModel.variables?.name ?? '';
   const importIssues =
     importModel.error instanceof ImportError ? (importModel.error.issues ?? []) : [];
+  const refused =
+    importModel.error instanceof ImportError && importModel.error.code === 'ModelCheckFailed'
+      ? importModel.error
+      : undefined;
 
   return (
     <div className={styles.library}>
@@ -132,7 +148,7 @@ export function ModelLibrary() {
                     message: errorMessage(importModel.error),
                   })}
                 </p>
-                {importIssues.length > 0 ? (
+                {importIssues.length > 0 && refused === undefined ? (
                   <details>
                     <summary>{t('library.importIssues')}</summary>
                     <ul>
@@ -226,6 +242,26 @@ export function ModelLibrary() {
           }}
           onCancel={() => {
             setDeleting(undefined);
+          }}
+        />
+      )}
+      {refused !== undefined && !errorSeen ? (
+        <ModelErrorDialog
+          model={refused.model ?? importFileName}
+          messages={(refused.issues ?? []).map((issue) => issue.message)}
+          onClose={() => {
+            setErrorSeen(true);
+          }}
+        />
+      ) : null}
+      {warned === undefined ? null : (
+        <ImportWarningsDialog
+          fileName={warned.fileName}
+          warnings={warned.result.warnings}
+          onOpen={() => {
+            const { id } = warned;
+            setWarned(undefined);
+            navigate({ screen: 'workbench', modelId: id });
           }}
         />
       )}

@@ -424,6 +424,10 @@
                     },
                     "message": { "type": "string" },
                     "method": { "type": "string" },
+                    "model": {
+                      "description": "The name of the model with the problems (ModelCheckFailed), as Archi's error names it.",
+                      "type": "string"
+                    },
                     "path": { "type": "string" },
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
@@ -485,6 +489,10 @@
                     },
                     "message": { "type": "string" },
                     "method": { "type": "string" },
+                    "model": {
+                      "description": "The name of the model with the problems (ModelCheckFailed), as Archi's error names it.",
+                      "type": "string"
+                    },
                     "path": { "type": "string" },
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
@@ -546,6 +554,10 @@
                     },
                     "message": { "type": "string" },
                     "method": { "type": "string" },
+                    "model": {
+                      "description": "The name of the model with the problems (ModelCheckFailed), as Archi's error names it.",
+                      "type": "string"
+                    },
                     "path": { "type": "string" },
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
@@ -607,6 +619,10 @@
                     },
                     "message": { "type": "string" },
                     "method": { "type": "string" },
+                    "model": {
+                      "description": "The name of the model with the problems (ModelCheckFailed), as Archi's error names it.",
+                      "type": "string"
+                    },
                     "path": { "type": "string" },
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
@@ -668,6 +684,10 @@
                     },
                     "message": { "type": "string" },
                     "method": { "type": "string" },
+                    "model": {
+                      "description": "The name of the model with the problems (ModelCheckFailed), as Archi's error names it.",
+                      "type": "string"
+                    },
                     "path": { "type": "string" },
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
@@ -819,6 +839,10 @@
                     },
                     "message": { "type": "string" },
                     "method": { "type": "string" },
+                    "model": {
+                      "description": "The name of the model with the problems (ModelCheckFailed), as Archi's error names it.",
+                      "type": "string"
+                    },
                     "path": { "type": "string" },
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
@@ -880,6 +904,10 @@
                     },
                     "message": { "type": "string" },
                     "method": { "type": "string" },
+                    "model": {
+                      "description": "The name of the model with the problems (ModelCheckFailed), as Archi's error names it.",
+                      "type": "string"
+                    },
                     "path": { "type": "string" },
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
@@ -941,6 +969,10 @@
                     },
                     "message": { "type": "string" },
                     "method": { "type": "string" },
+                    "model": {
+                      "description": "The name of the model with the problems (ModelCheckFailed), as Archi's error names it.",
+                      "type": "string"
+                    },
                     "path": { "type": "string" },
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
@@ -1002,6 +1034,10 @@
                     },
                     "message": { "type": "string" },
                     "method": { "type": "string" },
+                    "model": {
+                      "description": "The name of the model with the problems (ModelCheckFailed), as Archi's error names it.",
+                      "type": "string"
+                    },
                     "path": { "type": "string" },
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
@@ -1063,6 +1099,10 @@
                     },
                     "message": { "type": "string" },
                     "method": { "type": "string" },
+                    "model": {
+                      "description": "The name of the model with the problems (ModelCheckFailed), as Archi's error names it.",
+                      "type": "string"
+                    },
                     "path": { "type": "string" },
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
@@ -1124,6 +1164,10 @@
                     },
                     "message": { "type": "string" },
                     "method": { "type": "string" },
+                    "model": {
+                      "description": "The name of the model with the problems (ModelCheckFailed), as Archi's error names it.",
+                      "type": "string"
+                    },
                     "path": { "type": "string" },
                     "statusCode": { "type": "integer" },
                     "timestamp": { "format": "date-time", "type": "string" },
