@@ -43,7 +43,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Validating a
 
 ## Waiting for the user
 
-- **The merge of the pull request of iteration 16,** reviewed on GitHub, with green CI.
+- **The merge of pull request [#20](https://github.com/SynArch-NL/WebArchi/pull/20) of iteration 16,** reviewed and fixed, with green CI.
 - **Archisurance in Archi 5.5's Validator** (workset 7): WebArchi finds 72 issues in Archisurance: 8 Possible duplicate (phone, LAN, Unix Server, and Firewall, each twice) and 64 Visual Nesting, and nothing else. The user can compare them with Archi 5.5's Validator on the same file (Tools ▸ Validate Model), as Archi has no command line for its Validator and its own tests only check that the categories are not empty.
 - **Two edits over the mutation budget** (iteration 15, [measurements/iteration15-mutations.md](measurements/iteration15-mutations.md)): adding an image of 2 MiB takes 1.9 to 2.1 s (one of 26 KB 0.29 to 0.45 s), and the Properties Manager's change of a key that 1,688 properties of the large model have takes 10 to 12 s (a key of 40 properties 0.52 to 0.66 s); nearly all of both is in HealthyData, which writes and validates the change. The default is to accept them, as the duplicate of a view is (iteration 9); making them faster would need a change in HealthyData.
 - **An image of a legend from Archi 5.10.** Archi 5.5, which made the reference images, has no legends. Iteration 13 built legends from Archi's source and checks them by unit tests; an image of a legend from Archi 5.10 would let the drawing be compared with Archi's. Either install Archi 5.10 next to 5.5 (the agent may then draw the reference images with its command line), or allow the agent to download and install it.
@@ -51,7 +51,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Validating a
 
 ## Next step
 
-The pull request of iteration 16 (`iteration16` to `main`) is opened and reviewed on GitHub; its fixes follow on the branch (`commit-summary-iteration16-review-fixes.md`), with a reply on each comment. The merge is the user's, with green CI. After the merge: the refinement of iteration 17 (exchange), on a new branch that the user asks for.
+Pull request [#20](https://github.com/SynArch-NL/WebArchi/pull/20) (`iteration16` to `main`) is reviewed by Claude on GitHub (nine findings). Six are fixed on the branch and three stay as they are, with their reasons (`commit-summary-iteration16-review-fixes.md`); every comment has a reply. The merge is the user's, with green CI. After the merge: the refinement of iteration 17 (exchange), on a new branch that the user asks for.
 
 ## Decisions taken
 
