@@ -2,12 +2,20 @@
 // `createInitialLayout` of archi-master/com.archimatetool.editor/src/com/archimatetool/editor/
 // perspectives/MainPerspective.java): the model tree on the left with the outline below it, the
 // editor area in the middle with the properties below it. Unlike Archi, which opens its hints on
-// request, the hints are visible on the right from the start. The user's own layout is kept per
-// browser.
+// request, the hints are visible on the right from the start. The Validator is not in the default
+// layout: it opens when the user validates, as a tab next to the properties, where Archi stacks its
+// view (plugin.xml of com.archimatetool.hammer). The user's own layout is kept per browser.
 
 import type { DockviewApi } from 'dockview-react';
 
-export const PANEL_IDS = ['welcome', 'tree', 'outline', 'properties', 'hints'] as const;
+export const PANEL_IDS = [
+  'welcome',
+  'tree',
+  'outline',
+  'properties',
+  'hints',
+  'validator',
+] as const;
 export type PanelId = (typeof PANEL_IDS)[number];
 
 export function isPanelId(id: string): id is PanelId {
@@ -59,7 +67,13 @@ export function restorePanel(api: DockviewApi, id: PanelId, title: (id: PanelId)
   const placement: Readonly<
     Record<
       PanelId,
-      { readonly by: PanelId; readonly direction: 'left' | 'right' | 'below' } | undefined
+      | {
+          readonly by: PanelId;
+          readonly direction: 'left' | 'right' | 'below' | 'within';
+          /** Where it goes when `by` is closed. */
+          readonly otherwise?: { readonly by: PanelId; readonly direction: 'below' };
+        }
+      | undefined
     >
   > = {
     welcome: undefined,
@@ -67,8 +81,17 @@ export function restorePanel(api: DockviewApi, id: PanelId, title: (id: PanelId)
     outline: { by: 'tree', direction: 'below' },
     properties: { by: 'welcome', direction: 'below' },
     hints: { by: 'welcome', direction: 'right' },
+    validator: {
+      by: 'properties',
+      direction: 'within',
+      otherwise: { by: 'welcome', direction: 'below' },
+    },
   };
-  const place = placement[id];
+  const wanted = placement[id];
+  const place =
+    wanted?.otherwise !== undefined && api.getPanel(wanted.by) === undefined
+      ? wanted.otherwise
+      : wanted;
   const reference =
     place === undefined
       ? undefined

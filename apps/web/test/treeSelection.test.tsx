@@ -160,6 +160,7 @@ describe('the context menu of the model tree', { timeout: 20_000 }, () => {
       'Generate View For...Ctrl+G',
       'Properties Manager',
       'Specializations Manager',
+      'Validate Model',
       'Find/Replace...Ctrl+F',
       'PropertiesAlt+Enter',
     ]);
@@ -193,6 +194,7 @@ describe('the context menu of the model tree', { timeout: 20_000 }, () => {
       'Generate View For...Ctrl+G',
       'Properties Manager',
       'Specializations Manager',
+      'Validate Model',
       'Find/Replace...Ctrl+F',
       'PropertiesAlt+Enter',
     ]);
@@ -234,6 +236,7 @@ describe('the context menu of the model tree', { timeout: 20_000 }, () => {
       'Generate View For...Ctrl+G',
       'Properties Manager',
       'Specializations Manager',
+      'Validate Model',
       'Find/Replace...Ctrl+F',
       'PropertiesAlt+Enter',
     ]);

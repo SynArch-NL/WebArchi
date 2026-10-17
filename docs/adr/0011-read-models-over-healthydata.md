@@ -47,6 +47,7 @@ Every read route of a model's content is under `/api/models/:modelId`. The IDs o
 | `GET /api/models/:modelId/property-keys` | the keys of the user properties, for the search filter (added in iteration 7) | 1, plus pages |
 | `GET /api/models/:modelId/property-values?key=` | the values used with a property key, which the properties table offers when a value is edited (added in iteration 10) | 1, plus pages |
 | `GET /api/models/:modelId/versions?ids=` | the versions of up to 100 folders, concepts, and views, for an edit of a selection in the model tree, whose nodes carry no version (ADR-0014; added in iteration 10), each with its name from the same read, for an edit that derives a new name from it, as a replace does (since iteration 14) | 2, plus pages |
+| `GET /api/models/:modelId/validation?checks=` | the issues of Archi's Validator in the whole model, of the asked checks, with the model's last change (added in iteration 16; below) | 2, plus one per page of the model's subjects; the read is repeated once when the model's own triples changed in between |
 
 "Plus pages" counts the extra pages of a result above 1000 subjects (above 100 until 2026-10-11). "Plus chunks" counts the extra searches of a large set of objects: a set is searched in chunks of 200, in parallel, because HealthyData pages one search one page at a time (measured in iteration 5, [measurements/iteration05-reads.md](../measurements/iteration05-reads.md)). At most 12 HealthyData calls of one read run at the same time: every read has its own permits, which all its calls share. A route needs one more call when a lookup finds nothing, to tell a missing model from a missing concept, folder, or view. Every route but the image makes 2 more calls for the check of a read against the model's last change (below, since iteration 9), and repeats its calls once, with one more check, when a write came in between.
 
@@ -117,6 +118,10 @@ The response holds the matching nodes and the ancestor folders of each, so that 
 
 Regular expressions are deferred, a deviation from Archi: a pattern from a request, evaluated in the app-api, can take exponential time, and JavaScript cannot interrupt a running match.
 
+### The validation reads the whole model, on demand
+
+The validation (iteration 16) needs the whole model: an unused element is one that no view shows, and a duplicate one that another element of its class shares the name of. It reads the model as the export does, in one search of all the model's subjects between two reads of the model's own triples (`ModelStore.read`), maps it back, and runs the checks of `core` with the relationship rules installed in OneDB. It is the one read route that reads a whole model, which the alternatives below reject for navigation; the validation is not navigation: a client asks for it when the user validates, as Archi validates on "Validate Model", and never while opening or browsing a model. Its budget is the export's: within 1 s for a model of Archisurance size, and within the hard limit of 10 s at the capacity budget (development agreements §9); the checks take at most 2 s on the large model.
+
 ### Errors
 
 | Reason | HTTP | When |
@@ -128,6 +133,7 @@ Regular expressions are deferred, a deviation from Archi: a pattern from a reque
 | `ImageNotFound` | 404 | no image with this path in the model |
 | `InvalidSearch` | 400 | a search without any criterion |
 | `StoredModelInvalid` | 500 | stored triples that the mapping cannot read, such as a relationship whose end the store lacks |
+| `MetamodelUnavailable` | 503 | the validation: the relationship rules installed in OneDB are not loaded |
 | `StorageUnavailable` | 503 | HealthyData could not be read |
 
 ### Measurement

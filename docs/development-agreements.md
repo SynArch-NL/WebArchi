@@ -233,6 +233,7 @@ Further:
   - a single editor mutation takes less than 1 s. **Met** since HealthyData validates incrementally (`main` `a896b3c`, `SHACL_INCREMENTAL_VALIDATION` in the stacks): a small change takes at most 0.1 s for the dry run and as much for the commit, at every dataset size up to 250,000 triples. Before, it took 1.5 s next to the semantic assets and one model, and 16.3 s at 147,000 triples;
   - `archimate-io` imports the generated large model (10.4 MB, about 63,000 objects) within 5 s, writes it within 3 s, and checks it within 2 s (set in iteration 3, `docs/testing.md`);
   - `model-rdf` maps the large model to its 593,472 triples within 2 s and reads it back within 3 s (set in iteration 4, `docs/testing.md`).
+  - the validator runs its eight checks on the large model within 2 s (set in iteration 16, `docs/testing.md`), and the validation read of a model answers within 1 s for a model of Archisurance size and within the hard limit of 10 s at the capacity budget.
 
 ## 10. Environments
 

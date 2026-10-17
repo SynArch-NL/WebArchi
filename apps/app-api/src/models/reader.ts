@@ -77,6 +77,7 @@ import {
 import { summaryOf } from './catalog.ts';
 import { CLASS_BY_IRI, IMAGE_USER_CLASSES, OWNED_CLASSES } from './mapping.ts';
 import { markdownText } from './markdown-text.ts';
+import { lastChangeFrom } from './last-change.ts';
 import type { CopySnapshot } from './operations-contract.ts';
 import { storedVersion } from './versions.ts';
 import type {
@@ -437,13 +438,9 @@ function kindOf(className: string): NodeKind {
 
 /** The last change of a model from the triples of the model resource, when it has one. */
 function lastChangeOf(own: readonly StoredTriple[]): { lastChange?: LastChange } {
-  const value = (predicate: string) => own.find((triple) => triple.predicate === predicate)?.object;
-  const by = value(RDF_TERMS.lastChangedBy);
-  const at = value(RDF_TERMS.lastChangedAt);
-  const operation = value(RDF_TERMS.lastOperation);
-  return by === undefined || at === undefined || operation === undefined
-    ? {}
-    : { lastChange: { by, at: new Date(at).toISOString(), operation } };
+  return lastChangeFrom(
+    (predicate) => own.find((triple) => triple.predicate === predicate)?.object,
+  );
 }
 
 function toRdf(triples: Iterable<StoredTriple>): RdfTriple[] {

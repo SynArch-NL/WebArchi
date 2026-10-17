@@ -23,7 +23,7 @@ import {
   type ModelImportErrorCode,
   type ModelImporter,
 } from '../models/import.ts';
-import { ModelParams } from '../models/read-contract.ts';
+import { ModelParams, ValidationQuery, ValidationResponse } from '../models/read-contract.ts';
 
 export interface ModelRouteDependencies {
   readonly importer: ModelImporter;
@@ -63,6 +63,7 @@ export const IMPORT_ERROR_STATUS: Readonly<
 const CATALOG_ERROR_STATUS: Readonly<Record<ModelCatalogErrorCode, 404 | 500 | 503>> = {
   ModelNotFound: 404,
   StoredModelInvalid: 500,
+  MetamodelUnavailable: 503,
   StorageUnavailable: 503,
 };
 
@@ -153,6 +154,58 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
         .header('content-type', 'application/octet-stream')
         .header('content-disposition', attachment(file.fileName))
         .send(file.bytes);
+    },
+  );
+
+  app.get(
+    '/api/models/:modelId/validation',
+    {
+      schema: {
+        summary: "Validate a stored model with the checks of Archi's Validator",
+        description:
+          'Reads the whole model, as the export does, and answers the issues of the asked ' +
+          'checks (all of them by default) with the levels error, warning, and advice, as ' +
+          "Archi's Validator finds them, with the relationship rules installed in OneDB. Only " +
+          'reads, and answers the last change of the model it validated, so a client can tell ' +
+          'when the model changed since.',
+        tags: ['models'],
+        params: ModelParams,
+        querystring: ValidationQuery,
+        response: {
+          200: ValidationResponse,
+          404: ErrorResponse,
+          500: ErrorResponse,
+          503: ErrorResponse,
+        },
+      },
+    },
+    async (request, reply) => {
+      try {
+        const { checks, issues, ...validation } = await deps.catalog.validate(
+          request.params.modelId,
+          request.query.checks,
+        );
+        const response: ValidationResponse = {
+          ...validation,
+          checks: [...checks],
+          issues: [...issues],
+        };
+        return response;
+      } catch (error: unknown) {
+        if (!(error instanceof ModelCatalogError)) {
+          throw error;
+        }
+        const statusCode = CATALOG_ERROR_STATUS[error.code];
+        if (statusCode === 500) {
+          request.log.error(
+            { err: error, modelId: request.params.modelId },
+            'stored model not readable',
+          );
+        }
+        return reply
+          .code(statusCode)
+          .send(errorBody(request, statusCode, error.message, error.code));
+      }
     },
   );
 
@@ -285,6 +338,7 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
         const response: ModelImportErrorResponse = {
           ...errorBody(request, statusCode, error.message, error.code),
           ...(error.issues.length > 0 ? { issues: [...error.issues] } : {}),
+          ...(error.model === undefined ? {} : { model: error.model }),
           ...(error.violations.length > 0 ? { violations: [...error.violations] } : {}),
         };
         return reply.code(statusCode).send(response);

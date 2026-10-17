@@ -167,6 +167,7 @@ describe('refused imports', () => {
       method: string;
       path: string;
       timestamp: string;
+      model?: string;
       issues?: { code: string; message: string }[];
       violations?: { code?: string }[];
     }>();
@@ -199,6 +200,8 @@ describe('refused imports', () => {
     expect(response.statusCode).toBe(400);
     expect(errorOf(response).code).toBe('ModelCheckFailed');
     expect(errorOf(response).issues?.length).toBeGreaterThan(0);
+    // The model's name, as Archi's "There was an error in model: <name>" names it.
+    expect(errorOf(response).model).toBe(`Probe & <1> "q" 'a' é ☕ 𝄞`);
   });
 
   it('refuses a model with a value that storage cannot hold', async () => {

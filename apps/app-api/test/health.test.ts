@@ -28,6 +28,7 @@ beforeAll(async () => {
     catalog: {
       list: () => Promise.reject(new Error('unused')),
       exportFile: () => Promise.reject(new Error('unused')),
+      validate: () => Promise.reject(new Error('unused')),
     },
     healthyData: { ...fakeHealthyData(), probeHealth: () => Promise.resolve(probe) },
     reader: createModelReader({ client: fakeHealthyData(), baseIri: 'https://synarch.nl/id/' }),
@@ -103,6 +104,7 @@ describe('GET /api/docs/openapi.json', () => {
       '/api/metamodel',
       '/api/models',
       '/api/models/{modelId}/export',
+      '/api/models/{modelId}/validation',
       '/api/models/import',
       '/api/models/{modelId}',
       '/api/models/{modelId}/tree',

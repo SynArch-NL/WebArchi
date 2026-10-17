@@ -15,6 +15,7 @@ import type {
   SelectionDataRef,
   TreeInstance,
 } from '@headless-tree/core';
+import { useQueryClient } from '@tanstack/react-query';
 import { useVirtualizer, type Virtualizer } from '@tanstack/react-virtual';
 import { getViewpoint } from '@webarchi/core';
 import {
@@ -39,6 +40,7 @@ import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import { openFindReplace } from '../findReplace.ts';
 import { openPropertiesManager, openSpecializationsManager } from '../managers.ts';
 import { useGenerateView } from '../views/GenerateView.tsx';
+import { requestValidation } from '../validator/validation.ts';
 import { useTreeFind } from './treeFind.ts';
 import type { Expected } from '../../editing/operations.ts';
 import { useCreate, type CreateIn } from './create.ts';
@@ -428,6 +430,7 @@ export function TreeRows({
 }: TreeRowsProps) {
   const { t } = useTranslation();
   const { modelId, activeView, showPanel } = useWorkbench();
+  const client = useQueryClient();
   const model = useModel(modelId);
   const profiles: readonly MenuProfile[] = menuProfiles(modelId, model.data?.profiles);
   const [pendingRename, setPendingRename] = useState<Expected | undefined>(undefined);
@@ -615,6 +618,11 @@ export function TreeRows({
         break;
       case 'specializationsManager':
         openSpecializationsManager();
+        break;
+      case 'validateModel':
+        // ValidateHandler: show the Validator and validate the model.
+        void requestValidation(client, modelId);
+        showPanel('validator');
         break;
       case 'findReplace':
         openFindReplace(findOwner);

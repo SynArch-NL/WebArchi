@@ -303,6 +303,8 @@ export interface paths {
               }[];
               message: string;
               method: string;
+              /** @description The name of the model with the problems (ModelCheckFailed), as Archi's error names it. */
+              model?: string;
               path: string;
               statusCode: number;
               /** Format: date-time */
@@ -340,6 +342,8 @@ export interface paths {
               }[];
               message: string;
               method: string;
+              /** @description The name of the model with the problems (ModelCheckFailed), as Archi's error names it. */
+              model?: string;
               path: string;
               statusCode: number;
               /** Format: date-time */
@@ -377,6 +381,8 @@ export interface paths {
               }[];
               message: string;
               method: string;
+              /** @description The name of the model with the problems (ModelCheckFailed), as Archi's error names it. */
+              model?: string;
               path: string;
               statusCode: number;
               /** Format: date-time */
@@ -414,6 +420,8 @@ export interface paths {
               }[];
               message: string;
               method: string;
+              /** @description The name of the model with the problems (ModelCheckFailed), as Archi's error names it. */
+              model?: string;
               path: string;
               statusCode: number;
               /** Format: date-time */
@@ -451,6 +459,8 @@ export interface paths {
               }[];
               message: string;
               method: string;
+              /** @description The name of the model with the problems (ModelCheckFailed), as Archi's error names it. */
+              model?: string;
               path: string;
               statusCode: number;
               /** Format: date-time */
@@ -7490,6 +7500,232 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/models/{modelId}/validation': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Validate a stored model with the checks of Archi's Validator
+     * @description Reads the whole model, as the export does, and answers the issues of the asked checks (all of them by default) with the levels error, warning, and advice, as Archi's Validator finds them, with the relationship rules installed in OneDB. Only reads, and answers the last change of the model it validated, so a client can tell when the model changed since.
+     */
+    get: {
+      parameters: {
+        query?: {
+          /** @description The checks to run, as a repeated parameter (checks=nesting&checks=viewpoint); all of them when it is left out. */
+          checks?: (
+            | 'invalidRelations'
+            | 'unusedElements'
+            | 'unusedRelations'
+            | 'emptyViews'
+            | 'viewpoint'
+            | 'nesting'
+            | 'duplicateElements'
+            | 'junctions'
+          )[];
+        };
+        header?: never;
+        path: {
+          /** @description The ID of a stored model, as the import answered it. */
+          modelId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description The checks that ran, in their order. */
+              checks: (
+                | 'invalidRelations'
+                | 'unusedElements'
+                | 'unusedRelations'
+                | 'emptyViews'
+                | 'viewpoint'
+                | 'nesting'
+                | 'duplicateElements'
+                | 'junctions'
+              )[];
+              /** @description The errors, then the warnings, then the advice, each in the order of the checks and of the model, as Archi collects them. */
+              issues: {
+                /**
+                 * @description A check of Archi's Validator: invalidRelations, unusedElements, unusedRelations, emptyViews, viewpoint, nesting, duplicateElements, or junctions.
+                 * @enum {string}
+                 */
+                check:
+                  | 'invalidRelations'
+                  | 'unusedElements'
+                  | 'unusedRelations'
+                  | 'emptyViews'
+                  | 'viewpoint'
+                  | 'nesting'
+                  | 'duplicateElements'
+                  | 'junctions';
+                /**
+                 * @description error, warning, or advice.
+                 * @enum {string}
+                 */
+                level: 'error' | 'warning' | 'advice';
+                /** @description An object of an issue: a concept, a view, or an ArchiMate object in a view. */
+                object: {
+                  /** @description For a component: the Archi ID of its element. */
+                  conceptId?: string;
+                  /** @description An Archi ID, unique within its model. */
+                  id: string;
+                  kind: 'element' | 'relationship' | 'view' | 'component';
+                  /** @description Archi's label: the name, or the default name of the class when it has none. */
+                  label: string;
+                  /** @description The name, empty when it has none; a component's is its element's. */
+                  name: string;
+                  /** @description The class of the object, such as BusinessActor; for a component its element's. */
+                  type: string;
+                };
+                /** @description An object of an issue: a concept, a view, or an ArchiMate object in a view. */
+                parent?: {
+                  /** @description For a component: the Archi ID of its element. */
+                  conceptId?: string;
+                  /** @description An Archi ID, unique within its model. */
+                  id: string;
+                  kind: 'element' | 'relationship' | 'view' | 'component';
+                  /** @description Archi's label: the name, or the default name of the class when it has none. */
+                  label: string;
+                  /** @description The name, empty when it has none; a component's is its element's. */
+                  name: string;
+                  /** @description The class of the object, such as BusinessActor; for a component its element's. */
+                  type: string;
+                };
+                /** @description An object of an issue: a concept, a view, or an ArchiMate object in a view. */
+                source?: {
+                  /** @description For a component: the Archi ID of its element. */
+                  conceptId?: string;
+                  /** @description An Archi ID, unique within its model. */
+                  id: string;
+                  kind: 'element' | 'relationship' | 'view' | 'component';
+                  /** @description Archi's label: the name, or the default name of the class when it has none. */
+                  label: string;
+                  /** @description The name, empty when it has none; a component's is its element's. */
+                  name: string;
+                  /** @description The class of the object, such as BusinessActor; for a component its element's. */
+                  type: string;
+                };
+                /** @description An object of an issue: a concept, a view, or an ArchiMate object in a view. */
+                target?: {
+                  /** @description For a component: the Archi ID of its element. */
+                  conceptId?: string;
+                  /** @description An Archi ID, unique within its model. */
+                  id: string;
+                  kind: 'element' | 'relationship' | 'view' | 'component';
+                  /** @description Archi's label: the name, or the default name of the class when it has none. */
+                  label: string;
+                  /** @description The name, empty when it has none; a component's is its element's. */
+                  name: string;
+                  /** @description The class of the object, such as BusinessActor; for a component its element's. */
+                  type: string;
+                };
+                /** @description An object of an issue: a concept, a view, or an ArchiMate object in a view. */
+                view?: {
+                  /** @description For a component: the Archi ID of its element. */
+                  conceptId?: string;
+                  /** @description An Archi ID, unique within its model. */
+                  id: string;
+                  kind: 'element' | 'relationship' | 'view' | 'component';
+                  /** @description Archi's label: the name, or the default name of the class when it has none. */
+                  label: string;
+                  /** @description The name, empty when it has none; a component's is its element's. */
+                  name: string;
+                  /** @description The class of the object, such as BusinessActor; for a component its element's. */
+                  type: string;
+                };
+                viewpoint?: {
+                  id: string;
+                  name: string;
+                };
+              }[];
+              /** @description The last change of a model. */
+              lastChange?: {
+                /** Format: date-time */
+                at: string;
+                /** @description The actor, as an IRI. */
+                by: string;
+                /** @description The type of the operation, such as rename. */
+                operation: string;
+              };
+              /** Format: date-time */
+              validatedAt: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/models/{modelId}/versions': {
     parameters: {
       query?: never;
@@ -8120,6 +8356,8 @@ export interface paths {
               }[];
               message: string;
               method: string;
+              /** @description The name of the model with the problems (ModelCheckFailed), as Archi's error names it. */
+              model?: string;
               path: string;
               statusCode: number;
               /** Format: date-time */
@@ -8157,6 +8395,8 @@ export interface paths {
               }[];
               message: string;
               method: string;
+              /** @description The name of the model with the problems (ModelCheckFailed), as Archi's error names it. */
+              model?: string;
               path: string;
               statusCode: number;
               /** Format: date-time */
@@ -8194,6 +8434,8 @@ export interface paths {
               }[];
               message: string;
               method: string;
+              /** @description The name of the model with the problems (ModelCheckFailed), as Archi's error names it. */
+              model?: string;
               path: string;
               statusCode: number;
               /** Format: date-time */
@@ -8231,6 +8473,8 @@ export interface paths {
               }[];
               message: string;
               method: string;
+              /** @description The name of the model with the problems (ModelCheckFailed), as Archi's error names it. */
+              model?: string;
               path: string;
               statusCode: number;
               /** Format: date-time */
@@ -8268,6 +8512,8 @@ export interface paths {
               }[];
               message: string;
               method: string;
+              /** @description The name of the model with the problems (ModelCheckFailed), as Archi's error names it. */
+              model?: string;
               path: string;
               statusCode: number;
               /** Format: date-time */
@@ -8305,6 +8551,8 @@ export interface paths {
               }[];
               message: string;
               method: string;
+              /** @description The name of the model with the problems (ModelCheckFailed), as Archi's error names it. */
+              model?: string;
               path: string;
               statusCode: number;
               /** Format: date-time */

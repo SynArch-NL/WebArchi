@@ -20,7 +20,9 @@ import {
   sortTreeNodes,
   supportsLabelExpression,
   treeLabel,
+  validateModel,
 } from '../../packages/core/src/index.ts';
+import { modelToTriples } from '../../packages/model-rdf/src/index.ts';
 import { markdownText } from '../../apps/app-api/src/models/markdown-text.ts';
 
 /** The calls of the check of a read against the model's last change: before and after (ADR-0011). */
@@ -664,6 +666,27 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
       const bound = READ_CHECK_CALLS + 2;
       assert(calls <= bound, `the property keys took ${calls} calls, more than ${bound}`);
       return `${json.items.length} keys in ${calls} calls`;
+    });
+
+    await step(`the validation of ${label} finds the issues of its file`, async () => {
+      const { json, calls, durationMs } = await read(`/api/models/${id}/validation`);
+      // The checks of core on the file are the oracle; the stack's rules are the generated ones.
+      const expected = JSON.parse(JSON.stringify(validateModel(model)));
+      assert(
+        JSON.stringify(json.issues) === JSON.stringify(expected),
+        `the validation found ${json.issues.length} issues, not ${expected.length}`,
+      );
+      // The model's own triples twice, and its subjects in pages of 1000 (ADR-0011).
+      const subjects = new Set(
+        modelToTriples(model, {
+          baseIri: 'https://example.org/',
+          modelId: 'm',
+          ...(images === undefined ? {} : { images }),
+        }).map((triple) => triple.subject),
+      ).size;
+      const bound = READ_CHECK_CALLS + Math.ceil(subjects / 1000);
+      assert(calls <= bound, `the validation took ${calls} calls, more than ${bound}`);
+      return `${json.issues.length} issues in ${calls} calls, ${Math.round(durationMs)} ms`;
     });
 
     await step(`the search of ${label} finds names as Archi does`, async () => {

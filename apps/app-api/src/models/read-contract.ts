@@ -2,7 +2,7 @@
 // and the views that use it, a view, and the search. The TypeBox schemas are the single source for
 // validation, OpenAPI, and the TypeScript types.
 
-import { RELATIONSHIP_TYPES } from '@webarchi/core';
+import { ISSUE_LEVELS, RELATIONSHIP_TYPES, VALIDATION_CHECKS } from '@webarchi/core';
 import { Type, type Static } from 'typebox';
 
 import { ModelSummary } from './contract.ts';
@@ -725,3 +725,87 @@ export const PropertyValuesResponse = Type.Object({
   }),
 });
 export type PropertyValuesResponse = Static<typeof PropertyValuesResponse>;
+
+/** The checks of the validator (iteration 16), in the order in which they run. */
+export const ValidationCheck = Type.Unsafe<(typeof VALIDATION_CHECKS)[number]>({
+  type: 'string',
+  enum: [...VALIDATION_CHECKS],
+  description:
+    "A check of Archi's Validator: invalidRelations, unusedElements, unusedRelations, " +
+    'emptyViews, viewpoint, nesting, duplicateElements, or junctions.',
+});
+
+export const ValidationQuery = Type.Object({
+  checks: Type.Optional(
+    Type.Array(ValidationCheck, {
+      minItems: 1,
+      maxItems: VALIDATION_CHECKS.length,
+      description:
+        'The checks to run, as a repeated parameter (checks=nesting&checks=viewpoint); all of ' +
+        'them when it is left out.',
+    }),
+  ),
+});
+export type ValidationQuery = Static<typeof ValidationQuery>;
+
+export const IssueObject = Type.Object(
+  {
+    id: ArchiId,
+    kind: Type.Union([
+      Type.Literal('element'),
+      Type.Literal('relationship'),
+      Type.Literal('view'),
+      Type.Literal('component'),
+    ]),
+    type: Type.String({
+      description: "The class of the object, such as BusinessActor; for a component its element's.",
+    }),
+    name: Type.String({
+      description: "The name, empty when it has none; a component's is its element's.",
+    }),
+    label: Type.String({
+      description: "Archi's label: the name, or the default name of the class when it has none.",
+    }),
+    conceptId: Type.Optional(
+      Type.String({ description: 'For a component: the Archi ID of its element.' }),
+    ),
+  },
+  { description: 'An object of an issue: a concept, a view, or an ArchiMate object in a view.' },
+);
+export type IssueObject = Static<typeof IssueObject>;
+
+export const ValidationIssue = Type.Object(
+  {
+    check: ValidationCheck,
+    level: Type.Unsafe<(typeof ISSUE_LEVELS)[number]>({
+      type: 'string',
+      enum: [...ISSUE_LEVELS],
+      description: 'error, warning, or advice.',
+    }),
+    object: IssueObject,
+    source: Type.Optional(IssueObject),
+    target: Type.Optional(IssueObject),
+    view: Type.Optional(IssueObject),
+    viewpoint: Type.Optional(Type.Object({ id: Type.String(), name: Type.String() })),
+    parent: Type.Optional(IssueObject),
+  },
+  {
+    description:
+      'One issue: the ends of an illegal relation (source, target), the view of a component ' +
+      '(view), the viewpoint of a view (viewpoint), and the object a component is nested in ' +
+      '(parent). The client words its texts.',
+  },
+);
+export type ValidationIssue = Static<typeof ValidationIssue>;
+
+export const ValidationResponse = Type.Object({
+  checks: Type.Array(ValidationCheck, { description: 'The checks that ran, in their order.' }),
+  validatedAt: Type.String({ format: 'date-time' }),
+  lastChange: Type.Optional(LastChange),
+  issues: Type.Array(ValidationIssue, {
+    description:
+      'The errors, then the warnings, then the advice, each in the order of the checks and of ' +
+      'the model, as Archi collects them.',
+  }),
+});
+export type ValidationResponse = Static<typeof ValidationResponse>;

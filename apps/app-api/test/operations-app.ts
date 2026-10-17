@@ -84,7 +84,13 @@ export async function operationsApp(
       baseIri: BASE_IRI,
       newModelId: () => `created-${String(++created)}`,
     }),
-    catalog: createModelCatalog({ client, store, baseIri: BASE_IRI }),
+    catalog: createModelCatalog({
+      client,
+      store,
+      baseIri: BASE_IRI,
+      ...(rules === undefined ? {} : { rules }),
+      ...(now === undefined ? {} : { now }),
+    }),
     reader: createModelReader({ client, baseIri: BASE_IRI }),
     editor: createModelEditor({
       client,

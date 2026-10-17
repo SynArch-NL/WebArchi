@@ -29,6 +29,17 @@ export const en = {
     importing: 'Importing {{fileName}}…',
     importFailed: 'The import of {{fileName}} failed: {{message}}',
     importIssues: 'Problems in the file',
+    // ModelChecker_0 and _1 of model/messages.properties (Archi's model checker).
+    modelError: {
+      title: 'Error in model',
+      message: 'There was an error in model: {{name}}',
+      ok: 'OK',
+    },
+    importWarnings: {
+      title: 'Imported with warnings',
+      message: '{{fileName}} was opened as Archi opens it, with these warnings:',
+      open: 'Open Model',
+    },
     newModel: 'New Empty Model',
     creating: 'Creating a model…',
     createFailed: 'The model could not be created: {{message}}',
@@ -50,6 +61,7 @@ export const en = {
       outline: 'Outline',
       hints: 'Hints',
       welcome: 'Views',
+      validator: 'Validator',
     },
     welcome: 'Open a view from the model tree to see it here.',
     nothingSelected: 'Select something in the model tree.',
@@ -780,6 +792,103 @@ export const en = {
     generatedFor: 'Generated View for {{label}}',
     ok: 'OK',
     cancel: 'Cancel',
+  },
+  // The Validator (com.archimatetool.hammer: the messages.properties of validation/checkers,
+  // validation/issues, view, and preferences, and plugin.properties), with Archi's two typing errors
+  // corrected ("vaild", "duplicate..").
+  validator: {
+    menu: 'Validate Model',
+    validate: 'Validate',
+    validateTitle: 'Validate Selected Model',
+    showHint: 'Show Explanation Hint',
+    reveal: 'Reveal Object',
+    preferences: 'Preferences...',
+    menuLabel: 'Validator',
+    label: 'Issues',
+    columns: { type: 'Type', description: 'Description', object: 'Object' },
+    sortBy: 'Sort by {{column}}',
+    category: '{{name}} ({{count}} {{unit}})',
+    item: 'item',
+    items: 'items',
+    categories: { error: 'Errors', warning: 'Warnings', advice: 'Advice' },
+    ok: { name: 'OK', description: 'Everything is OK', explanation: '<p>No problems found.</p>' },
+    validating: 'Validating the model…',
+    failed: 'The model could not be validated: {{message}}',
+    noModel: 'Open a model to validate it.',
+    validated: '{{model}}: validated at {{time}}',
+    changed: 'The model has changed since.',
+    missing: 'The object of this issue is no longer in the model.',
+    noRules: 'Every rule is off, so nothing is checked. Turn rules on with Preferences...',
+    // ValidatorPreferencePage_0 to _8 of preferences/messages.properties.
+    rules: {
+      title: 'Validator',
+      message: 'The rules that Validate checks, kept for this browser.',
+      group: 'Rules to check',
+      emptyViews: 'Empty views',
+      invalidRelations: 'Invalid relations',
+      nesting: 'Invalid nested elements',
+      unusedElements: 'Unused elements',
+      unusedRelations: 'Unused relations',
+      viewpoint: 'Invalid elements in viewpoints',
+      duplicateElements: 'Possible duplicate elements',
+      junctions: 'Relations to Junctions',
+      restoreDefaults: 'Restore Defaults',
+      ok: 'OK',
+      cancel: 'Cancel',
+    },
+    issues: {
+      invalidRelations: {
+        name: 'Illegal relation',
+        description: "{{type}} is not allowed between '{{source}}' and '{{target}}'",
+        explanation:
+          '<p>The <b>{{type}}</b> type is not allowed between the <b>{{sourceType}}</b> and <b>{{targetType}}</b> concepts.</p><p>Delete this relation and use a valid relation instead.</p>',
+      },
+      unusedElements: {
+        name: 'Unused Element',
+        description: "'{{name}}' is not used in a View",
+        explanation:
+          "<p>The element, '<b>{{name}}</b>', is not used in a View.</p><p>It may be redundant in which case you should consider deleting it from the Models Tree.</p>",
+      },
+      unusedRelations: {
+        name: 'Unused Relation',
+        description: "'{{name}}' is not used in a View",
+        explanation:
+          "<p>The relation, '<b>{{name}}</b>', is not used in a View.</p><p>It may be redundant in which case you should consider deleting it from the Models Tree.</p>",
+      },
+      emptyViews: {
+        name: 'Empty View',
+        description: "'{{name}}' is empty",
+        explanation:
+          "<p>The ArchiMate View '<b>{{name}}</b>' does not contain any elements or relationships.</p><p>If the View does not serve any purpose consider deleting it.</p>",
+      },
+      viewpoint: {
+        name: 'Concept in Viewpoint',
+        description: "'{{name}}' does not belong in '{{view}}' ({{viewpoint}} Viewpoint)",
+        explanation:
+          '<p>The <b>{{type}}</b> concept does not belong in the <b>{{viewpoint}}</b> Viewpoint.</p><p>Either change the Viewpoint or remove the {{kind}} from the View.</p>',
+        element: 'element',
+        relation: 'relation',
+      },
+      nesting: {
+        name: 'Visual Nesting',
+        description:
+          "'{{name}}' is nested inside of '{{parent}}' but there is a non-nesting relationship between them or no relationship.",
+        explanation:
+          '<p>An element in a View is nested inside of another element. However, this is only visual as the two elements may not have a semantic relationship in the model or there may be no relationship present.</p><p>The relationship between the elements should be either Composition, Aggregation, Assignment, Access, Realization, or Specialization.</p>',
+      },
+      duplicateElements: {
+        name: 'Possible duplicate',
+        description: "The name '{{name}}' is used more than once for the type '{{type}}'.",
+        explanation:
+          '<p>Although duplicate names for the same type of element are permitted, this may indicate that an element is a duplicate. Provide a unique name for the element or delete the duplicate.</p>',
+      },
+      junctions: {
+        name: 'Junction relationships',
+        description: "'{{name}}' has different relationship types",
+        explanation:
+          "<p>The Junction '<b>{{name}}</b>' has different relationship types. Incoming and outgoing relationships should all be of the same type.</p>",
+      },
+    },
   },
   status: {
     heading: 'System status',

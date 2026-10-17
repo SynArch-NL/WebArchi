@@ -5,6 +5,7 @@ import { http, HttpResponse } from 'msw';
 
 import * as fixtures from '../fixtures/archisurance.ts';
 import { metamodel } from '../fixtures/metamodel.ts';
+import { validation } from '../fixtures/validation.ts';
 
 const notFound = (code: string, message: string) =>
   HttpResponse.json({ statusCode: 404, error: 'Not Found', message, code }, { status: 404 });
@@ -35,6 +36,22 @@ export const handlers = [
   http.get<ModelParams>(
     '*/api/models/:modelId',
     ofModel(() => HttpResponse.json(fixtures.model)),
+  ),
+  // The validation of the fixtures, with only the asked checks.
+  http.get<ModelParams>(
+    '*/api/models/:modelId/validation',
+    ofModel((_params, url) => {
+      const asked = url.searchParams.getAll('checks');
+      const checks =
+        asked.length === 0
+          ? validation.checks
+          : validation.checks.filter((check) => asked.includes(check));
+      return HttpResponse.json({
+        ...validation,
+        checks,
+        issues: validation.issues.filter((issue) => checks.includes(issue.check)),
+      });
+    }),
   ),
   http.get<ModelParams>(
     '*/api/models/:modelId/tree',

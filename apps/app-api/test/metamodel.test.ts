@@ -64,6 +64,7 @@ beforeAll(async () => {
     catalog: {
       list: () => Promise.reject(new Error('unused')),
       exportFile: () => Promise.reject(new Error('unused')),
+      validate: () => Promise.reject(new Error('unused')),
     },
     healthyData: fakeHealthyData(),
     reader: createModelReader({ client: fakeHealthyData(), baseIri: 'https://synarch.nl/id/' }),

@@ -106,7 +106,7 @@ describe('the model library', () => {
     expect(window.location.hash).toBe('');
   });
 
-  it('shows why an import was refused, with the problems of the file', async () => {
+  it("shows Archi's Error in model when the model checker refuses an import", async () => {
     server.use(
       http.post('*/api/models/import', () =>
         HttpResponse.json(
@@ -114,7 +114,11 @@ describe('the model library', () => {
             statusCode: 400,
             message: 'The model has problems that Archi would not save',
             code: 'ModelCheckFailed',
-            issues: [{ code: 'MissingEnd', message: 'Relationship r1 has no target' }],
+            model: 'Broken',
+            issues: [
+              { code: 'MissingEnd', message: 'Relationship r2 has no target' },
+              { code: 'MissingEnd', message: 'Relationship r1 has no target' },
+            ],
           },
           { status: 400 },
         ),
@@ -128,8 +132,82 @@ describe('the model library', () => {
         'The import of broken.archimate failed: The model has problems that Archi would not save',
       ),
     ).toBeTruthy();
-    expect(screen.getByText('Relationship r1 has no target')).toBeTruthy();
+    const dialog = await screen.findByRole('dialog', { name: 'Error in model' });
+    expect(within(dialog).getByText('There was an error in model: Broken')).toBeTruthy();
+    // Sorted, as Archi sorts them.
+    expect(
+      within(dialog)
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Relationship r1 has no target', 'Relationship r2 has no target']);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'OK' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Error in model' })).toBeNull();
+    });
     expect(window.location.hash).toBe('');
+  });
+
+  it('lists the problems of a file that is no model', async () => {
+    server.use(
+      http.post('*/api/models/import', () =>
+        HttpResponse.json(
+          {
+            statusCode: 400,
+            message: 'The file is no model that Archi opens',
+            code: 'InvalidFile',
+            issues: [{ code: 'XmlError', message: 'Unexpected end of the file' }],
+          },
+          { status: 400 },
+        ),
+      ),
+    );
+    renderWithProviders(<ModelLibrary />);
+    const input = await screen.findByLabelText('Import .archimate file…');
+    fireEvent.change(input, { target: { files: [new File(['x'], 'broken.archimate')] } });
+    expect(await screen.findByText('Unexpected end of the file')).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('shows the warnings of an accepted import before its model opens', async () => {
+    server.use(
+      http.post('*/api/models/import', () =>
+        HttpResponse.json(
+          {
+            id: 'warned',
+            iri: 'https://synarch.nl/id/model/warned',
+            name: 'Later',
+            source: 'later.archimate',
+            importedAt: '2026-10-17T12:00:00.000Z',
+            counts: { elements: 0, relationships: 0, views: 0, images: 0, triples: 40 },
+            warnings: [
+              {
+                code: 'LaterModelVersion',
+                message: 'The model was saved by a later version of Archi (6.0.0)',
+              },
+            ],
+            compatibilityHandlers: [],
+          },
+          { status: 201 },
+        ),
+      ),
+    );
+    renderWithProviders(<ModelLibrary />);
+    const input = await screen.findByLabelText('Import .archimate file…');
+    fireEvent.change(input, { target: { files: [new File(['x'], 'later.archimate')] } });
+    const dialog = await screen.findByRole('dialog', { name: 'Imported with warnings' });
+    expect(
+      within(dialog).getByText(
+        'later.archimate was opened as Archi opens it, with these warnings:',
+      ),
+    ).toBeTruthy();
+    expect(
+      within(dialog).getByText('The model was saved by a later version of Archi (6.0.0)'),
+    ).toBeTruthy();
+    expect(window.location.hash).toBe('');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Open Model' }));
+    await waitFor(() => {
+      expect(window.location.hash).toBe('#/models/warned');
+    });
   });
 });
 
