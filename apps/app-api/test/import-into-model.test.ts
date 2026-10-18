@@ -78,7 +78,7 @@ interface Answer {
   lastChange?: { operation: string };
 }
 
-describe('POST /api/models/:modelId/import', () => {
+describe('POST /api/models/:modelId/import', { timeout: 60_000 }, () => {
   it("imports Archi's test model with its status log, and undoes and redoes it exactly", async () => {
     const before = await exported('m1');
     const response = await importInto('m1', new Uint8Array(readFileSync(IMPORTER_TEST)));

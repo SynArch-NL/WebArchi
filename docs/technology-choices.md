@@ -104,7 +104,7 @@ A generic form layer such as JSON Forms adds little here. Properties panels foll
 | Web client for the app-api | The same generation from the app-api OpenAPI | Contract changes become compile errors. |
 | XML | `saxes` (streaming) for import; an own deterministic serialiser for export; `libxml2-wasm` (MIT, libxml2) for XSD validation, with the schema compiled once (since iteration 17; `xmllint-wasm` compiled it again for every file and took about 0.27 s per export); `fflate` for zipped `.archimate` archives | Large models, stable round-trip diffs, XSD validation without a native dependency. |
 | RDF | N3.js for Turtle; `shacl-engine` in the same version as HealthyData on `main` (currently 1.1.2) | Validate assets and mapped models already in unit tests, without Docker, with the same engine as production. The contract check in CI reports a version difference with HealthyData `main`. |
-| CSV | `csv-parse` / `csv-stringify` | Port of Archi's CSV import and export. |
+| CSV | an own reader and writer in `packages/exchange` (since iteration 17), where `csv-parse` and `csv-stringify` were planned | Archi's import depends on how Apache Commons CSV reads (the delimiter found through one particular error, `#` comments, white space after a quoted field), and its export quotes every field with its own Excel rules; both are a few dozen lines to port exactly. |
 | Logging and tracing | pino (built into Fastify), a `Server-Timing` header, and later OpenTelemetry | Read model performance visible from day one. |
 
 ## 6. Testing and quality
@@ -141,7 +141,7 @@ Visual comparison with Archi exports: pixel diffs differ because of font renderi
 | App-api | Fastify, TypeBox, OpenAPI, generated HealthyData client | recommended |
 | Web | React, Vite, dockview, `headless-tree`/`react-arborist`, React Aria, TanStack Query, own command stack with Immer patches | recommended |
 | Diagram engine | own SVG engine (preferred) or JointJS core | spike (development agreements §12-C) |
-| Files and RDF | saxes, own serialiser, libxml2-wasm, fflate, N3.js, `shacl-engine`, csv-parse | recommended |
+| Files and RDF | saxes, own serialiser, libxml2-wasm, fflate, N3.js, `shacl-engine` | recommended |
 | Testing | Vitest, Playwright, fast-check, MSW, optionally Testcontainers, autocannon | recommended |
 | Quality | ESLint (type-aware), Prettier, dependency-cruiser, knip, Renovate | recommended |
 | Decisions | ADRs in `docs/adr/` | in place |
