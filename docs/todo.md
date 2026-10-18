@@ -32,7 +32,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Exchanging m
 | 11 | The template routes: `GET /api/templates` (ID, name, description, thumbnail count, created), `GET /api/templates/:templateId/thumbnails/:n` (PNG), `POST /api/templates` (`{modelId, name, description, keyViewId?, thumbnails}`: the model read as the export does, new IDs, stored as a template), `POST /api/templates/import` (an `.architemplate` file), `GET /api/templates/:templateId/export` (`.architemplate`), `PATCH /api/templates/:templateId` (name, description), `DELETE /api/templates/:templateId`; `POST /api/models` with `templateId` (new IDs, "(new) <name>"); `POST /api/models/import` with an `.architemplate` as a new model; OpenAPI, the error paths, the smoke | done | `commit-summary-iteration17-templates-api.md` |
 | 12 | The templates GUI: "New Model From Template..." in the library with Archi's gallery (thumbnails, the size slider, scrubbing through a template's thumbnails, the bold name and description, a double click or OK creates and opens the model, Open... for an `.architemplate` file, Manage...); the template manager (Add Template..., Name, Description, File, Remove, with the download); "Save As Template..." in the model tree's menu with Archi's dialog (Name, Description, Include thumbnails, the key thumbnail chosen in the views tree with its preview; the web renders the thumbnails at most 512 px with a 1 px border; "Provide a template name"); the Playwright flows (save a test model as a template, create a model from it, manage it, delete it) | done | `commit-summary-iteration17-templates-gui.md` |
 | 13 | The acceptance: the translated tests; WebArchi's exchange and CSV exports of Archisurance and the kitchen sink compared with Archi 5.5's command line output, frozen as fixtures with a README; the round trips; the budgets of the exports and of the import into a model; the smoke and GUI suites; the golden images (the comparison with Archi 5.5 waits for the user) | done | `commit-summary-iteration17-acceptance.md` |
-| 14 | Iteration close: plan update, the full smoke and GUI suites, acceptance, pull request with GitHub review | open | `commit-summary-iteration17-close.md` |
+| 14 | Iteration close: plan update, the full smoke and GUI suites, acceptance, pull request with GitHub review | done | `commit-summary-iteration17-close.md` |
 
 **Choices of the refinement, with a default until the user decides otherwise** (the refinement of iteration 17 in the development plan):
 
@@ -66,7 +66,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Exchanging m
 
 ## Next step
 
-Workset 14 of iteration 17: the close. The result of iteration 17 in the development plan (delivered, acceptance, findings, deviations, waiting for the user), the full smoke and GUI suites on a clean smoke stack, the pull request to `main`, Claude's review of the whole diff posted on GitHub, the fixes in their own commit, and the replies.
+The pull request of iteration 17 to `main`: Claude's review of the whole diff on GitHub, the fixes on `iteration17` in their own commit with `commit-summary-iteration17-review-fixes.md`, the replies to every inline comment, and green CI. The merge is the user's. After the merge: the refinement of iteration 18 on a new branch that the user asks for.
 
 ## Decisions taken
 
