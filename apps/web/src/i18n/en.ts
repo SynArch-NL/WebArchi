@@ -10,9 +10,9 @@ export const en = {
   library: {
     heading: 'Models',
     intro:
-      'The models stored in this installation. Open one to browse it, or import an .archimate file as a new model.',
+      'The models stored in this installation. Open one to browse it, or import an .archimate file or an Open Exchange file as a new model.',
     loading: 'Reading the models…',
-    empty: 'No models are stored yet. Import an .archimate file to begin.',
+    empty: 'No models are stored yet. Import an .archimate file or an Open Exchange file to begin.',
     failed: 'The models could not be read: {{message}}',
     columns: {
       name: 'Name',
@@ -24,8 +24,8 @@ export const en = {
     open: 'Open',
     openModel: 'Open {{name}}',
     export: 'Export',
-    exportModel: 'Export {{name}} as an .archimate file',
-    import: 'Import .archimate file…',
+    exportModel: 'Export {{name}}',
+    import: 'Import file…',
     importing: 'Importing {{fileName}}…',
     importFailed: 'The import of {{fileName}} failed: {{message}}',
     importIssues: 'Problems in the file',
@@ -796,6 +796,53 @@ export const en = {
   // The Validator (com.archimatetool.hammer: the messages.properties of validation/checkers,
   // validation/issues, view, and preferences, and plugin.properties), with Archi's two typing errors
   // corrected ("vaild", "duplicate..").
+  // The texts of exchange (iteration 17), from the messages.properties of Archi's plug-in
+  // org.opengroup.archimate.xmlexchange (wizard/ and the handlers).
+  exchange: {
+    menu: {
+      export: 'Export',
+      exportArchimate: 'Model File (.archimate)',
+      exportExchange: 'Model To Open Exchange File...',
+    },
+    export: {
+      title: 'Export Model',
+      description: 'Export model to Open Exchange XML file',
+      exportAs: 'Export As',
+      file: 'File:',
+      noFileName: 'Provide a file name',
+      options: 'Options',
+      organizations: 'Include Folder Organization',
+      validate: 'Validate after export',
+      language: 'Language code:',
+      metadata: 'Add Metadata to describe the model',
+      name: 'Name',
+      value: 'Value',
+      clearAll: 'Clear All',
+      terms: {
+        title: 'Title',
+        creator: 'Creator',
+        subject: 'Subject',
+        description: 'Description',
+        publisher: 'Publisher',
+        contributor: 'Contributor',
+        date: 'Date',
+        type: 'Type',
+        format: 'Format',
+        identifier: 'Identifier',
+        source: 'Source',
+        language: 'Language',
+        relation: 'Relation',
+        coverage: 'Coverage',
+        rights: 'Rights',
+      },
+      save: 'Save',
+      cancel: 'Cancel',
+      exporting: 'Exporting…',
+      failed: 'Error Exporting {{message}}',
+      issueAt: 'Line {{line}}: {{message}}',
+      ok: 'OK',
+    },
+  },
   validator: {
     menu: 'Validate Model',
     validate: 'Validate',

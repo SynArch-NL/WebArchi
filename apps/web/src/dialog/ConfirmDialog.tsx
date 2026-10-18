@@ -17,6 +17,8 @@ export interface ConfirmDialogProps {
   readonly cancelLabel?: string;
   /** A message with one answer, as Archi's MessageDialog.openError: no stop button (Escape stops). */
   readonly single?: boolean;
+  /** Whether the answer that goes ahead is not possible yet, as a wizard's Finish without a file. */
+  readonly confirmDisabled?: boolean;
   readonly onConfirm: () => void;
   readonly onCancel: () => void;
 }
@@ -28,6 +30,7 @@ export function ConfirmDialog({
   confirmLabel,
   cancelLabel,
   single = false,
+  confirmDisabled = false,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -88,7 +91,13 @@ export function ConfirmDialog({
       </p>
       {children}
       <div className={styles.buttons}>
-        <button ref={confirm} type="button" className={styles.button} onClick={onConfirm}>
+        <button
+          ref={confirm}
+          type="button"
+          className={styles.button}
+          disabled={confirmDisabled}
+          onClick={onConfirm}
+        >
           {confirmLabel ?? t('dialog.yes')}
         </button>
         {single ? null : (

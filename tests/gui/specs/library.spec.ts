@@ -16,9 +16,14 @@ test('lists the models, opens one, and exports it as Archi saves it', async ({ p
   const open = page.getByRole('link', { name: 'Open Archisurance' }).first();
   await expect(open).toBeVisible();
 
-  const exportLink = page.locator(`a[href="/api/models/${DEMO_MODEL}/export"]`);
+  // Export is a menu of the formats; the .archimate file is the one that Archi saves.
+  await page
+    .getByRole('row')
+    .filter({ has: page.locator(`a[href="#/models/${DEMO_MODEL}"]`) })
+    .getByRole('button', { name: 'Export Archisurance' })
+    .click();
   const downloading = page.waitForEvent('download');
-  await exportLink.click();
+  await page.getByRole('menuitem', { name: 'Model File (.archimate)' }).click();
   const download = await downloading;
   expect(download.suggestedFilename()).toMatch(/\.archimate$/);
   const path = await download.path();
@@ -32,7 +37,7 @@ test('lists the models, opens one, and exports it as Archi saves it', async ({ p
 
 test('imports an .archimate file and opens the new model', async ({ page, request }) => {
   await page.goto('/');
-  await page.getByLabel('Import .archimate file…').setInputFiles({
+  await page.getByLabel('Import file…').setInputFiles({
     name: 'kitchen-sink.saved.archimate',
     mimeType: 'application/octet-stream',
     buffer: readFileSync(KITCHEN_SINK),

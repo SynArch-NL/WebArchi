@@ -37,6 +37,7 @@ export type TreeActionId =
   | 'propertiesManager'
   | 'specializationsManager'
   | 'validateModel'
+  | 'export:exchange'
   | 'findReplace'
   | 'properties'
   | NewId;
@@ -287,6 +288,18 @@ export function treeMenu(
     // managers; WebArchi has no menu bar (refinement of iteration 16).
     groups.push([
       { kind: 'action', id: 'validateModel', label: t('validator.menu'), icon: 'Validator' },
+    ]);
+    // Archi's File menu has Export ▸ with Model To Open Exchange File...; WebArchi has no menu bar
+    // (refinement of iteration 17).
+    groups.push([
+      {
+        kind: 'submenu',
+        id: 'export',
+        label: t('exchange.menu.export'),
+        entries: [
+          { kind: 'action', id: 'export:exchange', label: t('exchange.menu.exportExchange') },
+        ],
+      },
     ]);
     // Archi has Find/Replace... in its Edit menu only; WebArchi has no menu bar (refinement of
     // iteration 14).

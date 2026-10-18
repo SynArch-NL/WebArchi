@@ -352,7 +352,7 @@ Every change that affects visible UI is checked in the browser and recorded in t
 
 The GUI tests in `tests/gui` (the workspace package `@webarchi/gui-tests`) drive the web of the smoke stack (5274, or `WEBARCHI_SMOKE_WEB_URL`) with Playwright on desktop Chromium, one test at a time:
 
-- the library: open, export (the download is an `.archimate` file), import of the kitchen sink, and a new empty model renamed in its workbench and deleted after the question;
+- the library: open, export from its menu of formats (the download is an `.archimate` file), import of the kitchen sink, and a new empty model renamed in its workbench and deleted after the question;
 - the tree: Archi's folders and order, the icons, the keyboard, and the hints;
 - the selection: several objects with Ctrl and Shift, the context menu, and "(Multiple Selection)";
 - the search: text, a type filter, regular expressions and their refusal, and closing it;
@@ -371,6 +371,7 @@ The GUI tests in `tests/gui` (the workspace package `@webarchi/gui-tests`) drive
 - images (`images.spec.ts`, iteration 15): an image file from the gallery's "Open from File..." shown on a group as one edit, undone with the image and redone, the same file again keeping the image that the model holds, and the image removed and then deleted in the gallery; each with the export checked by Archi's checker;
 - the Specializations Manager (`specializations.spec.ts`, iteration 15): opened from the model tree's menu, a new specialization named and given an image file as one "Change Specializations", its image as its icon in the palette, given to an actor on the Main tab, whose " ... " opens the manager with its usage, and undone with its image; with the export checked by Archi's checker;
 - the Properties Manager (`properties-manager.spec.ts`, iteration 15): opened from the model tree's menu, a key renamed and another deleted across the model as one "Change Properties" and undone as one, and the Properties tab of a group, which edits its own properties and opens the manager with Manage...; with the export checked by Archi's checker;
+- the Open Exchange format (`exchange.spec.ts`, iteration 17): Archi's export dialog from the library's Export menu with a title in the metadata and another file name, the downloaded file imported through the library's Import as a new model whose export passes Archi's checker; the dialog from the model tree's Export ▸ without the folders, which it offers again that way; and an exchange file that fails the XSDs, refused with its problems;
 - the visual check above.
 
 Before the tests, a global setup checks that the web answers and that the demo model is stored. The tests import models, as the smoke suite does, so they run against the smoke stack only. A test that edits works on a copy of Archisurance that it imports, never on the demo model; every model that a test imports or creates is deleted again afterwards, so that runs do not pile up models on the stack.

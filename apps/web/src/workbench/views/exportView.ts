@@ -8,31 +8,14 @@
 // browser's clipboard, which a page has only in a secure context.
 
 import { sceneImageHrefs, sceneSvgDocument, type Scene } from '@webarchi/notation';
+import { download, safeFileName } from '../../download.ts';
 
 /** The scales of the PNG export: Archi's export offers 25% to 500%; these are the useful ones. */
 export const PNG_SCALES = [1, 2] as const;
 
 /** A file name for the view: its name without the characters that file systems refuse. */
 export function imageFileName(viewName: string, extension: 'svg' | 'png'): string {
-  // eslint-disable-next-line no-control-regex
-  const base = viewName.replace(/[\u0000-\u001f\\/:*?"<>|]/g, '_').trim();
-  return `${base === '' ? 'view' : base}.${extension}`;
-}
-
-/** Hands a file to the browser to save. */
-function download(blob: Blob, fileName: string): void {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = fileName;
-  link.hidden = true;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  // The browser has read the URL once the download started.
-  setTimeout(() => {
-    URL.revokeObjectURL(url);
-  }, 10_000);
+  return `${safeFileName(viewName, 'view')}.${extension}`;
 }
 
 /** A file as a data URL. */

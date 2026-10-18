@@ -2,8 +2,9 @@
 
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { closeExchangeDialog } from '../src/exchange/exchangeDialogs.ts';
 import { ModelLibrary } from '../src/library/ModelLibrary.tsx';
 import { forgetCreated, wasCreated } from '../src/library/newModel.ts';
 import * as fixtures from './fixtures/archisurance.ts';
@@ -12,19 +13,47 @@ import { renderWithProviders, server, useFixtureServer } from './render.tsx';
 useFixtureServer();
 afterEach(() => {
   cleanup();
+  closeExchangeDialog();
   window.location.hash = '';
 });
 
 describe('the model library', () => {
-  it('lists the stored models with a link to open and to export each', async () => {
+  it('lists the stored models with a link to open each and a menu of the export formats', async () => {
     renderWithProviders(<ModelLibrary />);
     const open = await screen.findByRole('link', { name: 'Open Archisurance' });
     expect(open.getAttribute('href')).toBe(`#/models/${fixtures.MODEL_ID}`);
-    const exportLink = screen.getByRole('link', {
-      name: 'Export Archisurance as an .archimate file',
+    fireEvent.click(screen.getByRole('button', { name: 'Export Archisurance' }));
+    const menu = screen.getByRole('menu', { name: 'Export Archisurance' });
+    const formats = within(menu)
+      .getAllByRole('menuitem')
+      .map((item) => item.textContent);
+    expect(formats).toEqual(['Model File (.archimate)', 'Model To Open Exchange File...']);
+
+    // The .archimate file downloads through a link to the export, as Archi saves the model.
+    const clicked: { href: string; download: string }[] = [];
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      clicked.push({ href: this.getAttribute('href') ?? '', download: this.download });
     });
-    expect(exportLink.getAttribute('href')).toBe(`/api/models/${fixtures.MODEL_ID}/export`);
-    expect(exportLink.hasAttribute('download')).toBe(true);
+    try {
+      fireEvent.click(within(menu).getByRole('menuitem', { name: 'Model File (.archimate)' }));
+    } finally {
+      click.mockRestore();
+    }
+    expect(clicked).toEqual([{ href: `/api/models/${fixtures.MODEL_ID}/export`, download: '' }]);
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('opens the export to an Open Exchange file from the menu', async () => {
+    renderWithProviders(<ModelLibrary />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Export Archisurance' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Model To Open Exchange File...' }));
+    const dialog = screen.getByRole('dialog', { name: 'Export Model' });
+    expect(within(dialog).getByRole('textbox', { name: 'File:' })).toHaveProperty(
+      'value',
+      'Archisurance.xml',
+    );
   });
 
   it('says so when no models are stored, and when the app-api cannot be reached', async () => {
@@ -70,7 +99,7 @@ describe('the model library', () => {
       }),
     );
     renderWithProviders(<ModelLibrary />);
-    const input = await screen.findByLabelText('Import .archimate file…');
+    const input = await screen.findByLabelText('Import file…');
     fireEvent.change(input, {
       target: { files: [new File(['<archimate:model/>'], 'new.archimate')] },
     });
@@ -96,7 +125,7 @@ describe('the model library', () => {
       ),
     );
     renderWithProviders(<ModelLibrary />);
-    const input = await screen.findByLabelText('Import .archimate file…');
+    const input = await screen.findByLabelText('Import file…');
     fireEvent.change(input, { target: { files: [new File(['x'], 'new.archimate')] } });
     expect(
       await screen.findByText(
@@ -125,7 +154,7 @@ describe('the model library', () => {
       ),
     );
     renderWithProviders(<ModelLibrary />);
-    const input = await screen.findByLabelText('Import .archimate file…');
+    const input = await screen.findByLabelText('Import file…');
     fireEvent.change(input, { target: { files: [new File(['x'], 'broken.archimate')] } });
     expect(
       await screen.findByText(
@@ -162,7 +191,7 @@ describe('the model library', () => {
       ),
     );
     renderWithProviders(<ModelLibrary />);
-    const input = await screen.findByLabelText('Import .archimate file…');
+    const input = await screen.findByLabelText('Import file…');
     fireEvent.change(input, { target: { files: [new File(['x'], 'broken.archimate')] } });
     expect(await screen.findByText('Unexpected end of the file')).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -192,7 +221,7 @@ describe('the model library', () => {
       ),
     );
     renderWithProviders(<ModelLibrary />);
-    const input = await screen.findByLabelText('Import .archimate file…');
+    const input = await screen.findByLabelText('Import file…');
     fireEvent.change(input, { target: { files: [new File(['x'], 'later.archimate')] } });
     const dialog = await screen.findByRole('dialog', { name: 'Imported with warnings' });
     expect(

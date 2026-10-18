@@ -3,7 +3,10 @@
 // files; the library replaces the file system. A new model opens in its workbench, which renames
 // it at once (NewArchimateModelAction). Deleting a model is not undoable, as closing a model in
 // Archi is not, so the library asks first. An import that Archi's model checker refuses shows
-// Archi's "Error in model"; the warnings of an accepted import show before its model opens.
+// Archi's "Error in model"; the warnings of an accepted import show before its model opens. Export
+// is a menu of the formats, as Archi's File ▸ Export (iteration 17): the .archimate file, and the
+// Open Exchange file through Archi's export dialog. The import takes an .archimate file or an Open
+// Exchange file, which the app-api recognises.
 
 import type { ImportResponse } from '@webarchi/app-api-client';
 import { useRef, useState, type ChangeEvent } from 'react';
@@ -18,6 +21,9 @@ import {
   useModels,
 } from '../api/queries.ts';
 import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
+import { ExchangeDialogs } from '../exchange/ExchangeDialogs.tsx';
+import { openExchangeExport } from '../exchange/exchangeDialogs.ts';
+import { ContextMenu } from '../menu/ContextMenu.tsx';
 import { hrefOf, navigate } from '../routing.ts';
 import { StatusPanel } from '../StatusPanel.tsx';
 import { ImportWarningsDialog, ModelErrorDialog } from './ImportReport.tsx';
@@ -28,6 +34,17 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** Saves the .archimate file of a model, as the export link did. */
+function downloadArchimate(modelId: string): void {
+  const link = document.createElement('a');
+  link.href = exportUrl(modelId);
+  link.download = '';
+  link.hidden = true;
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
+
 export function ModelLibrary() {
   const { t, i18n } = useTranslation();
   const models = useModels();
@@ -36,6 +53,10 @@ export function ModelLibrary() {
   const deleteModel = useDeleteModel();
   const [deleting, setDeleting] = useState<{ id: string; name: string } | undefined>(undefined);
   const [deleted, setDeleted] = useState<{ id: string; name: string } | undefined>(undefined);
+  /** The model whose Export menu is open, and where. */
+  const [exportMenu, setExportMenu] = useState<
+    { id: string; name: string; at: { x: number; y: number } } | undefined
+  >(undefined);
   /** The warnings of an accepted import, shown once before its model opens. */
   const [warned, setWarned] = useState<{ id: string; fileName: string; result: ImportResponse }>();
   /** Whether the "Error in model" of the last refused import was closed. */
@@ -113,7 +134,7 @@ export function ModelLibrary() {
             <input
               ref={fileInput}
               type="file"
-              accept=".archimate"
+              accept=".archimate,.xml"
               className={styles.fileInput}
               aria-label={t('library.import')}
               onChange={onFile}
@@ -204,13 +225,22 @@ export function ModelLibrary() {
                       >
                         {t('library.open')}
                       </a>
-                      <a
-                        href={exportUrl(model.id)}
-                        download
+                      <button
+                        type="button"
+                        className={styles.link}
                         aria-label={t('library.exportModel', { name: model.name })}
+                        aria-haspopup="menu"
+                        onClick={(event) => {
+                          const box = event.currentTarget.getBoundingClientRect();
+                          setExportMenu({
+                            id: model.id,
+                            name: model.name,
+                            at: { x: box.left, y: box.bottom },
+                          });
+                        }}
                       >
                         {t('library.export')}
-                      </a>
+                      </button>
                       <button
                         type="button"
                         className={styles.link}
@@ -231,6 +261,29 @@ export function ModelLibrary() {
         </section>
         <StatusPanel />
       </main>
+      {exportMenu === undefined ? null : (
+        <ContextMenu
+          label={t('library.exportModel', { name: exportMenu.name })}
+          at={exportMenu.at}
+          entries={[
+            { kind: 'action', id: 'archimate', label: t('exchange.menu.exportArchimate') },
+            { kind: 'action', id: 'exchange', label: t('exchange.menu.exportExchange') },
+          ]}
+          onChoose={(id) => {
+            const { id: modelId, name } = exportMenu;
+            setExportMenu(undefined);
+            if (id === 'archimate') {
+              downloadArchimate(modelId);
+            } else {
+              openExchangeExport(modelId, name);
+            }
+          }}
+          onClose={() => {
+            setExportMenu(undefined);
+          }}
+        />
+      )}
+      <ExchangeDialogs />
       {deleting === undefined ? null : (
         <ConfirmDialog
           title={t('library.deleteTitle')}
