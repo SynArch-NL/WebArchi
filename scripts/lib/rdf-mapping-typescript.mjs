@@ -95,6 +95,8 @@ export const RDF_TERMS = {
   lastChangedBy: ${iri(STRUCTURE.lastChangedBy)},
   lastChangedAt: ${iri(STRUCTURE.lastChangedAt)},
   lastOperation: ${iri(STRUCTURE.lastOperation)},
+  templateClass: ${iri(STRUCTURE.templateClass)},
+  keyThumbnail: ${iri(STRUCTURE.keyThumbnail)},
 } as const;
 
 /** The kind of resource in the IRI of an object with an Archi ID: \`<model IRI>/<kind>/<archiId>\`. */

@@ -22,6 +22,7 @@ import { createModelStore } from '../src/models/model-store.ts';
 import type { Operation, Target } from '../src/models/operations-contract.ts';
 import { createModelEditor } from '../src/models/operations.ts';
 import { createModelReader } from '../src/models/reader.ts';
+import { createTemplateService } from '../src/models/templates.ts';
 import {
   memoryHealthyData,
   type MemoryHealthyData,
@@ -75,6 +76,13 @@ export async function operationsApp(
     maxBodyBytes: 64 * 1024 * 1024,
     tripleBudget: 200_000,
   });
+  const catalog = createModelCatalog({
+    client,
+    store,
+    baseIri: BASE_IRI,
+    ...(rules === undefined ? {} : { rules }),
+    ...(now === undefined ? {} : { now }),
+  });
   const app = await buildApp({
     config: { logLevel: 'silent', revision: 'test', importMaxBytes: 32 * 1024 * 1024 },
     healthyData: client,
@@ -84,13 +92,7 @@ export async function operationsApp(
       baseIri: BASE_IRI,
       newModelId: () => `created-${String(++created)}`,
     }),
-    catalog: createModelCatalog({
-      client,
-      store,
-      baseIri: BASE_IRI,
-      ...(rules === undefined ? {} : { rules }),
-      ...(now === undefined ? {} : { now }),
-    }),
+    catalog,
     reader: createModelReader({ client, baseIri: BASE_IRI }),
     editor: createModelEditor({
       client,
@@ -98,6 +100,14 @@ export async function operationsApp(
       baseIri: BASE_IRI,
       rules: rules ?? (() => Promise.resolve(relationshipsMatrix)),
       viewpoints: () => Promise.resolve(VIEWPOINTS.map((viewpoint) => viewpoint.id)),
+      ...(now === undefined ? {} : { now }),
+    }),
+    templates: createTemplateService({
+      client,
+      store,
+      catalog,
+      baseIri: BASE_IRI,
+      newTemplateId: () => `template-${String(++created)}`,
       ...(now === undefined ? {} : { now }),
     }),
   });

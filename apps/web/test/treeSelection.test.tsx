@@ -161,6 +161,9 @@ describe('the context menu of the model tree', { timeout: 20_000 }, () => {
       'Properties Manager',
       'Specializations Manager',
       'Validate Model',
+      'Import▸',
+      'Export▸',
+      'Save As Template...',
       'Find/Replace...Ctrl+F',
       'PropertiesAlt+Enter',
     ]);
@@ -195,6 +198,9 @@ describe('the context menu of the model tree', { timeout: 20_000 }, () => {
       'Properties Manager',
       'Specializations Manager',
       'Validate Model',
+      'Import▸',
+      'Export▸',
+      'Save As Template...',
       'Find/Replace...Ctrl+F',
       'PropertiesAlt+Enter',
     ]);
@@ -237,6 +243,9 @@ describe('the context menu of the model tree', { timeout: 20_000 }, () => {
       'Properties Manager',
       'Specializations Manager',
       'Validate Model',
+      'Import▸',
+      'Export▸',
+      'Save As Template...',
       'Find/Replace...Ctrl+F',
       'PropertiesAlt+Enter',
     ]);

@@ -42,6 +42,8 @@ export const RDF_TERMS = {
   lastChangedBy: 'https://synarch.nl/ns/modelling#lastChangedBy',
   lastChangedAt: 'https://synarch.nl/ns/modelling#lastChangedAt',
   lastOperation: 'https://synarch.nl/ns/modelling#lastOperation',
+  templateClass: 'https://synarch.nl/ns/modelling#Template',
+  keyThumbnail: 'https://synarch.nl/ns/modelling#keyThumbnail',
 } as const;
 
 /** The kind of resource in the IRI of an object with an Archi ID: `<model IRI>/<kind>/<archiId>`. */

@@ -6,6 +6,16 @@
 
 import { ArchimateWriteError, writeArchimateFile } from '@webarchi/archimate-io';
 import {
+  validateExchangeXml,
+  writeCsv,
+  writeExchangeXml,
+  zipCsv,
+  type CsvDelimiter,
+  type CsvEncoding,
+  type DublinCoreTerm,
+  type ExchangeValidationIssue,
+} from '@webarchi/exchange';
+import {
   RDF_FEATURES,
   RDF_TERMS,
   VALIDATION_CHECKS,
@@ -20,10 +30,12 @@ import {
   PROVENANCE,
   XSD_STRING,
   isModelId,
+  isTemplate,
   literal,
   modelIdOf,
   modelIri,
   provenanceObject,
+  templateObject,
   triplesToModel,
   type RdfObject,
   type RdfTriple,
@@ -49,16 +61,48 @@ export type ModelCatalogErrorCode =
   /** The relationship rules installed in OneDB are not loaded. */
   | 'MetamodelUnavailable'
   /** HealthyData could not be read. */
-  | 'StorageUnavailable';
+  | 'StorageUnavailable'
+  /** The exchange file of the model is not valid against the XSDs of the format. */
+  | 'ExportInvalid';
 
 export class ModelCatalogError extends Error {
   override readonly name = 'ModelCatalogError';
   readonly code: ModelCatalogErrorCode;
+  /** The problems of the XSD validation, for `ExportInvalid`. */
+  readonly issues: readonly ExchangeValidationIssue[];
 
-  constructor(code: ModelCatalogErrorCode, message: string) {
+  constructor(
+    code: ModelCatalogErrorCode,
+    message: string,
+    issues: readonly ExchangeValidationIssue[] = [],
+  ) {
     super(message);
     this.code = code;
+    this.issues = issues;
   }
+}
+
+/** The formats of an export. */
+export type ExportFormat = 'archimate' | 'exchange' | 'csv';
+
+export interface ExportOptions {
+  readonly format?: ExportFormat;
+  /** Exchange: the folders as organizations; on by default, as in Archi's dialog. */
+  readonly organizations?: boolean;
+  /** Exchange: the language of every text. */
+  readonly language?: string;
+  /** Exchange: the Dublin Core metadata. */
+  readonly metadata?: Partial<Readonly<Record<DublinCoreTerm, string>>>;
+  /** Exchange: validate the file against the XSDs before answering it; on by default. */
+  readonly validate?: boolean;
+  /** CSV: the options of Archi's dialog. */
+  readonly csv?: {
+    readonly delimiter?: CsvDelimiter;
+    readonly prefix?: string;
+    readonly encoding?: CsvEncoding;
+    readonly stripNewlines?: boolean;
+    readonly excelCompatible?: boolean;
+  };
 }
 
 export interface ModelSummary {
@@ -75,6 +119,8 @@ export interface ModelFile {
   /** The file name for the download: the imported file, or the model name. */
   readonly fileName: string;
   readonly bytes: Uint8Array;
+  /** The media type of the file. */
+  readonly contentType: string;
 }
 
 export interface ModelValidation {
@@ -88,12 +134,14 @@ export interface ModelValidation {
 }
 
 export interface ModelCatalog {
-  /** The stored models under the base IRI, by name and then by import time. */
+  /** The stored models under the base IRI but the templates, by name and then by import time. */
   list(): Promise<ModelSummary[]>;
-  /** The `.archimate` file of a stored model. */
-  exportFile(id: string): Promise<ModelFile>;
+  /** The `.archimate` file of a stored model, or its file of another format. */
+  exportFile(id: string, options?: ExportOptions): Promise<ModelFile>;
   /** The issues of Archi's Validator in a stored model, of the given checks or all of them. */
   validate(id: string, checks?: readonly ValidationCheck[]): Promise<ModelValidation>;
+  /** A stored model with all its images, read as the export reads it. */
+  readModel(id: string): Promise<StoredModel>;
 }
 
 export interface ModelCatalogOptions {
@@ -113,10 +161,14 @@ const LAST_CHANGE: ReadonlySet<string> = new Set([
   RDF_TERMS.lastOperation,
 ]);
 
-/** The provenance and the last change of a model as triples of its raw stored values. */
-function storedExtra(predicate: string, raw: string): RdfObject | undefined {
+/**
+ * The provenance, the last change, and the mark of a template of a model as triples of their raw
+ * stored values.
+ */
+export function storedExtra(predicate: string, raw: string): RdfObject | undefined {
   return (
     provenanceObject(predicate, raw) ??
+    templateObject(predicate, raw) ??
     (LAST_CHANGE.has(predicate) ? literal(raw, XSD_STRING) : undefined)
   );
 }
@@ -226,7 +278,8 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
       const summaries: ModelSummary[] = [];
       for (const graph of graphs) {
         const id = modelIdOf(options.baseIri, graph.subject);
-        if (id !== undefined) {
+        // A template is a model too, listed with the templates instead (iteration 17).
+        if (id !== undefined && !isTemplate(graph.triples)) {
           summaries.push(summaryOf(id, graph.subject, graph.triples));
         }
       }
@@ -236,8 +289,39 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
       );
     },
 
-    async exportFile(id) {
+    async exportFile(id, exportOptions = {}) {
       const { iri, triples, stored } = await readStored(id);
+      if (exportOptions.format === 'csv') {
+        const files = writeCsv(stored.model, exportOptions.csv ?? {});
+        return {
+          fileName: `${safeFileName(stored.model.name || 'model')}.zip`,
+          bytes: zipCsv(files),
+          contentType: 'application/zip',
+        };
+      }
+      if (exportOptions.format === 'exchange') {
+        const xml = writeExchangeXml(stored.model, {
+          organizations: exportOptions.organizations ?? true,
+          ...(exportOptions.language === undefined ? {} : { language: exportOptions.language }),
+          ...(exportOptions.metadata === undefined ? {} : { metadata: exportOptions.metadata }),
+        });
+        if (exportOptions.validate ?? true) {
+          const validation = validateExchangeXml(xml);
+          if (!validation.valid) {
+            throw new ModelCatalogError(
+              'ExportInvalid',
+              `The exchange file of the model ${id} is not valid against the XSDs of the format`,
+              validation.issues.slice(0, 100),
+            );
+          }
+        }
+        // Archi's export dialog proposes the model's name, or "exported" for a model without one.
+        return {
+          fileName: `${safeFileName(stored.model.name || 'exported')}.xml`,
+          bytes: new TextEncoder().encode(xml),
+          contentType: 'application/xml',
+        };
+      }
       let bytes: Uint8Array;
       try {
         bytes = writeArchimateFile(stored.model, stored.images);
@@ -253,11 +337,20 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
       const source = triples.find(
         (triple) => triple.subject === iri && triple.predicate === PROVENANCE.source,
       )?.object.value;
-      const fileName = safeFileName(source ?? `${stored.model.name || 'model'}.archimate`);
+      // A model imported from another format is saved under its file's name as .archimate.
+      const fileName = safeFileName(
+        source?.replace(/\.(xml|architemplate)$/i, '') ??
+          `${stored.model.name || 'model'}.archimate`,
+      );
       return {
         fileName: /\.archimate$/i.test(fileName) ? fileName : `${fileName}.archimate`,
         bytes,
+        contentType: 'application/octet-stream',
       };
+    },
+
+    async readModel(id) {
+      return (await readStored(id)).stored;
     },
 
     async validate(id, checks) {

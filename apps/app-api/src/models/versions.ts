@@ -12,14 +12,29 @@
 
 import { createHash } from 'node:crypto';
 
+import { RDF_CLASSES, RDF_TERMS } from '@webarchi/core';
 import { isOwnedBy, storedObject, type RdfTriple, type StoredRdfTriple } from '@webarchi/model-rdf';
 
 import type { StoredTriple } from '../healthydata/client.ts';
 
-/** The stored triples of the mapping, with their IDs; other predicates are left out. */
+/** The classes of the mapping: those of the objects, the model, and the images. */
+const MAPPED_CLASSES: ReadonlySet<string> = new Set([
+  ...Object.values(RDF_CLASSES).map((mapping) => mapping.iri),
+  RDF_TERMS.modelClass,
+  RDF_TERMS.imageClass,
+]);
+
+/**
+ * The stored triples of the mapping, with their IDs; other predicates are left out, and so are
+ * classes outside the mapping, such as `mdl:Template` of a template (ADR-0007): an edit that
+ * writes an object anew, the model included, keeps them as it keeps the provenance.
+ */
 export function storedRdf(triples: Iterable<StoredTriple>): StoredRdfTriple[] {
   const result: StoredRdfTriple[] = [];
   for (const { id, subject, predicate, object } of triples) {
+    if (predicate === RDF_TERMS.type && !MAPPED_CLASSES.has(object)) {
+      continue;
+    }
     const term = storedObject(predicate, object);
     if (term !== undefined) {
       result.push({ id, triple: { subject, predicate, object: term } });

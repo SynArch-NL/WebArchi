@@ -153,3 +153,7 @@ export type ImportResponse = Json<ImportOperation['responses'][201]>;
 
 /** A refused import, with the problems of the file or the model when there are any. */
 export type ImportErrorResponse = Json<ImportOperation['responses'][400]>;
+
+/** A stored template, as the list of templates gives it. */
+export type TemplateList = GetResponse<'/api/templates'>;
+export type TemplateSummary = TemplateList['items'][number];

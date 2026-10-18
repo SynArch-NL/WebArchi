@@ -6,7 +6,7 @@ import type { HealthyDataProbe } from '../src/healthydata/client.ts';
 import { createMetamodelService, type MetamodelStatus } from '../src/metamodel/service.ts';
 import { createModelReader } from '../src/models/reader.ts';
 import { fakeHealthyData } from './fake-healthydata.ts';
-import { UNUSED_EDITOR, UNUSED_IMPORTER } from './unused-editor.ts';
+import { UNUSED_EDITOR, UNUSED_TEMPLATES, UNUSED_IMPORTER } from './unused-editor.ts';
 
 let probe: HealthyDataProbe = { status: 'up', durationMs: 1 };
 let metamodel: MetamodelStatus = { status: 'loaded', durationMs: 4 };
@@ -29,10 +29,12 @@ beforeAll(async () => {
       list: () => Promise.reject(new Error('unused')),
       exportFile: () => Promise.reject(new Error('unused')),
       validate: () => Promise.reject(new Error('unused')),
+      readModel: () => Promise.reject(new Error('unused')),
     },
     healthyData: { ...fakeHealthyData(), probeHealth: () => Promise.resolve(probe) },
     reader: createModelReader({ client: fakeHealthyData(), baseIri: 'https://synarch.nl/id/' }),
     editor: UNUSED_EDITOR,
+    templates: UNUSED_TEMPLATES,
     metamodel: {
       ...createMetamodelService(() => Promise.reject(new Error('unused'))),
       status: () => metamodel,
@@ -106,6 +108,11 @@ describe('GET /api/docs/openapi.json', () => {
       '/api/models/{modelId}/export',
       '/api/models/{modelId}/validation',
       '/api/models/import',
+      '/api/templates',
+      '/api/templates/{templateId}',
+      '/api/templates/{templateId}/thumbnails/{number}',
+      '/api/templates/{templateId}/export',
+      '/api/templates/import',
       '/api/models/{modelId}',
       '/api/models/{modelId}/tree',
       '/api/models/{modelId}/tree/{folderId}',
@@ -126,6 +133,7 @@ describe('GET /api/docs/openapi.json', () => {
       '/api/models/{modelId}/property-key-usage',
       '/api/models/{modelId}/property-values',
       '/api/models/{modelId}/versions',
+      '/api/models/{modelId}/import',
       '/api/models/{modelId}/operations',
     ]);
   });

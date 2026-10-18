@@ -7,6 +7,7 @@ import { loadInstalledMetamodel } from './metamodel/installed-metamodel.ts';
 import { createMetamodelService } from './metamodel/service.ts';
 import { createModelCatalog } from './models/catalog.ts';
 import { createModelImporter } from './models/import.ts';
+import { createTemplateService } from './models/templates.ts';
 import { createModelStore } from './models/model-store.ts';
 import { createModelEditor } from './models/operations.ts';
 import { createModelReader } from './models/reader.ts';
@@ -59,7 +60,23 @@ const editor = createModelEditor({
   rules: async () => (await metamodel.get()).matrix,
   viewpoints: async () => (await metamodel.get()).viewpoints.map((viewpoint) => viewpoint.id),
 });
-const app = await buildApp({ config, healthyData, metamodel, models, catalog, reader, editor });
+const templates = createTemplateService({
+  client: healthyData,
+  store,
+  catalog,
+  baseIri: config.semanticBaseIri,
+  newTemplateId: randomUUID,
+});
+const app = await buildApp({
+  config,
+  healthyData,
+  metamodel,
+  models,
+  catalog,
+  reader,
+  editor,
+  templates,
+});
 
 for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.once(signal, () => {

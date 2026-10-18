@@ -214,6 +214,9 @@ importers:
       '@webarchi/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@webarchi/exchange':
+        specifier: workspace:*
+        version: link:../../packages/exchange
       '@webarchi/healthydata-client':
         specifier: workspace:*
         version: link:../../packages/healthydata-client
@@ -251,6 +254,9 @@ importers:
       fast-check:
         specifier: ^4.10.2
         version: 4.10.2
+      fflate:
+        specifier: ^0.8.3
+        version: 0.8.3
       typescript:
         specifier: ~6.0.2
         version: 6.0.3
@@ -429,6 +435,40 @@ importers:
       happy-dom:
         specifier: ^20.14.6
         version: 20.14.6
+      typescript:
+        specifier: ~6.0.2
+        version: 6.0.3
+      vitest:
+        specifier: ^5.0.0
+        version: 5.0.3(@types/node@24.19.1)(happy-dom@20.14.6)(jsdom@30.1.2)(msw@3.0.2(@types/node@24.19.1)(supports-color@10.2.2)(typescript@6.0.3)(vite@8.3.2(@types/node@24.19.1)(yaml@2.9.1)))(vite@8.3.2(@types/node@24.19.1)(yaml@2.9.1))
+
+  packages/exchange:
+    dependencies:
+      '@webarchi/archimate-io':
+        specifier: workspace:*
+        version: link:../archimate-io
+      '@webarchi/core':
+        specifier: workspace:*
+        version: link:../core
+      '@webarchi/notation':
+        specifier: workspace:*
+        version: link:../notation
+      fflate:
+        specifier: ^0.8.3
+        version: 0.8.3
+      libxml2-wasm:
+        specifier: ^0.7.2
+        version: 0.7.2
+      saxes:
+        specifier: ^6.0.0
+        version: 6.0.0
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.1
+      fast-check:
+        specifier: ^4.10.2
+        version: 4.10.2
       typescript:
         specifier: ~6.0.2
         version: 6.0.3
@@ -2826,6 +2866,10 @@ packages:
   levn@0.4.1:
     resolution: {integrity: sha512-+bT2uH4E5LGE7h/n3evcS/sQlJXCpIp6ym8OWJ5eV6+67Dsql/LaaT7qJBAt2rzfoa/5QBGBhxDix1dMt2kQKQ==}
     engines: {node: '>= 0.8.0'}
+
+  libxml2-wasm@0.7.2:
+    resolution: {integrity: sha512-Ek8Fdb8fIl6mBCvrMGImkOP02aDpANwus0PV827v4gobV9jnoYEHNoPTwWokt71egUBl+sng53fjZ5y2PexLqQ==}
+    engines: {node: '>=18'}
 
   light-my-request@6.6.0:
     resolution: {integrity: sha512-CHYbu8RtboSIoVsHZ6Ye4cj4Aw/yg2oAFimlF7mNvfDV192LR7nDiKtSIfCuLT7KokPSTn/9kfVLm5OGN0A28A==}
@@ -7842,6 +7886,8 @@ snapshots:
     dependencies:
       prelude-ls: 1.2.1
       type-check: 0.4.0
+
+  libxml2-wasm@0.7.2: {}
 
   light-my-request@6.6.0:
     dependencies:

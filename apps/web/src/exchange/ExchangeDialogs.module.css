@@ -1,0 +1,134 @@
+/* The dialogs of exchange: groups of fields as Archi's wizard pages have them. */
+
+.group {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  padding: 8px 12px 10px;
+}
+
+.group legend {
+  padding: 0 4px;
+  font-weight: 600;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+}
+
+.row input,
+.row select,
+.metadata input {
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  padding: 2px 6px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.check {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.metadata {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.metadata th,
+.metadata td {
+  padding: 2px 4px;
+  text-align: left;
+}
+
+.metadata thead th {
+  border-bottom: 1px solid var(--color-border);
+}
+
+.metadata tbody th {
+  width: 110px;
+  font-weight: normal;
+}
+
+.metadata input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.button {
+  justify-self: start;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  padding: 4px 12px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.problem {
+  margin: 0;
+  color: var(--color-error);
+}
+
+.status {
+  margin: 0;
+}
+
+.issues {
+  max-height: 240px;
+  overflow: auto;
+  margin: 0;
+  padding-left: 20px;
+  font-size: 0.9em;
+  word-break: break-word;
+}
+
+/* Archi's status log: a read-only text with the level of each line in colour. */
+.log {
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  padding: 6px 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85em;
+}
+
+.log p {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.info {
+  color: var(--color-accent);
+}
+
+.warn {
+  color: var(--color-error);
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  margin-top: 8px;
+}
+
+.names {
+  margin: 0;
+  padding-left: 20px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+}

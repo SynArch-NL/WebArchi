@@ -111,6 +111,10 @@ export const STRUCTURE = {
   lastChangedBy: 'mdl:lastChangedBy',
   lastChangedAt: 'mdl:lastChangedAt',
   lastOperation: 'mdl:lastOperation',
+  // A model kept as a template (iteration 17): a second class of its model resource, and the path
+  // of its key thumbnail among its images.
+  templateClass: 'mdl:Template',
+  keyThumbnail: 'mdl:keyThumbnail',
 };
 
 /** The class of the connections that `mdl:targetPosition` orders, by the derived feature. */
@@ -502,6 +506,7 @@ export function buildRdfMapping(metamodel) {
     [STRUCTURE.lastChangedBy, undefined, STRUCTURE.modelClass],
     [STRUCTURE.lastChangedAt, 'xsd:dateTime', STRUCTURE.modelClass],
     [STRUCTURE.lastOperation, 'xsd:string', STRUCTURE.modelClass],
+    [STRUCTURE.keyThumbnail, 'xsd:string', STRUCTURE.templateClass],
   ]) {
     addPredicate({
       term: /** @type {string} */ (term),

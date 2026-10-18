@@ -38,6 +38,13 @@ import { ClassIcon, MenuIcon } from '../../icons.tsx';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import { openFindReplace } from '../findReplace.ts';
+import {
+  openCsvExport,
+  openCsvImport,
+  openExchangeExport,
+  openModelImport,
+  openSaveAsTemplate,
+} from '../../exchange/exchangeDialogs.ts';
 import { openPropertiesManager, openSpecializationsManager } from '../managers.ts';
 import { useGenerateView } from '../views/GenerateView.tsx';
 import { requestValidation } from '../validator/validation.ts';
@@ -623,6 +630,21 @@ export function TreeRows({
         // ValidateHandler: show the Validator and validate the model.
         void requestValidation(client, modelId);
         showPanel('validator');
+        break;
+      case 'export:exchange':
+        openExchangeExport(modelId, model.data?.name ?? '');
+        break;
+      case 'import:model':
+        openModelImport(modelId, model.data?.name ?? '');
+        break;
+      case 'import:csv':
+        openCsvImport(modelId, model.data?.name ?? '');
+        break;
+      case 'export:csv':
+        openCsvExport(modelId, model.data?.name ?? '');
+        break;
+      case 'saveAsTemplate':
+        openSaveAsTemplate(modelId, model.data?.name ?? '');
         break;
       case 'findReplace':
         openFindReplace(findOwner);

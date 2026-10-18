@@ -1,0 +1,423 @@
+// The template routes (iteration 17): Save As Template with new IDs and the web's thumbnails, the
+// list without the models, the thumbnails, the .architemplate download and upload, the name and
+// description, the delete, a new model from a stored template or from a file, and the refusals.
+
+import { readFileSync } from 'node:fs';
+
+import { loadArchimateFile } from '@webarchi/archimate-io';
+import { ARCHI_MODEL_VERSION, checkModel, visitModel, type ArchimateModel } from '@webarchi/core';
+import { readTemplate } from '@webarchi/exchange';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { operationsApp, type OperationsApp } from './operations-app.ts';
+
+const MODEL = new URL(
+  '../../../archi-master/tests/com.archimatetool.editor.tests/testdata/models/model_zipped.archimate',
+  import.meta.url,
+);
+const INSTALLED = new URL(
+  '../../../archi-master/com.archimatetool.templates/templates/customizable-report.architemplate',
+  import.meta.url,
+);
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+
+const original = loadArchimateFile(new Uint8Array(readFileSync(MODEL)));
+
+let context: OperationsApp | undefined;
+
+function app() {
+  if (context === undefined) {
+    throw new Error('The app was not built; see the beforeAll failure.');
+  }
+  return context.app;
+}
+
+beforeAll(async () => {
+  context = await operationsApp([['m1', { ...original.model, version: ARCHI_MODEL_VERSION }]], {
+    images: { m1: original.images },
+    now: () => new Date('2026-10-18T10:00:00.000Z'),
+  });
+}, 30_000);
+
+afterAll(async () => {
+  await context?.app.close();
+});
+
+function idsOf(model: ArchimateModel): string[] {
+  const ids: string[] = [];
+  visitModel(model, (object) => {
+    const { id } = object as { readonly id?: unknown };
+    if (typeof id === 'string') {
+      ids.push(id);
+    }
+  });
+  return ids;
+}
+
+interface Summary {
+  id: string;
+  name: string;
+  description: string;
+  modelName: string;
+  thumbnails: number[];
+  keyThumbnail?: number;
+  source?: string;
+  createdAt?: string;
+}
+
+async function saveAsTemplate(body: Record<string, unknown>) {
+  return app().inject({ method: 'POST', url: '/api/templates', payload: body });
+}
+
+function postFile(url: string, bytes: Uint8Array) {
+  return app().inject({
+    method: 'POST',
+    url,
+    headers: { 'content-type': 'application/octet-stream' },
+    payload: Buffer.from(bytes),
+  });
+}
+
+async function exportedModel(modelId: string) {
+  const response = await app().inject({ method: 'GET', url: `/api/models/${modelId}/export` });
+  expect(response.statusCode).toBe(200);
+  return loadArchimateFile(new Uint8Array(response.rawPayload));
+}
+
+describe('Save As Template', () => {
+  it("stores a copy with new IDs, the thumbnails, and Archi's key thumbnail", async () => {
+    const response = await saveAsTemplate({
+      modelId: 'm1',
+      name: 'My template',
+      description: 'About it',
+      thumbnails: [
+        { number: 1, png: PNG.toString('base64') },
+        { number: 2, png: PNG.toString('base64') },
+      ],
+    });
+    expect(response.statusCode).toBe(201);
+    const summary = response.json<Summary>();
+    expect(response.headers.location).toBe(`/api/templates/${summary.id}`);
+    expect(summary).toMatchObject({
+      name: 'My template',
+      description: 'About it',
+      modelName: original.model.name,
+      thumbnails: [1, 2],
+      keyThumbnail: 1,
+      createdAt: '2026-10-18T10:00:00.000Z',
+    });
+
+    // Listed with the templates, not with the models.
+    const templates = (await app().inject({ method: 'GET', url: '/api/templates' })).json<{
+      items: Summary[];
+    }>().items;
+    expect(templates.map((item) => item.id)).toContain(summary.id);
+    const models = (await app().inject({ method: 'GET', url: '/api/models' })).json<{
+      items: { id: string }[];
+    }>().items;
+    expect(models.map((item) => item.id)).not.toContain(summary.id);
+    expect(
+      (await app().inject({ method: 'GET', url: `/api/templates/${summary.id}` })).json<Summary>(),
+    ).toEqual(summary);
+
+    // The thumbnails as PNG.
+    const thumbnail = await app().inject({
+      method: 'GET',
+      url: `/api/templates/${summary.id}/thumbnails/2`,
+    });
+    expect(thumbnail.statusCode).toBe(200);
+    expect(thumbnail.headers['content-type']).toBe('image/png');
+    expect(Buffer.from(thumbnail.rawPayload)).toEqual(PNG);
+    const missing = await app().inject({
+      method: 'GET',
+      url: `/api/templates/${summary.id}/thumbnails/3`,
+    });
+    expect(missing.statusCode).toBe(404);
+
+    // The copy: the same model with other IDs, and its images.
+    const copy = await exportedModel(summary.id);
+    expect(copy.modelCheck).toEqual([]);
+    const before = idsOf(original.model);
+    const after = idsOf(copy.model);
+    expect(after).toHaveLength(before.length);
+    expect(after.filter((id) => before.includes(id))).toEqual([]);
+    expect([...copy.images.keys()].sort()).toEqual([...original.images.keys()].sort());
+  });
+
+  it('refuses a template without a name, a thumbnail that is no PNG or comes twice, and an unknown model', async () => {
+    const blank = await saveAsTemplate({ modelId: 'm1', name: '  ' });
+    expect([blank.statusCode, blank.json<{ code: string }>().code]).toEqual([400, 'InvalidName']);
+    expect(blank.json<{ message: string }>().message).toBe('Provide a template name');
+    const notPng = await saveAsTemplate({
+      modelId: 'm1',
+      name: 'T',
+      thumbnails: [{ number: 1, png: Buffer.from('GIF89a').toString('base64') }],
+    });
+    expect(notPng.json<{ code: string }>().code).toBe('InvalidThumbnail');
+    const twice = await saveAsTemplate({
+      modelId: 'm1',
+      name: 'T',
+      thumbnails: [
+        { number: 1, png: PNG.toString('base64') },
+        { number: 1, png: PNG.toString('base64') },
+      ],
+    });
+    expect(twice.json<{ code: string }>().code).toBe('InvalidThumbnail');
+    const unknown = await saveAsTemplate({ modelId: 'nothing', name: 'T' });
+    expect([unknown.statusCode, unknown.json<{ code: string }>().code]).toEqual([
+      404,
+      'ModelNotFound',
+    ]);
+  });
+});
+
+describe('template files', () => {
+  it('downloads a template as Archi saves it, and adds it again with its IDs', async () => {
+    const saved = (
+      await saveAsTemplate({
+        modelId: 'm1',
+        name: 'Round trip',
+        description: '',
+        thumbnails: [{ number: 1, png: PNG.toString('base64') }],
+      })
+    ).json<Summary>();
+    const download = await app().inject({
+      method: 'GET',
+      url: `/api/templates/${saved.id}/export`,
+    });
+    expect(download.statusCode).toBe(200);
+    expect(download.headers['content-disposition']).toContain(
+      'filename="Round trip.architemplate"',
+    );
+    const bytes = new Uint8Array(download.rawPayload);
+    const file = readTemplate(bytes);
+    expect(file.manifest).toEqual({
+      name: 'Round trip',
+      description: '',
+      keyThumbnail: 'Thumbnails/1.png',
+    });
+    expect([...file.thumbnails.keys()]).toEqual([1]);
+    const model = loadArchimateFile(file.modelFile);
+    expect(model.modelCheck).toEqual([]);
+
+    const added = await postFile('/api/templates/import?fileName=rt.architemplate', bytes);
+    expect(added.statusCode).toBe(201);
+    const summary = added.json<Summary>();
+    expect(summary).toMatchObject({
+      name: 'Round trip',
+      description: '',
+      thumbnails: [1],
+      keyThumbnail: 1,
+      source: 'rt.architemplate',
+    });
+    // A template file keeps its IDs; a new model from it gets new ones.
+    expect(idsOf((await exportedModel(summary.id)).model)).toEqual(idsOf(model.model));
+  });
+
+  it("adds Archi's installed template", async () => {
+    const added = await postFile('/api/templates/import', new Uint8Array(readFileSync(INSTALLED)));
+    expect(added.statusCode).toBe(201);
+    expect(added.json<Summary>()).toMatchObject({
+      name: 'Customizable Report (with tag support)',
+      thumbnails: [1, 2],
+      keyThumbnail: 1,
+    });
+  });
+
+  it("refuses a file that is no template, with Archi's message", async () => {
+    const missing = await postFile('/api/templates/import', new Uint8Array(readFileSync(MODEL)));
+    expect(missing.statusCode).toBe(400);
+    expect(missing.json<{ code: string; message: string }>()).toMatchObject({
+      code: 'InvalidFile',
+      message: 'Template manifest is missing.',
+    });
+  });
+});
+
+describe('the name and description, and the delete', () => {
+  it("changes them as Archi's template manager does, and deletes the template", async () => {
+    const { id } = (
+      await saveAsTemplate({ modelId: 'm1', name: 'Before', description: 'D' })
+    ).json<Summary>();
+    const changed = await app().inject({
+      method: 'PATCH',
+      url: `/api/templates/${id}`,
+      payload: { name: 'After', description: '' },
+    });
+    expect(changed.statusCode).toBe(200);
+    expect(changed.json<Summary>()).toMatchObject({
+      name: 'After',
+      description: '',
+      thumbnails: [],
+    });
+    expect(changed.json<Summary>().keyThumbnail).toBeUndefined();
+
+    const deleted = await app().inject({ method: 'DELETE', url: `/api/templates/${id}` });
+    expect(deleted.statusCode).toBe(204);
+    for (const [method, url] of [
+      ['GET', `/api/templates/${id}`],
+      ['GET', `/api/templates/${id}/export`],
+      ['DELETE', `/api/templates/${id}`],
+    ] as const) {
+      const response = await app().inject({ method, url });
+      expect([response.statusCode, response.json<{ code: string }>().code]).toEqual([
+        404,
+        'TemplateNotFound',
+      ]);
+    }
+    const patch = await app().inject({
+      method: 'PATCH',
+      url: `/api/templates/${id}`,
+      payload: { name: 'X' },
+    });
+    expect(patch.statusCode).toBe(404);
+    // A model is no template.
+    const model = await app().inject({ method: 'GET', url: '/api/templates/m1' });
+    expect(model.statusCode).toBe(404);
+  });
+});
+
+describe('a new model from a template', () => {
+  it('copies the template\'s model with new IDs and the name "(new) <name>"', async () => {
+    const template = (await saveAsTemplate({ modelId: 'm1', name: 'Source' })).json<Summary>();
+    const created = await app().inject({
+      method: 'POST',
+      url: '/api/models',
+      payload: { templateId: template.id },
+    });
+    expect(created.statusCode).toBe(201);
+    const { id, name } = created.json<{ id: string; name: string }>();
+    expect(name).toBe(`(new) ${original.model.name}`);
+    const fromTemplate = await exportedModel(id);
+    const templateModel = await exportedModel(template.id);
+    expect(checkModel(fromTemplate.model)).toEqual([]);
+    expect(
+      idsOf(fromTemplate.model).filter((each) => idsOf(templateModel.model).includes(each)),
+    ).toEqual([]);
+    expect([...fromTemplate.images.keys()].sort()).toEqual([...original.images.keys()].sort());
+
+    const unknown = await app().inject({
+      method: 'POST',
+      url: '/api/models',
+      payload: { templateId: 'nothing' },
+    });
+    expect([unknown.statusCode, unknown.json<{ code: string }>().code]).toEqual([
+      404,
+      'TemplateNotFound',
+    ]);
+  });
+
+  it("opens an .architemplate file as a new model, as Archi's Open... does", async () => {
+    const response = await postFile(
+      '/api/models/import?fileName=report.architemplate',
+      new Uint8Array(readFileSync(INSTALLED)),
+    );
+    expect(response.statusCode).toBe(201);
+    const { id, name } = response.json<{ id: string; name: string }>();
+    // The model of Archi's template has no name.
+    expect(name).toBe('(new) ');
+    const file = readTemplate(new Uint8Array(readFileSync(INSTALLED)));
+    const stored = await exportedModel(id);
+    const ids = idsOf(loadArchimateFile(file.modelFile).model);
+    expect(idsOf(stored.model)).toHaveLength(ids.length);
+    expect(idsOf(stored.model).filter((each) => ids.includes(each))).toEqual([]);
+    // Listed as a model, not as a template.
+    const templates = (await app().inject({ method: 'GET', url: '/api/templates' })).json<{
+      items: Summary[];
+    }>().items;
+    expect(templates.map((item) => item.id)).not.toContain(id);
+  });
+});
+
+describe('reads', () => {
+  it('write nothing', async () => {
+    const { id } = (
+      await saveAsTemplate({
+        modelId: 'm1',
+        name: 'Read',
+        thumbnails: [{ number: 1, png: PNG.toString('base64') }],
+      })
+    ).json<Summary>();
+    const before = context?.healthyData.stored().length;
+    for (const url of [
+      '/api/templates',
+      `/api/templates/${id}`,
+      `/api/templates/${id}/thumbnails/1`,
+      `/api/templates/${id}/export`,
+    ]) {
+      expect((await app().inject({ method: 'GET', url })).statusCode).toBe(200);
+    }
+    expect(context?.healthyData.stored().length).toBe(before);
+  });
+});
+
+describe('a template edited through the model routes', () => {
+  async function stillATemplate(id: string) {
+    const listed = (await app().inject({ method: 'GET', url: '/api/templates' })).json<{
+      items: Summary[];
+    }>().items;
+    const template = listed.find((item) => item.id === id);
+    expect(template).toBeDefined();
+    expect(template?.thumbnails).toEqual([1]);
+    const models = (await app().inject({ method: 'GET', url: '/api/models' })).json<{
+      items: { id: string }[];
+    }>().items;
+    expect(models.map((item) => item.id)).not.toContain(id);
+  }
+
+  async function version(id: string): Promise<string> {
+    return (await app().inject({ method: 'GET', url: `/api/models/${id}` })).json<{
+      version: string;
+    }>().version;
+  }
+
+  async function apply(id: string, operation: Record<string, unknown>) {
+    const response = await app().inject({
+      method: 'POST',
+      url: `/api/models/${id}/operations`,
+      payload: { operation },
+    });
+    expect(response.statusCode).toBe(200);
+    return response.json<{ inverse: Record<string, unknown> }>().inverse;
+  }
+
+  it('stays a template with its thumbnails through an import, a CSV import, an edit, and their undo', async () => {
+    const { id } = (
+      await saveAsTemplate({
+        modelId: 'm1',
+        name: 'Edited',
+        thumbnails: [{ number: 1, png: PNG.toString('base64') }],
+      })
+    ).json<Summary>();
+    const exported = await app().inject({ method: 'GET', url: `/api/models/${id}/export` });
+    const file = Buffer.from(exported.rawPayload).toString('base64');
+
+    const undoImport = await apply(id, {
+      type: 'importModel',
+      file,
+      update: false,
+      updateAll: false,
+    });
+    await stillATemplate(id);
+    await apply(id, undoImport);
+    await stillATemplate(id);
+
+    const undoCsv = await apply(id, {
+      type: 'importCsv',
+      elements:
+        '"ID","Type","Name","Documentation","Specialization"\r\n"csv-1","BusinessActor","Added","",""',
+    });
+    await stillATemplate(id);
+    await apply(id, undoCsv);
+    await stillATemplate(id);
+
+    const undoPurpose = await apply(id, {
+      type: 'setPurpose',
+      purpose: 'Changed',
+      expected: await version(id),
+    });
+    await stillATemplate(id);
+    await apply(id, undoPurpose);
+    await stillATemplate(id);
+  });
+});

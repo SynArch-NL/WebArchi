@@ -37,6 +37,11 @@ export type TreeActionId =
   | 'propertiesManager'
   | 'specializationsManager'
   | 'validateModel'
+  | 'export:exchange'
+  | 'import:model'
+  | 'import:csv'
+  | 'export:csv'
+  | 'saveAsTemplate'
   | 'findReplace'
   | 'properties'
   | NewId;
@@ -287,6 +292,30 @@ export function treeMenu(
     // managers; WebArchi has no menu bar (refinement of iteration 16).
     groups.push([
       { kind: 'action', id: 'validateModel', label: t('validator.menu'), icon: 'Validator' },
+    ]);
+    // Archi's File menu has Import ▸ and Export ▸; WebArchi has no menu bar (refinement of
+    // iteration 17).
+    groups.push([
+      {
+        kind: 'submenu',
+        id: 'import',
+        label: t('exchange.menu.import'),
+        entries: [
+          { kind: 'action', id: 'import:model', label: t('exchange.menu.importModel') },
+          { kind: 'action', id: 'import:csv', label: t('exchange.menu.importCsv') },
+        ],
+      },
+      {
+        kind: 'submenu',
+        id: 'export',
+        label: t('exchange.menu.export'),
+        entries: [
+          { kind: 'action', id: 'export:exchange', label: t('exchange.menu.exportExchange') },
+          { kind: 'action', id: 'export:csv', label: t('exchange.menu.exportCsv') },
+        ],
+      },
+      // Archi's File menu has Save As Template... after Save As... (SaveAsTemplateHandler).
+      { kind: 'action', id: 'saveAsTemplate', label: t('templates.menu.saveAs') },
     ]);
     // Archi has Find/Replace... in its Edit menu only; WebArchi has no menu bar (refinement of
     // iteration 14).

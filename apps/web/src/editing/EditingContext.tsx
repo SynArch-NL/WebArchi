@@ -46,6 +46,8 @@ export interface Editing {
     label: string,
     operation: Operation,
     hooks?: CommandHooks<OperationResult>,
+    /** Handles a refusal itself; when it answers true, no notice shows. */
+    refused?: (error: unknown) => boolean,
   ) => Promise<OperationResult | undefined>;
   readonly undo: () => Promise<void>;
   readonly redo: () => Promise<void>;
@@ -165,11 +167,18 @@ export function EditingProvider({ modelId, children }: { modelId: string; childr
   }, []);
 
   const run = useCallback(
-    async (label: string, operation: Operation, hooks?: CommandHooks<OperationResult>) => {
+    async (
+      label: string,
+      operation: Operation,
+      hooks?: CommandHooks<OperationResult>,
+      refused?: (error: unknown) => boolean,
+    ) => {
       try {
         return await stack.run(label, operation, hooks);
       } catch (error: unknown) {
-        notify(failureText(label, error, translate.current));
+        if (refused?.(error) !== true) {
+          notify(failureText(label, error, translate.current));
+        }
         return undefined;
       }
     },

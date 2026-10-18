@@ -1,0 +1,353 @@
+// Archi's "Manage Templates" (com.archimatetool.templates/…/dialog/TemplateManagerDialog.java;
+// Archi's own code, MIT): "My Templates", "Manage Templates"; the templates in a table, Add
+// Template... for an .architemplate file, Remove, and the Name, Description, and File of the
+// template chosen. A name or description emptied is not taken, as in Archi. The changes apply on
+// OK and Cancel drops them, as Archi's dialog works on a copy of the collection. An added file is
+// stored at once, so that it shows its manifest's name and description as Archi reads them
+// (TemplateManager.createTemplate); Cancel deletes it again. An OK that fails part of the way
+// keeps what it applied, so that OK again applies only the rest.
+// Where WebArchi differs (the refinement of iteration 17): no categories; File is the name of the
+// file a template came from, with a download of the template as an .architemplate file; Remove
+// deletes the template from the dataset, where Archi takes it out of the collection only.
+
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useId, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { download } from '../download.ts';
+import styles from '../dialog/ConfirmDialog.module.css';
+import own from './TemplateDialogs.module.css';
+import {
+  addTemplateFile,
+  TemplateFailure,
+  deleteTemplate,
+  templateExportUrl,
+  templateKeys,
+  updateTemplate,
+  useTemplates,
+} from './templatesApi.ts';
+
+interface Row {
+  /** The ID of the stored template. */
+  readonly key: string;
+  readonly name: string;
+  readonly description: string;
+  readonly source: string;
+}
+
+export function TemplateManagerDialog({ onClose }: { readonly onClose: () => void }) {
+  const { t } = useTranslation();
+  const client = useQueryClient();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const titleId = useId();
+  const templates = useTemplates();
+  const [rows, setRows] = useState<Row[] | undefined>(undefined);
+  const [removed, setRemoved] = useState<string[]>([]);
+  /** The templates added in this dialog, which Cancel deletes again. */
+  const [added, setAdded] = useState<string[]>([]);
+  /** The name and description of a template as stored, after the changes applied so far. */
+  const stored = useRef(new Map<string, { name: string; description: string }>());
+  const [chosen, setChosen] = useState<string | undefined>(undefined);
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    const element = dialog.current;
+    if (element === null) {
+      return;
+    }
+    const opener = document.activeElement;
+    if (!element.open) {
+      if (typeof element.showModal === 'function') {
+        element.showModal();
+      } else {
+        element.setAttribute('open', '');
+      }
+    }
+    return () => {
+      if (opener instanceof HTMLElement) {
+        opener.focus();
+      }
+    };
+  }, []);
+
+  // The dialog works on a copy, made once the templates are read.
+  const list: Row[] =
+    rows ??
+    (templates.data?.items ?? []).map((item) => ({
+      key: item.id,
+      name: item.name,
+      description: item.description,
+      source: item.source ?? '',
+    }));
+  const storedOf = (id: string) =>
+    stored.current.get(id) ?? templates.data?.items.find((item) => item.id === id);
+  const selected = list.find((row) => row.key === chosen);
+  const edit = (change: Partial<Pick<Row, 'name' | 'description'>>) => {
+    setRows(list.map((row) => (row.key === chosen ? { ...row, ...change } : row)));
+  };
+
+  /** Deletes a template; one that is gone already is as good as deleted. */
+  const remove = async (id: string) => {
+    try {
+      await deleteTemplate(id);
+    } catch (error: unknown) {
+      if (!(error instanceof TemplateFailure && error.status === 404)) {
+        throw error;
+      }
+    }
+  };
+
+  const apply = async () => {
+    setSaving(true);
+    setFailure(undefined);
+    const left = [...removed];
+    try {
+      while (left.length > 0) {
+        await remove(left[0] ?? '');
+        left.shift();
+      }
+      for (const row of list) {
+        const before = storedOf(row.key);
+        if (before === undefined) {
+          continue;
+        }
+        const changes = {
+          ...(row.name !== before.name ? { name: row.name } : {}),
+          ...(row.description !== before.description ? { description: row.description } : {}),
+        };
+        if (Object.keys(changes).length > 0) {
+          const answer = await updateTemplate(row.key, changes);
+          stored.current.set(row.key, { name: answer.name, description: answer.description });
+        }
+      }
+      onClose();
+    } catch (error: unknown) {
+      setFailure(error instanceof Error ? error.message : String(error));
+    } finally {
+      setRemoved(left);
+      setSaving(false);
+      await client.invalidateQueries({ queryKey: templateKeys.templates });
+    }
+  };
+
+  /** Cancel: the templates added in this dialog are deleted again. */
+  const cancel = async () => {
+    setSaving(true);
+    try {
+      for (const id of added) {
+        await remove(id);
+      }
+    } catch {
+      // What could not be deleted stays a template, as an added file in Archi stays on disk.
+    } finally {
+      setSaving(false);
+      await client.invalidateQueries({ queryKey: templateKeys.templates });
+      onClose();
+    }
+  };
+
+  const addFile = async (file: File) => {
+    setSaving(true);
+    setFailure(undefined);
+    try {
+      const template = await addTemplateFile(file);
+      stored.current.set(template.id, {
+        name: template.name,
+        description: template.description,
+      });
+      setAdded([...added, template.id]);
+      setRows([
+        ...list,
+        {
+          key: template.id,
+          name: template.name,
+          description: template.description,
+          source: template.source ?? file.name,
+        },
+      ]);
+      setChosen(template.id);
+    } catch (error: unknown) {
+      setFailure(
+        t('templates.manager.openFailed', {
+          message: error instanceof Error ? error.message : String(error),
+        }),
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <dialog
+      ref={dialog}
+      className={`${styles.dialog ?? ''} ${styles.wide ?? ''}`}
+      aria-labelledby={titleId}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!saving) {
+          void cancel();
+        }
+      }}
+      onKeyDown={(event) => {
+        event.stopPropagation();
+      }}
+    >
+      <h2 id={titleId} className={styles.title}>
+        {t('templates.manager.title')}
+      </h2>
+      <p className={styles.question}>{t('templates.manager.message')}</p>
+      <div className={styles.split}>
+        <div>
+          <p className={styles.label}>{t('templates.manager.templates')}</p>
+          <ul
+            className={styles.sources}
+            role="listbox"
+            aria-label={t('templates.manager.templates')}
+          >
+            {list.map((row) => (
+              <li
+                key={row.key}
+                role="option"
+                tabIndex={0}
+                aria-selected={row.key === chosen}
+                className={styles.source}
+                onClick={() => {
+                  setChosen(row.key);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === ' ' || event.key === 'Enter') {
+                    event.preventDefault();
+                    setChosen(row.key);
+                  }
+                }}
+              >
+                {row.name}
+              </li>
+            ))}
+          </ul>
+          <div className={own.managerButtons}>
+            <button
+              type="button"
+              className={styles.button}
+              disabled={saving}
+              onClick={() => fileInput.current?.click()}
+            >
+              {t('templates.manager.add')}
+            </button>
+            <button
+              type="button"
+              className={styles.button}
+              disabled={selected === undefined || saving}
+              onClick={() => {
+                if (selected !== undefined) {
+                  setRows(list.filter((row) => row.key !== selected.key));
+                  setRemoved([...removed, selected.key]);
+                  setChosen(undefined);
+                }
+              }}
+            >
+              {t('templates.manager.remove')}
+            </button>
+          </div>
+          <input
+            ref={fileInput}
+            type="file"
+            accept=".architemplate"
+            hidden
+            aria-label={t('templates.manager.add')}
+            onChange={(event) => {
+              const [picked] = event.currentTarget.files ?? [];
+              event.currentTarget.value = '';
+              if (picked !== undefined) {
+                void addFile(picked);
+              }
+            }}
+          />
+        </div>
+        <div className={styles.form}>
+          <label className={styles.row}>
+            <span>{t('templates.manager.name')}</span>
+            <input
+              type="text"
+              disabled={selected === undefined}
+              value={selected?.name ?? ''}
+              onChange={(event) => {
+                // An emptied name is not taken (TemplateManagerDialog's modify listener).
+                if (event.currentTarget.value.trim() !== '') {
+                  edit({ name: event.currentTarget.value });
+                }
+              }}
+            />
+          </label>
+          <label className={styles.row}>
+            <span>{t('templates.manager.description')}</span>
+            <textarea
+              rows={5}
+              disabled={selected === undefined}
+              value={selected?.description ?? ''}
+              onChange={(event) => {
+                if (event.currentTarget.value.trim() !== '') {
+                  edit({ description: event.currentTarget.value });
+                }
+              }}
+            />
+          </label>
+          <label className={styles.row}>
+            <span>{t('templates.manager.file')}</span>
+            <input
+              type="text"
+              readOnly
+              disabled={selected === undefined}
+              value={selected?.source ?? ''}
+            />
+          </label>
+          {selected !== undefined ? (
+            <button
+              type="button"
+              className={styles.button}
+              onClick={() => {
+                void fetch(templateExportUrl(selected.key))
+                  .then(async (response) => {
+                    if (!response.ok) {
+                      throw new Error(t('templates.manager.downloadFailed'));
+                    }
+                    download(await response.blob(), `${selected.name || 'template'}.architemplate`);
+                  })
+                  .catch((error: unknown) => {
+                    setFailure(error instanceof Error ? error.message : String(error));
+                  });
+              }}
+            >
+              {t('templates.manager.download')}
+            </button>
+          ) : null}
+        </div>
+      </div>
+      {failure === undefined ? null : (
+        <p role="alert" className={own.problem}>
+          {t('templates.manager.failed', { message: failure })}
+        </p>
+      )}
+      <div className={styles.buttons}>
+        <button
+          type="button"
+          className={styles.button}
+          disabled={saving}
+          onClick={() => void apply()}
+        >
+          {t('templates.manager.ok')}
+        </button>
+        <button
+          type="button"
+          className={styles.button}
+          disabled={saving}
+          onClick={() => void cancel()}
+        >
+          {t('templates.manager.cancel')}
+        </button>
+      </div>
+    </dialog>
+  );
+}

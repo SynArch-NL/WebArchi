@@ -25,6 +25,7 @@ import {
 } from './layout.ts';
 import { closeFindReplace } from './findReplace.ts';
 import { FindReplaceDialog } from './FindReplaceDialog.tsx';
+import { ExchangeDialogs } from '../exchange/ExchangeDialogs.tsx';
 import { ManagerDialogs } from './ManagerDialogs.tsx';
 import { closeManager } from './managers.ts';
 import { PANELS } from './panels.tsx';
@@ -232,6 +233,7 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
         )}
         <FindReplaceDialog />
         <ManagerDialogs />
+        <ExchangeDialogs modelId={modelId} />
       </div>
     </WorkbenchProvider>
   );

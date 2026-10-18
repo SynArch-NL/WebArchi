@@ -26,7 +26,8 @@
     "generate:app-api-client": "node scripts/generate-app-api-client.mjs",
     "generate:icons": "node scripts/generate-icons.mjs",
     "generate:hints": "node scripts/generate-hints.mjs",
-    "generate:check": "node scripts/generate-metamodel.mjs --check && node scripts/generate-healthydata-client.mjs --check && node scripts/generate-app-api-client.mjs --check && node scripts/generate-icons.mjs --check && node scripts/generate-hints.mjs --check",
+    "generate:exchange-xsd": "node scripts/generate-exchange-xsd.mjs",
+    "generate:check": "node scripts/generate-metamodel.mjs --check && node scripts/generate-healthydata-client.mjs --check && node scripts/generate-app-api-client.mjs --check && node scripts/generate-icons.mjs --check && node scripts/generate-hints.mjs --check && node scripts/generate-exchange-xsd.mjs --check",
     "healthydata:sync": "node scripts/healthydata-sync.mjs",
     "healthydata:check": "node scripts/healthydata-check.mjs",
     "healthydata:contract": "node scripts/healthydata-contract.mjs check",
@@ -44,6 +45,7 @@
     "measure:reads": "node tests/integration/measure-reads.mjs",
     "measure:mutations": "node tests/integration/measure-mutations.mjs",
     "measure:validation": "node tests/integration/measure-validation.mjs",
+    "measure:exchange": "node tests/integration/measure-exchange.mjs",
     "make:formatting-model": "node tests/integration/make-formatting-model.mjs",
     "measure:restore": "node tests/integration/measure-restore.mjs",
     "measure:view": "pnpm --filter @webarchi/gui-tests measure:view"

@@ -10,6 +10,13 @@ import { STRUCTURE, buildRdfMapping, localName } from './rdf-mapping.mjs';
 const CLASS_COMMENTS = new Map([
   [STRUCTURE.modelClass, 'An ArchiMate model, as one .archimate file in Archi.'],
   [
+    STRUCTURE.templateClass,
+    'A model kept as a template for new models, as one .architemplate file in Archi. Its model ' +
+      'resource has both classes; the name and description of the template are dcterms:title ' +
+      'and dcterms:abstract, as they may differ from the name and purpose of its model, and its ' +
+      'thumbnails are images under Thumbnails/.',
+  ],
+  [
     STRUCTURE.imageClass,
     'An image of a model, as a file in the images/ folder of an .archimate archive. Diagram ' +
       'objects and profiles refer to it with mdl:imagePath. An SVG image is stored as its SVG ' +
@@ -68,6 +75,11 @@ const PROPERTY_COMMENTS = new Map([
     'The type of the last edit of the model, as the operations of the app-api name it, for ' +
       'example rename.',
   ],
+  [
+    STRUCTURE.keyThumbnail,
+    'The path of the key thumbnail of a template among its images, for example ' +
+      'Thumbnails/1.png, as the manifest of an .architemplate file names it.',
+  ],
   ['mdl:folderType', 'The type of a folder (FolderType); user folders have none.'],
   ['mdl:figure', 'The alternative figure of an ArchiMate diagram object (type in Archi).'],
   ['mdl:connectionStyle', 'The line style of a connection (type in Archi).'],
@@ -109,6 +121,7 @@ function renderVocabulary(metamodel) {
   for (const eClass of [
     ...toolClasses,
     { term: STRUCTURE.imageClass, superTypes: /** @type {string[]} */ ([]) },
+    { term: STRUCTURE.templateClass, superTypes: [STRUCTURE.modelClass] },
   ]) {
     const comment = CLASS_COMMENTS.get(eClass.term);
     parts.push(
@@ -314,6 +327,14 @@ function renderShapes(metamodel) {
   // The last change of a model: at most one of each, and only on the model (ADR-0014).
   for (const term of [STRUCTURE.lastChangedBy, STRUCTURE.lastChangedAt, STRUCTURE.lastOperation]) {
     add(STRUCTURE.modelClass, predicateOf(term), false);
+  }
+  // A template: its name, description, and key thumbnail, at most one string each.
+  for (const predicate of [
+    genericPredicate('dcterms:title'),
+    genericPredicate('dcterms:abstract'),
+    predicateOf(STRUCTURE.keyThumbnail),
+  ]) {
+    add(STRUCTURE.templateClass, predicate, false);
   }
   add(STRUCTURE.imageClass, predicateOf(STRUCTURE.imageData), false);
   add(STRUCTURE.imageClass, predicateOf(STRUCTURE.imageSvg), false);

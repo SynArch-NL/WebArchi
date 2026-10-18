@@ -1,0 +1,157 @@
+/* The dialogs of templates: the gallery of New Model From Template, the template manager, and
+   Save As Template. */
+
+.gallery {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-content: flex-start;
+  height: 50vh;
+  margin-bottom: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 3px;
+  padding: 8px;
+  overflow: auto;
+}
+
+.item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  border: 2px solid transparent;
+  border-radius: 6px;
+  padding: 4px;
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.item[aria-selected='true'] {
+  border-color: var(--color-accent);
+}
+
+.picture {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #fff;
+}
+
+.picture img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.noThumbnail {
+  width: 60%;
+  height: 60%;
+  border: 1px dashed var(--color-border);
+}
+
+.name {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.description {
+  min-height: 4em;
+  max-height: 20vh;
+  margin-top: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 3px;
+  padding: 6px 8px;
+  overflow: auto;
+}
+
+.descriptionText {
+  margin: 4px 0 0;
+  white-space: pre-line;
+}
+
+.linkButton {
+  border: none;
+  padding: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.managerButtons {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.problem {
+  margin: 8px 0 0;
+  color: var(--color-error);
+}
+
+.textarea {
+  min-width: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+  padding: 2px 6px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  resize: vertical;
+}
+
+.disabled {
+  opacity: 0.5;
+}
+
+.keyThumbnail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 240px;
+  gap: 8px;
+}
+
+.views {
+  overflow: auto;
+  height: 240px;
+  margin: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 3px;
+  padding: 2px 0;
+  list-style: none;
+}
+
+.view {
+  overflow: hidden;
+  padding: 3px 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.view[aria-selected='true'] {
+  background: var(--color-accent);
+  color: var(--color-on-accent, #fff);
+}
+
+.view[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 240px;
+  border: 1px solid var(--color-border);
+  background: #fff;
+}
+
+.preview img {
+  max-width: 100%;
+  max-height: 100%;
+}

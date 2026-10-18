@@ -29,7 +29,7 @@ test("shows Archi's Error in model for a refused import, and the warnings of an 
   const before = ((await (await request.get('/api/models')).json()) as { items: unknown[] }).items
     .length;
   await page.goto('/');
-  const input = page.getByLabel('Import .archimate file…');
+  const input = page.getByLabel('Import file…');
 
   await input.setInputFiles({
     name: 'edge-cases.archimate',

@@ -12,11 +12,13 @@ import type { ModelCatalog } from './models/catalog.ts';
 import type { ModelImporter } from './models/import.ts';
 import type { ModelEditor } from './models/operations.ts';
 import type { ModelReader } from './models/reader.ts';
+import type { TemplateService } from './models/templates.ts';
 import { registerHealthRoute } from './routes/health.ts';
 import { registerMetamodelRoute } from './routes/metamodel.ts';
 import { registerModelRoutes } from './routes/models.ts';
 import { registerOperationRoutes } from './routes/operations.ts';
 import { registerReadModelRoutes } from './routes/read-models.ts';
+import { registerTemplateRoutes } from './routes/templates.ts';
 
 export interface AppDependencies {
   readonly config: Pick<AppConfig, 'logLevel' | 'revision' | 'importMaxBytes'>;
@@ -26,6 +28,7 @@ export interface AppDependencies {
   readonly catalog: ModelCatalog;
   readonly reader: ModelReader;
   readonly editor: ModelEditor;
+  readonly templates: TemplateService;
 }
 
 /** Codes of Fastify's own errors, in the words of the app-api. */
@@ -76,7 +79,12 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
   registerModelRoutes(app, {
     importer: deps.models,
     catalog: deps.catalog,
+    templates: deps.templates,
     importMaxBytes: deps.config.importMaxBytes,
+  });
+  registerTemplateRoutes(app, {
+    templates: deps.templates,
+    bodyLimit: deps.config.importMaxBytes,
   });
   registerReadModelRoutes(app, { reader: deps.reader });
   registerOperationRoutes(app, { editor: deps.editor, bodyLimit: deps.config.importMaxBytes });

@@ -11,6 +11,7 @@ import { join } from 'node:path';
 
 import { loadArchimateFile, writeArchimateFile } from '../../packages/archimate-io/src/index.ts';
 import { ARCHI_MODEL_VERSION, compareModels } from '../../packages/core/src/index.ts';
+import { readTemplate } from '../../packages/exchange/src/index.ts';
 import {
   REFERENCE_FILES,
   loadReferenceModel,
@@ -483,6 +484,75 @@ await step('an exported model imports and exports again to the same bytes', asyn
   return `${first.bytes.length} bytes`;
 });
 
+// The Open Group Exchange Format (iteration 17): the export of the demo model, validated by the
+// app-api against the format's XSDs; its import; and a second round trip that changes nothing.
+
+async function exportExchange(id) {
+  const started = performance.now();
+  const response = await fetch(
+    `${APP_API_URL}/api/models/${id}/export?format=exchange&language=en`,
+    { signal: AbortSignal.timeout(READ_BUDGET_MS) },
+  );
+  assert(response.ok, `the exchange export of ${id} answered HTTP ${response.status}`);
+  const contentType = response.headers.get('content-type') ?? '';
+  assert(contentType.startsWith('application/xml'), `the export is ${contentType}`);
+  return { text: await response.text(), durationMs: performance.now() - started };
+}
+
+await step('app-api exports the demo model as a valid exchange file', async () => {
+  const { text, durationMs } = await exportExchange(DEMO_MODEL_ID);
+  assert(
+    text.includes('<model xmlns="http://www.opengroup.org/xsd/archimate/3.0/"'),
+    'the export is no exchange file',
+  );
+  assert(durationMs < READ_BUDGET_MS, `the export took ${Math.round(durationMs)} ms`);
+  return `${text.length} characters in ${Math.round(durationMs)} ms`;
+});
+
+await step('an exchange file imports, and a second round trip changes nothing', async () => {
+  const first = await exportExchange(DEMO_MODEL_ID);
+  const imported = await importModel(new TextEncoder().encode(first.text), 'Archisurance.xml');
+  assert(imported.response.status === 201, `the import answered HTTP ${imported.response.status}`);
+  assert(imported.json.counts.views === 17, `${imported.json.counts.views} views imported`);
+  const second = await exportExchange(imported.json.id);
+  const again = await importModel(new TextEncoder().encode(second.text), 'Archisurance.xml');
+  assert(again.response.status === 201, `the second import answered HTTP ${again.response.status}`);
+  const third = await exportExchange(again.json.id);
+  assert(third.text === second.text, 'the third export differs from the second');
+  return `import ${Math.round(imported.durationMs)} ms`;
+});
+
+await step("app-api exports the demo model as Archi's three CSV files in one zip", async () => {
+  const response = await fetch(
+    `${APP_API_URL}/api/models/${DEMO_MODEL_ID}/export?format=csv&prefix=demo-`,
+    { signal: AbortSignal.timeout(READ_BUDGET_MS) },
+  );
+  assert(response.ok, `the CSV export answered HTTP ${response.status}`);
+  assert(
+    response.headers.get('content-type') === 'application/zip',
+    `the export is ${response.headers.get('content-type')}`,
+  );
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  const text = new TextDecoder('latin1').decode(bytes);
+  assert(bytes[0] === 0x50 && bytes[1] === 0x4b, 'the export is no zip');
+  for (const name of ['demo-elements.csv', 'demo-relations.csv', 'demo-properties.csv']) {
+    assert(text.includes(name), `the zip lacks ${name}`);
+  }
+  return `${bytes.length} bytes`;
+});
+
+await step('app-api refuses an exchange file that fails the XSDs', async () => {
+  const sample = readFileSync(
+    join(ARCHI_TESTS, 'org.opengroup.archimate.xmlexchange.tests/testdata/Sample1.xml'),
+    'utf8',
+  ).replace('xsi:type="BusinessRole"', 'xsi:type="Nonsense"');
+  const { response, json } = await importModel(new TextEncoder().encode(sample), 'Sample1.xml');
+  assert(response.status === 400, `import answered HTTP ${response.status}`);
+  assert(json.code === 'InvalidFile', `import answered ${json.code}`);
+  assert(json.issues?.[0]?.code === 'SchemaViolation', 'no schema violation reported');
+  return json.issues[0].message;
+});
+
 await step("app-api refuses a model that Archi's model checker refuses", async () => {
   const file = MODEL_FILES.edgeCases;
   const { response, json } = await importModel(readFileSync(file.path), file.name);
@@ -661,6 +731,124 @@ await step('app-api creates a model as Archi does, and deletes it again', async 
   });
   assert(gone.status === 404, `the deleted model answered HTTP ${gone.status}`);
   return `create ${Math.round(createMs)} ms`;
+});
+
+// Templates (iteration 17): Save As Template of the demo model, the list, a thumbnail, the
+// download and upload of the .architemplate file, a new model from the template and from the
+// file, a rename, and the deletes, which leave no template behind.
+await step('app-api saves the demo model as a template and makes a new model from it', async () => {
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+  const json = async (url, method, body) => {
+    const response = await fetch(`${APP_API_URL}${url}`, {
+      method,
+      // A request without a body has no media type: Fastify refuses an empty JSON body.
+      headers:
+        body === undefined
+          ? { accept: 'application/json' }
+          : { 'content-type': 'application/json', accept: 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+    });
+    return { response, json: response.status === 204 ? undefined : await response.json() };
+  };
+  const started = performance.now();
+  const saved = await json('/api/templates', 'POST', {
+    modelId: DEMO_MODEL_ID,
+    name: 'Smoke template',
+    description: 'From the demo model',
+    thumbnails: [{ number: 1, png: png.toString('base64') }],
+  });
+  assert(
+    saved.response.status === 201,
+    `the save answered HTTP ${saved.response.status}: ${saved.json.code ?? ''}`,
+  );
+  const saveMs = performance.now() - started;
+  const template = saved.json;
+  const templates = [template.id];
+  try {
+    const { json: list } = await getJson(`${APP_API_URL}/api/templates`);
+    assert(
+      list.items.some((item) => item.id === template.id),
+      'the template is not listed',
+    );
+    const { json: models } = await getJson(`${APP_API_URL}/api/models`);
+    assert(
+      !models.items.some((item) => item.id === template.id),
+      'the template is listed as a model',
+    );
+    const { body: thumbnail } = await get(
+      `${APP_API_URL}/api/templates/${template.id}/thumbnails/1`,
+      {
+        accept: 'image/png',
+      },
+    );
+    assert(thumbnail.length > 0, 'the thumbnail is empty');
+
+    const download = await fetch(`${APP_API_URL}/api/templates/${template.id}/export`, {
+      signal: AbortSignal.timeout(READ_BUDGET_MS),
+    });
+    assert(download.ok, `the download answered HTTP ${download.status}`);
+    const bytes = new Uint8Array(await download.arrayBuffer());
+    const file = readTemplate(bytes);
+    assert(file.manifest.name === 'Smoke template', 'the manifest has another name');
+    assert(
+      loadArchimateFile(file.modelFile).modelCheck.length === 0,
+      "Archi's checker refuses the template's model",
+    );
+
+    const upload = await fetch(`${APP_API_URL}/api/templates/import?fileName=smoke.architemplate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
+      body: bytes,
+      signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+    });
+    const uploaded = await upload.json();
+    assert(
+      upload.status === 201,
+      `the upload answered HTTP ${upload.status}: ${uploaded.code ?? ''}`,
+    );
+    templates.push(uploaded.id);
+
+    const renamed = await json(`/api/templates/${uploaded.id}`, 'PATCH', { name: 'Renamed' });
+    assert(renamed.json.name === 'Renamed', 'the rename did not take');
+
+    const created = await json('/api/models', 'POST', { templateId: template.id });
+    assert(
+      created.response.status === 201,
+      `the new model answered HTTP ${created.response.status}`,
+    );
+    storedModels.push(created.json.id);
+    assert(
+      created.json.name === '(new) Archisurance',
+      `the new model is called ${created.json.name}`,
+    );
+    const { bytes: exported } = await exportModel(created.json.id);
+    assert(
+      loadArchimateFile(exported).modelCheck.length === 0,
+      "Archi's checker refuses the new model",
+    );
+
+    const opened = await importModel(bytes, 'smoke.architemplate');
+    assert(opened.response.status === 201, `the open answered HTTP ${opened.response.status}`);
+    assert(
+      opened.json.name === '(new) Archisurance',
+      `the opened model is called ${opened.json.name}`,
+    );
+  } finally {
+    for (const id of templates) {
+      const deleted = await json(`/api/templates/${id}`, 'DELETE');
+      assert(
+        deleted.response.status === 204,
+        `the delete of template ${id} answered HTTP ${deleted.response.status}`,
+      );
+    }
+  }
+  const { json: after } = await getJson(`${APP_API_URL}/api/templates`);
+  assert(
+    !after.items.some((item) => templates.includes(item.id)),
+    'a deleted template is still listed',
+  );
+  return `save ${Math.round(saveMs)} ms`;
 });
 
 // The suite leaves the smoke stack with the demo model only, as it found it.

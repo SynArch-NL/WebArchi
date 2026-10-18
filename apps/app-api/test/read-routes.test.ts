@@ -21,7 +21,7 @@ import type {
 } from '../src/models/read-contract.ts';
 import { READ_CHECK_CALLS, createModelReader } from '../src/models/reader.ts';
 import { memoryHealthyData } from './memory-healthydata.ts';
-import { UNUSED_EDITOR, UNUSED_IMPORTER } from './unused-editor.ts';
+import { UNUSED_EDITOR, UNUSED_TEMPLATES, UNUSED_IMPORTER } from './unused-editor.ts';
 
 const BASE_IRI = 'https://synarch.nl/id/';
 const ARCHISURANCE = new URL(
@@ -44,9 +44,11 @@ async function appOver(fetch: typeof globalThis.fetch): Promise<AppInstance> {
       list: () => Promise.reject(new Error('unused')),
       exportFile: () => Promise.reject(new Error('unused')),
       validate: () => Promise.reject(new Error('unused')),
+      readModel: () => Promise.reject(new Error('unused')),
     },
     reader: createModelReader({ client, baseIri: BASE_IRI }),
     editor: UNUSED_EDITOR,
+    templates: UNUSED_TEMPLATES,
   });
 }
 

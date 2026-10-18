@@ -1,0 +1,297 @@
+// The import of a model into a stored model (iteration 17): the route POST
+// /api/models/:modelId/import with an .archimate file, the operation importModel with Archi's
+// status log, its inverse replaceModel, which undoes it exactly and is undone in turn, the dry
+// run, and the refusals.
+
+import { readFileSync } from 'node:fs';
+
+import { loadArchimateFile } from '@webarchi/archimate-io';
+import { ARCHI_MODEL_VERSION, compareModels, type ArchimateModel } from '@webarchi/core';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import type { Operation } from '../src/models/operations-contract.ts';
+import { operate, operationsApp, type OperationsApp } from './operations-app.ts';
+
+const ARCHI_TESTS = new URL('../../../archi-master/tests/', import.meta.url);
+const ARCHISURANCE = new URL(
+  'com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
+  ARCHI_TESTS,
+);
+const IMPORTER_TEST = new URL(
+  'com.archimatetool.modelimporter.tests/testdata/test.archimate',
+  ARCHI_TESTS,
+);
+
+function load(url: URL): ArchimateModel {
+  return {
+    ...loadArchimateFile(new Uint8Array(readFileSync(url))).model,
+    version: ARCHI_MODEL_VERSION,
+  };
+}
+
+let context: OperationsApp | undefined;
+
+function app() {
+  if (context === undefined) {
+    throw new Error('The app was not built; see the beforeAll failure.');
+  }
+  return context.app;
+}
+
+beforeAll(async () => {
+  context = await operationsApp([
+    ['m1', load(ARCHISURANCE)],
+    ['m2', load(ARCHISURANCE)],
+    ['m3', load(ARCHISURANCE)],
+  ]);
+}, 30_000);
+
+afterAll(async () => {
+  await context?.app.close();
+});
+
+function importInto(
+  modelId: string,
+  file: Uint8Array,
+  query = '',
+  contentType = 'application/octet-stream',
+) {
+  return app().inject({
+    method: 'POST',
+    url: `/api/models/${modelId}/import${query}`,
+    headers: { 'content-type': contentType },
+    payload: Buffer.from(file),
+  });
+}
+
+async function exported(modelId: string): Promise<ArchimateModel> {
+  const response = await app().inject({ method: 'GET', url: `/api/models/${modelId}/export` });
+  expect(response.statusCode).toBe(200);
+  return loadArchimateFile(new Uint8Array(response.rawPayload)).model;
+}
+
+interface Answer {
+  changed: boolean;
+  dryRun: boolean;
+  inverse: Operation;
+  importLog: { level: string; code: string; labels: string[]; objectIds: string[] }[];
+  lastChange?: { operation: string };
+}
+
+describe('POST /api/models/:modelId/import', { timeout: 60_000 }, () => {
+  it("imports Archi's test model with its status log, and undoes and redoes it exactly", async () => {
+    const before = await exported('m1');
+    const response = await importInto('m1', new Uint8Array(readFileSync(IMPORTER_TEST)));
+    expect(response.statusCode).toBe(200);
+    const answer = response.json<Answer>();
+    expect(answer).toMatchObject({ changed: true, dryRun: false });
+    expect(answer.lastChange).toMatchObject({ operation: 'importModel' });
+    expect(answer.importLog.map((line) => [line.code, line.labels[0]])).toEqual([
+      ['FolderAdded', 'Folder1'],
+      ['ElementAdded', 'BA1'],
+      ['ElementAdded', 'BR1'],
+      ['ElementAdded', 'BR2'],
+      ['RelationshipAdded', 'Rel1'],
+      ['ViewAdded', 'View 1'],
+      ['ViewAdded', 'View 2'],
+    ]);
+    const after = await exported('m1');
+    const business = after.folders.find((folder) => folder.type === 'business');
+    expect(business?.folders.map((folder) => folder.name)).toContain('Folder1');
+
+    // The inverse sets the model back as it was.
+    expect(answer.inverse.type).toBe('replaceModel');
+    const undo = await operate(app(), answer.inverse);
+    expect(undo.statusCode).toBe(200);
+    expect(compareModels(before, await exported('m1'))).toEqual([]);
+
+    // Its inverse imports it again.
+    const redo = await operate(app(), undo.json<Answer>().inverse);
+    expect(redo.statusCode).toBe(200);
+    expect(compareModels(after, await exported('m1'))).toEqual([]);
+  });
+
+  it('gives the status log without writing in a dry run', async () => {
+    const before = await exported('m2');
+    const response = await importInto(
+      'm2',
+      new Uint8Array(readFileSync(IMPORTER_TEST)),
+      '?dryRun=true',
+    );
+    expect(response.statusCode).toBe(200);
+    const answer = response.json<Answer>();
+    expect(answer).toMatchObject({ dryRun: true, changed: true });
+    expect(answer.importLog).toHaveLength(7);
+    expect(compareModels(before, await exported('m2'))).toEqual([]);
+  });
+
+  it('imports the model into itself: without update nothing changes, with updateAll its name', async () => {
+    const own = await app().inject({ method: 'GET', url: '/api/models/m2/export' });
+    const file = new Uint8Array(own.rawPayload);
+    const quiet = await importInto('m2', file);
+    expect(quiet.json<Answer>()).toMatchObject({ changed: false });
+    expect(quiet.json<Answer>().importLog.every((line) => line.code.endsWith('NotUpdated'))).toBe(
+      true,
+    );
+
+    // A file whose model has another name renames the model with updateAll only.
+    const renamed = new TextEncoder().encode(
+      new TextDecoder().decode(file).replace('name="Archisurance"', 'name="Archisurance 2"'),
+    );
+    // With update, the views are rebuilt from the file, the same again.
+    expect((await importInto('m2', renamed, '?update=true')).json<Answer>().changed).toBe(false);
+    const all = await importInto('m2', renamed, '?updateAll=true');
+    expect(all.json<Answer>()).toMatchObject({ changed: true });
+    expect((await exported('m2')).name).toBe('Archisurance 2');
+  });
+
+  it("refuses a file whose result Archi's model checker refuses, changing nothing", async () => {
+    const before = await exported('m3');
+    // Archisurance with one view under a new ID: the view is added, with objects whose IDs the
+    // stored view has already, which Archi's model checker refuses as duplicates.
+    const file = readFileSync(ARCHISURANCE, 'utf8');
+    // A view that no view reference names, so that the file stays one that Archi opens.
+    const viewId = [
+      ...file.matchAll(
+        /<element xsi:type="archimate:ArchimateDiagramModel" name="[^"]*" id="([^"]+)"/g,
+      ),
+    ]
+      .map((match) => match[1] ?? '')
+      .find((id) => file.split(`"${id}"`).length === 2);
+    expect(viewId).toBeDefined();
+    const copied = file.replace(`id="${viewId ?? ''}"`, 'id="copied-view"');
+    const response = await importInto('m3', new TextEncoder().encode(copied));
+    expect(response.statusCode).toBe(400);
+    const body = response.json<{ code: string; issues: { code: string }[] }>();
+    expect(body.code).toBe('ModelCheckFailed');
+    expect(body.issues.length).toBeGreaterThan(0);
+    expect(compareModels(before, await exported('m3'))).toEqual([]);
+  });
+
+  it('refuses an object with the ID of one of another class', async () => {
+    const file = readFileSync(ARCHISURANCE, 'utf8');
+    // Archisurance's Client (a business actor, 1-1) as a business role in the file.
+    const conflicting = file.replace(
+      /xsi:type="archimate:BusinessActor"( name="Client"| id="[^"]*" name="Client")/,
+      (match) => match.replace('BusinessActor', 'BusinessRole'),
+    );
+    expect(conflicting).not.toBe(file);
+    const response = await importInto('m3', new TextEncoder().encode(conflicting));
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({
+      code: 'ImportConflict',
+      issues: [{ code: 'ClassMismatch' }],
+    });
+  });
+
+  it('refuses a file that is no model, another media type, and an empty body', async () => {
+    const invalid = await importInto('m3', new TextEncoder().encode('<not a model/>'));
+    expect(invalid.statusCode).toBe(400);
+    expect(invalid.json()).toMatchObject({ code: 'InvalidFile' });
+    expect(invalid.json<{ issues: unknown[] }>().issues.length).toBeGreaterThan(0);
+
+    const text = await importInto('m3', new TextEncoder().encode('x'), '', 'text/plain');
+    expect(text.statusCode).toBe(415);
+    const empty = await importInto('m3', new Uint8Array());
+    expect(empty.statusCode).toBe(400);
+    const unknown = await importInto('nope', new Uint8Array(readFileSync(IMPORTER_TEST)));
+    expect(unknown.statusCode).toBe(404);
+  });
+
+  it('refuses a replaceModel whose content is no model or whose image path is not text', async () => {
+    const response = await importInto('m3', new Uint8Array(readFileSync(IMPORTER_TEST)));
+    const inverse = response.json<Answer>().inverse as Extract<Operation, { type: 'replaceModel' }>;
+    const model = inverse.model;
+    const cases: [Operation, string][] = [
+      [
+        { ...inverse, model: { eClass: 'ArchimateModel', id: model.id, name: 'x' } },
+        'InvalidObject',
+      ],
+      [
+        {
+          ...inverse,
+          model: { ...model, folders: [{ eClass: 'Bogus', id: 'f' }] },
+        },
+        'InvalidObject',
+      ],
+      [
+        { ...inverse, images: { remove: [], add: [{ path: 'images/\u0001.png', data: 'AAAA' }] } },
+        'UnsupportedImage',
+      ],
+    ];
+    for (const [operation, code] of cases) {
+      const answer = await operate(app(), operation, { modelId: 'm3' });
+      expect(answer.statusCode).toBe(400);
+      expect(answer.json()).toMatchObject({ code });
+    }
+  });
+
+  it('undoes a replaceModel that gives an image other bytes, back to the bytes it had', async () => {
+    const zipped = new URL(
+      'com.archimatetool.editor.tests/testdata/models/model_zipped.archimate',
+      ARCHI_TESTS,
+    );
+    const created = await app().inject({ method: 'POST', url: '/api/models', payload: {} });
+    const { id } = created.json<{ id: string }>();
+    const imported = await importInto(id, new Uint8Array(readFileSync(zipped)));
+    expect(imported.statusCode).toBe(200);
+    const { expected } = imported.json<Answer>().inverse as Extract<
+      Operation,
+      { type: 'replaceModel' }
+    >;
+    const exportedFile = loadArchimateFile(
+      new Uint8Array(
+        (await app().inject({ method: 'GET', url: `/api/models/${id}/export` })).rawPayload,
+      ),
+    );
+    const [path, original] = [...exportedFile.images][0] ?? ['', new Uint8Array()];
+    expect(path).not.toBe('');
+    const image = async () =>
+      new Uint8Array(
+        (
+          await app().inject({
+            method: 'GET',
+            url: `/api/models/${id}/image?path=${encodeURIComponent(path)}`,
+          })
+        ).rawPayload,
+      );
+    const changed = await operate(
+      app(),
+      {
+        type: 'replaceModel',
+        expected,
+        model: exportedFile.model as unknown as Record<string, unknown>,
+        images: { remove: [], add: [{ path, data: Buffer.from([1, 2, 3]).toString('base64') }] },
+      },
+      { modelId: id },
+    );
+    expect(changed.statusCode).toBe(200);
+    expect([...(await image())]).toEqual([1, 2, 3]);
+    const undo = await operate(app(), changed.json<Answer>().inverse, { modelId: id });
+    expect(undo.statusCode).toBe(200);
+    expect(undo.json<Answer>().changed).toBe(true);
+    expect(await image()).toEqual(original);
+  });
+
+  it('refuses a replaceModel whose model changed since, with 409', async () => {
+    const response = await importInto('m3', new Uint8Array(readFileSync(IMPORTER_TEST)));
+    const inverse = response.json<Answer>().inverse;
+    // Another edit in between: a rename of the model.
+    const rename = await operate(
+      app(),
+      {
+        type: 'setPurpose',
+        purpose: 'Changed in between',
+        expected: await (async () => {
+          const versions = await app().inject({ method: 'GET', url: '/api/models/m3' });
+          return versions.json<{ version: string }>().version;
+        })(),
+      },
+      { modelId: 'm3' },
+    );
+    expect(rename.statusCode).toBe(200);
+    const undo = await operate(app(), inverse, { modelId: 'm3' });
+    expect(undo.statusCode).toBe(409);
+    expect(undo.json()).toMatchObject({ code: 'ConflictingChange' });
+  });
+});

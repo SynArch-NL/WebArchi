@@ -111,12 +111,15 @@ For conflicts, which the user decided:
 | 404 | the model or an object does not exist | `ModelNotFound`, `ObjectNotFound` |
 | 409 | a changed version | `ConflictingChange` |
 | 409 | an Archi ID in use | `ObjectExists` |
+| 400 | importModel: the file is no model, or Archi's importer or model checker refuses the result | `InvalidFile`, `ImportConflict`, `ModelCheckFailed` |
 | 503 | no mutation token, or HealthyData refused it | `WritesDisabled` |
 | 503 | the validation did not finish in time | `ValidationTimeout` |
 | 503 | HealthyData failed otherwise | `StorageUnavailable` |
 | 507 | the dataset is full | `DatasetFull` |
 
 **The mutation token:** the app-api reads `HEALTHYDATA_MUTATION_TOKEN` from its server configuration, under the same name as the installer. Without it, reads work and operations answer 503 `WritesDisabled`.
+
+**An import into a model and its inverse work on the whole model** (iteration 17). `importModel` imports an `.archimate` file into the model as Archi's model importer does, and `replaceModel` sets the whole content of the model, as the inverse of the import and of itself. Both read the model whole, as the export does, compute the next model in memory, check it with Archi's model checker (400 `ModelCheckFailed`, with the problems), and write the difference of the triples of the mapping. `replaceModel` expects the version of the whole content, a hash of all those triples, so that an undo meets every change that another session made in between (409 `ConflictingChange`); an import itself is built again from a new read when another write collides with it, as every operation is. `importCsv` imports Archi's CSV files (their texts) the same way, with Archi's CSV importer and the relationship rules installed in OneDB. The route `POST /api/models/:modelId/import` takes the file as `application/octet-stream` and applies `importModel`; its answer carries Archi's status log (`importLog`). A file that is no model answers 400 `InvalidFile`, and what Archi's importer refuses 400 `ImportConflict`, both with the problems.
 
 **The demo model is installed only when it is missing** (the user, 2026-10-11), so edits to it are kept. Switching the install profile to `empty` and back to `demo` restores it.
 

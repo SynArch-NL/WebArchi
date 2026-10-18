@@ -20,13 +20,124 @@ export const ModelImportQuery = Type.Object({
       description: 'The name of the imported file, stored with the model as its source.',
     }),
   ),
+  format: Type.Optional(
+    Type.Union([Type.Literal('archimate'), Type.Literal('exchange'), Type.Literal('template')], {
+      description:
+        'The format of the file: an .archimate file (XML or an archive with images), an Open ' +
+        'Group Exchange Format 3.1 file, or an .architemplate file, whose model is stored as ' +
+        'a new model with new IDs and the name "(new) <name>". Recognised by the content when ' +
+        'not given.',
+    }),
+  ),
 });
+
+/** The Dublin Core terms of an exchange export, in the order Archi writes them. */
+const DUBLIN_CORE_QUERY = Object.fromEntries(
+  [
+    'title',
+    'creator',
+    'subject',
+    'description',
+    'publisher',
+    'contributor',
+    'date',
+    'type',
+    'format',
+    'identifier',
+    'source',
+    'language',
+    'relation',
+    'coverage',
+    'rights',
+  ].map((term) => [
+    `dc.${term}`,
+    Type.Optional(
+      Type.String({
+        maxLength: 10_000,
+        description: `The Dublin Core ${term} of an exchange export's metadata.`,
+      }),
+    ),
+  ]),
+);
+
+export const ModelExportQuery = Type.Object({
+  format: Type.Optional(
+    Type.Union([Type.Literal('archimate'), Type.Literal('exchange'), Type.Literal('csv')], {
+      default: 'archimate',
+      description:
+        'The format: the .archimate file that Archi saves, the Open Group Exchange Format 3.1 ' +
+        "as Archi's Export Model To Open Exchange File writes it, or Archi's three CSV files " +
+        '(Export Model to CSV) in one zip.',
+    }),
+  ),
+  delimiter: Type.Optional(
+    Type.Union([Type.Literal('comma'), Type.Literal('semicolon'), Type.Literal('tab')], {
+      default: 'comma',
+      description: 'CSV: the delimiter.',
+    }),
+  ),
+  prefix: Type.Optional(
+    Type.String({
+      maxLength: 200,
+      // The names are entries of the zip: a path separator would put them in other folders.
+      pattern: '^[^/\\\\\\u0000-\\u001f]*$',
+      description:
+        'CSV: the prefix of the three file names, without a path separator or control characters.',
+    }),
+  ),
+  encoding: Type.Optional(
+    Type.Union([Type.Literal('UTF-8'), Type.Literal('UTF-8 BOM'), Type.Literal('ANSI')], {
+      default: 'UTF-8',
+      description:
+        "CSV: the encoding; ANSI is Java's default charset, which is UTF-8 in Archi, without a " +
+        'byte order mark.',
+    }),
+  ),
+  stripNewlines: Type.Optional(
+    Type.Boolean({ default: false, description: 'CSV: "Strip newline characters".' }),
+  ),
+  excel: Type.Optional(Type.Boolean({ default: false, description: 'CSV: "Excel compatible".' })),
+  organizations: Type.Optional(
+    Type.Boolean({
+      default: true,
+      description: 'Exchange: write the folders as organizations ("Include Folder Organization").',
+    }),
+  ),
+  language: Type.Optional(
+    Type.String({
+      pattern: '^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$',
+      description: 'Exchange: the language code of xml:lang on every text, such as en.',
+    }),
+  ),
+  validate: Type.Optional(
+    Type.Boolean({
+      default: true,
+      description:
+        'Exchange: validate the file against the XSDs of the format before answering it ' +
+        '("Validate after export").',
+    }),
+  ),
+  ...DUBLIN_CORE_QUERY,
+});
+
+export type ModelExportQuery = Static<typeof ModelExportQuery>;
 
 export const ModelCreateRequest = Type.Object({
   name: Type.Optional(
     Type.String({
       maxLength: 10_000,
-      description: 'The name of the new model; Archi\'s "(new model)" without it.',
+      description:
+        'The name of the new model; Archi\'s "(new model)" without it, or "(new) <name>" of ' +
+        "the template's model.",
+    }),
+  ),
+  templateId: Type.Optional(
+    Type.String({
+      pattern: '^[A-Za-z0-9._~-]+$',
+      maxLength: 200,
+      description:
+        "Archi's New Model From Template: the stored template whose model is copied with new " +
+        'IDs.',
     }),
   ),
 });
@@ -107,11 +218,23 @@ export const ModelListResponse = Type.Object({
 
 export type ModelListResponse = Static<typeof ModelListResponse>;
 
-/** The .archimate file: plain XML, or a zip archive with the images that the model uses. */
+/** The file of an export: `.archimate`, an exchange file, or a zip of CSV files. */
 export const ModelFileResponse = Type.Unsafe<Uint8Array>({
   type: 'string',
   format: 'binary',
   description:
-    'The .archimate file as Archi saves it: plain XML, or an archive with model.xml and the ' +
-    'images that the model uses.',
+    'The file of the format asked: the .archimate file as Archi saves it (plain XML, or an ' +
+    'archive with model.xml and the images that the model uses), the exchange file, or a zip ' +
+    "of Archi's three CSV files.",
 });
+
+export const ModelExportErrorResponse = Type.Object({
+  ...ErrorResponse.properties,
+  issues: Type.Optional(
+    Type.Array(ImportIssue, {
+      description: 'Why the exchange file is not valid against the XSDs of the format.',
+    }),
+  ),
+});
+
+export type ModelExportErrorResponse = Static<typeof ModelExportErrorResponse>;

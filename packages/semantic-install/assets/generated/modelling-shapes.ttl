@@ -252,6 +252,29 @@ shape:Model-lastOperation
     sh:maxCount 1 ;
     sh:nodeKind sh:Literal .
 
+shape:Template
+    a sh:NodeShape ;
+    sh:targetClass mdl:Template ;
+    sh:property shape:Template-title, shape:Template-abstract, shape:Template-keyThumbnail .
+
+shape:Template-title
+    a sh:PropertyShape ;
+    sh:path dcterms:title ;
+    sh:maxCount 1 ;
+    sh:nodeKind sh:Literal .
+
+shape:Template-abstract
+    a sh:PropertyShape ;
+    sh:path dcterms:abstract ;
+    sh:maxCount 1 ;
+    sh:nodeKind sh:Literal .
+
+shape:Template-keyThumbnail
+    a sh:PropertyShape ;
+    sh:path mdl:keyThumbnail ;
+    sh:maxCount 1 ;
+    sh:nodeKind sh:Literal .
+
 shape:Image-withData
     a sh:NodeShape ;
     sh:property shape:Image-withData-present .
