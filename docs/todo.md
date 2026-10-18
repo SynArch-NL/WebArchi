@@ -66,7 +66,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Exchanging m
 
 ## Next step
 
-The pull request of iteration 17 to `main`: Claude's review of the whole diff on GitHub, the fixes on `iteration17` in their own commit with `commit-summary-iteration17-review-fixes.md`, the replies to every inline comment, and green CI. The merge is the user's. After the merge: the refinement of iteration 18 on a new branch that the user asks for.
+The merge of pull request [#21](https://github.com/SynArch-NL/WebArchi/pull/21) (iteration 17) by the user, once CI is green. Claude's review is posted on GitHub with 20 findings: 16 fixed in `ddc7c53` (`commit-summary-iteration17-review-fixes.md`), 4 answered with their reason; every comment has a reply and the fixed threads are resolved. After the merge: the refinement of iteration 18 (visualiser, navigator, and sharing) on a new branch that the user asks for.
 
 ## Decisions taken
 
