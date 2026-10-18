@@ -26,8 +26,9 @@
 // commands execute, after the whole walk (the specializations of concepts, view references, the
 // reconnection), this function does it after the walk too. Deviations, recorded in the commit
 // summary:
-// - the connections of a rebuilt view are connected in the order of the source, plain connections
-//   first, where Archi takes them from a hash table, in no defined order;
+// - the connections of a rebuilt view are connected in the order of the source, and the lists of
+//   connections that end at its objects keep the source's order, where Archi takes them from a
+//   hash table, in no defined order;
 // - a reconnection or removal of a connection that an earlier removal took away is skipped, where
 //   Archi's commands act on the detached connection;
 // - the message of a class mismatch names the class and ID, where Archi prints the Java object.
@@ -631,6 +632,7 @@ class Importer {
   #createChildren(source: Mutable, view: Mutable): void {
     view.children = this.#createChildObjects(list(source, 'children'));
     this.#createConnections(source);
+    this.#orderTargetConnections(source);
   }
 
   #createChildObjects(sources: readonly Mutable[]): Mutable[] {
@@ -689,14 +691,11 @@ class Importer {
         pairs.push([source, clone]);
       }
     });
-    // Archi connects a plain connection at once and an ArchiMate one when its command executes.
-    const plain = pairs.filter(([source]) => source.eClass === 'DiagramModelConnection');
-    const archimate = pairs.filter(([source]) => source.eClass !== 'DiagramModelConnection');
     const end = (id: unknown): Mutable | undefined => {
       const component = typeof id === 'string' ? components.get(id) : undefined;
       return component === undefined ? undefined : this.#find(component);
     };
-    const ends = [...plain, ...archimate].map(([source, clone]) => {
+    const ends = pairs.map(([source, clone]) => {
       const sourceEnd = end(source.source);
       if (sourceEnd === undefined) {
         throw new ModelImportConflict(
@@ -740,6 +739,30 @@ class Importer {
         }
       }
     }
+  }
+
+  /**
+   * The connections that end at each object of a rebuilt view in the order of the source's list,
+   * which Archi leaves to the order of a hash table.
+   */
+  #orderTargetConnections(view: Mutable): void {
+    visitModel(view as unknown as ModelObject, (object) => {
+      const source = object as unknown as Mutable;
+      if (
+        source === view ||
+        !Array.isArray(source.targetConnections) ||
+        typeof source.id !== 'string'
+      ) {
+        return;
+      }
+      const clone = this.#findById(source.id);
+      if (clone === undefined || !Array.isArray(clone.targetConnections)) {
+        return;
+      }
+      const order = new Map((source.targetConnections as string[]).map((id, index) => [id, index]));
+      const ids = clone.targetConnections as string[];
+      ids.sort((a, b) => (order.get(a) ?? ids.length) - (order.get(b) ?? ids.length));
+    });
   }
 
   #conceptOf(component: Mutable): string | undefined {

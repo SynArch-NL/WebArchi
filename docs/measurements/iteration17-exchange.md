@@ -4,7 +4,7 @@ The export with `format=exchange` (`GET /api/models/:modelId/export`) reads the 
 
 ## Setup
 
-- **Stack:** a clean `webarchi-smoke` stack (`pnpm stack:test:down && pnpm stack:test:up`), HealthyData `main` `a7c0f3a`, on the development machine, 2026-10-18.
+- **Stack:** a clean `webarchi-smoke` stack (`pnpm stack:test:down && pnpm stack:test:up`), HealthyData `main` `a7c0f3a`, on the development machine, 2026-10-18; the import into a model in a second run on a clean stack the same day, whose exports took 0.17 s (Archisurance, validated) and 4.8 s (the large model).
 - **Script:** `pnpm measure:exchange` (`tests/integration/measure-exchange.mjs`): the `.archimate` export, the exchange export, and the exchange export with `validate=false`, five times each, one after the other, for the demo model and for the largest generated model within the capacity budget, which it imports first and deletes afterwards; and the import of Archisurance's exchange file, five times, each into a new model that it deletes again.
 
 ## Results
@@ -19,6 +19,17 @@ The durations are the minimum, the median, and the maximum of five. The exchange
 | Import | min / median / max |
 | --- | --- |
 | Archisurance's exchange file (223,493 bytes) | 2.33 / 2.88 / 3.00 s |
+
+## The import into a model (workset 6)
+
+| Import into a model | min / median / max |
+| --- | --- |
+| Archisurance into an empty model | 6.00 / 6.16 / 7.44 s |
+| Archisurance into the model it gave, with update (nothing changes) | 0.19 / 0.21 / 0.24 s |
+
+- **Above the import budget of 5 s:** the import into a model writes its about 7,000 new triples through HealthyData's transaction, a dry run and a commit, each with the validation of the change, where the import of a new model writes them once (2.35 s on the same stack, the exchange file of Archisurance). It is the cost of the other large writes of a transaction (the duplicate of a view, the restore of a large delete, a paste of a whole view), which the user accepted above the mutation budget. The reading, the import in memory, and the model checker take about 0.2 s, as the import into itself shows.
+
+## Notes on the export and the new import
 
 - **The budgets are met:** Archisurance exports as an exchange file within 0.35 s of the 0.5 s, the large model within 6.9 s of the 10 s, and Archisurance's exchange file imports within 3.0 s of the 5 s.
 - **The validation** takes about 0.04 s for Archisurance and about 1.3 s for the large model, with the schema compiled once in the app-api (`libxml2-wasm`). A first measurement with `xmllint-wasm`, which starts a worker and compiles the schema for every file, took 0.27 s for Archisurance and put its export at 0.55 s, above the budget; the app-api now uses `libxml2-wasm` (commit summary of workset 3).

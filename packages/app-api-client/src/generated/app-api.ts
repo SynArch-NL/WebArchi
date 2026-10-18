@@ -738,6 +738,14 @@ export interface paths {
                 /** @description The version that the object has now. */
                 version: string;
               }[];
+              /** @description The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). */
+              issues?: {
+                code: string;
+                column?: number;
+                line?: number;
+                message: string;
+                objectId?: string;
+              }[];
               message: string;
               method: string;
               path: string;
@@ -787,6 +795,14 @@ export interface paths {
                     };
                 /** @description The version that the object has now. */
                 version: string;
+              }[];
+              /** @description The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). */
+              issues?: {
+                code: string;
+                column?: number;
+                line?: number;
+                message: string;
+                objectId?: string;
               }[];
               message: string;
               method: string;
@@ -838,6 +854,14 @@ export interface paths {
                 /** @description The version that the object has now. */
                 version: string;
               }[];
+              /** @description The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). */
+              issues?: {
+                code: string;
+                column?: number;
+                line?: number;
+                message: string;
+                objectId?: string;
+              }[];
               message: string;
               method: string;
               path: string;
@@ -887,6 +911,14 @@ export interface paths {
                     };
                 /** @description The version that the object has now. */
                 version: string;
+              }[];
+              /** @description The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). */
+              issues?: {
+                code: string;
+                column?: number;
+                line?: number;
+                message: string;
+                objectId?: string;
               }[];
               message: string;
               method: string;
@@ -938,6 +970,14 @@ export interface paths {
                 /** @description The version that the object has now. */
                 version: string;
               }[];
+              /** @description The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). */
+              issues?: {
+                code: string;
+                column?: number;
+                line?: number;
+                message: string;
+                objectId?: string;
+              }[];
               message: string;
               method: string;
               path: string;
@@ -988,6 +1028,14 @@ export interface paths {
                 /** @description The version that the object has now. */
                 version: string;
               }[];
+              /** @description The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). */
+              issues?: {
+                code: string;
+                column?: number;
+                line?: number;
+                message: string;
+                objectId?: string;
+              }[];
               message: string;
               method: string;
               path: string;
@@ -1037,6 +1085,14 @@ export interface paths {
                     };
                 /** @description The version that the object has now. */
                 version: string;
+              }[];
+              /** @description The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). */
+              issues?: {
+                code: string;
+                column?: number;
+                line?: number;
+                message: string;
+                objectId?: string;
               }[];
               message: string;
               method: string;
@@ -2085,6 +2141,2621 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/models/{modelId}/import': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Import another model into this model
+     * @description The body is an .archimate file (`application/octet-stream`). Applies the operation importModel with it: Archi's Import ▸ Another Model Into Selected Model, with "Update existing objects and folders" (update) and "Update model information and top-level folders" (updateAll). Answers as the operations route does, with the status log; dryRun gives the log without writing.
+     */
+    post: {
+      parameters: {
+        query?: {
+          /** @description Give the status log without writing. */
+          dryRun?: boolean;
+          /** @description "Update existing objects and folders". */
+          update?: boolean;
+          /** @description "Update model information and top-level folders"; it implies update. */
+          updateAll?: boolean;
+        };
+        header?: never;
+        path: {
+          /** @description The ID of a stored model, as the import answered it. */
+          modelId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description What an operation changed, its inverse for an undo, and the last change of the model. */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description The other views whose connections a reconnect moves or deletes; Archi warns when there are any. */
+              affectedViews?: string[];
+              /** @description Whether the operation changes anything; an operation that does not is not written. */
+              changed: boolean;
+              dryRun: boolean;
+              /** @description The path of the image that addImage added, or of the same bytes that the model held already. */
+              image?: string;
+              /** @description What a delete takes along. */
+              impact?: {
+                /** @description The diagram components in views that stay, which go with the delete. Archi warns when a selection is shown in views. */
+                components: {
+                  id: string;
+                  type: string;
+                }[];
+                /** @description The deleted elements and relationships, the selected ones included. */
+                concepts: {
+                  id: string;
+                  name: string;
+                  type: string;
+                }[];
+                folders: {
+                  id: string;
+                  name: string;
+                  type: string;
+                }[];
+                views: {
+                  id: string;
+                  name: string;
+                  type: string;
+                }[];
+              };
+              /** @description importModel: Archi's status log of the import, in its order. */
+              importLog?: {
+                /** @description The line of Archi's status log, by the key of its message: ElementAdded, ViewSynchronized, ConnectionRemoved, and the others of ModelImporter. */
+                code: string;
+                /** @description The labels of the objects that the line names, as Archi shows them. */
+                labels: string[];
+                level: 'info' | 'warning';
+                /** @description The Archi IDs of those objects. */
+                objectIds: string[];
+              }[];
+              /** @description An edit of a model (ADR-0014). */
+              inverse:
+                | (
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The new name; empty is allowed, as in Archi. Line breaks are kept. */
+                        name: string;
+                        /** @description The object that an operation changes. */
+                        target:
+                          | {
+                              /** @enum {string} */
+                              kind: 'model';
+                            }
+                          | {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'folder' | 'concept' | 'view' | 'component';
+                            };
+                        /** @enum {string} */
+                        type: 'rename';
+                      }
+                    | {
+                        /** @description The new documentation; empty removes it. */
+                        documentation: string;
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description A folder, concept, view, or diagram component, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          kind: 'folder' | 'concept' | 'view' | 'component';
+                        };
+                        /** @enum {string} */
+                        type: 'setDocumentation';
+                      }
+                    | {
+                        /** @description The new text; empty removes it. Line breaks are kept. */
+                        content: string;
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description A folder, concept, view, or diagram component, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          kind: 'folder' | 'concept' | 'view' | 'component';
+                        };
+                        /** @enum {string} */
+                        type: 'setContent';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The new purpose; empty removes it. */
+                        purpose: string;
+                        /** @enum {string} */
+                        type: 'setPurpose';
+                      }
+                    | {
+                        /** @description The concepts, views, and user folders to delete, with their versions as read. */
+                        targets: {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description A folder, concept, view, or diagram component, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'folder' | 'concept' | 'view' | 'component';
+                          };
+                        }[];
+                        /** @enum {string} */
+                        type: 'delete';
+                      }
+                    | {
+                        objects: {
+                          /** @description The folder, view, or diagram component that holds a restored object. */
+                          container: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'folder' | 'view' | 'component';
+                          };
+                          /** @description An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. */
+                          object: {
+                            eClass: string;
+                          } & {
+                            [key: string]: unknown;
+                          };
+                          /** @description Its place in the list of its container; when another object has taken it, it goes to the end. */
+                          position?: number;
+                        }[];
+                        /** @description The stored place of every object within a restored object, by its Archi ID, as the delete gives it: a list keeps the gaps that deletes and moves leave. Without it, the objects within take the places of their order. */
+                        positions?: {
+                          [key: string]: number;
+                        };
+                        /** @description The places of the restored connections among the connections that end at their target, by Archi ID. */
+                        targetPositions: {
+                          [key: string]: number;
+                        };
+                        /** @description What the delete deleted on purpose: the inverse of the restore deletes it again. */
+                        targets: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          kind: 'folder' | 'concept' | 'view' | 'component';
+                        }[];
+                        /** @enum {string} */
+                        type: 'restore';
+                      }
+                    | {
+                        /** @description The class of the element, such as BusinessActor, Junction, or Grouping. */
+                        elementType: string;
+                        /** @description An Archi ID, unique within its model. */
+                        folder: string;
+                        /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                        id?: string;
+                        /** @description The name; without it, the profile's name with a profile, or Archi's default name of the class. */
+                        name?: string;
+                        /** @description The Archi ID of a profile of the model that specializes exactly the class, which the new element gets as its specialization (Archi's New menu offers the specializations of the layer); 400 NotApplicable when it specializes another class. */
+                        profile?: string;
+                        /** @enum {string} */
+                        type: 'createElement';
+                      }
+                    | {
+                        /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                        id?: string;
+                        /** @description The name; "New Folder" without it. */
+                        name?: string;
+                        /** @description An Archi ID, unique within its model. */
+                        parent: string;
+                        /** @enum {string} */
+                        type: 'createFolder';
+                      }
+                    | {
+                        /** @description An Archi ID, unique within its model. */
+                        folder: string;
+                        /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                        id?: string;
+                        /** @description The name; "New ArchiMate View" or "New Sketch" without it. */
+                        name?: string;
+                        /** @enum {string} */
+                        type: 'createView';
+                        viewType: 'ArchimateDiagramModel' | 'SketchModel';
+                      }
+                    | {
+                        /** @description An Archi ID, unique within its model. */
+                        folder?: string;
+                        /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                        id?: string;
+                        /** @description The name; none without it, as Archi gives a new relationship. */
+                        name?: string;
+                        /** @description The Archi ID of a profile of the model that specializes exactly the class, which the new relationship gets as its specialization (the relationship tools of the palette's Specializations); 400 NotApplicable when it specializes another class. */
+                        profile?: string;
+                        /** @description The class of the relationship, such as ServingRelationship. */
+                        relationshipType: string;
+                        /** @description An Archi ID, unique within its model. */
+                        source: string;
+                        /** @description An Archi ID, unique within its model. */
+                        target: string;
+                        /** @enum {string} */
+                        type: 'createRelationship';
+                      }
+                    | {
+                        /** @description The elements and views to duplicate, in the order of the selection. The objects within a copied view get IDs derived from the copy's ID and their original's, so that a redo with the same ID creates the same copy again. */
+                        targets: {
+                          /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                          id?: string;
+                          /** @description An element or a view, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'concept' | 'view';
+                          };
+                        }[];
+                        /** @enum {string} */
+                        type: 'duplicate';
+                      }
+                    | {
+                        /** @description As the read model gives it: access is Archi's unspecified access. */
+                        accessType: 'write' | 'read' | 'access' | 'readWrite';
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description A concept, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'concept';
+                        };
+                        /** @enum {string} */
+                        type: 'setAccessType';
+                      }
+                    | {
+                        directed: boolean;
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description A concept, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'concept';
+                        };
+                        /** @enum {string} */
+                        type: 'setDirected';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The strength, such as + or ++; empty removes it. */
+                        strength: string;
+                        /** @description A concept, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'concept';
+                        };
+                        /** @enum {string} */
+                        type: 'setStrength';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        junctionType: 'and' | 'or';
+                        /** @description A concept, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'concept';
+                        };
+                        /** @enum {string} */
+                        type: 'setJunctionType';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description An ArchiMate view, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'view';
+                        };
+                        /** @enum {string} */
+                        type: 'setViewpoint';
+                        /** @description The ID of an installed viewpoint, such as layered; empty for none, which is stored as absent. */
+                        viewpoint: string;
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The Archi ID of a profile of the model; none without it. */
+                        profile?: string;
+                        /** @description A concept, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'concept';
+                        };
+                        /** @enum {string} */
+                        type: 'setSpecialization';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description Where the property goes in the list; at its end without it. */
+                        index?: number;
+                        /** @description The key; keys may repeat within one list. */
+                        key: string;
+                        /** @description The object that an operation changes. */
+                        target:
+                          | {
+                              /** @enum {string} */
+                              kind: 'model';
+                            }
+                          | {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'folder' | 'concept' | 'view' | 'component';
+                            };
+                        /** @enum {string} */
+                        type: 'addProperty';
+                        value: string;
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The place of a property in the list of its object, from 0. */
+                        index: number;
+                        /** @description The key; keys may repeat within one list. */
+                        key?: string;
+                        /** @description The object that an operation changes. */
+                        target:
+                          | {
+                              /** @enum {string} */
+                              kind: 'model';
+                            }
+                          | {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'folder' | 'concept' | 'view' | 'component';
+                            };
+                        /** @enum {string} */
+                        type: 'setProperty';
+                        value?: string;
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The place of a property in the list of its object, from 0. */
+                        index: number;
+                        /** @description The object that an operation changes. */
+                        target:
+                          | {
+                              /** @enum {string} */
+                              kind: 'model';
+                            }
+                          | {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'folder' | 'concept' | 'view' | 'component';
+                            };
+                        /** @enum {string} */
+                        type: 'removeProperty';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The place of a property in the list of its object, from 0. */
+                        from: number;
+                        /** @description The object that an operation changes. */
+                        target:
+                          | {
+                              /** @enum {string} */
+                              kind: 'model';
+                            }
+                          | {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'folder' | 'concept' | 'view' | 'component';
+                            };
+                        /** @description The place of a property in the list of its object, from 0. */
+                        to: number;
+                        /** @enum {string} */
+                        type: 'moveProperty';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The object that an operation changes. */
+                        target:
+                          | {
+                              /** @enum {string} */
+                              kind: 'model';
+                            }
+                          | {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'folder' | 'concept' | 'view' | 'component';
+                            };
+                        /** @enum {string} */
+                        type: 'sortProperties';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        properties: {
+                          key: string;
+                          value: string;
+                        }[];
+                        /** @description The object that an operation changes. */
+                        target:
+                          | {
+                              /** @enum {string} */
+                              kind: 'model';
+                            }
+                          | {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'folder' | 'concept' | 'view' | 'component';
+                            };
+                        /** @enum {string} */
+                        type: 'setProperties';
+                      }
+                    | {
+                        /** @description The objects to move, in the order of the selection. */
+                        moves: {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description An Archi ID, unique within its model. */
+                          folder: string;
+                          /** @description Its place in the folder, as the inverse of a move gives it; at the end without it, or when another object has that place. */
+                          position?: number;
+                          /** @description A folder, concept, view, or diagram component, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'folder' | 'concept' | 'view' | 'component';
+                          };
+                        }[];
+                        /** @enum {string} */
+                        type: 'move';
+                      }
+                    | {
+                        /** @description The components to add, each without children or connections of its own: a DiagramModelArchimateObject with its archimateElement, a DiagramModelGroup, a DiagramModelNote, a DiagramModelReference with its referencedModel, or a connection (DiagramModelArchimateConnection with its archimateRelationship, or DiagramModelConnection) with its source and target, whose container is its source. */
+                        components: {
+                          /** @description The view, or the diagram object, that holds a diagram object. Notes, view references, images, and junctions hold nothing (400 WrongContainer). */
+                          container: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'view' | 'component';
+                          };
+                          /** @description An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. */
+                          object: {
+                            eClass: string;
+                          } & {
+                            [key: string]: unknown;
+                          };
+                          /** @description Its place among the children of the container, the z-order; at the end without it, or when another child has that place. A connection is placed among the connections of its source. */
+                          position?: number;
+                        }[];
+                        /** @description The place of an added connection among the connections that end at its target, by Archi ID; at the end without it. */
+                        targetPositions?: {
+                          [key: string]: number;
+                        };
+                        /** @enum {string} */
+                        type: 'addComponents';
+                      }
+                    | {
+                        /** @description The objects with their new bounds, in any order. */
+                        changes: {
+                          /** @description The bounds of a diagram object, relative to its container, as Archi stores them. A width or height of -1 is the default size of its figure; 0 is refused (400 InvalidObject). */
+                          bounds: {
+                            height: number;
+                            width: number;
+                            x: number;
+                            y: number;
+                          };
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description A diagram object, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'component';
+                          };
+                        }[];
+                        /** @enum {string} */
+                        type: 'setBounds';
+                      }
+                    | {
+                        /** @description The objects to move, each with its new container and bounds. */
+                        moves: {
+                          /** @description The bounds of a diagram object, relative to its container, as Archi stores them. A width or height of -1 is the default size of its figure; 0 is refused (400 InvalidObject). */
+                          bounds: {
+                            height: number;
+                            width: number;
+                            x: number;
+                            y: number;
+                          };
+                          /** @description The view, or the diagram object, that holds a diagram object. Notes, view references, images, and junctions hold nothing (400 WrongContainer). */
+                          container: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'view' | 'component';
+                          };
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description Its place among the children of the new container, as the inverse gives it; at the end without it, or when another child has that place. */
+                          position?: number;
+                          /** @description A diagram object, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'component';
+                          };
+                        }[];
+                        /** @enum {string} */
+                        type: 'reparentComponents';
+                      }
+                    | {
+                        changes: {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description Its new place among its siblings. */
+                          position: number;
+                          /** @description A diagram object, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'component';
+                          };
+                        }[];
+                        /** @enum {string} */
+                        type: 'reorderComponents';
+                      }
+                    | {
+                        /** @description The connections with their new bendpoints, in any order. */
+                        changes: {
+                          /** @description All its bendpoints, in their order from the source; none removes them. */
+                          bendpoints: {
+                            endX: number;
+                            endY: number;
+                            startX: number;
+                            startY: number;
+                          }[];
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description A connection of a view, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'component';
+                          };
+                        }[];
+                        /** @enum {string} */
+                        type: 'setBendpoints';
+                      }
+                    | {
+                        /** @description The router of the view's connections: 0 along their bendpoints (Archi's Manual), 2 Manhattan. 1 is the shortest path router that Archi no longer offers and draws as Manual; it is accepted so that an undo can restore a view that has it. */
+                        connectionRouterType: 0 | 1 | 2;
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description A view. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'view';
+                        };
+                        /** @enum {string} */
+                        type: 'setConnectionRouter';
+                      }
+                    | {
+                        /** @description The object or connection of the same view that becomes that end, by its Archi ID. */
+                        component: string;
+                        end: 'source' | 'target';
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description A connection of a view, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'component';
+                        };
+                        /** @enum {string} */
+                        type: 'reconnect';
+                      }
+                    | {
+                        /** @description The relationships to turn round, with their versions as read. */
+                        targets: {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description A relationship, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'concept';
+                          };
+                        }[];
+                        /** @enum {string} */
+                        type: 'invertRelationships';
+                      }
+                    | {
+                        /** @description The connections with their new ends. */
+                        connections: {
+                          bendpoints: {
+                            endX: number;
+                            endY: number;
+                            startX: number;
+                            startY: number;
+                          }[];
+                          /** @description The components at its ends, in its view, by Archi ID. */
+                          ends: {
+                            /** @description An Archi ID, unique within its model. */
+                            source: string;
+                            /** @description An Archi ID, unique within its model. */
+                            target: string;
+                          };
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description Its place among the connections of its source; kept when the source stays, and after the last one without it, or when another connection has it. */
+                          position?: number;
+                          /** @description A connection of a view, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'component';
+                          };
+                          /** @description Its place among the connections that end at its target, as for position. */
+                          targetPosition?: number;
+                        }[];
+                        /** @description The relationships whose ends change. Every connection of a changed relationship is among the connections (400 InvalidRelationship). */
+                        relationships: {
+                          /** @description The concepts at its ends, by Archi ID. */
+                          ends: {
+                            /** @description An Archi ID, unique within its model. */
+                            source: string;
+                            /** @description An Archi ID, unique within its model. */
+                            target: string;
+                          };
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description A relationship, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'concept';
+                          };
+                        }[];
+                        /** @enum {string} */
+                        type: 'setConnectionEnds';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The model's ARM settings (Automatic Relationship Management; Archi's preferences Connections ▸ ARM): whether nested objects stand for their relationships, when a nesting offers a new relationship, the types it offers from the parent to the child and the other way round, and the types whose connections a nesting hides. Archi keeps them per workspace; WebArchi per model, as features of the model, with Archi’s defaults. */
+                        settings: {
+                          /** @description Offer to create a new relationship when an element from the model tree is nested. */
+                          createRelationWhenAddingModelTreeElement: boolean;
+                          /** @description Offer to create a new relationship when a new element of the palette is nested. */
+                          createRelationWhenAddingNewElement: boolean;
+                          /** @description Offer to create a new relationship when an element moves into another. */
+                          createRelationWhenMovingElement: boolean;
+                          /** @description Relationship types, in the order of ARM. */
+                          hiddenRelationsTypes: (
+                            | 'CompositionRelationship'
+                            | 'AggregationRelationship'
+                            | 'AssignmentRelationship'
+                            | 'RealizationRelationship'
+                            | 'ServingRelationship'
+                            | 'AccessRelationship'
+                            | 'InfluenceRelationship'
+                            | 'TriggeringRelationship'
+                            | 'FlowRelationship'
+                            | 'SpecializationRelationship'
+                            | 'AssociationRelationship'
+                          )[];
+                          /** @description Relationship types, in the order of ARM. */
+                          newRelationsTypes: (
+                            | 'CompositionRelationship'
+                            | 'AggregationRelationship'
+                            | 'AssignmentRelationship'
+                            | 'RealizationRelationship'
+                            | 'ServingRelationship'
+                            | 'AccessRelationship'
+                            | 'InfluenceRelationship'
+                            | 'TriggeringRelationship'
+                            | 'FlowRelationship'
+                            | 'SpecializationRelationship'
+                            | 'AssociationRelationship'
+                          )[];
+                          /** @description Relationship types, in the order of ARM. */
+                          newReverseRelationsTypes: (
+                            | 'CompositionRelationship'
+                            | 'AggregationRelationship'
+                            | 'AssignmentRelationship'
+                            | 'RealizationRelationship'
+                            | 'ServingRelationship'
+                            | 'AccessRelationship'
+                            | 'InfluenceRelationship'
+                            | 'TriggeringRelationship'
+                            | 'FlowRelationship'
+                            | 'SpecializationRelationship'
+                            | 'AssociationRelationship'
+                          )[];
+                          /** @description Enable implicit connections in views for nested elements. */
+                          useNestedConnections: boolean;
+                        };
+                        /** @enum {string} */
+                        type: 'setArmSettings';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description Formats of a diagram component, as Archi's Appearance, Figure, Image, and Legend tabs edit them. A value at its default is stored as absent. */
+                        formats: {
+                          /** @description The fill opacity. */
+                          alpha?: number;
+                          /** @description A colour as #rrggbb, stored in lower case; null for the default. */
+                          borderColor?: string | null;
+                          /** @description A group's border, 0 tabbed or 1 rectangle; a note's, 0 dog ear, 1 rectangle, 2 none. */
+                          borderType?: number;
+                          /** @description A plain connection's line and arrows: the line 0 solid, 2 dashed, 4 dotted; the target's arrow 1 filled, 16 hollow, 64 line; the source's 8, 32, 128; at most one of each. */
+                          connectionStyle?: number;
+                          /** @description An object's line colour derives from its fill colour. */
+                          deriveElementLineColor?: boolean;
+                          /** @description An element's figure: 0 the box with an icon, 1 its shape. */
+                          figure?: number;
+                          /** @description A colour as #rrggbb, stored in lower case; null for the default. */
+                          fillColor?: string | null;
+                          /** @description The font as SWT's FontData string, such as 1|Arial|11.0|1| (version, name, height, style: 1 bold, 2 italic); null for the default view font. */
+                          font?: string | null;
+                          /** @description A colour as #rrggbb, stored in lower case; null for the default. */
+                          fontColor?: string | null;
+                          /** @description The gradient: -1 none, 0 top, 1 left, 2 right, 3 bottom. */
+                          gradient?: number;
+                          /** @description The connections of a junction hide their arrowheads at it. */
+                          hideJunctionArrows?: boolean;
+                          /** @description A colour as #rrggbb, stored in lower case; null for the default. */
+                          iconColor?: string | null;
+                          /** @description Show Icon: 0 if no image is defined, 1 always, 2 never. */
+                          iconVisible?: number;
+                          /** @description The path of an image that the model holds; null for none. */
+                          imagePath?: string | null;
+                          /** @description The position of the image: 0 to 8 from top left to bottom right, row by row; 9 fill. */
+                          imagePosition?: number;
+                          /** @description An element's image: 0 from its specialization, 1 its own. */
+                          imageSource?: number;
+                          /** @description A legend's options (Archi: LegendSection), stored as its feature legend, display=15,rows=15,offset=0,color=1,sort=1. */
+                          legend?: {
+                            /** @description The colours of the icons: 0 none, 1 Archi’s, 2 the model’s. */
+                            colorScheme: number;
+                            /** @description List the element classes of the view. */
+                            elements: boolean;
+                            /** @description List the relationship classes of the view. */
+                            relations: boolean;
+                            /** @description The entries in a column. */
+                            rowsPerColumn: number;
+                            /** @description The order of the entries: 0 by name, 1 by category. */
+                            sortMethod: number;
+                            /** @description List the specializations of the elements of the view. */
+                            specializationElements: boolean;
+                            /** @description List the specializations of the relationships of the view. */
+                            specializationRelations: boolean;
+                            /** @description The width added between columns. */
+                            widthOffset: number;
+                          };
+                          /** @description The line opacity. */
+                          lineAlpha?: number;
+                          /** @description A colour as #rrggbb, stored in lower case; null for the default. */
+                          lineColor?: string | null;
+                          /** @description An object's line: 0 solid, 1 dashed, 2 dotted, 3 none. */
+                          lineStyle?: number;
+                          /** @description The line width: 1 normal, 2 medium, 3 heavy. */
+                          lineWidth?: number;
+                          /** @description A connection shows its label. */
+                          nameVisible?: boolean;
+                          /** @description The text alignment: 1 left, 2 centre, 4 right. */
+                          textAlignment?: 1 | 2 | 4;
+                          /** @description An object's text position, 0 top, 1 centre, 2 bottom; a connection's label position, 0 source, 1 middle, 2 target. */
+                          textPosition?: number;
+                          /** @description The offset of a connection's label at its middle: 2 centre, 1 north, 4 south, 16 east, 8 west, 17 north-east, 9 north-west, 20 south-east, 12 south-west. */
+                          textRelativePosition?: 2 | 1 | 4 | 16 | 8 | 17 | 9 | 20 | 12;
+                        };
+                        /** @description A diagram object, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'component';
+                        };
+                        /** @enum {string} */
+                        type: 'setFormat';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The label expression, such as ${name} (${type}); empty for none. */
+                        expression: string;
+                        /** @description A diagram component or a folder, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          kind: 'component' | 'folder';
+                        };
+                        /** @enum {string} */
+                        type: 'setLabelExpression';
+                      }
+                    | {
+                        /** @description The model's appearance defaults (Archi's preferences Colours and Figures), which give new components explicit figures and colours, so that a component without a colour keeps Archi’s and Archi shows the model the same. Archi keeps them per workspace; WebArchi per model, as features of the model. */
+                        defaults: {
+                          /** @description The line colour of new connections; null for Archi’s. */
+                          connectionLineColour: string | null;
+                          /** @description New objects derive their line colour from their fill colour. */
+                          deriveElementLineColours: boolean;
+                          /** @description The line colour of new objects; null for Archi’s. */
+                          elementLineColour: string | null;
+                          /** @description The figure of new objects by element class: 1 for its own shape; a class without one gets the box with an icon. */
+                          figures: {
+                            [key: string]: number;
+                          };
+                          /** @description The fill colour of new objects by class: an element class, DiagramModelNote, DiagramModelGroup, or DiagramModelLegend. A class without one gets Archi’s colour. */
+                          fillColours: {
+                            [key: string]: string;
+                          };
+                        };
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @enum {string} */
+                        type: 'setAppearanceDefaults';
+                      }
+                    | {
+                        /** @description How far the top-level objects move from where they were copied: the point pressed in the view less the top left of the copy, or 10 more for every paste without one (nextPasteOffset of @webarchi/core). */
+                        offset: {
+                          x: number;
+                          y: number;
+                        };
+                        /** @description A copy of diagram components, as Archi's CopySnapshot keeps it: frozen at the time of the copy, so that editing or deleting the originals does not change what a paste makes. */
+                        snapshot: {
+                          /** @description The concepts that the copied components show, in full, as they were at the time of the copy. */
+                          concepts: ({
+                            eClass: string;
+                          } & {
+                            [key: string]: unknown;
+                          })[];
+                          /** @description Every connection between the copied objects, selected or not, also to a copied connection, with the IDs of its ends; it holds no connections. */
+                          connections: ({
+                            eClass: string;
+                          } & {
+                            [key: string]: unknown;
+                          })[];
+                          /** @description The ID of the model copied from. */
+                          model: string;
+                          /** @description The top-level objects in the order of the view, each with all its nested children and its absolute place; the objects hold no connections. */
+                          objects: ({
+                            eClass: string;
+                          } & {
+                            [key: string]: unknown;
+                          })[];
+                          /** @description The specializations of those concepts, for a paste into another model. */
+                          profiles: ({
+                            eClass: string;
+                          } & {
+                            [key: string]: unknown;
+                          })[];
+                          /** @description The class of the view copied from; a paste goes into a view of the same class only. */
+                          viewClass: string;
+                        };
+                        /** @description Paste Special with one of the two values of Archi's preference: always a reference to the copied concepts (within the model), or always a duplicate of them. */
+                        special?: 'reference' | 'duplicate';
+                        /** @enum {string} */
+                        type: 'paste';
+                        /** @description An Archi ID, unique within its model. */
+                        view: string;
+                      }
+                    | {
+                        /** @description "Add all available connections": a connection for every relationship between the elements of the view, not only for those of a selected element. */
+                        allConnections: boolean;
+                        /** @description The selected elements, in the order of the selection. */
+                        elements: string[];
+                        /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                        id?: string;
+                        /** @description The name of the view; Archi proposes "Generated View for" the first element. */
+                        name: string;
+                        /** @enum {string} */
+                        type: 'generateView';
+                        /** @description The view's viewpoint: an installed one that allows every selected element, as the dialog of Generate View offers them (GenerateViewDialog), or '' for None. */
+                        viewpoint: string;
+                      }
+                    | {
+                        /** @description The bytes of the image file in base64. */
+                        data: string;
+                        /** @description The path of the image in the archive: images/ and a name, which a new image takes in Archi's form (images/_ and 22 characters, with the extension of its file). */
+                        path: string;
+                        /** @description Puts a deleted image back as it was, as the inverse of deleteImage does: under its path, without the check of its format and without taking the path of the same bytes, since an imported model may hold either. */
+                        restore?: boolean;
+                        /** @enum {string} */
+                        type: 'addImage';
+                      }
+                    | {
+                        /** @description The path of the image in the archive: images/ and a name, which a new image takes in Archi's form (images/_ and 22 characters, with the extension of its file). */
+                        path: string;
+                        /** @enum {string} */
+                        type: 'deleteImage';
+                      }
+                    | {
+                        /** @description Concepts that take the specialization, each of its concept type (400 NotApplicable otherwise) and of the version expected, beside the specializations they have: the inverse of a delete gives it back to them. */
+                        concepts?: {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                        }[];
+                        /** @description The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise); '' for none, which only a restore gives, as an imported model may hold a specialization without a concept type. */
+                        conceptType: string;
+                        /** @description Its features, as the inverse of a delete gives them back. */
+                        features?: {
+                          name: string;
+                          value: string;
+                        }[];
+                        /** @description An Archi ID, unique within its model. */
+                        id: string;
+                        /** @description Its image, an image that the model holds (404 ObjectNotFound otherwise); only the specializations of elements other than Junction have one (400 NotApplicable). */
+                        imagePath?: string;
+                        /** @description The name: not blank, and no other specialization of the concept type has it, compared without case (400 InvalidName). */
+                        name: string;
+                        /** @description Its place in the model's list of specializations, as stored, which the inverse of a delete gives; at the end without it. A place that another specialization has is 400 InvalidIndex. */
+                        position?: number;
+                        /** @description Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type. */
+                        restore?: boolean;
+                        /** @description Archi's flag of a specialization; true without it. */
+                        specialization?: boolean;
+                        /** @enum {string} */
+                        type: 'createProfile';
+                      }
+                    | {
+                        /** @description The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise); '' for none, which only a restore gives, as an imported model may hold a specialization without a concept type. */
+                        conceptType?: string;
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description Its image; null removes it. */
+                        imagePath?: string | null;
+                        /** @description The name: not blank, and no other specialization of the concept type has it, compared without case (400 InvalidName). */
+                        name?: string;
+                        /** @description Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type. */
+                        restore?: boolean;
+                        /** @description A specialization (profile) of the model, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'profile';
+                        };
+                        /** @enum {string} */
+                        type: 'setProfile';
+                      }
+                    | {
+                        /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description A specialization (profile) of the model, by its Archi ID. */
+                        target: {
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @enum {string} */
+                          kind: 'profile';
+                        };
+                        /** @enum {string} */
+                        type: 'deleteProfile';
+                      }
+                    | {
+                        /** @description The keys to delete. */
+                        deletes: string[];
+                        /** @description The keys to rename, each with its new name. */
+                        renames: {
+                          /** @description The key; keys may repeat within one list. */
+                          key: string;
+                          /** @description The key; keys may repeat within one list. */
+                          newKey: string;
+                        }[];
+                        /** @enum {string} */
+                        type: 'changePropertyKeys';
+                      }
+                    | {
+                        lists: {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          properties: {
+                            key: string;
+                            value: string;
+                          }[];
+                          /** @description The object that an operation changes. */
+                          target:
+                            | {
+                                /** @enum {string} */
+                                kind: 'model';
+                              }
+                            | {
+                                /** @description An Archi ID, unique within its model. */
+                                id: string;
+                                kind: 'folder' | 'concept' | 'view' | 'component';
+                              };
+                        }[];
+                        /** @enum {string} */
+                        type: 'setPropertyLists';
+                      }
+                    | {
+                        /** @description The .archimate file to import (XML or an archive with images), base64. The route POST /api/models/:modelId/import takes it as a file. */
+                        file: string;
+                        /** @enum {string} */
+                        type: 'importModel';
+                        /** @description "Update existing objects and folders". */
+                        update: boolean;
+                        /** @description "Update model information and top-level folders"; it implies update. */
+                        updateAll: boolean;
+                      }
+                    | {
+                        /** @description The version of the whole content of the model as the operation that answered this one left it. When the stored content has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The images to store again, and those to take away, by path. */
+                        images: {
+                          add: {
+                            /** @description The bytes of the image, base64. */
+                            data: string;
+                            path: string;
+                          }[];
+                          remove: string[];
+                        };
+                        /** @description An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. */
+                        model: {
+                          eClass: string;
+                        } & {
+                          [key: string]: unknown;
+                        };
+                        /** @enum {string} */
+                        type: 'replaceModel';
+                      }
+                  )
+                | {
+                    /** @description The operations in their order; each sees the changes of the ones before it. */
+                    operations: (
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description The new name; empty is allowed, as in Archi. Line breaks are kept. */
+                          name: string;
+                          /** @description The object that an operation changes. */
+                          target:
+                            | {
+                                /** @enum {string} */
+                                kind: 'model';
+                              }
+                            | {
+                                /** @description An Archi ID, unique within its model. */
+                                id: string;
+                                kind: 'folder' | 'concept' | 'view' | 'component';
+                              };
+                          /** @enum {string} */
+                          type: 'rename';
+                        }
+                      | {
+                          /** @description The new documentation; empty removes it. */
+                          documentation: string;
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description A folder, concept, view, or diagram component, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'folder' | 'concept' | 'view' | 'component';
+                          };
+                          /** @enum {string} */
+                          type: 'setDocumentation';
+                        }
+                      | {
+                          /** @description The new text; empty removes it. Line breaks are kept. */
+                          content: string;
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description A folder, concept, view, or diagram component, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'folder' | 'concept' | 'view' | 'component';
+                          };
+                          /** @enum {string} */
+                          type: 'setContent';
+                        }
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description The new purpose; empty removes it. */
+                          purpose: string;
+                          /** @enum {string} */
+                          type: 'setPurpose';
+                        }
+                      | {
+                          /** @description The concepts, views, and user folders to delete, with their versions as read. */
+                          targets: {
+                            /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                            expected: string;
+                            /** @description A folder, concept, view, or diagram component, by its Archi ID. */
+                            target: {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'folder' | 'concept' | 'view' | 'component';
+                            };
+                          }[];
+                          /** @enum {string} */
+                          type: 'delete';
+                        }
+                      | {
+                          objects: {
+                            /** @description The folder, view, or diagram component that holds a restored object. */
+                            container: {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'folder' | 'view' | 'component';
+                            };
+                            /** @description An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. */
+                            object: {
+                              eClass: string;
+                            } & {
+                              [key: string]: unknown;
+                            };
+                            /** @description Its place in the list of its container; when another object has taken it, it goes to the end. */
+                            position?: number;
+                          }[];
+                          /** @description The stored place of every object within a restored object, by its Archi ID, as the delete gives it: a list keeps the gaps that deletes and moves leave. Without it, the objects within take the places of their order. */
+                          positions?: {
+                            [key: string]: number;
+                          };
+                          /** @description The places of the restored connections among the connections that end at their target, by Archi ID. */
+                          targetPositions: {
+                            [key: string]: number;
+                          };
+                          /** @description What the delete deleted on purpose: the inverse of the restore deletes it again. */
+                          targets: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'folder' | 'concept' | 'view' | 'component';
+                          }[];
+                          /** @enum {string} */
+                          type: 'restore';
+                        }
+                      | {
+                          /** @description The class of the element, such as BusinessActor, Junction, or Grouping. */
+                          elementType: string;
+                          /** @description An Archi ID, unique within its model. */
+                          folder: string;
+                          /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                          id?: string;
+                          /** @description The name; without it, the profile's name with a profile, or Archi's default name of the class. */
+                          name?: string;
+                          /** @description The Archi ID of a profile of the model that specializes exactly the class, which the new element gets as its specialization (Archi's New menu offers the specializations of the layer); 400 NotApplicable when it specializes another class. */
+                          profile?: string;
+                          /** @enum {string} */
+                          type: 'createElement';
+                        }
+                      | {
+                          /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                          id?: string;
+                          /** @description The name; "New Folder" without it. */
+                          name?: string;
+                          /** @description An Archi ID, unique within its model. */
+                          parent: string;
+                          /** @enum {string} */
+                          type: 'createFolder';
+                        }
+                      | {
+                          /** @description An Archi ID, unique within its model. */
+                          folder: string;
+                          /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                          id?: string;
+                          /** @description The name; "New ArchiMate View" or "New Sketch" without it. */
+                          name?: string;
+                          /** @enum {string} */
+                          type: 'createView';
+                          viewType: 'ArchimateDiagramModel' | 'SketchModel';
+                        }
+                      | {
+                          /** @description An Archi ID, unique within its model. */
+                          folder?: string;
+                          /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                          id?: string;
+                          /** @description The name; none without it, as Archi gives a new relationship. */
+                          name?: string;
+                          /** @description The Archi ID of a profile of the model that specializes exactly the class, which the new relationship gets as its specialization (the relationship tools of the palette's Specializations); 400 NotApplicable when it specializes another class. */
+                          profile?: string;
+                          /** @description The class of the relationship, such as ServingRelationship. */
+                          relationshipType: string;
+                          /** @description An Archi ID, unique within its model. */
+                          source: string;
+                          /** @description An Archi ID, unique within its model. */
+                          target: string;
+                          /** @enum {string} */
+                          type: 'createRelationship';
+                        }
+                      | {
+                          /** @description The elements and views to duplicate, in the order of the selection. The objects within a copied view get IDs derived from the copy's ID and their original's, so that a redo with the same ID creates the same copy again. */
+                          targets: {
+                            /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                            id?: string;
+                            /** @description An element or a view, by its Archi ID. */
+                            target: {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'concept' | 'view';
+                            };
+                          }[];
+                          /** @enum {string} */
+                          type: 'duplicate';
+                        }
+                      | {
+                          /** @description As the read model gives it: access is Archi's unspecified access. */
+                          accessType: 'write' | 'read' | 'access' | 'readWrite';
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description A concept, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'concept';
+                          };
+                          /** @enum {string} */
+                          type: 'setAccessType';
+                        }
+                      | {
+                          directed: boolean;
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description A concept, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'concept';
+                          };
+                          /** @enum {string} */
+                          type: 'setDirected';
+                        }
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description The strength, such as + or ++; empty removes it. */
+                          strength: string;
+                          /** @description A concept, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'concept';
+                          };
+                          /** @enum {string} */
+                          type: 'setStrength';
+                        }
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          junctionType: 'and' | 'or';
+                          /** @description A concept, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'concept';
+                          };
+                          /** @enum {string} */
+                          type: 'setJunctionType';
+                        }
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description An ArchiMate view, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'view';
+                          };
+                          /** @enum {string} */
+                          type: 'setViewpoint';
+                          /** @description The ID of an installed viewpoint, such as layered; empty for none, which is stored as absent. */
+                          viewpoint: string;
+                        }
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description The Archi ID of a profile of the model; none without it. */
+                          profile?: string;
+                          /** @description A concept, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'concept';
+                          };
+                          /** @enum {string} */
+                          type: 'setSpecialization';
+                        }
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description Where the property goes in the list; at its end without it. */
+                          index?: number;
+                          /** @description The key; keys may repeat within one list. */
+                          key: string;
+                          /** @description The object that an operation changes. */
+                          target:
+                            | {
+                                /** @enum {string} */
+                                kind: 'model';
+                              }
+                            | {
+                                /** @description An Archi ID, unique within its model. */
+                                id: string;
+                                kind: 'folder' | 'concept' | 'view' | 'component';
+                              };
+                          /** @enum {string} */
+                          type: 'addProperty';
+                          value: string;
+                        }
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description The place of a property in the list of its object, from 0. */
+                          index: number;
+                          /** @description The key; keys may repeat within one list. */
+                          key?: string;
+                          /** @description The object that an operation changes. */
+                          target:
+                            | {
+                                /** @enum {string} */
+                                kind: 'model';
+                              }
+                            | {
+                                /** @description An Archi ID, unique within its model. */
+                                id: string;
+                                kind: 'folder' | 'concept' | 'view' | 'component';
+                              };
+                          /** @enum {string} */
+                          type: 'setProperty';
+                          value?: string;
+                        }
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description The place of a property in the list of its object, from 0. */
+                          index: number;
+                          /** @description The object that an operation changes. */
+                          target:
+                            | {
+                                /** @enum {string} */
+                                kind: 'model';
+                              }
+                            | {
+                                /** @description An Archi ID, unique within its model. */
+                                id: string;
+                                kind: 'folder' | 'concept' | 'view' | 'component';
+                              };
+                          /** @enum {string} */
+                          type: 'removeProperty';
+                        }
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description The place of a property in the list of its object, from 0. */
+                          from: number;
+                          /** @description The object that an operation changes. */
+                          target:
+                            | {
+                                /** @enum {string} */
+                                kind: 'model';
+                              }
+                            | {
+                                /** @description An Archi ID, unique within its model. */
+                                id: string;
+                                kind: 'folder' | 'concept' | 'view' | 'component';
+                              };
+                          /** @description The place of a property in the list of its object, from 0. */
+                          to: number;
+                          /** @enum {string} */
+                          type: 'moveProperty';
+                        }
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description The object that an operation changes. */
+                          target:
+                            | {
+                                /** @enum {string} */
+                                kind: 'model';
+                              }
+                            | {
+                                /** @description An Archi ID, unique within its model. */
+                                id: string;
+                                kind: 'folder' | 'concept' | 'view' | 'component';
+                              };
+                          /** @enum {string} */
+                          type: 'sortProperties';
+                        }
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          properties: {
+                            key: string;
+                            value: string;
+                          }[];
+                          /** @description The object that an operation changes. */
+                          target:
+                            | {
+                                /** @enum {string} */
+                                kind: 'model';
+                              }
+                            | {
+                                /** @description An Archi ID, unique within its model. */
+                                id: string;
+                                kind: 'folder' | 'concept' | 'view' | 'component';
+                              };
+                          /** @enum {string} */
+                          type: 'setProperties';
+                        }
+                      | {
+                          /** @description The objects to move, in the order of the selection. */
+                          moves: {
+                            /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                            expected: string;
+                            /** @description An Archi ID, unique within its model. */
+                            folder: string;
+                            /** @description Its place in the folder, as the inverse of a move gives it; at the end without it, or when another object has that place. */
+                            position?: number;
+                            /** @description A folder, concept, view, or diagram component, by its Archi ID. */
+                            target: {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'folder' | 'concept' | 'view' | 'component';
+                            };
+                          }[];
+                          /** @enum {string} */
+                          type: 'move';
+                        }
+                      | {
+                          /** @description The components to add, each without children or connections of its own: a DiagramModelArchimateObject with its archimateElement, a DiagramModelGroup, a DiagramModelNote, a DiagramModelReference with its referencedModel, or a connection (DiagramModelArchimateConnection with its archimateRelationship, or DiagramModelConnection) with its source and target, whose container is its source. */
+                          components: {
+                            /** @description The view, or the diagram object, that holds a diagram object. Notes, view references, images, and junctions hold nothing (400 WrongContainer). */
+                            container: {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'view' | 'component';
+                            };
+                            /** @description An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. */
+                            object: {
+                              eClass: string;
+                            } & {
+                              [key: string]: unknown;
+                            };
+                            /** @description Its place among the children of the container, the z-order; at the end without it, or when another child has that place. A connection is placed among the connections of its source. */
+                            position?: number;
+                          }[];
+                          /** @description The place of an added connection among the connections that end at its target, by Archi ID; at the end without it. */
+                          targetPositions?: {
+                            [key: string]: number;
+                          };
+                          /** @enum {string} */
+                          type: 'addComponents';
+                        }
+                      | {
+                          /** @description The objects with their new bounds, in any order. */
+                          changes: {
+                            /** @description The bounds of a diagram object, relative to its container, as Archi stores them. A width or height of -1 is the default size of its figure; 0 is refused (400 InvalidObject). */
+                            bounds: {
+                              height: number;
+                              width: number;
+                              x: number;
+                              y: number;
+                            };
+                            /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                            expected: string;
+                            /** @description A diagram object, by its Archi ID. */
+                            target: {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              /** @enum {string} */
+                              kind: 'component';
+                            };
+                          }[];
+                          /** @enum {string} */
+                          type: 'setBounds';
+                        }
+                      | {
+                          /** @description The objects to move, each with its new container and bounds. */
+                          moves: {
+                            /** @description The bounds of a diagram object, relative to its container, as Archi stores them. A width or height of -1 is the default size of its figure; 0 is refused (400 InvalidObject). */
+                            bounds: {
+                              height: number;
+                              width: number;
+                              x: number;
+                              y: number;
+                            };
+                            /** @description The view, or the diagram object, that holds a diagram object. Notes, view references, images, and junctions hold nothing (400 WrongContainer). */
+                            container: {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              kind: 'view' | 'component';
+                            };
+                            /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                            expected: string;
+                            /** @description Its place among the children of the new container, as the inverse gives it; at the end without it, or when another child has that place. */
+                            position?: number;
+                            /** @description A diagram object, by its Archi ID. */
+                            target: {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              /** @enum {string} */
+                              kind: 'component';
+                            };
+                          }[];
+                          /** @enum {string} */
+                          type: 'reparentComponents';
+                        }
+                      | {
+                          changes: {
+                            /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                            expected: string;
+                            /** @description Its new place among its siblings. */
+                            position: number;
+                            /** @description A diagram object, by its Archi ID. */
+                            target: {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              /** @enum {string} */
+                              kind: 'component';
+                            };
+                          }[];
+                          /** @enum {string} */
+                          type: 'reorderComponents';
+                        }
+                      | {
+                          /** @description The connections with their new bendpoints, in any order. */
+                          changes: {
+                            /** @description All its bendpoints, in their order from the source; none removes them. */
+                            bendpoints: {
+                              endX: number;
+                              endY: number;
+                              startX: number;
+                              startY: number;
+                            }[];
+                            /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                            expected: string;
+                            /** @description A connection of a view, by its Archi ID. */
+                            target: {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              /** @enum {string} */
+                              kind: 'component';
+                            };
+                          }[];
+                          /** @enum {string} */
+                          type: 'setBendpoints';
+                        }
+                      | {
+                          /** @description The router of the view's connections: 0 along their bendpoints (Archi's Manual), 2 Manhattan. 1 is the shortest path router that Archi no longer offers and draws as Manual; it is accepted so that an undo can restore a view that has it. */
+                          connectionRouterType: 0 | 1 | 2;
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description A view. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'view';
+                          };
+                          /** @enum {string} */
+                          type: 'setConnectionRouter';
+                        }
+                      | {
+                          /** @description The object or connection of the same view that becomes that end, by its Archi ID. */
+                          component: string;
+                          end: 'source' | 'target';
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description A connection of a view, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'component';
+                          };
+                          /** @enum {string} */
+                          type: 'reconnect';
+                        }
+                      | {
+                          /** @description The relationships to turn round, with their versions as read. */
+                          targets: {
+                            /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                            expected: string;
+                            /** @description A relationship, by its Archi ID. */
+                            target: {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              /** @enum {string} */
+                              kind: 'concept';
+                            };
+                          }[];
+                          /** @enum {string} */
+                          type: 'invertRelationships';
+                        }
+                      | {
+                          /** @description The connections with their new ends. */
+                          connections: {
+                            bendpoints: {
+                              endX: number;
+                              endY: number;
+                              startX: number;
+                              startY: number;
+                            }[];
+                            /** @description The components at its ends, in its view, by Archi ID. */
+                            ends: {
+                              /** @description An Archi ID, unique within its model. */
+                              source: string;
+                              /** @description An Archi ID, unique within its model. */
+                              target: string;
+                            };
+                            /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                            expected: string;
+                            /** @description Its place among the connections of its source; kept when the source stays, and after the last one without it, or when another connection has it. */
+                            position?: number;
+                            /** @description A connection of a view, by its Archi ID. */
+                            target: {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              /** @enum {string} */
+                              kind: 'component';
+                            };
+                            /** @description Its place among the connections that end at its target, as for position. */
+                            targetPosition?: number;
+                          }[];
+                          /** @description The relationships whose ends change. Every connection of a changed relationship is among the connections (400 InvalidRelationship). */
+                          relationships: {
+                            /** @description The concepts at its ends, by Archi ID. */
+                            ends: {
+                              /** @description An Archi ID, unique within its model. */
+                              source: string;
+                              /** @description An Archi ID, unique within its model. */
+                              target: string;
+                            };
+                            /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                            expected: string;
+                            /** @description A relationship, by its Archi ID. */
+                            target: {
+                              /** @description An Archi ID, unique within its model. */
+                              id: string;
+                              /** @enum {string} */
+                              kind: 'concept';
+                            };
+                          }[];
+                          /** @enum {string} */
+                          type: 'setConnectionEnds';
+                        }
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description The model's ARM settings (Automatic Relationship Management; Archi's preferences Connections ▸ ARM): whether nested objects stand for their relationships, when a nesting offers a new relationship, the types it offers from the parent to the child and the other way round, and the types whose connections a nesting hides. Archi keeps them per workspace; WebArchi per model, as features of the model, with Archi’s defaults. */
+                          settings: {
+                            /** @description Offer to create a new relationship when an element from the model tree is nested. */
+                            createRelationWhenAddingModelTreeElement: boolean;
+                            /** @description Offer to create a new relationship when a new element of the palette is nested. */
+                            createRelationWhenAddingNewElement: boolean;
+                            /** @description Offer to create a new relationship when an element moves into another. */
+                            createRelationWhenMovingElement: boolean;
+                            /** @description Relationship types, in the order of ARM. */
+                            hiddenRelationsTypes: (
+                              | 'CompositionRelationship'
+                              | 'AggregationRelationship'
+                              | 'AssignmentRelationship'
+                              | 'RealizationRelationship'
+                              | 'ServingRelationship'
+                              | 'AccessRelationship'
+                              | 'InfluenceRelationship'
+                              | 'TriggeringRelationship'
+                              | 'FlowRelationship'
+                              | 'SpecializationRelationship'
+                              | 'AssociationRelationship'
+                            )[];
+                            /** @description Relationship types, in the order of ARM. */
+                            newRelationsTypes: (
+                              | 'CompositionRelationship'
+                              | 'AggregationRelationship'
+                              | 'AssignmentRelationship'
+                              | 'RealizationRelationship'
+                              | 'ServingRelationship'
+                              | 'AccessRelationship'
+                              | 'InfluenceRelationship'
+                              | 'TriggeringRelationship'
+                              | 'FlowRelationship'
+                              | 'SpecializationRelationship'
+                              | 'AssociationRelationship'
+                            )[];
+                            /** @description Relationship types, in the order of ARM. */
+                            newReverseRelationsTypes: (
+                              | 'CompositionRelationship'
+                              | 'AggregationRelationship'
+                              | 'AssignmentRelationship'
+                              | 'RealizationRelationship'
+                              | 'ServingRelationship'
+                              | 'AccessRelationship'
+                              | 'InfluenceRelationship'
+                              | 'TriggeringRelationship'
+                              | 'FlowRelationship'
+                              | 'SpecializationRelationship'
+                              | 'AssociationRelationship'
+                            )[];
+                            /** @description Enable implicit connections in views for nested elements. */
+                            useNestedConnections: boolean;
+                          };
+                          /** @enum {string} */
+                          type: 'setArmSettings';
+                        }
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description Formats of a diagram component, as Archi's Appearance, Figure, Image, and Legend tabs edit them. A value at its default is stored as absent. */
+                          formats: {
+                            /** @description The fill opacity. */
+                            alpha?: number;
+                            /** @description A colour as #rrggbb, stored in lower case; null for the default. */
+                            borderColor?: string | null;
+                            /** @description A group's border, 0 tabbed or 1 rectangle; a note's, 0 dog ear, 1 rectangle, 2 none. */
+                            borderType?: number;
+                            /** @description A plain connection's line and arrows: the line 0 solid, 2 dashed, 4 dotted; the target's arrow 1 filled, 16 hollow, 64 line; the source's 8, 32, 128; at most one of each. */
+                            connectionStyle?: number;
+                            /** @description An object's line colour derives from its fill colour. */
+                            deriveElementLineColor?: boolean;
+                            /** @description An element's figure: 0 the box with an icon, 1 its shape. */
+                            figure?: number;
+                            /** @description A colour as #rrggbb, stored in lower case; null for the default. */
+                            fillColor?: string | null;
+                            /** @description The font as SWT's FontData string, such as 1|Arial|11.0|1| (version, name, height, style: 1 bold, 2 italic); null for the default view font. */
+                            font?: string | null;
+                            /** @description A colour as #rrggbb, stored in lower case; null for the default. */
+                            fontColor?: string | null;
+                            /** @description The gradient: -1 none, 0 top, 1 left, 2 right, 3 bottom. */
+                            gradient?: number;
+                            /** @description The connections of a junction hide their arrowheads at it. */
+                            hideJunctionArrows?: boolean;
+                            /** @description A colour as #rrggbb, stored in lower case; null for the default. */
+                            iconColor?: string | null;
+                            /** @description Show Icon: 0 if no image is defined, 1 always, 2 never. */
+                            iconVisible?: number;
+                            /** @description The path of an image that the model holds; null for none. */
+                            imagePath?: string | null;
+                            /** @description The position of the image: 0 to 8 from top left to bottom right, row by row; 9 fill. */
+                            imagePosition?: number;
+                            /** @description An element's image: 0 from its specialization, 1 its own. */
+                            imageSource?: number;
+                            /** @description A legend's options (Archi: LegendSection), stored as its feature legend, display=15,rows=15,offset=0,color=1,sort=1. */
+                            legend?: {
+                              /** @description The colours of the icons: 0 none, 1 Archi’s, 2 the model’s. */
+                              colorScheme: number;
+                              /** @description List the element classes of the view. */
+                              elements: boolean;
+                              /** @description List the relationship classes of the view. */
+                              relations: boolean;
+                              /** @description The entries in a column. */
+                              rowsPerColumn: number;
+                              /** @description The order of the entries: 0 by name, 1 by category. */
+                              sortMethod: number;
+                              /** @description List the specializations of the elements of the view. */
+                              specializationElements: boolean;
+                              /** @description List the specializations of the relationships of the view. */
+                              specializationRelations: boolean;
+                              /** @description The width added between columns. */
+                              widthOffset: number;
+                            };
+                            /** @description The line opacity. */
+                            lineAlpha?: number;
+                            /** @description A colour as #rrggbb, stored in lower case; null for the default. */
+                            lineColor?: string | null;
+                            /** @description An object's line: 0 solid, 1 dashed, 2 dotted, 3 none. */
+                            lineStyle?: number;
+                            /** @description The line width: 1 normal, 2 medium, 3 heavy. */
+                            lineWidth?: number;
+                            /** @description A connection shows its label. */
+                            nameVisible?: boolean;
+                            /** @description The text alignment: 1 left, 2 centre, 4 right. */
+                            textAlignment?: 1 | 2 | 4;
+                            /** @description An object's text position, 0 top, 1 centre, 2 bottom; a connection's label position, 0 source, 1 middle, 2 target. */
+                            textPosition?: number;
+                            /** @description The offset of a connection's label at its middle: 2 centre, 1 north, 4 south, 16 east, 8 west, 17 north-east, 9 north-west, 20 south-east, 12 south-west. */
+                            textRelativePosition?: 2 | 1 | 4 | 16 | 8 | 17 | 9 | 20 | 12;
+                          };
+                          /** @description A diagram object, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'component';
+                          };
+                          /** @enum {string} */
+                          type: 'setFormat';
+                        }
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description The label expression, such as ${name} (${type}); empty for none. */
+                          expression: string;
+                          /** @description A diagram component or a folder, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            kind: 'component' | 'folder';
+                          };
+                          /** @enum {string} */
+                          type: 'setLabelExpression';
+                        }
+                      | {
+                          /** @description The model's appearance defaults (Archi's preferences Colours and Figures), which give new components explicit figures and colours, so that a component without a colour keeps Archi’s and Archi shows the model the same. Archi keeps them per workspace; WebArchi per model, as features of the model. */
+                          defaults: {
+                            /** @description The line colour of new connections; null for Archi’s. */
+                            connectionLineColour: string | null;
+                            /** @description New objects derive their line colour from their fill colour. */
+                            deriveElementLineColours: boolean;
+                            /** @description The line colour of new objects; null for Archi’s. */
+                            elementLineColour: string | null;
+                            /** @description The figure of new objects by element class: 1 for its own shape; a class without one gets the box with an icon. */
+                            figures: {
+                              [key: string]: number;
+                            };
+                            /** @description The fill colour of new objects by class: an element class, DiagramModelNote, DiagramModelGroup, or DiagramModelLegend. A class without one gets Archi’s colour. */
+                            fillColours: {
+                              [key: string]: string;
+                            };
+                          };
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @enum {string} */
+                          type: 'setAppearanceDefaults';
+                        }
+                      | {
+                          /** @description How far the top-level objects move from where they were copied: the point pressed in the view less the top left of the copy, or 10 more for every paste without one (nextPasteOffset of @webarchi/core). */
+                          offset: {
+                            x: number;
+                            y: number;
+                          };
+                          /** @description A copy of diagram components, as Archi's CopySnapshot keeps it: frozen at the time of the copy, so that editing or deleting the originals does not change what a paste makes. */
+                          snapshot: {
+                            /** @description The concepts that the copied components show, in full, as they were at the time of the copy. */
+                            concepts: ({
+                              eClass: string;
+                            } & {
+                              [key: string]: unknown;
+                            })[];
+                            /** @description Every connection between the copied objects, selected or not, also to a copied connection, with the IDs of its ends; it holds no connections. */
+                            connections: ({
+                              eClass: string;
+                            } & {
+                              [key: string]: unknown;
+                            })[];
+                            /** @description The ID of the model copied from. */
+                            model: string;
+                            /** @description The top-level objects in the order of the view, each with all its nested children and its absolute place; the objects hold no connections. */
+                            objects: ({
+                              eClass: string;
+                            } & {
+                              [key: string]: unknown;
+                            })[];
+                            /** @description The specializations of those concepts, for a paste into another model. */
+                            profiles: ({
+                              eClass: string;
+                            } & {
+                              [key: string]: unknown;
+                            })[];
+                            /** @description The class of the view copied from; a paste goes into a view of the same class only. */
+                            viewClass: string;
+                          };
+                          /** @description Paste Special with one of the two values of Archi's preference: always a reference to the copied concepts (within the model), or always a duplicate of them. */
+                          special?: 'reference' | 'duplicate';
+                          /** @enum {string} */
+                          type: 'paste';
+                          /** @description An Archi ID, unique within its model. */
+                          view: string;
+                        }
+                      | {
+                          /** @description "Add all available connections": a connection for every relationship between the elements of the view, not only for those of a selected element. */
+                          allConnections: boolean;
+                          /** @description The selected elements, in the order of the selection. */
+                          elements: string[];
+                          /** @description The Archi ID of the new object, from the client (createArchiId of @webarchi/core), so that a redo creates the same object again. Without it, the app-api makes one. An ID that the model has already answers 409 ObjectExists. */
+                          id?: string;
+                          /** @description The name of the view; Archi proposes "Generated View for" the first element. */
+                          name: string;
+                          /** @enum {string} */
+                          type: 'generateView';
+                          /** @description The view's viewpoint: an installed one that allows every selected element, as the dialog of Generate View offers them (GenerateViewDialog), or '' for None. */
+                          viewpoint: string;
+                        }
+                      | {
+                          /** @description The bytes of the image file in base64. */
+                          data: string;
+                          /** @description The path of the image in the archive: images/ and a name, which a new image takes in Archi's form (images/_ and 22 characters, with the extension of its file). */
+                          path: string;
+                          /** @description Puts a deleted image back as it was, as the inverse of deleteImage does: under its path, without the check of its format and without taking the path of the same bytes, since an imported model may hold either. */
+                          restore?: boolean;
+                          /** @enum {string} */
+                          type: 'addImage';
+                        }
+                      | {
+                          /** @description The path of the image in the archive: images/ and a name, which a new image takes in Archi's form (images/_ and 22 characters, with the extension of its file). */
+                          path: string;
+                          /** @enum {string} */
+                          type: 'deleteImage';
+                        }
+                      | {
+                          /** @description Concepts that take the specialization, each of its concept type (400 NotApplicable otherwise) and of the version expected, beside the specializations they have: the inverse of a delete gives it back to them. */
+                          concepts?: {
+                            /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                            expected: string;
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                          }[];
+                          /** @description The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise); '' for none, which only a restore gives, as an imported model may hold a specialization without a concept type. */
+                          conceptType: string;
+                          /** @description Its features, as the inverse of a delete gives them back. */
+                          features?: {
+                            name: string;
+                            value: string;
+                          }[];
+                          /** @description An Archi ID, unique within its model. */
+                          id: string;
+                          /** @description Its image, an image that the model holds (404 ObjectNotFound otherwise); only the specializations of elements other than Junction have one (400 NotApplicable). */
+                          imagePath?: string;
+                          /** @description The name: not blank, and no other specialization of the concept type has it, compared without case (400 InvalidName). */
+                          name: string;
+                          /** @description Its place in the model's list of specializations, as stored, which the inverse of a delete gives; at the end without it. A place that another specialization has is 400 InvalidIndex. */
+                          position?: number;
+                          /** @description Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type. */
+                          restore?: boolean;
+                          /** @description Archi's flag of a specialization; true without it. */
+                          specialization?: boolean;
+                          /** @enum {string} */
+                          type: 'createProfile';
+                        }
+                      | {
+                          /** @description The class that it specializes: an element type, Junction included, or a relationship type (400 UnknownType otherwise); '' for none, which only a restore gives, as an imported model may hold a specialization without a concept type. */
+                          conceptType?: string;
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description Its image; null removes it. */
+                          imagePath?: string | null;
+                          /** @description The name: not blank, and no other specialization of the concept type has it, compared without case (400 InvalidName). */
+                          name?: string;
+                          /** @description Puts a specialization back as it was stored, as an inverse does: without the checks of its name, its concept type, its image, and the classes of its concepts, since an imported model may hold a specialization that a new one could not be, such as one with a blank or a shared name or without a concept type. */
+                          restore?: boolean;
+                          /** @description A specialization (profile) of the model, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'profile';
+                          };
+                          /** @enum {string} */
+                          type: 'setProfile';
+                        }
+                      | {
+                          /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description A specialization (profile) of the model, by its Archi ID. */
+                          target: {
+                            /** @description An Archi ID, unique within its model. */
+                            id: string;
+                            /** @enum {string} */
+                            kind: 'profile';
+                          };
+                          /** @enum {string} */
+                          type: 'deleteProfile';
+                        }
+                      | {
+                          /** @description The keys to delete. */
+                          deletes: string[];
+                          /** @description The keys to rename, each with its new name. */
+                          renames: {
+                            /** @description The key; keys may repeat within one list. */
+                            key: string;
+                            /** @description The key; keys may repeat within one list. */
+                            newKey: string;
+                          }[];
+                          /** @enum {string} */
+                          type: 'changePropertyKeys';
+                        }
+                      | {
+                          lists: {
+                            /** @description The version of the target as the client read it. When the stored object has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                            expected: string;
+                            properties: {
+                              key: string;
+                              value: string;
+                            }[];
+                            /** @description The object that an operation changes. */
+                            target:
+                              | {
+                                  /** @enum {string} */
+                                  kind: 'model';
+                                }
+                              | {
+                                  /** @description An Archi ID, unique within its model. */
+                                  id: string;
+                                  kind: 'folder' | 'concept' | 'view' | 'component';
+                                };
+                          }[];
+                          /** @enum {string} */
+                          type: 'setPropertyLists';
+                        }
+                      | {
+                          /** @description The .archimate file to import (XML or an archive with images), base64. The route POST /api/models/:modelId/import takes it as a file. */
+                          file: string;
+                          /** @enum {string} */
+                          type: 'importModel';
+                          /** @description "Update existing objects and folders". */
+                          update: boolean;
+                          /** @description "Update model information and top-level folders"; it implies update. */
+                          updateAll: boolean;
+                        }
+                      | {
+                          /** @description The version of the whole content of the model as the operation that answered this one left it. When the stored content has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description The images to store again, and those to take away, by path. */
+                          images: {
+                            add: {
+                              /** @description The bytes of the image, base64. */
+                              data: string;
+                              path: string;
+                            }[];
+                            remove: string[];
+                          };
+                          /** @description An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. */
+                          model: {
+                            eClass: string;
+                          } & {
+                            [key: string]: unknown;
+                          };
+                          /** @enum {string} */
+                          type: 'replaceModel';
+                        }
+                    )[];
+                    /** @enum {string} */
+                    type: 'compound';
+                  };
+              /** @description The last change of a model. */
+              lastChange?: {
+                /** Format: date-time */
+                at: string;
+                /** @description The actor, as an IRI. */
+                by: string;
+                /** @description The type of the operation, such as rename. */
+                operation: string;
+              };
+              /** @description The top-level objects that a paste added, which the view selects. */
+              pasted?: string[];
+              /** @description Whether the model after the operation conforms to the shapes. A write happens only when it does; a dry run reports it with the violations. */
+              valid: boolean;
+              /** @description The versions of the objects that the operation changed, after it. */
+              versions: {
+                /** @description An object with a version: the model, an object of it, or a specialization. */
+                target:
+                  | {
+                      /** @enum {string} */
+                      kind: 'model';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view' | 'component';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      /** @enum {string} */
+                      kind: 'profile';
+                    };
+                /** @description The object's version (ADR-0014): an operation that changes the object sends it back as expected, and gets 409 ConflictingChange when the object has changed since. */
+                version: string;
+              }[];
+              /** @description HealthyData's SHACL violations, if any. */
+              violations: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused operation. */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The objects that changed since the client read them (ConflictingChange). */
+              conflicts?: {
+                /** @description The version that the operation expected. */
+                expected: string;
+                /** @description An object with a version: the model, an object of it, or a specialization. */
+                target:
+                  | {
+                      /** @enum {string} */
+                      kind: 'model';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view' | 'component';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      /** @enum {string} */
+                      kind: 'profile';
+                    };
+                /** @description The version that the object has now. */
+                version: string;
+              }[];
+              /** @description The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). */
+              issues?: {
+                code: string;
+                column?: number;
+                line?: number;
+                message: string;
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused operation. */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The objects that changed since the client read them (ConflictingChange). */
+              conflicts?: {
+                /** @description The version that the operation expected. */
+                expected: string;
+                /** @description An object with a version: the model, an object of it, or a specialization. */
+                target:
+                  | {
+                      /** @enum {string} */
+                      kind: 'model';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view' | 'component';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      /** @enum {string} */
+                      kind: 'profile';
+                    };
+                /** @description The version that the object has now. */
+                version: string;
+              }[];
+              /** @description The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). */
+              issues?: {
+                code: string;
+                column?: number;
+                line?: number;
+                message: string;
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused operation. */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The objects that changed since the client read them (ConflictingChange). */
+              conflicts?: {
+                /** @description The version that the operation expected. */
+                expected: string;
+                /** @description An object with a version: the model, an object of it, or a specialization. */
+                target:
+                  | {
+                      /** @enum {string} */
+                      kind: 'model';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view' | 'component';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      /** @enum {string} */
+                      kind: 'profile';
+                    };
+                /** @description The version that the object has now. */
+                version: string;
+              }[];
+              /** @description The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). */
+              issues?: {
+                code: string;
+                column?: number;
+                line?: number;
+                message: string;
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused operation. */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The objects that changed since the client read them (ConflictingChange). */
+              conflicts?: {
+                /** @description The version that the operation expected. */
+                expected: string;
+                /** @description An object with a version: the model, an object of it, or a specialization. */
+                target:
+                  | {
+                      /** @enum {string} */
+                      kind: 'model';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view' | 'component';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      /** @enum {string} */
+                      kind: 'profile';
+                    };
+                /** @description The version that the object has now. */
+                version: string;
+              }[];
+              /** @description The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). */
+              issues?: {
+                code: string;
+                column?: number;
+                line?: number;
+                message: string;
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused operation. */
+        415: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The objects that changed since the client read them (ConflictingChange). */
+              conflicts?: {
+                /** @description The version that the operation expected. */
+                expected: string;
+                /** @description An object with a version: the model, an object of it, or a specialization. */
+                target:
+                  | {
+                      /** @enum {string} */
+                      kind: 'model';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view' | 'component';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      /** @enum {string} */
+                      kind: 'profile';
+                    };
+                /** @description The version that the object has now. */
+                version: string;
+              }[];
+              /** @description The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). */
+              issues?: {
+                code: string;
+                column?: number;
+                line?: number;
+                message: string;
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused operation. */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The objects that changed since the client read them (ConflictingChange). */
+              conflicts?: {
+                /** @description The version that the operation expected. */
+                expected: string;
+                /** @description An object with a version: the model, an object of it, or a specialization. */
+                target:
+                  | {
+                      /** @enum {string} */
+                      kind: 'model';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view' | 'component';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      /** @enum {string} */
+                      kind: 'profile';
+                    };
+                /** @description The version that the object has now. */
+                version: string;
+              }[];
+              /** @description The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). */
+              issues?: {
+                code: string;
+                column?: number;
+                line?: number;
+                message: string;
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused operation. */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The objects that changed since the client read them (ConflictingChange). */
+              conflicts?: {
+                /** @description The version that the operation expected. */
+                expected: string;
+                /** @description An object with a version: the model, an object of it, or a specialization. */
+                target:
+                  | {
+                      /** @enum {string} */
+                      kind: 'model';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view' | 'component';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      /** @enum {string} */
+                      kind: 'profile';
+                    };
+                /** @description The version that the object has now. */
+                version: string;
+              }[];
+              /** @description The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). */
+              issues?: {
+                code: string;
+                column?: number;
+                line?: number;
+                message: string;
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused operation. */
+        507: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The objects that changed since the client read them (ConflictingChange). */
+              conflicts?: {
+                /** @description The version that the operation expected. */
+                expected: string;
+                /** @description An object with a version: the model, an object of it, or a specialization. */
+                target:
+                  | {
+                      /** @enum {string} */
+                      kind: 'model';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      kind: 'folder' | 'concept' | 'view' | 'component';
+                    }
+                  | {
+                      /** @description An Archi ID, unique within its model. */
+                      id: string;
+                      /** @enum {string} */
+                      kind: 'profile';
+                    };
+                /** @description The version that the object has now. */
+                version: string;
+              }[];
+              /** @description The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). */
+              issues?: {
+                code: string;
+                column?: number;
+                line?: number;
+                message: string;
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/models/{modelId}/operations': {
     parameters: {
       query?: never;
@@ -3088,6 +5759,37 @@ export interface paths {
                       /** @enum {string} */
                       type: 'setPropertyLists';
                     }
+                  | {
+                      /** @description The .archimate file to import (XML or an archive with images), base64. The route POST /api/models/:modelId/import takes it as a file. */
+                      file: string;
+                      /** @enum {string} */
+                      type: 'importModel';
+                      /** @description "Update existing objects and folders". */
+                      update: boolean;
+                      /** @description "Update model information and top-level folders"; it implies update. */
+                      updateAll: boolean;
+                    }
+                  | {
+                      /** @description The version of the whole content of the model as the operation that answered this one left it. When the stored content has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                      expected: string;
+                      /** @description The images to store again, and those to take away, by path. */
+                      images: {
+                        add: {
+                          /** @description The bytes of the image, base64. */
+                          data: string;
+                          path: string;
+                        }[];
+                        remove: string[];
+                      };
+                      /** @description An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. */
+                      model: {
+                        eClass: string;
+                      } & {
+                        [key: string]: unknown;
+                      };
+                      /** @enum {string} */
+                      type: 'replaceModel';
+                    }
                 )
               | {
                   /** @description The operations in their order; each sees the changes of the ones before it. */
@@ -4064,6 +6766,37 @@ export interface paths {
                         /** @enum {string} */
                         type: 'setPropertyLists';
                       }
+                    | {
+                        /** @description The .archimate file to import (XML or an archive with images), base64. The route POST /api/models/:modelId/import takes it as a file. */
+                        file: string;
+                        /** @enum {string} */
+                        type: 'importModel';
+                        /** @description "Update existing objects and folders". */
+                        update: boolean;
+                        /** @description "Update model information and top-level folders"; it implies update. */
+                        updateAll: boolean;
+                      }
+                    | {
+                        /** @description The version of the whole content of the model as the operation that answered this one left it. When the stored content has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The images to store again, and those to take away, by path. */
+                        images: {
+                          add: {
+                            /** @description The bytes of the image, base64. */
+                            data: string;
+                            path: string;
+                          }[];
+                          remove: string[];
+                        };
+                        /** @description An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. */
+                        model: {
+                          eClass: string;
+                        } & {
+                          [key: string]: unknown;
+                        };
+                        /** @enum {string} */
+                        type: 'replaceModel';
+                      }
                   )[];
                   /** @enum {string} */
                   type: 'compound';
@@ -4110,6 +6843,16 @@ export interface paths {
                   type: string;
                 }[];
               };
+              /** @description importModel: Archi's status log of the import, in its order. */
+              importLog?: {
+                /** @description The line of Archi's status log, by the key of its message: ElementAdded, ViewSynchronized, ConnectionRemoved, and the others of ModelImporter. */
+                code: string;
+                /** @description The labels of the objects that the line names, as Archi shows them. */
+                labels: string[];
+                level: 'info' | 'warning';
+                /** @description The Archi IDs of those objects. */
+                objectIds: string[];
+              }[];
               /** @description An edit of a model (ADR-0014). */
               inverse:
                 | (
@@ -5084,6 +7827,37 @@ export interface paths {
                         }[];
                         /** @enum {string} */
                         type: 'setPropertyLists';
+                      }
+                    | {
+                        /** @description The .archimate file to import (XML or an archive with images), base64. The route POST /api/models/:modelId/import takes it as a file. */
+                        file: string;
+                        /** @enum {string} */
+                        type: 'importModel';
+                        /** @description "Update existing objects and folders". */
+                        update: boolean;
+                        /** @description "Update model information and top-level folders"; it implies update. */
+                        updateAll: boolean;
+                      }
+                    | {
+                        /** @description The version of the whole content of the model as the operation that answered this one left it. When the stored content has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                        expected: string;
+                        /** @description The images to store again, and those to take away, by path. */
+                        images: {
+                          add: {
+                            /** @description The bytes of the image, base64. */
+                            data: string;
+                            path: string;
+                          }[];
+                          remove: string[];
+                        };
+                        /** @description An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. */
+                        model: {
+                          eClass: string;
+                        } & {
+                          [key: string]: unknown;
+                        };
+                        /** @enum {string} */
+                        type: 'replaceModel';
                       }
                   )
                 | {
@@ -6061,6 +8835,37 @@ export interface paths {
                           /** @enum {string} */
                           type: 'setPropertyLists';
                         }
+                      | {
+                          /** @description The .archimate file to import (XML or an archive with images), base64. The route POST /api/models/:modelId/import takes it as a file. */
+                          file: string;
+                          /** @enum {string} */
+                          type: 'importModel';
+                          /** @description "Update existing objects and folders". */
+                          update: boolean;
+                          /** @description "Update model information and top-level folders"; it implies update. */
+                          updateAll: boolean;
+                        }
+                      | {
+                          /** @description The version of the whole content of the model as the operation that answered this one left it. When the stored content has another version, the operation answers 409 ConflictingChange and changes nothing. */
+                          expected: string;
+                          /** @description The images to store again, and those to take away, by path. */
+                          images: {
+                            add: {
+                              /** @description The bytes of the image, base64. */
+                              data: string;
+                              path: string;
+                            }[];
+                            remove: string[];
+                          };
+                          /** @description An object of the model with what it contains, as the in-memory model of @webarchi/core holds it: eClass, the features of its class, and the objects it contains. References are Archi IDs. */
+                          model: {
+                            eClass: string;
+                          } & {
+                            [key: string]: unknown;
+                          };
+                          /** @enum {string} */
+                          type: 'replaceModel';
+                        }
                     )[];
                     /** @enum {string} */
                     type: 'compound';
@@ -6144,6 +8949,14 @@ export interface paths {
                 /** @description The version that the object has now. */
                 version: string;
               }[];
+              /** @description The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). */
+              issues?: {
+                code: string;
+                column?: number;
+                line?: number;
+                message: string;
+                objectId?: string;
+              }[];
               message: string;
               method: string;
               path: string;
@@ -6193,6 +9006,14 @@ export interface paths {
                     };
                 /** @description The version that the object has now. */
                 version: string;
+              }[];
+              /** @description The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). */
+              issues?: {
+                code: string;
+                column?: number;
+                line?: number;
+                message: string;
+                objectId?: string;
               }[];
               message: string;
               method: string;
@@ -6244,6 +9065,14 @@ export interface paths {
                 /** @description The version that the object has now. */
                 version: string;
               }[];
+              /** @description The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). */
+              issues?: {
+                code: string;
+                column?: number;
+                line?: number;
+                message: string;
+                objectId?: string;
+              }[];
               message: string;
               method: string;
               path: string;
@@ -6293,6 +9122,14 @@ export interface paths {
                     };
                 /** @description The version that the object has now. */
                 version: string;
+              }[];
+              /** @description The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). */
+              issues?: {
+                code: string;
+                column?: number;
+                line?: number;
+                message: string;
+                objectId?: string;
               }[];
               message: string;
               method: string;
@@ -6344,6 +9181,14 @@ export interface paths {
                 /** @description The version that the object has now. */
                 version: string;
               }[];
+              /** @description The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). */
+              issues?: {
+                code: string;
+                column?: number;
+                line?: number;
+                message: string;
+                objectId?: string;
+              }[];
               message: string;
               method: string;
               path: string;
@@ -6394,6 +9239,14 @@ export interface paths {
                 /** @description The version that the object has now. */
                 version: string;
               }[];
+              /** @description The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). */
+              issues?: {
+                code: string;
+                column?: number;
+                line?: number;
+                message: string;
+                objectId?: string;
+              }[];
               message: string;
               method: string;
               path: string;
@@ -6443,6 +9296,14 @@ export interface paths {
                     };
                 /** @description The version that the object has now. */
                 version: string;
+              }[];
+              /** @description The problems of an imported file (InvalidFile), of the model an import or replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict). */
+              issues?: {
+                code: string;
+                column?: number;
+                line?: number;
+                message: string;
+                objectId?: string;
               }[];
               message: string;
               method: string;

@@ -142,6 +142,8 @@ import type {
   ProfileTarget,
   SetProfileOperation,
   SetPropertyListsOperation,
+  ImportModelOperation,
+  ReplaceModelOperation,
   VersionedTarget,
   Bendpoint,
   Bounds,
@@ -183,6 +185,7 @@ import {
   chunked,
   predicateOf,
 } from './mapping.ts';
+import { modelReplacement, type ImportProblem } from './model-import.ts';
 import { overlayClient } from './overlay.ts';
 import { belongsTo, objectVersion, storedRdf, storedVersion } from './versions.ts';
 import { firstNonXmlCharacter } from './xml-text.ts';
@@ -240,6 +243,12 @@ export type OperationErrorCode =
   | 'InvalidName'
   /** A change of the concept type of a specialization that a concept has. */
   | 'ProfileInUse'
+  /** importModel: the file is no model that Archi opens. */
+  | 'InvalidFile'
+  /** importModel: Archi's importer refuses it, as for an object of another class with an ID. */
+  | 'ImportConflict'
+  /** importModel and replaceModel: the model has problems of Archi's model checker. */
+  | 'ModelCheckFailed'
   | ModelStoreErrorCode;
 
 export class OperationError extends Error {
@@ -249,6 +258,8 @@ export class OperationError extends Error {
   readonly conflicts: readonly Conflict[];
   /** HealthyData's SHACL violations (ValidationFailed). */
   readonly violations: readonly HealthyDataViolation[];
+  /** The problems of an imported file or of the model it gives. */
+  readonly issues: readonly ImportProblem[];
 
   constructor(
     code: OperationErrorCode,
@@ -256,12 +267,14 @@ export class OperationError extends Error {
     details: {
       readonly conflicts?: readonly Conflict[];
       readonly violations?: readonly HealthyDataViolation[];
+      readonly issues?: readonly ImportProblem[];
     } = {},
   ) {
     super(message);
     this.code = code;
     this.conflicts = details.conflicts ?? [];
     this.violations = details.violations ?? [];
+    this.issues = details.issues ?? [];
   }
 }
 
@@ -487,6 +500,8 @@ type TextOperation = Exclude<
   | DeleteProfileOperation
   | ChangePropertyKeysOperation
   | SetPropertyListsOperation
+  | ImportModelOperation
+  | ReplaceModelOperation
   | CompoundOperation
 >;
 
@@ -667,6 +682,8 @@ interface Built {
   readonly pasted?: readonly string[];
   /** The path of the image that addImage added or found. */
   readonly image?: string;
+  /** importModel: Archi's status log. */
+  readonly importLog?: OperationResult['importLog'];
 }
 
 export function createModelEditor(options: ModelEditorOptions): ModelEditor {
@@ -5617,6 +5634,17 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       );
     }
 
+    const replacement = modelReplacement({
+      client,
+      baseIri: options.baseIri,
+      actor,
+      read,
+      isModel: (own) => classesOf(own).some((mapping) => mapping.iriKind === 'model'),
+      lastChange,
+      error: (code, message, issues) =>
+        new OperationError(code, message, issues === undefined ? {} : { issues }),
+    });
+
     function build(
       model: string,
       modelId: string,
@@ -5624,6 +5652,10 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       at: string,
     ): Promise<Built> {
       switch (operation.type) {
+        case 'importModel':
+          return replacement.buildImportModel(model, modelId, operation, at);
+        case 'replaceModel':
+          return replacement.buildReplaceModel(model, modelId, operation, at);
         case 'addComponents':
           return buildAddComponents(model, modelId, operation, at);
         case 'setBounds':
@@ -5794,6 +5826,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           ...(first.affectedViews === undefined ? {} : { affectedViews: [...first.affectedViews] }),
           ...(first.pasted === undefined ? {} : { pasted: [...first.pasted] }),
           ...(first.image === undefined ? {} : { image: first.image }),
+          ...(first.importLog === undefined ? {} : { importLog: [...first.importLog] }),
         };
       }
       if (first.change === undefined) {
@@ -5805,6 +5838,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
           versions: first.versions,
           inverse: first.inverse,
           ...(first.image === undefined ? {} : { image: first.image }),
+          ...(first.importLog === undefined ? {} : { importLog: [...first.importLog] }),
         };
       }
       let latest = first;
@@ -5830,6 +5864,7 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
         ...(latest.affectedViews === undefined ? {} : { affectedViews: [...latest.affectedViews] }),
         ...(latest.pasted === undefined ? {} : { pasted: [...latest.pasted] }),
         ...(latest.image === undefined ? {} : { image: latest.image }),
+        ...(latest.importLog === undefined ? {} : { importLog: [...latest.importLog] }),
         ...(latest.change === undefined
           ? {}
           : { lastChange: { by: actor, at, operation: operation.type } }),

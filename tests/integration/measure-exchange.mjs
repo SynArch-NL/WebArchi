@@ -12,7 +12,7 @@
 // The models it imports are deleted afterwards. The results are written to
 // test-results/measurements/exchange.json.
 
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { writeArchimateFile } from '../../packages/archimate-io/src/index.ts';
@@ -136,6 +136,56 @@ const importResult = {
 };
 log(JSON.stringify(importResult));
 results.push(importResult);
+
+// The import of Archisurance into an empty model, and into the model it gave with update, each
+// into a new model that is deleted again (iteration 17, workset 6).
+const archisurance = readFileSync(
+  join(
+    REPO_ROOT,
+    'archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
+  ),
+);
+const intoEmpty = [];
+const intoItself = [];
+for (let time = 0; time < TIMES; time++) {
+  const created = await fetch(`${APP_API_URL}/api/models`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({ name: 'Measured' }),
+  });
+  const { id } = await created.json();
+  for (const [list, query] of [
+    [intoEmpty, ''],
+    [intoItself, '?update=true'],
+  ]) {
+    const started = performance.now();
+    const response = await fetch(`${APP_API_URL}/api/models/${id}/import${query}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
+      body: archisurance,
+      signal: AbortSignal.timeout(IMPORT_TIMEOUT_MS),
+    });
+    if (response.status !== 200) {
+      throw new Error(`the import into ${id} answered HTTP ${response.status}`);
+    }
+    await response.json();
+    list.push(Math.round((performance.now() - started) * 10) / 10);
+  }
+  await deleteModel(id);
+}
+for (const [label, list] of [
+  ['Archisurance into an empty model', intoEmpty],
+  ['Archisurance into itself with update', intoItself],
+]) {
+  list.sort((a, b) => a - b);
+  const result = {
+    label,
+    times: list.length,
+    ms: { min: list[0], median: list[Math.floor(list.length / 2)], max: list.at(-1) },
+  };
+  log(JSON.stringify(result));
+  results.push(result);
+}
 
 const large = buildLargeModel(LARGE_SIZE, 2);
 const bytes = writeArchimateFile(large);

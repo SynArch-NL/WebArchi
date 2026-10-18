@@ -1924,6 +1924,68 @@ export async function operationsSmoke({
   );
 
   await step(
+    "app-api imports Archi's importer test model into the model, with its status log, and undoes it",
+    async () => {
+      const before = load(
+        new Uint8Array(
+          await (
+            await fetch(`${base}/export`, { signal: AbortSignal.timeout(writeBudgetMs) })
+          ).arrayBuffer(),
+        ),
+      );
+      const file = readFileSync(
+        new URL(
+          '../../archi-master/tests/com.archimatetool.modelimporter.tests/testdata/test.archimate',
+          import.meta.url,
+        ),
+      );
+      const dry = await fetch(`${base}/import?dryRun=true`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
+        body: file,
+        signal: AbortSignal.timeout(writeBudgetMs),
+      });
+      assert(dry.status === 200, `the dry run answered HTTP ${dry.status}`);
+      const dryJson = await dry.json();
+      assert(
+        dryJson.importLog?.length === 7,
+        `the dry run logs ${dryJson.importLog?.length} lines`,
+      );
+      const started = performance.now();
+      const response = await fetch(`${base}/import`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
+        body: file,
+        signal: AbortSignal.timeout(writeBudgetMs),
+      });
+      const durationMs = performance.now() - started;
+      assert(response.status === 200, `the import answered HTTP ${response.status}`);
+      const json = await response.json();
+      assert(json.changed === true && json.inverse.type === 'replaceModel', 'no change or inverse');
+      const exported = await fetch(`${base}/export`, {
+        signal: AbortSignal.timeout(writeBudgetMs),
+      });
+      assert(exported.ok, `the export answered HTTP ${exported.status}`);
+      const checked = loadFile(new Uint8Array(await exported.arrayBuffer()));
+      assert(checked.modelCheck.length === 0, "the export has problems of Archi's checker");
+      const { response: undo } = await operate(json.inverse);
+      assert(undo.status === 200, `the undo answered HTTP ${undo.status}`);
+      const after = load(
+        new Uint8Array(
+          await (
+            await fetch(`${base}/export`, { signal: AbortSignal.timeout(writeBudgetMs) })
+          ).arrayBuffer(),
+        ),
+      );
+      assert(
+        JSON.stringify(after) === JSON.stringify(before),
+        'the undo does not restore the model',
+      );
+      return `import ${Math.round(durationMs)} ms`;
+    },
+  );
+
+  await step(
     'the other operations and their inverses, with a valid export of the model between them',
     async () => {
       const tree = await readJson(`${base}/tree`);

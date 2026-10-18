@@ -14,6 +14,22 @@ import {
 import { OperationError, type ModelEditor, type OperationErrorCode } from '../models/operations.ts';
 import { ModelParams } from '../models/read-contract.ts';
 
+/** The options of an import into a model, as Archi's import dialog has them. */
+export const ModelIntoImportQuery = Type.Object({
+  update: Type.Optional(
+    Type.Boolean({ default: false, description: '"Update existing objects and folders".' }),
+  ),
+  updateAll: Type.Optional(
+    Type.Boolean({
+      default: false,
+      description: '"Update model information and top-level folders"; it implies update.',
+    }),
+  ),
+  dryRun: Type.Optional(
+    Type.Boolean({ default: false, description: 'Give the status log without writing.' }),
+  ),
+});
+
 export interface OperationRouteDependencies {
   readonly editor: ModelEditor;
   /** The largest request body: a restore carries every object that a delete took along. */
@@ -48,6 +64,9 @@ export const OPERATION_ERROR_STATUS: Readonly<
   ImageInUse: 400,
   InvalidName: 400,
   ProfileInUse: 400,
+  InvalidFile: 400,
+  ImportConflict: 400,
+  ModelCheckFailed: 400,
   ImageTooLarge: 413,
   MetamodelUnavailable: 503,
   ObjectExists: 409,
@@ -97,10 +116,90 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
         return reply.code(status).send({
           ...errorBody(request, status, error.message, error.code),
           ...(error.violations.length > 0 ? { violations: [...error.violations] } : {}),
+          ...(error.issues.length > 0 ? { issues: [...error.issues] } : {}),
         });
       }
       request.log.info({ modelId: request.params.modelId }, 'model deleted');
       return reply.code(204).send(null);
+    },
+  );
+
+  app.post(
+    '/api/models/:modelId/import',
+    {
+      bodyLimit: deps.bodyLimit,
+      schema: {
+        summary: 'Import another model into this model',
+        description:
+          'The body is an .archimate file (`application/octet-stream`). Applies the operation ' +
+          "importModel with it: Archi's Import ▸ Another Model Into Selected Model, with " +
+          '"Update existing objects and folders" (update) and "Update model information and ' +
+          'top-level folders" (updateAll). Answers as the operations route does, with the status ' +
+          'log; dryRun gives the log without writing.',
+        tags: ['models'],
+        params: ModelParams,
+        querystring: ModelIntoImportQuery,
+        consumes: ['application/octet-stream'],
+        response: {
+          200: OperationResult,
+          400: OperationErrorResponse,
+          404: OperationErrorResponse,
+          409: OperationErrorResponse,
+          413: OperationErrorResponse,
+          415: OperationErrorResponse,
+          500: OperationErrorResponse,
+          503: OperationErrorResponse,
+          507: OperationErrorResponse,
+        },
+      },
+    },
+    async (request, reply) => {
+      if (!request.headers['content-type']?.startsWith('application/octet-stream')) {
+        return reply
+          .code(415)
+          .send(
+            errorBody(
+              request,
+              415,
+              'Send the file as application/octet-stream',
+              'UnsupportedMediaType',
+            ),
+          );
+      }
+      const body: unknown = request.body;
+      if (!(body instanceof Uint8Array) || body.length === 0) {
+        return reply
+          .code(400)
+          .send(errorBody(request, 400, 'The request holds no file', 'InvalidFile'));
+      }
+      const updateAll = request.query.updateAll ?? false;
+      try {
+        const result = await deps.editor.apply(request.params.modelId, {
+          operation: {
+            type: 'importModel',
+            file: Buffer.from(body).toString('base64'),
+            update: (request.query.update ?? false) || updateAll,
+            updateAll,
+          },
+          dryRun: request.query.dryRun ?? false,
+        });
+        request.log.info(
+          { modelId: request.params.modelId, changed: result.changed, dryRun: result.dryRun },
+          'model imported into a model',
+        );
+        return result;
+      } catch (error: unknown) {
+        if (!(error instanceof OperationError)) {
+          throw error;
+        }
+        const status = OPERATION_ERROR_STATUS[error.code];
+        return reply.code(status).send({
+          ...errorBody(request, status, error.message, error.code),
+          ...(error.conflicts.length > 0 ? { conflicts: [...error.conflicts] } : {}),
+          ...(error.violations.length > 0 ? { violations: [...error.violations] } : {}),
+          ...(error.issues.length > 0 ? { issues: [...error.issues] } : {}),
+        });
+      }
     },
   );
 
@@ -143,6 +242,7 @@ export function registerOperationRoutes(app: AppInstance, deps: OperationRouteDe
           ...errorBody(request, status, error.message, error.code),
           ...(error.conflicts.length > 0 ? { conflicts: [...error.conflicts] } : {}),
           ...(error.violations.length > 0 ? { violations: [...error.violations] } : {}),
+          ...(error.issues.length > 0 ? { issues: [...error.issues] } : {}),
         });
       }
     },

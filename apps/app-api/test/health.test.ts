@@ -126,6 +126,7 @@ describe('GET /api/docs/openapi.json', () => {
       '/api/models/{modelId}/property-key-usage',
       '/api/models/{modelId}/property-values',
       '/api/models/{modelId}/versions',
+      '/api/models/{modelId}/import',
       '/api/models/{modelId}/operations',
     ]);
   });

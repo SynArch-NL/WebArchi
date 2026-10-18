@@ -598,6 +598,23 @@ describe('the round trip of every operation', { timeout: 60_000 }, () => {
       expect((await operate(app, lastDelete)).statusCode).toBe(200);
       applied.add(lastDelete.type);
     }
+    // The import of Archi's importer test model, and its inverse, which puts the model back.
+    const imported = await operate(app, {
+      type: 'importModel',
+      file: readFileSync(
+        new URL(
+          '../../../archi-master/tests/com.archimatetool.modelimporter.tests/testdata/test.archimate',
+          import.meta.url,
+        ),
+      ).toString('base64'),
+      update: false,
+      updateAll: false,
+    });
+    expect(imported.statusCode, imported.body).toBe(200);
+    applied.add('importModel');
+    const replaced = await operate(app, imported.json<OperationResult>().inverse);
+    expect(replaced.statusCode, replaced.body).toBe(200);
+    applied.add('replaceModel');
     expect([...applied].sort()).toEqual(CONTRACT_TYPES);
 
     const exported = await app.inject({ url: '/api/models/m1/export' });

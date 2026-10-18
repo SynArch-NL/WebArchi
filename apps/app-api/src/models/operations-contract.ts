@@ -1465,6 +1465,65 @@ export const SetPropertyListsOperation = Type.Object(
 );
 export type SetPropertyListsOperation = Static<typeof SetPropertyListsOperation>;
 
+/** An image of an imported or restored model: its path in the archive and its bytes. */
+export const ModelImage = Type.Object({
+  path: Type.String({ minLength: 1, maxLength: 1000 }),
+  data: Type.String({ description: 'The bytes of the image, base64.' }),
+});
+export type ModelImage = Static<typeof ModelImage>;
+
+export const ImportModelOperation = Type.Object(
+  {
+    type: Type.Literal('importModel'),
+    file: Type.String({
+      description:
+        'The .archimate file to import (XML or an archive with images), base64. The route ' +
+        'POST /api/models/:modelId/import takes it as a file.',
+    }),
+    update: Type.Boolean({ description: '"Update existing objects and folders".' }),
+    updateAll: Type.Boolean({
+      description: '"Update model information and top-level folders"; it implies update.',
+    }),
+  },
+  {
+    description:
+      "Imports another model into this one, as Archi's Import ▸ Another Model Into Selected Model " +
+      'does it (ModelImporter): objects matched by ID, specializations by type and name; what the ' +
+      "model lacks is added with its ID in the source's folders; with update, existing objects " +
+      "take the source's attributes, properties, folders, and specializations, and a view its " +
+      'content; with updateAll, also the model and its top-level folders. Connections whose ' +
+      "relationship changed ends are reconnected or removed. A result that Archi's model " +
+      'checker refuses is refused (400 ModelCheckFailed), where Archi applies it and reports the ' +
+      'error. The answer has the status log; the inverse is a replaceModel.',
+  },
+);
+
+export const ReplaceModelOperation = Type.Object(
+  {
+    type: Type.Literal('replaceModel'),
+    expected: Type.String({
+      description:
+        'The version of the whole content of the model as the operation that answered this one ' +
+        'left it. When the stored content has another version, the operation answers 409 ' +
+        'ConflictingChange and changes nothing.',
+    }),
+    model: ModelObjectJson,
+    images: Type.Object(
+      {
+        add: Type.Array(ModelImage),
+        remove: Type.Array(Type.String({ minLength: 1, maxLength: 1000 })),
+      },
+      { description: 'The images to store again, and those to take away, by path.' },
+    ),
+  },
+  {
+    description:
+      'Sets the whole content of the model to the given model, the stored model of the same ID: ' +
+      "the inverse of importModel and of itself. The model passes Archi's model checker (400 " +
+      'ModelCheckFailed otherwise).',
+  },
+);
+
 export const SingleOperation = Type.Union(
   [
     RenameOperation,
@@ -1513,6 +1572,8 @@ export const SingleOperation = Type.Union(
     DeleteProfileOperation,
     ChangePropertyKeysOperation,
     SetPropertyListsOperation,
+    ImportModelOperation,
+    ReplaceModelOperation,
   ],
   { description: 'One edit of a model.' },
 );
@@ -1592,6 +1653,20 @@ export const DeleteImpact = Type.Object(
 export const TargetVersion = Type.Object({ target: VersionedTarget, version: Version });
 export type TargetVersion = Static<typeof TargetVersion>;
 
+export const ImportStatusMessage = Type.Object({
+  level: Type.Union([Type.Literal('info'), Type.Literal('warning')]),
+  code: Type.String({
+    description:
+      "The line of Archi's status log, by the key of its message: ElementAdded, " +
+      'ViewSynchronized, ConnectionRemoved, and the others of ModelImporter.',
+  }),
+  labels: Type.Array(Type.String(), {
+    description: 'The labels of the objects that the line names, as Archi shows them.',
+  }),
+  objectIds: Type.Array(Type.String(), { description: 'The Archi IDs of those objects.' }),
+});
+export type ImportStatusMessage = Static<typeof ImportStatusMessage>;
+
 export const OperationResult = Type.Object(
   {
     dryRun: Type.Boolean(),
@@ -1630,6 +1705,11 @@ export const OperationResult = Type.Object(
       }),
     ),
     lastChange: Type.Optional(LastChange),
+    importLog: Type.Optional(
+      Type.Array(ImportStatusMessage, {
+        description: "importModel: Archi's status log of the import, in its order.",
+      }),
+    ),
   },
   {
     description:
@@ -1638,6 +1718,8 @@ export const OperationResult = Type.Object(
 );
 export type OperationResult = Static<typeof OperationResult>;
 export type DeleteOperation = Static<typeof DeleteOperation>;
+export type ImportModelOperation = Static<typeof ImportModelOperation>;
+export type ReplaceModelOperation = Static<typeof ReplaceModelOperation>;
 export type RestoreOperation = Static<typeof RestoreOperation>;
 export type CreateElementOperation = Static<typeof CreateElementOperation>;
 export type CreateFolderOperation = Static<typeof CreateFolderOperation>;
@@ -1674,6 +1756,22 @@ export const OperationErrorResponse = Type.Object(
     ),
     violations: Type.Optional(
       Type.Array(Violation, { description: "HealthyData's SHACL violations (ValidationFailed)." }),
+    ),
+    issues: Type.Optional(
+      Type.Array(
+        Type.Object({
+          code: Type.String(),
+          message: Type.String(),
+          objectId: Type.Optional(Type.String()),
+          line: Type.Optional(Type.Integer()),
+          column: Type.Optional(Type.Integer()),
+        }),
+        {
+          description:
+            'The problems of an imported file (InvalidFile), of the model an import or ' +
+            'replaceModel gives (ModelCheckFailed), or why an import is refused (ImportConflict).',
+        },
+      ),
     ),
   },
   { description: 'The error shape of the app-api, with the details of a refused operation.' },

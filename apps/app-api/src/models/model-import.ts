@@ -1,0 +1,324 @@
+/**
+ * The import of a model into a stored model (iteration 17) and its inverse, which sets the whole
+ * content of a model: the operations `importModel` and `replaceModel` (ADR-0014). Both read the
+ * stored model whole, as the export does, compute the next model in memory, check it with Archi's
+ * model checker, and write the difference of the triples of the mapping in one transaction. The
+ * version of the whole content, a hash of those triples, is what `replaceModel` expects, so that
+ * an undo meets every change that another session made in between.
+ *
+ * The provenance and the last change of the model are no triples of the mapping, so the
+ * difference keeps them; the last change is replaced as by every operation.
+ */
+
+import { createHash } from 'node:crypto';
+
+import { ArchimateParseError, loadArchimateFile } from '@webarchi/archimate-io';
+import {
+  ModelImportConflict,
+  RDF_TERMS,
+  checkModel,
+  imagePathsOf,
+  importModel,
+  type ArchimateModel,
+} from '@webarchi/core';
+import {
+  ModelRdfError,
+  modelToTriples,
+  tripleChange,
+  triplesToModel,
+  type RdfTriple,
+  type StoredModel,
+  type StoredRdfTriple,
+} from '@webarchi/model-rdf';
+
+import type { HealthyDataClient, StoredTriple } from '../healthydata/client.ts';
+import type { TripleChange } from '../healthydata/client.ts';
+import { toTripleInput } from './model-store.ts';
+import type {
+  ImportModelOperation,
+  Operation,
+  OperationResult,
+  ReplaceModelOperation,
+} from './operations-contract.ts';
+import type { LastChange } from './read-contract.ts';
+import { storedRdf } from './versions.ts';
+
+/** What the two operations need of the editor: its reads, its errors, and the last change. */
+export interface ModelReplacementDeps {
+  readonly client: HealthyDataClient;
+  readonly baseIri: string;
+  readonly actor: string;
+  read<T>(task: () => Promise<T>): Promise<T>;
+  /** Whether the model's own triples are those of a stored model. */
+  isModel(own: readonly StoredTriple[]): boolean;
+  lastChange(
+    model: string,
+    modelOwn: readonly StoredTriple[],
+    change: LastChange,
+  ): { readonly deleteIds: string[]; readonly insert: RdfTriple[] };
+  /** Makes the editor's error with a code and a message. */
+  error(code: ReplacementErrorCode, message: string, issues?: readonly ImportProblem[]): Error;
+}
+
+export type ReplacementErrorCode =
+  | 'ModelNotFound'
+  | 'StoredModelInvalid'
+  | 'InvalidFile'
+  | 'ImportConflict'
+  | 'ModelCheckFailed'
+  | 'ConflictingChange'
+  | 'InvalidObject'
+  | 'UnsupportedImage'
+  | 'ImageTooLarge';
+
+/** A problem of an imported file or of the model it gives, as the import of a file names them. */
+export interface ImportProblem {
+  readonly code: string;
+  readonly message: string;
+  readonly objectId?: string;
+  readonly line?: number;
+  readonly column?: number;
+}
+
+export interface ReplacementBuilt {
+  readonly change: TripleChange | undefined;
+  readonly versions: OperationResult['versions'];
+  readonly inverse: Operation;
+  readonly importLog?: OperationResult['importLog'];
+}
+
+/** The version of the whole content of a model: a hash of all triples of its mapping. */
+export function contentVersion(triples: Iterable<RdfTriple>): string {
+  const keys: string[] = [];
+  for (const triple of triples) {
+    const { object } = triple;
+    keys.push(
+      JSON.stringify([
+        triple.subject,
+        triple.predicate,
+        object.termType,
+        object.value,
+        object.termType === 'literal' ? object.datatype : null,
+      ]),
+    );
+  }
+  keys.sort();
+  return createHash('sha256').update(keys.join('\n')).digest('hex').slice(0, 32);
+}
+
+function base64Text(bytes: Uint8Array): string {
+  return Buffer.from(bytes).toString('base64');
+}
+
+const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
+
+function base64Bytes(text: string): Uint8Array | undefined {
+  return BASE64.test(text) ? new Uint8Array(Buffer.from(text, 'base64')) : undefined;
+}
+
+export function modelReplacement(deps: ModelReplacementDeps) {
+  const { client, baseIri, actor } = deps;
+
+  /** The stored model whole: its triples of the mapping with their IDs, and the model they map. */
+  async function readWhole(
+    model: string,
+    modelId: string,
+  ): Promise<{
+    readonly modelOwn: StoredTriple[];
+    readonly stored: StoredRdfTriple[];
+    readonly current: StoredModel;
+  }> {
+    const [modelOwn, graphs] = await Promise.all([
+      deps.read(() => client.triplesOfSubject(model)),
+      deps.read(() => client.subjectGraphsWith(RDF_TERMS.model, model)),
+    ]);
+    if (!deps.isModel(modelOwn)) {
+      throw deps.error('ModelNotFound', `No model ${modelId} is stored`);
+    }
+    const stored = storedRdf([...modelOwn, ...graphs.flatMap((graph) => graph.triples)]);
+    let current: StoredModel;
+    try {
+      current = triplesToModel(
+        stored.map(({ triple }) => triple),
+        model,
+      );
+    } catch (error: unknown) {
+      if (error instanceof ModelRdfError) {
+        throw deps.error('StoredModelInvalid', error.message);
+      }
+      throw error;
+    }
+    return { modelOwn, stored, current };
+  }
+
+  /** The triples of the next model with the images it keeps, refused when Archi would not save it. */
+  function nextTriples(
+    modelId: string,
+    next: ArchimateModel,
+    images: ReadonlyMap<string, Uint8Array>,
+  ): RdfTriple[] {
+    const problems = checkModel(next);
+    if (problems.length > 0) {
+      throw deps.error(
+        'ModelCheckFailed',
+        "Archi's model checker finds problems in the model, so Archi would not save it",
+        problems.map((problem) => ({
+          code: problem.code,
+          message: problem.message,
+          ...(problem.objectId === undefined ? {} : { objectId: problem.objectId }),
+        })),
+      );
+    }
+    try {
+      return modelToTriples(next, { baseIri, modelId, images });
+    } catch (error: unknown) {
+      if (error instanceof ModelRdfError) {
+        throw deps.error(
+          error.code === 'ImageTooLarge' ? 'ImageTooLarge' : 'InvalidObject',
+          error.message,
+        );
+      }
+      throw error;
+    }
+  }
+
+  /** The change from the stored triples to the next ones, with the last change of the model. */
+  function change(
+    model: string,
+    modelOwn: readonly StoredTriple[],
+    stored: readonly StoredRdfTriple[],
+    next: readonly RdfTriple[],
+    at: string,
+    operation: string,
+  ): TripleChange | undefined {
+    const difference = tripleChange(stored, next);
+    if (difference.deleteIds.length === 0 && difference.insert.length === 0) {
+      return undefined;
+    }
+    const last = deps.lastChange(model, modelOwn, { by: actor, at, operation });
+    return {
+      deleteTripleIds: [...difference.deleteIds, ...last.deleteIds],
+      insert: [...difference.insert, ...last.insert].map(toTripleInput),
+    };
+  }
+
+  /** The inverse: the current content back, with the images that the change added taken away. */
+  function inverseOf(
+    current: StoredModel,
+    next: readonly RdfTriple[],
+    nextImages: ReadonlyMap<string, Uint8Array>,
+  ): Operation {
+    return {
+      type: 'replaceModel',
+      expected: contentVersion(next),
+      model: current.model as unknown as Record<string, unknown>,
+      images: {
+        add: [...current.images]
+          .filter(([path]) => !nextImages.has(path))
+          .map(([path, bytes]) => ({ path, data: base64Text(bytes) })),
+        remove: [...nextImages.keys()].filter((path) => !current.images.has(path)),
+      },
+    };
+  }
+
+  async function buildImportModel(
+    model: string,
+    modelId: string,
+    operation: ImportModelOperation,
+    at: string,
+  ): Promise<ReplacementBuilt> {
+    const bytes = base64Bytes(operation.file);
+    if (bytes === undefined) {
+      throw deps.error('InvalidFile', 'The file is not base64');
+    }
+    let source;
+    try {
+      source = loadArchimateFile(bytes);
+    } catch (error: unknown) {
+      if (error instanceof ArchimateParseError) {
+        throw deps.error(
+          'InvalidFile',
+          'The file is no model that Archi opens',
+          error.issues.map((issue) => ({
+            code: issue.code,
+            message: issue.message,
+            ...(issue.line === undefined ? {} : { line: issue.line }),
+            ...(issue.column === undefined ? {} : { column: issue.column }),
+          })),
+        );
+      }
+      throw error;
+    }
+    const { modelOwn, stored, current } = await readWhole(model, modelId);
+    let result;
+    try {
+      result = importModel(current, source, {
+        update: operation.update || operation.updateAll,
+        updateAll: operation.updateAll,
+      });
+    } catch (error: unknown) {
+      if (error instanceof ModelImportConflict) {
+        throw deps.error('ImportConflict', error.message, [
+          {
+            code: error.code,
+            message: error.message,
+            ...(error.objectId === undefined ? {} : { objectId: error.objectId }),
+          },
+        ]);
+      }
+      throw error;
+    }
+    // The images that the model had, used or not, and the new ones that it uses.
+    const used = new Set(imagePathsOf(result.model));
+    const images = new Map(
+      [...result.images].filter(([path]) => current.images.has(path) || used.has(path)),
+    );
+    const next = nextTriples(modelId, result.model, images);
+    return {
+      change: change(model, modelOwn, stored, next, at, operation.type),
+      versions: [],
+      inverse: inverseOf(current, next, images),
+      importLog: result.messages.map((message) => ({
+        ...message,
+        labels: [...message.labels],
+        objectIds: [...message.objectIds],
+      })),
+    };
+  }
+
+  async function buildReplaceModel(
+    model: string,
+    modelId: string,
+    operation: ReplaceModelOperation,
+    at: string,
+  ): Promise<ReplacementBuilt> {
+    const { modelOwn, stored, current } = await readWhole(model, modelId);
+    const version = contentVersion(stored.map(({ triple }) => triple));
+    if (version !== operation.expected) {
+      throw deps.error('ConflictingChange', 'The model has changed since it was read');
+    }
+    const next = operation.model as unknown as ArchimateModel;
+    if (operation.model.eClass !== 'ArchimateModel' || next.id !== current.model.id) {
+      throw deps.error('InvalidObject', 'The content is not a model with the ID of this model');
+    }
+    const images = new Map(current.images);
+    for (const path of operation.images.remove) {
+      images.delete(path);
+    }
+    for (const image of operation.images.add) {
+      const bytes = base64Bytes(image.data);
+      if (bytes === undefined) {
+        throw deps.error('UnsupportedImage', `The image ${image.path} is not base64`);
+      }
+      images.set(image.path, bytes);
+    }
+    const triples = nextTriples(modelId, next, images);
+    return {
+      change: change(model, modelOwn, stored, triples, at, operation.type),
+      versions: [],
+      inverse: inverseOf(current, triples, images),
+    };
+  }
+
+  return { buildImportModel, buildReplaceModel };
+}
