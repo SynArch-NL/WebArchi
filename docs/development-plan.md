@@ -1320,7 +1320,8 @@ At the start of an iteration, the contents are refined into worksets and recorde
     - the import into a model is refused before writing when the model checker would refuse its result, where Archi applies it and shows "Error in model";
     - templates live in the dataset, without Archi's categories and its installed template; the thumbnails are drawn by the browser with the view export's margin and numbered in the order of the model tree;
     - the menus and dialogs of Archi's File menu are in the library and the model tree's menu, each wizard as one dialog, with the options kept per browser.
-  - **Waiting for the user:** the merge of the pull request of iteration 17; Archi 5.5's reference exports; the licence of The Open Group XSDs; the import into a model above the import budget; and the earlier items in `docs/todo.md`.
+  - **Decided by the user:** the XSDs of The Open Group are redistributed under the MIT licence of Archi's plug-in, which names The Open Group as a copyright holder (2026-10-18).
+  - **Waiting for the user:** the merge of the pull request of iteration 17; Archi 5.5's reference exports; the import into a model above the import budget; and the earlier items in `docs/todo.md`.
 
 #### Iteration 18: Visualiser, navigator, and sharing
 
