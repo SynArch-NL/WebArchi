@@ -60,7 +60,7 @@ A clean smoke stack, HealthyData `main` `a7c0f3a`, 2026-10-18, after the smoke s
 | The download of the template with 17 thumbnails (`.architemplate`) | 0.13 / 0.16 / 0.17 s |
 
 - **Within the budgets:** every export of Archisurance within 0.33 s of the 0.5 s, every export of the large model within 5.1 s of the 10 s, and every write but one within 2.6 s of the 5 s: the import of an exchange file, Save As Template, and a new model from a template each write a whole model once, as an `.archimate` import does.
-- **Above the budget:** the import of Archisurance into an empty model, 6.1 to 7.5 s, as in workset 6 (waiting for the user's decision, `docs/todo.md`).
+- **Above the budget:** the import of Archisurance into an empty model, 6.1 to 7.5 s, as in workset 6; accepted by the user on 2026-10-18, as the other large writes of a transaction were (`docs/todo.md`).
 - **The thumbnails cost nothing measurable** in the write: 17 PNGs of a few bytes here; the key thumbnail of Archisurance that the web drew in the Playwright flow (453 by 512 pixels) has 33 KB, so a template of its 17 views holds well under 1 MB of thumbnails.
 
 ## What follows
