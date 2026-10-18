@@ -198,6 +198,34 @@ describe('POST /api/models/:modelId/import', { timeout: 60_000 }, () => {
     expect(unknown.statusCode).toBe(404);
   });
 
+  it('refuses a replaceModel whose content is no model or whose image path is not text', async () => {
+    const response = await importInto('m3', new Uint8Array(readFileSync(IMPORTER_TEST)));
+    const inverse = response.json<Answer>().inverse as Extract<Operation, { type: 'replaceModel' }>;
+    const model = inverse.model;
+    const cases: [Operation, string][] = [
+      [
+        { ...inverse, model: { eClass: 'ArchimateModel', id: model.id, name: 'x' } },
+        'InvalidObject',
+      ],
+      [
+        {
+          ...inverse,
+          model: { ...model, folders: [{ eClass: 'Bogus', id: 'f' }] },
+        },
+        'InvalidObject',
+      ],
+      [
+        { ...inverse, images: { remove: [], add: [{ path: 'images/\u0001.png', data: 'AAAA' }] } },
+        'UnsupportedImage',
+      ],
+    ];
+    for (const [operation, code] of cases) {
+      const answer = await operate(app(), operation, { modelId: 'm3' });
+      expect(answer.statusCode).toBe(400);
+      expect(answer.json()).toMatchObject({ code });
+    }
+  });
+
   it('refuses a replaceModel whose model changed since, with 409', async () => {
     const response = await importInto('m3', new Uint8Array(readFileSync(IMPORTER_TEST)));
     const inverse = response.json<Answer>().inverse;

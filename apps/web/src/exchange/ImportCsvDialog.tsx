@@ -43,11 +43,17 @@ export function ImportCsvDialog({ onClose }: { onClose: () => void }) {
   const start = async () => {
     setImporting(true);
     const texts: Record<string, string> = {};
-    for (const file of files) {
-      const kind = csvFileKind(file.name);
-      if (kind !== undefined) {
-        texts[kind] = await file.text();
+    try {
+      for (const file of files) {
+        const kind = csvFileKind(file.name);
+        if (kind !== undefined) {
+          texts[kind] = await file.text();
+        }
       }
+    } catch (error: unknown) {
+      // A file that the browser can no longer read, such as one moved since it was chosen.
+      setFailure(error instanceof Error ? error.message : String(error));
+      return;
     }
     let refused: string | undefined;
     const result = await editing.run(

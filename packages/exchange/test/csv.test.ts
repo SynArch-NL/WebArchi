@@ -19,6 +19,7 @@ import {
   encodeCsv,
   importCsv,
   parseCsv,
+  sortConcepts,
   writeCsv,
 } from '../src/index.ts';
 import { archisurance, sequentialIds } from './support.ts';
@@ -132,10 +133,19 @@ describe('writeCsv', () => {
     expect(elements).toContain('"a";"BusinessActor";"Zed";"Two lines";"Customer"');
   });
 
-  it('encodes as UTF-8, with a byte order mark, or as Windows-1252 with "?"', () => {
+  it("encodes as UTF-8, with a byte order mark, or as ANSI, which is UTF-8 in Archi's Java", () => {
     expect([...encodeCsv('é€')]).toEqual([0xc3, 0xa9, 0xe2, 0x82, 0xac]);
     expect([...encodeCsv('é', 'UTF-8 BOM')]).toEqual([0xef, 0xbb, 0xbf, 0xc3, 0xa9]);
-    expect([...encodeCsv('é€☕', 'ANSI')]).toEqual([0xe9, 0x80, 0x3f]);
+    expect([...encodeCsv('é€', 'ANSI')]).toEqual([0xc3, 0xa9, 0xe2, 0x82, 0xac]);
+  });
+
+  it("sorts names as Java's trim leaves them: a no-break space stays", () => {
+    const sorted = sortConcepts([
+      createObject('BusinessActor', { name: '\u00a0Beta' }),
+      createObject('BusinessActor', { name: 'Alpha2' }),
+      createObject('BusinessActor', { name: ' Alpha1' }),
+    ]);
+    expect(sorted.map((each) => each.name)).toEqual([' Alpha1', 'Alpha2', '\u00a0Beta']);
   });
 });
 

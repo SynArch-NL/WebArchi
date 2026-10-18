@@ -97,7 +97,12 @@ export function ExportExchangeDialog({
           },
         );
       }}
-      onCancel={onClose}
+      // The export runs to its end once started, as an import does: Cancel waits for it.
+      onCancel={() => {
+        if (!exporting) {
+          onClose();
+        }
+      }}
     >
       <fieldset className={styles.group}>
         <legend>{t('exchange.export.exportAs')}</legend>

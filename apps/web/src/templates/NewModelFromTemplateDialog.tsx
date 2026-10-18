@@ -124,9 +124,14 @@ export function NewModelFromTemplateDialog({
           onCancel();
         } else if (event.key === 'Enter') {
           const target = event.target instanceof HTMLElement ? event.target : undefined;
-          if (target?.closest('[data-template]') != null) {
+          // Enter on a template creates from that template, which it chooses first.
+          const focused = target?.closest<HTMLElement>('[data-template]')?.dataset.template;
+          if (focused !== undefined) {
             event.preventDefault();
-            create();
+            setChosen(focused);
+            if (!busy) {
+              onCreate(focused);
+            }
           }
         }
       }}

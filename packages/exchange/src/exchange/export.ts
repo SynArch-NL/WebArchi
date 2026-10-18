@@ -154,13 +154,13 @@ class Exporter {
 
   write(): string {
     const hasMetadata = this.#hasMetadata();
+    // JDOM writes the element's own namespace first, then the others sorted by their prefix
+    // (NamespaceStack.pushStack): dc before xsi.
     const attributes: [string, string][] = [
       ['xmlns', ARCHIMATE3_NAMESPACE],
+      ...(hasMetadata ? [['xmlns:dc', DC_NAMESPACE] as [string, string]] : []),
       ['xmlns:xsi', XSI_NAMESPACE],
     ];
-    if (hasMetadata) {
-      attributes.push(['xmlns:dc', DC_NAMESPACE]);
-    }
     let schemaLocation = `${ARCHIMATE3_NAMESPACE} ${ARCHIMATE3_SCHEMA_LOCATION}`;
     if (hasMetadata) {
       schemaLocation += ` ${DC_NAMESPACE} ${DC_SCHEMA_LOCATION}`;

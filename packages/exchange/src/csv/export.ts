@@ -9,14 +9,16 @@
 // properties. Every field is quoted, CRLF separates the records, and no record ends the file.
 // Views are not exported.
 //
-// The encodings are Archi's: UTF-8, UTF-8 with a byte order mark, and ANSI, which is the code page
-// of the platform; WebArchi writes Windows-1252, ANSI on Windows, where a character that it lacks
-// becomes "?", as Java writes an unmappable character.
+// The encodings are Archi's: UTF-8, UTF-8 with a byte order mark, and ANSI, which Archi writes in
+// Java's default charset (createOutputStreamWriter); Archi's product starts Java with
+// -Dfile.encoding=UTF-8 (com.archimatetool.editor.product/archi.product), and Java 21 defaults to
+// UTF-8 anyway, so ANSI is UTF-8 without a byte order mark, on every platform.
 
 import { zipSync, type Zippable } from 'fflate';
 
 import {
   isElementType,
+  javaTrim,
   isRelationshipType,
   visitModel,
   type ArchimateModel,
@@ -203,13 +205,19 @@ function compareStrings(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
-/** `sort`: by class, then by name in lower case without surrounding white space; stable. */
+/**
+ * `sort`: by class, then by name in lower case without the characters up to U+0020 at either end,
+ * as Java's `trim` takes them away (JavaScript's would also take no-break spaces); stable.
+ */
 export function sortConcepts<T extends object>(concepts: T[]): T[] {
   return concepts.sort((left, right) => {
     const a = left as Fields;
     const b = right as Fields;
     if (a.eClass === b.eClass) {
-      return compareStrings(text(a.name).toLowerCase().trim(), text(b.name).toLowerCase().trim());
+      return compareStrings(
+        javaTrim(text(a.name).toLowerCase()),
+        javaTrim(text(b.name).toLowerCase()),
+      );
     }
     return compareStrings(text(a.eClass).toLowerCase(), text(b.eClass).toLowerCase());
   });
@@ -279,31 +287,6 @@ export function csvTexts(
   return { elements, relations, properties: properties.join(CRLF) };
 }
 
-/** The characters of Windows-1252 from 0x80 to 0x9f; the others are those of ISO-8859-1. */
-const CP1252_HIGH = [
-  0x20ac, 0, 0x201a, 0x0192, 0x201e, 0x2026, 0x2020, 0x2021, 0x02c6, 0x2030, 0x0160, 0x2039, 0x0152,
-  0, 0x017d, 0, 0, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x02dc, 0x2122, 0x0161,
-  0x203a, 0x0153, 0, 0x017e, 0x0178,
-];
-
-const CP1252: ReadonlyMap<number, number> = new Map(
-  CP1252_HIGH.flatMap((codePoint, index) => (codePoint === 0 ? [] : [[codePoint, 0x80 + index]])),
-);
-
-/** Text as Windows-1252, with "?" for a character that it lacks. */
-function windows1252(value: string): Uint8Array {
-  const bytes: number[] = [];
-  for (const character of value) {
-    const codePoint = character.codePointAt(0) ?? 0x3f;
-    if (codePoint < 0x80 || (codePoint >= 0xa0 && codePoint <= 0xff)) {
-      bytes.push(codePoint);
-    } else {
-      bytes.push(CP1252.get(codePoint) ?? 0x3f);
-    }
-  }
-  return new Uint8Array(bytes);
-}
-
 /** The TextEncoder of browsers and Node (no DOM or Node types in this package). */
 declare class TextEncoder {
   encode(input?: string): Uint8Array;
@@ -311,9 +294,6 @@ declare class TextEncoder {
 
 /** The bytes of a file in an encoding of Archi's dialog. */
 export function encodeCsv(value: string, encoding: CsvEncoding = 'UTF-8'): Uint8Array {
-  if (encoding === 'ANSI') {
-    return windows1252(value);
-  }
   return new TextEncoder().encode(encoding === 'UTF-8 BOM' ? `\uFEFF${value}` : value);
 }
 

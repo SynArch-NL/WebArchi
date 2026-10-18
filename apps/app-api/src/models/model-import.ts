@@ -36,7 +36,9 @@ import {
 
 import type { HealthyDataClient, StoredTriple } from '../healthydata/client.ts';
 import type { TripleChange } from '../healthydata/client.ts';
+import { unknownClassAt } from './model-classes.ts';
 import { toTripleInput } from './model-store.ts';
+import { firstNonXmlCharacter } from './xml-text.ts';
 import type {
   ImportCsvOperation,
   ImportModelOperation,
@@ -365,18 +367,48 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     if (operation.model.eClass !== 'ArchimateModel' || next.id !== current.model.id) {
       throw deps.error('InvalidObject', 'The content is not a model with the ID of this model');
     }
+    // The content comes whole from the client: every object names a class of the metamodel, as
+    // a restore checks, and the model has its folders.
+    const unknown = unknownClassAt(operation.model, 'the model');
+    if (unknown !== undefined) {
+      throw deps.error('InvalidObject', `${unknown} names no class of the metamodel`);
+    }
+    if (!Array.isArray(next.folders)) {
+      throw deps.error('InvalidObject', 'The model has no folders');
+    }
     const images = new Map(current.images);
     for (const path of operation.images.remove) {
       images.delete(path);
     }
     for (const image of operation.images.add) {
+      // An image back under its path as it was, as the restore of addImage puts it back: its
+      // bytes need no known format, as an imported model may hold any, but its path is text.
+      const character = firstNonXmlCharacter(image.path);
+      if (image.path === '' || character !== undefined) {
+        throw deps.error(
+          'UnsupportedImage',
+          `The image path ${JSON.stringify(image.path)} is not valid`,
+        );
+      }
       const bytes = base64Bytes(image.data);
       if (bytes === undefined) {
         throw deps.error('UnsupportedImage', `The image ${image.path} is not base64`);
       }
       images.set(image.path, bytes);
     }
-    const triples = nextTriples(modelId, next, images);
+    let triples: RdfTriple[];
+    try {
+      triples = nextTriples(modelId, next, images);
+    } catch (error: unknown) {
+      // A model whose objects lack the lists of their class cannot be visited by the checker.
+      if (error instanceof TypeError) {
+        throw deps.error(
+          'InvalidObject',
+          `The content is not a model that Archi opens: ${error.message}`,
+        );
+      }
+      throw error;
+    }
     return {
       change: change(model, modelOwn, stored, triples, at, operation.type),
       versions: [],

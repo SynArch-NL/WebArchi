@@ -140,7 +140,10 @@ export function registerTemplateRoutes(app: AppInstance, deps: TemplateRouteDepe
     {
       schema: {
         summary: 'A thumbnail of a template',
-        description: 'The PNG of a thumbnail, at most 512 pixels wide and high.',
+        description:
+          'The PNG of a thumbnail as it was stored: the web draws them at most 512 pixels wide ' +
+          'and high, as Archi does; a thumbnail of an added .architemplate file is taken as it ' +
+          'is, as Archi takes it.',
         tags: ['templates'],
         params: ThumbnailParams,
         produces: ['image/png'],

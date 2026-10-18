@@ -67,12 +67,25 @@ export function ImportModelDialog({
   const start = async (chosen: File) => {
     setModelImportOptions(options);
     setPhase({ kind: 'importing' });
+    let file: string;
+    try {
+      file = await base64OfFile(chosen);
+    } catch (error: unknown) {
+      // A file that the browser can no longer read, such as one moved since it was chosen.
+      setPhase({
+        kind: 'failed',
+        message: t('exchange.importModel.failed', {
+          message: error instanceof Error ? error.message : String(error),
+        }),
+      });
+      return;
+    }
     let refusal: Phase | undefined;
     const result = await editing.run(
       t('exchange.importModel.label'),
       {
         type: 'importModel',
-        file: await base64OfFile(chosen),
+        file,
         update: options.update || options.updateAll,
         updateAll: options.updateAll,
       },

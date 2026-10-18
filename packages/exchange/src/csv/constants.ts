@@ -25,7 +25,7 @@ export const ARCHIMATE_MODEL_TYPE = 'ArchimateModel';
 export const DELIMITERS = [',', ';', '\t'] as const;
 export type CsvDelimiter = (typeof DELIMITERS)[number];
 
-/** The encodings of Archi's dialog. ANSI is the platform's code page, Windows-1252 on Windows. */
+/** The encodings of Archi's dialog. ANSI is Java's default charset, which is UTF-8 in Archi. */
 export const ENCODINGS = ['UTF-8', 'UTF-8 BOM', 'ANSI'] as const;
 export type CsvEncoding = (typeof ENCODINGS)[number];
 

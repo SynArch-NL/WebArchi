@@ -49,7 +49,6 @@ import {
   imageFormat,
   isAllowedConcept,
   isElementType,
-  isModelClass,
   isSubtypeOf,
   invertedBendpoints,
   LABEL_EXPRESSION,
@@ -186,6 +185,7 @@ import {
   chunked,
   predicateOf,
 } from './mapping.ts';
+import { unknownClassAt } from './model-classes.ts';
 import { modelReplacement, type ImportProblem } from './model-import.ts';
 import { overlayClient } from './overlay.ts';
 import { belongsTo, objectVersion, storedRdf, storedVersion } from './versions.ts';
@@ -446,30 +446,11 @@ function withImagePaths(
   }
 }
 
-/**
- * Refuses an object that names no class of the metamodel, or that contains such an object: a
- * restore and a new component come whole from the client, and the model cannot visit an object
- * without its class.
- */
+/** Refuses an object that names no class of the metamodel, or that contains such an object. */
 function assertModelClasses(value: unknown, where: string): void {
-  const values =
-    typeof value === 'object' && value !== null ? (value as Readonly<Record<string, unknown>>) : {};
-  const { eClass } = values;
-  if (!isModelClass(eClass)) {
-    throw new OperationError('InvalidObject', `${where} names no class of the metamodel`);
-  }
-  for (const feature of allFeatures(eClass)) {
-    if (feature.kind === 'reference' && feature.containment === true) {
-      const contained = values[feature.name];
-      const items = Array.isArray(contained)
-        ? contained
-        : contained === undefined
-          ? []
-          : [contained];
-      items.forEach((item: unknown, index) => {
-        assertModelClasses(item, `${where}.${feature.name}[${String(index)}]`);
-      });
-    }
+  const found = unknownClassAt(value, where);
+  if (found !== undefined) {
+    throw new OperationError('InvalidObject', `${found} names no class of the metamodel`);
   }
 }
 

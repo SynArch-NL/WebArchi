@@ -132,12 +132,13 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
     '/api/models/:modelId/export',
     {
       schema: {
-        summary: 'Export a stored model as an .archimate file or an Open Exchange file',
+        summary: 'Export a stored model as an .archimate file, an Open Exchange file, or CSV',
         description:
-          'Reads the model from HealthyData and writes it as Archi saves it, or, with ' +
+          'Reads the model from HealthyData and writes it as Archi saves it; with ' +
           "format=exchange, as Archi's Export Model To Open Exchange File writes it, validated " +
-          'against the XSDs of the format unless validate=false. The file name is the imported ' +
-          'file or the model name; an exchange file is named after the model.',
+          "against the XSDs of the format unless validate=false; with format=csv, as Archi's " +
+          'Export Model to CSV writes its three files, in one zip. The file name is the imported ' +
+          'file or the model name; an exchange file and the zip are named after the model.',
         tags: ['models'],
         params: ModelParams,
         querystring: ModelExportQuery,
@@ -301,6 +302,9 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
       } catch (error: unknown) {
         if (error instanceof TemplateError) {
           const status = TEMPLATE_ERROR_STATUS[error.code];
+          if (status === 500) {
+            request.log.error({ err: error }, 'the template of a new model is not readable');
+          }
           return reply.code(status).send(errorBody(request, status, error.message, error.code));
         }
         if (!(error instanceof ModelImportError)) {

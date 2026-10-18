@@ -18,7 +18,7 @@ Workset 8 of iteration 17 (exchange): Archi's CSV export and import as pure func
 
 ## Deviations from Archi
 
-- **ANSI** is Windows-1252, Archi's platform code page on Windows, with `?` for a character that it lacks, as Java writes one.
+- **ANSI** was written as Windows-1252, taken for Archi's platform code page on Windows. Corrected in the review of the pull request (`commit-summary-iteration17-review-fixes.md`): Archi writes ANSI in Java's default charset, which is UTF-8 in Archi (`-Dfile.encoding=UTF-8` in its product, and Java 21's default), so ANSI is now UTF-8 without a byte order mark and no deviation.
 - **An empty relations file, a header with more columns than Archi's, and a record of too few columns** are refused with Archi's messages of a wrong header or record size, where Archi fails with an exception of Java.
 - **The new relationships are connected in the order of the file,** where Archi takes them from a hash table, which decides only which of several problems is reported first.
 - **No `csv-parse` or `csv-stringify`:** Archi's behaviour depends on Commons CSV's details, which an own reader of about a hundred lines rebuilds exactly.

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   checkModel,
+  createObject,
   visitModel,
   type ArchimateDiagramModel,
   type ArchimateModel,
@@ -264,6 +265,28 @@ describe('parseExchangeXml', () => {
       ).message,
     ).toBe('View not found for reference: nowhere');
     expect(importError('<other/>').message).toBe('The file is not an Open Exchange model.');
+  });
+
+  it('keeps a model\'s own "specialization" property as a property, as only concepts have one', () => {
+    const original = kitchenSink();
+    const model = parseExchangeXml(
+      writeExchangeXml(
+        {
+          ...original,
+          properties: [
+            ...original.properties,
+            createObject('Property', { key: 'Specialization', value: 'Gold' }),
+          ],
+        },
+        { language: 'en' },
+      ),
+    );
+    expect(checkModel(model)).toEqual([]);
+    expect(model.properties.map(({ key, value }) => [key, value])).toContainEqual([
+      'Specialization',
+      'Gold',
+    ]);
+    expect(model.profiles.some((profile) => profile.conceptType === 'ArchimateModel')).toBe(false);
   });
 
   it('refuses a DOCTYPE', () => {

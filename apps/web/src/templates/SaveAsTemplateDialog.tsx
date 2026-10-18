@@ -234,6 +234,7 @@ export function SaveAsTemplateDialog({
             {(views ?? []).map((view) => (
               <li
                 key={view.id}
+                data-view={view.id}
                 role="option"
                 tabIndex={thumbnails ? 0 : -1}
                 aria-selected={view.id === key}

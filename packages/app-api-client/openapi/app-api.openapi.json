@@ -3060,7 +3060,7 @@
     },
     "/api/models/{modelId}/export": {
       "get": {
-        "description": "Reads the model from HealthyData and writes it as Archi saves it, or, with format=exchange, as Archi's Export Model To Open Exchange File writes it, validated against the XSDs of the format unless validate=false. The file name is the imported file or the model name; an exchange file is named after the model.",
+        "description": "Reads the model from HealthyData and writes it as Archi saves it; with format=exchange, as Archi's Export Model To Open Exchange File writes it, validated against the XSDs of the format unless validate=false; with format=csv, as Archi's Export Model to CSV writes its three files, in one zip. The file name is the imported file or the model name; an exchange file and the zip are named after the model.",
         "parameters": [
           {
             "description": "The format: the .archimate file that Archi saves, the Open Group Exchange Format 3.1 as Archi's Export Model To Open Exchange File writes it, or Archi's three CSV files (Export Model to CSV) in one zip.",
@@ -3091,14 +3091,18 @@
             }
           },
           {
-            "description": "CSV: the prefix of the three file names.",
+            "description": "CSV: the prefix of the three file names, without a path separator or control characters.",
             "in": "query",
             "name": "prefix",
             "required": false,
-            "schema": { "maxLength": 200, "type": "string" }
+            "schema": {
+              "maxLength": 200,
+              "pattern": "^[^/\\\\\\u0000-\\u001f]*$",
+              "type": "string"
+            }
           },
           {
-            "description": "CSV: the encoding; ANSI is Windows-1252.",
+            "description": "CSV: the encoding; ANSI is Java's default charset, which is UTF-8 in Archi, without a byte order mark.",
             "in": "query",
             "name": "encoding",
             "required": false,
@@ -3264,27 +3268,27 @@
             "content": {
               "application/octet-stream": {
                 "schema": {
-                  "description": "The file of the format asked: the .archimate file as Archi saves it (plain XML, or an archive with model.xml and the images that the model uses), or the exchange file.",
+                  "description": "The file of the format asked: the .archimate file as Archi saves it (plain XML, or an archive with model.xml and the images that the model uses), the exchange file, or a zip of Archi's three CSV files.",
                   "format": "binary",
                   "type": "string"
                 }
               },
               "application/xml": {
                 "schema": {
-                  "description": "The file of the format asked: the .archimate file as Archi saves it (plain XML, or an archive with model.xml and the images that the model uses), or the exchange file.",
+                  "description": "The file of the format asked: the .archimate file as Archi saves it (plain XML, or an archive with model.xml and the images that the model uses), the exchange file, or a zip of Archi's three CSV files.",
                   "format": "binary",
                   "type": "string"
                 }
               },
               "application/zip": {
                 "schema": {
-                  "description": "The file of the format asked: the .archimate file as Archi saves it (plain XML, or an archive with model.xml and the images that the model uses), or the exchange file.",
+                  "description": "The file of the format asked: the .archimate file as Archi saves it (plain XML, or an archive with model.xml and the images that the model uses), the exchange file, or a zip of Archi's three CSV files.",
                   "format": "binary",
                   "type": "string"
                 }
               }
             },
-            "description": "The file of the format asked: the .archimate file as Archi saves it (plain XML, or an archive with model.xml and the images that the model uses), or the exchange file."
+            "description": "The file of the format asked: the .archimate file as Archi saves it (plain XML, or an archive with model.xml and the images that the model uses), the exchange file, or a zip of Archi's three CSV files."
           },
           "404": {
             "content": {
@@ -3583,7 +3587,7 @@
             "description": "Default Response"
           }
         },
-        "summary": "Export a stored model as an .archimate file or an Open Exchange file",
+        "summary": "Export a stored model as an .archimate file, an Open Exchange file, or CSV",
         "tags": ["models"]
       }
     },
@@ -27706,7 +27710,7 @@
     },
     "/api/templates/{templateId}/thumbnails/{number}": {
       "get": {
-        "description": "The PNG of a thumbnail, at most 512 pixels wide and high.",
+        "description": "The PNG of a thumbnail as it was stored: the web draws them at most 512 pixels wide and high, as Archi does; a thumbnail of an added .architemplate file is taken as it is, as Archi takes it.",
         "parameters": [
           {
             "description": "The ID of a stored template.",

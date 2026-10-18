@@ -65,7 +65,12 @@ export function ExportCsvDialog({
           setFailure(error instanceof Error ? error.message : String(error));
         });
       }}
-      onCancel={onClose}
+      // The export runs to its end once started, as an import does: Cancel waits for it.
+      onCancel={() => {
+        if (!exporting) {
+          onClose();
+        }
+      }}
     >
       <fieldset className={styles.group}>
         <legend>{t('exchange.csvExport.export')}</legend>

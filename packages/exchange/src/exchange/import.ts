@@ -210,7 +210,13 @@ class Importer {
         continue;
       }
       const value = this.#text(property, 'value', true) ?? '';
-      if (reference === 'specialization' && Array.isArray(owner.profiles)) {
+      // Only concepts have specializations (IProfiles); the model's own profiles are the
+      // definitions, so a model's "specialization" stays a property, as in Archi.
+      if (
+        reference === 'specialization' &&
+        owner.eClass !== 'ArchimateModel' &&
+        Array.isArray(owner.profiles)
+      ) {
         this.#addSpecialization(owner, value);
       } else {
         list(owner, 'properties').push(createObject('Property', { key, value }) as never);

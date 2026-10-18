@@ -9,6 +9,19 @@ import type { TemplateList } from '@webarchi/app-api-client';
 import { http, HttpResponse } from 'msw';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type * as Thumbnails from '../src/templates/thumbnails.ts';
+
+// The browser draws the thumbnails; the tests have no canvas, so each view's "thumbnail" names it.
+vi.mock('../src/templates/thumbnails.ts', async (importOriginal) => {
+  const original = await importOriginal<typeof Thumbnails>();
+  return {
+    ...original,
+    viewScene: (_client: unknown, _modelId: string, viewId: string) => Promise.resolve({ viewId }),
+    thumbnailPng: (scene: { viewId: string }) =>
+      Promise.resolve(new Blob([scene.viewId], { type: 'image/png' })),
+  };
+});
+
 import { closeExchangeDialog, openSaveAsTemplate } from '../src/exchange/exchangeDialogs.ts';
 import { ExchangeDialogs } from '../src/exchange/ExchangeDialogs.tsx';
 import { NewModelFromTemplateDialog } from '../src/templates/NewModelFromTemplateDialog.tsx';
@@ -151,6 +164,29 @@ describe('New Model From Template', () => {
   });
 });
 
+describe('New Model From Template with the keyboard', () => {
+  it('creates from the template that has the focus when Enter is pressed', async () => {
+    withTemplates();
+    const onCreate = vi.fn();
+    renderWithProviders(
+      <NewModelFromTemplateDialog
+        busy={false}
+        onCreate={onCreate}
+        onOpenFile={vi.fn()}
+        onManage={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+    const beta = at(
+      within(await screen.findByRole('listbox', { name: 'Templates' })).getAllByRole('option'),
+      1,
+    );
+    beta.focus();
+    fireEvent.keyDown(beta, { key: 'Enter' });
+    expect(onCreate).toHaveBeenCalledWith('t2');
+  });
+});
+
 describe('Manage Templates', () => {
   it('applies a rename and a removal on OK, and takes no emptied name', async () => {
     withTemplates();
@@ -188,6 +224,94 @@ describe('Manage Templates', () => {
     expect(asked).toEqual(['DELETE t2', 'PATCH t1 {"name":"Gamma"}']);
   });
 
+  it("adds a file with its manifest's name, keeps it on OK, and deletes it on Cancel", async () => {
+    withTemplates();
+    const asked: string[] = [];
+    server.use(
+      http.post('*/api/templates/import', ({ request }) => {
+        asked.push(`POST ${new URL(request.url).searchParams.get('fileName') ?? ''}`);
+        return HttpResponse.json(
+          {
+            id: 't3',
+            iri: 'https://synarch.nl/id/model/t3',
+            name: 'Enterprise Starter',
+            description: 'From the manifest',
+            modelName: 'M',
+            thumbnails: [],
+            source: 'team.architemplate',
+          },
+          { status: 201 },
+        );
+      }),
+      http.patch('*/api/templates/:templateId', ({ params }) => {
+        asked.push(`PATCH ${String(params.templateId)}`);
+        return HttpResponse.json(TEMPLATES.items[0]);
+      }),
+      http.delete('*/api/templates/:templateId', ({ params }) => {
+        asked.push(`DELETE ${String(params.templateId)}`);
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const onClose = vi.fn();
+    renderWithProviders(<TemplateManagerDialog onClose={onClose} />);
+    const list = await screen.findByRole('listbox', { name: 'Templates' });
+    await within(list).findByText('Alpha');
+    fireEvent.change(screen.getByLabelText('Add Template...'), {
+      target: { files: [new File(['PK'], 'team.architemplate')] },
+    });
+    expect(await within(list).findByText('Enterprise Starter')).toBeTruthy();
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Description:' }).value).toBe(
+      'From the manifest',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalled();
+    });
+    // Nothing renames the added template; Cancel takes it out again.
+    expect(asked).toEqual(['POST team.architemplate', 'DELETE t3']);
+  });
+
+  it('applies the rest when OK is pressed again after a failure', async () => {
+    withTemplates();
+    const asked: string[] = [];
+    let fail = true;
+    server.use(
+      http.delete('*/api/templates/:templateId', ({ params }) => {
+        asked.push(`DELETE ${String(params.templateId)}`);
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.patch('*/api/templates/:templateId', ({ params }) => {
+        asked.push(`PATCH ${String(params.templateId)}`);
+        if (fail) {
+          fail = false;
+          return HttpResponse.json(
+            { message: 'HealthyData is not reachable', code: 'StorageUnavailable' },
+            { status: 503 },
+          );
+        }
+        return HttpResponse.json({ ...TEMPLATES.items[0], name: 'Gamma' });
+      }),
+    );
+    const onClose = vi.fn();
+    renderWithProviders(<TemplateManagerDialog onClose={onClose} />);
+    const list = await screen.findByRole('listbox', { name: 'Templates' });
+    fireEvent.click(await within(list).findByText('Beta'));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
+    fireEvent.click(within(list).getByText('Alpha'));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Name:' }), {
+      target: { value: 'Gamma' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'OK' }));
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalled();
+    });
+    // The delete is not sent twice.
+    expect(asked).toEqual(['DELETE t2', 'PATCH t1', 'PATCH t1']);
+  });
+
   it('changes nothing on Cancel', async () => {
     withTemplates();
     const asked: string[] = [];
@@ -202,7 +326,9 @@ describe('Manage Templates', () => {
     fireEvent.click(await screen.findByText('Alpha'));
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(onClose).toHaveBeenCalled();
+    await waitFor(() => {
+      expect(onClose).toHaveBeenCalled();
+    });
     expect(asked).toEqual([]);
   });
 });
@@ -266,6 +392,37 @@ describe('Save As Template', () => {
     await waitFor(() => {
       expect(screen.queryByRole('textbox', { name: 'Name:' })).toBeNull();
     });
+  });
+
+  it('numbers the chosen key view 1 and the others from 2 in their order', async () => {
+    let body: { thumbnails: { number: number; png: string }[] } | undefined;
+    server.use(
+      http.post('*/api/templates', async ({ request }) => {
+        body = (await request.json()) as typeof body;
+        return HttpResponse.json(TEMPLATES.items[1], { status: 201 });
+      }),
+    );
+    renderSave();
+    const views = await screen.findByRole('listbox', { name: 'Key thumbnail:' });
+    await waitFor(() => {
+      expect(within(views).getAllByRole('option').length).toBeGreaterThan(2);
+    });
+    const options = within(views).getAllByRole('option');
+    fireEvent.click(at(options, 2));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(body).toBeDefined();
+    });
+    // Each thumbnail's PNG holds the ID of its view here (the mock of thumbnails.ts).
+    const viewOf = (number: number) =>
+      atob(body?.thumbnails.find((each) => each.number === number)?.png ?? '');
+    const ids = options.map((option) => option.dataset.view ?? '');
+    expect(body?.thumbnails.map((each) => each.number).sort((a, b) => a - b)).toEqual(
+      ids.map((_, index) => index + 1),
+    );
+    expect(viewOf(1)).toBe(ids[2]);
+    expect(viewOf(2)).toBe(ids[0]);
+    expect(viewOf(3)).toBe(ids[1]);
   });
 
   it("shows a refusal in Archi's dialog", async () => {

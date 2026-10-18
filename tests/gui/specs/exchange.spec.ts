@@ -80,6 +80,11 @@ test("exports from the model tree's Export menu with the options kept for the ne
   page,
   request,
 }) => {
+  const stored = async () =>
+    ((await (await request.get('/api/models')).json()) as { items: { id: string }[] }).items
+      .map((item) => item.id)
+      .sort();
+  const before = await stored();
   await page.goto(`/#/models/${DEMO_MODEL}`);
   await expect(page.getByRole('heading', { level: 1, name: 'Archisurance' })).toBeVisible();
   await treeRow(page, 'Archisurance', 1).click({ button: 'right' });
@@ -115,11 +120,9 @@ test("exports from the model tree's Export menu with the options kept for the ne
     .getByRole('button', { name: 'Cancel' })
     .click();
 
-  // Nothing was stored by the exports.
-  const { items } = (await (await request.get('/api/models')).json()) as {
-    items: { id: string }[];
-  };
-  expect(items.some((item) => item.id === DEMO_MODEL)).toBe(true);
+  // Nothing was stored by the exports: the same models as before.
+  expect(await stored()).toEqual(before);
+  expect(before).toContain(DEMO_MODEL);
 });
 
 test('refuses an exchange file that fails the XSDs, with its problems', async ({

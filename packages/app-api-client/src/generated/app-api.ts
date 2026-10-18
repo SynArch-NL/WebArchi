@@ -1612,8 +1612,8 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Export a stored model as an .archimate file or an Open Exchange file
-     * @description Reads the model from HealthyData and writes it as Archi saves it, or, with format=exchange, as Archi's Export Model To Open Exchange File writes it, validated against the XSDs of the format unless validate=false. The file name is the imported file or the model name; an exchange file is named after the model.
+     * Export a stored model as an .archimate file, an Open Exchange file, or CSV
+     * @description Reads the model from HealthyData and writes it as Archi saves it; with format=exchange, as Archi's Export Model To Open Exchange File writes it, validated against the XSDs of the format unless validate=false; with format=csv, as Archi's Export Model to CSV writes its three files, in one zip. The file name is the imported file or the model name; an exchange file and the zip are named after the model.
      */
     get: {
       parameters: {
@@ -1650,7 +1650,7 @@ export interface paths {
           'dc.type'?: string;
           /** @description CSV: the delimiter. */
           delimiter?: 'comma' | 'semicolon' | 'tab';
-          /** @description CSV: the encoding; ANSI is Windows-1252. */
+          /** @description CSV: the encoding; ANSI is Java's default charset, which is UTF-8 in Archi, without a byte order mark. */
           encoding?: 'UTF-8' | 'UTF-8 BOM' | 'ANSI';
           /** @description CSV: "Excel compatible". */
           excel?: boolean;
@@ -1660,7 +1660,7 @@ export interface paths {
           language?: string;
           /** @description Exchange: write the folders as organizations ("Include Folder Organization"). */
           organizations?: boolean;
-          /** @description CSV: the prefix of the three file names. */
+          /** @description CSV: the prefix of the three file names, without a path separator or control characters. */
           prefix?: string;
           /** @description CSV: "Strip newline characters". */
           stripNewlines?: boolean;
@@ -1676,7 +1676,7 @@ export interface paths {
       };
       requestBody?: never;
       responses: {
-        /** @description The file of the format asked: the .archimate file as Archi saves it (plain XML, or an archive with model.xml and the images that the model uses), or the exchange file. */
+        /** @description The file of the format asked: the .archimate file as Archi saves it (plain XML, or an archive with model.xml and the images that the model uses), the exchange file, or a zip of Archi's three CSV files. */
         200: {
           headers: {
             [name: string]: unknown;
@@ -13589,7 +13589,7 @@ export interface paths {
     };
     /**
      * A thumbnail of a template
-     * @description The PNG of a thumbnail, at most 512 pixels wide and high.
+     * @description The PNG of a thumbnail as it was stored: the web draws them at most 512 pixels wide and high, as Archi does; a thumbnail of an added .architemplate file is taken as it is, as Archi takes it.
      */
     get: {
       parameters: {

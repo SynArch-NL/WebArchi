@@ -1316,7 +1316,7 @@ At the start of an iteration, the contents are refined into worksets and recorde
     - **The import into a model is over the import budget,** as the other large writes of a transaction are: HealthyData validates the change in the dry run and again in the commit.
     - **`dcterms:description` is the purpose of a model,** so a template's description is `dcterms:abstract`; Dublin Core has no key thumbnail, so it is `mdl:keyThumbnail`.
   - **Deviations from Archi, recorded in the commit summaries:**
-    - the exchange import stores defaults as nothing, as an `.archimate` import does; the CSV export's ANSI is Windows-1252; the CSV files are one zip; the CSV import takes the files chosen, matched by Archi's name rule;
+    - the exchange import stores defaults as nothing, as an `.archimate` import does; the CSV files are one zip; the CSV import takes the files chosen, matched by Archi's name rule;
     - the import into a model is refused before writing when the model checker would refuse its result, where Archi applies it and shows "Error in model";
     - templates live in the dataset, without Archi's categories and its installed template; the thumbnails are drawn by the browser with the view export's margin and numbered in the order of the model tree;
     - the menus and dialogs of Archi's File menu are in the library and the model tree's menu, each wizard as one dialog, with the options kept per browser.

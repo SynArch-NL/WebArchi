@@ -10,6 +10,11 @@
 // file, which an input provider serves from memory. The schema is compiled once and kept. As in
 // Archi, an element of an unknown namespace where the format allows any ("the matching wildcard
 // is strict, but no declaration can be found") is not an error.
+//
+// Deviation from Archi: Archi's validator has no error handler, so Java stops at the first error,
+// and when that is the error of the strict wildcard, which Archi tolerates, nothing after it is
+// validated. libxml2 reports every error, and only the wildcard's are tolerated, so a file with
+// such an element and a later error is refused here where Archi accepts it.
 
 import {
   ParseOption,

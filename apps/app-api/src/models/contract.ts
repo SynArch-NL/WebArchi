@@ -77,12 +77,20 @@ export const ModelExportQuery = Type.Object({
     }),
   ),
   prefix: Type.Optional(
-    Type.String({ maxLength: 200, description: 'CSV: the prefix of the three file names.' }),
+    Type.String({
+      maxLength: 200,
+      // The names are entries of the zip: a path separator would put them in other folders.
+      pattern: '^[^/\\\\\\u0000-\\u001f]*$',
+      description:
+        'CSV: the prefix of the three file names, without a path separator or control characters.',
+    }),
   ),
   encoding: Type.Optional(
     Type.Union([Type.Literal('UTF-8'), Type.Literal('UTF-8 BOM'), Type.Literal('ANSI')], {
       default: 'UTF-8',
-      description: 'CSV: the encoding; ANSI is Windows-1252.',
+      description:
+        "CSV: the encoding; ANSI is Java's default charset, which is UTF-8 in Archi, without a " +
+        'byte order mark.',
     }),
   ),
   stripNewlines: Type.Optional(
@@ -210,13 +218,14 @@ export const ModelListResponse = Type.Object({
 
 export type ModelListResponse = Static<typeof ModelListResponse>;
 
-/** The .archimate file: plain XML, or a zip archive with the images that the model uses. */
+/** The file of an export: `.archimate`, an exchange file, or a zip of CSV files. */
 export const ModelFileResponse = Type.Unsafe<Uint8Array>({
   type: 'string',
   format: 'binary',
   description:
     'The file of the format asked: the .archimate file as Archi saves it (plain XML, or an ' +
-    'archive with model.xml and the images that the model uses), or the exchange file.',
+    'archive with model.xml and the images that the model uses), the exchange file, or a zip ' +
+    "of Archi's three CSV files.",
 });
 
 export const ModelExportErrorResponse = Type.Object({

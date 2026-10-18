@@ -76,6 +76,17 @@ describe('the CSV export', () => {
     expect(elements.slice(1)).toBe(expected.elements);
   });
 
+  it('refuses a prefix with a path separator, which would put the files in other folders', async () => {
+    for (const prefix of ['../../evil/', 'a\\b', 'sub/']) {
+      const response = await app().inject({
+        method: 'GET',
+        url: `/api/models/m1/export?format=csv&prefix=${encodeURIComponent(prefix)}`,
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json<{ code: string }>().code).toBe('InvalidRequest');
+    }
+  });
+
   it('refuses an unknown delimiter', async () => {
     const response = await app().inject({
       method: 'GET',

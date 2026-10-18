@@ -33,6 +33,11 @@ export function statusText(line: StatusLine, t: TFunction): string {
   return `${levelText(line, t)} ${messageText(line, t)}`;
 }
 
+/** Whether the page may write text to the clipboard: only in a secure context. */
+function canCopyText(): boolean {
+  return window.isSecureContext;
+}
+
 export function StatusLogDialog({
   lines,
   onClose,
@@ -97,6 +102,10 @@ export function StatusLogDialog({
         <button
           type="button"
           className={styles.button}
+          // The clipboard is there in a secure context only (HTTPS or localhost), not on the
+          // preview's address on the local network.
+          disabled={!canCopyText()}
+          title={canCopyText() ? undefined : t('exchange.status.copyUnavailable')}
           onClick={() => {
             void navigator.clipboard
               .writeText(lines.length === 0 ? t('exchange.status.nothing') : texts.join('\n'))

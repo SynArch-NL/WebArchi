@@ -2,7 +2,10 @@
 // Archi's own code, MIT): "My Templates", "Manage Templates"; the templates in a table, Add
 // Template... for an .architemplate file, Remove, and the Name, Description, and File of the
 // template chosen. A name or description emptied is not taken, as in Archi. The changes apply on
-// OK and Cancel drops them, as Archi's dialog works on a copy of the collection.
+// OK and Cancel drops them, as Archi's dialog works on a copy of the collection. An added file is
+// stored at once, so that it shows its manifest's name and description as Archi reads them
+// (TemplateManager.createTemplate); Cancel deletes it again. An OK that fails part of the way
+// keeps what it applied, so that OK again applies only the rest.
 // Where WebArchi differs (the refinement of iteration 17): no categories; File is the name of the
 // file a template came from, with a download of the template as an .architemplate file; Remove
 // deletes the template from the dataset, where Archi takes it out of the collection only.
@@ -16,6 +19,7 @@ import styles from '../dialog/ConfirmDialog.module.css';
 import own from './TemplateDialogs.module.css';
 import {
   addTemplateFile,
+  TemplateFailure,
   deleteTemplate,
   templateExportUrl,
   templateKeys,
@@ -24,13 +28,11 @@ import {
 } from './templatesApi.ts';
 
 interface Row {
-  /** The ID of a stored template, or a key of a file to add. */
+  /** The ID of the stored template. */
   readonly key: string;
-  readonly stored: boolean;
   readonly name: string;
   readonly description: string;
   readonly source: string;
-  readonly file?: File;
 }
 
 export function TemplateManagerDialog({ onClose }: { readonly onClose: () => void }) {
@@ -42,6 +44,10 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
   const templates = useTemplates();
   const [rows, setRows] = useState<Row[] | undefined>(undefined);
   const [removed, setRemoved] = useState<string[]>([]);
+  /** The templates added in this dialog, which Cancel deletes again. */
+  const [added, setAdded] = useState<string[]>([]);
+  /** The name and description of a template as stored, after the changes applied so far. */
+  const stored = useRef(new Map<string, { name: string; description: string }>());
   const [chosen, setChosen] = useState<string | undefined>(undefined);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string | undefined>(undefined);
@@ -71,55 +77,105 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
     rows ??
     (templates.data?.items ?? []).map((item) => ({
       key: item.id,
-      stored: true,
       name: item.name,
       description: item.description,
       source: item.source ?? '',
     }));
-  const original = new Map((templates.data?.items ?? []).map((item) => [item.id, item]));
+  const storedOf = (id: string) =>
+    stored.current.get(id) ?? templates.data?.items.find((item) => item.id === id);
   const selected = list.find((row) => row.key === chosen);
   const edit = (change: Partial<Pick<Row, 'name' | 'description'>>) => {
     setRows(list.map((row) => (row.key === chosen ? { ...row, ...change } : row)));
   };
 
+  /** Deletes a template; one that is gone already is as good as deleted. */
+  const remove = async (id: string) => {
+    try {
+      await deleteTemplate(id);
+    } catch (error: unknown) {
+      if (!(error instanceof TemplateFailure && error.status === 404)) {
+        throw error;
+      }
+    }
+  };
+
   const apply = async () => {
     setSaving(true);
     setFailure(undefined);
+    const left = [...removed];
     try {
-      for (const id of removed) {
-        await deleteTemplate(id);
+      while (left.length > 0) {
+        await remove(left[0] ?? '');
+        left.shift();
       }
       for (const row of list) {
-        if (row.file !== undefined) {
-          const added = await addTemplateFile(row.file);
-          const before = { name: added.name, description: added.description };
-          const changes = {
-            ...(row.name !== before.name ? { name: row.name } : {}),
-            ...(row.description !== before.description ? { description: row.description } : {}),
-          };
-          if (Object.keys(changes).length > 0) {
-            await updateTemplate(added.id, changes);
-          }
-          continue;
-        }
-        const stored = original.get(row.key);
-        if (stored === undefined) {
+        const before = storedOf(row.key);
+        if (before === undefined) {
           continue;
         }
         const changes = {
-          ...(row.name !== stored.name ? { name: row.name } : {}),
-          ...(row.description !== stored.description ? { description: row.description } : {}),
+          ...(row.name !== before.name ? { name: row.name } : {}),
+          ...(row.description !== before.description ? { description: row.description } : {}),
         };
         if (Object.keys(changes).length > 0) {
-          await updateTemplate(row.key, changes);
+          const answer = await updateTemplate(row.key, changes);
+          stored.current.set(row.key, { name: answer.name, description: answer.description });
         }
       }
       onClose();
     } catch (error: unknown) {
       setFailure(error instanceof Error ? error.message : String(error));
     } finally {
+      setRemoved(left);
       setSaving(false);
       await client.invalidateQueries({ queryKey: templateKeys.templates });
+    }
+  };
+
+  /** Cancel: the templates added in this dialog are deleted again. */
+  const cancel = async () => {
+    setSaving(true);
+    try {
+      for (const id of added) {
+        await remove(id);
+      }
+    } catch {
+      // What could not be deleted stays a template, as an added file in Archi stays on disk.
+    } finally {
+      setSaving(false);
+      await client.invalidateQueries({ queryKey: templateKeys.templates });
+      onClose();
+    }
+  };
+
+  const addFile = async (file: File) => {
+    setSaving(true);
+    setFailure(undefined);
+    try {
+      const template = await addTemplateFile(file);
+      stored.current.set(template.id, {
+        name: template.name,
+        description: template.description,
+      });
+      setAdded([...added, template.id]);
+      setRows([
+        ...list,
+        {
+          key: template.id,
+          name: template.name,
+          description: template.description,
+          source: template.source ?? file.name,
+        },
+      ]);
+      setChosen(template.id);
+    } catch (error: unknown) {
+      setFailure(
+        t('templates.manager.openFailed', {
+          message: error instanceof Error ? error.message : String(error),
+        }),
+      );
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -131,7 +187,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
       onCancel={(event) => {
         event.preventDefault();
         if (!saving) {
-          onClose();
+          void cancel();
         }
       }}
       onKeyDown={(event) => {
@@ -187,9 +243,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
               onClick={() => {
                 if (selected !== undefined) {
                   setRows(list.filter((row) => row.key !== selected.key));
-                  if (selected.stored) {
-                    setRemoved([...removed, selected.key]);
-                  }
+                  setRemoved([...removed, selected.key]);
                   setChosen(undefined);
                 }
               }}
@@ -207,19 +261,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
               const [picked] = event.currentTarget.files ?? [];
               event.currentTarget.value = '';
               if (picked !== undefined) {
-                const key = `file:${String(Date.now())}:${picked.name}`;
-                setRows([
-                  ...list,
-                  {
-                    key,
-                    stored: false,
-                    name: picked.name.replace(/\.architemplate$/i, ''),
-                    description: '',
-                    source: picked.name,
-                    file: picked,
-                  },
-                ]);
-                setChosen(key);
+                void addFile(picked);
               }
             }}
           />
@@ -261,7 +303,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
               value={selected?.source ?? ''}
             />
           </label>
-          {selected?.stored === true ? (
+          {selected !== undefined ? (
             <button
               type="button"
               className={styles.button}
@@ -297,7 +339,12 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
         >
           {t('templates.manager.ok')}
         </button>
-        <button type="button" className={styles.button} disabled={saving} onClick={onClose}>
+        <button
+          type="button"
+          className={styles.button}
+          disabled={saving}
+          onClick={() => void cancel()}
+        >
           {t('templates.manager.cancel')}
         </button>
       </div>
