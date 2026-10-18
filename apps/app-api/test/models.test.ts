@@ -14,7 +14,7 @@ import {
   createObject,
   type ArchimateModel,
 } from '@webarchi/core';
-import { PROVENANCE, modelIri, triplesToModel } from '@webarchi/model-rdf';
+import { PROVENANCE, modelIri, templateToTriples, triplesToModel } from '@webarchi/model-rdf';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { AppInstance } from '../src/app-instance.ts';
@@ -390,6 +390,32 @@ describe('stored models', () => {
     expect(response.headers['content-disposition']).toContain(
       `filename="${original.model.name}.archimate"`,
     );
+  });
+
+  it('leaves a stored template out of the list, and its thumbnails out of its export', async () => {
+    const loaded = loadArchimateFile(new Uint8Array(readFileSync(ZIPPED)));
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    await store.write(
+      templateToTriples(
+        loaded.model,
+        {
+          baseIri: BASE,
+          modelId: 'template1',
+          images: new Map([...loaded.images, ['Thumbnails/1.png', png]]),
+        },
+        { name: 'A template', description: 'About it', keyThumbnail: 'Thumbnails/1.png' },
+      ),
+    );
+    const listed = (await get('/api/models')).json<{ items: { id: string }[] }>().items;
+    expect(listed.map((item) => item.id)).not.toContain('template1');
+
+    const response = await get('/api/models/template1/export');
+    expect(response.statusCode).toBe(200);
+    const reread = loadArchimateFile(new Uint8Array(response.rawPayload));
+    expect(compareModels({ ...loaded.model, version: ARCHI_MODEL_VERSION }, reread.model)).toEqual(
+      [],
+    );
+    expect([...reread.images.keys()].sort()).toEqual([...loaded.images.keys()].sort());
   });
 
   it('writes nothing while listing or exporting', async () => {

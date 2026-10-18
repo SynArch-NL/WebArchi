@@ -70,6 +70,8 @@ New images in WebArchi are preferably SVG. A shape (`sh:xone`) requires exactly 
 
 **Provenance.** The model resource gets `prov:wasAttributedTo` (the actor; a single local actor `<SEMANTIC_BASE_IRI>actor/local` until decision H is worked out), `prov:generatedAtTime` (`xsd:dateTime`), and `dcterms:source` (the file name, when the import gives one). How later changes are recorded is decision B.
 
+**Templates (iteration 17).** A model kept as a template for new models (Archi's `.architemplate`) is stored as a model whose model resource has a second class, `mdl:Template` (`rdfs:subClassOf mdl:Model`), with the template's name as `dcterms:title` and its description as `dcterms:abstract`, since both may differ from the name (`rdfs:label`) and purpose (`dcterms:description`) of its model, and the path of its key thumbnail as `mdl:keyThumbnail`. Its thumbnails are `mdl:Image`s of the model under `Thumbnails/<n>.png`; the `.archimate` export leaves them out, as it writes only the images in use. The mapping of the model ignores the second class, and a template counts in the capacity budget as any model. The model list leaves templates out (`commit-summary-iteration17-templates-io.md`).
+
 **The import** (`POST /api/models/import`, workset 6) takes the file as `application/octet-stream`, with the file name as `fileName`.
 - It opens the file as Archi does (`loadArchimateFile`) and refuses a file that Archi's model checker finds problems in, because Archi would not save it.
 - It maps the model under a new random model ID (a UUID), stores the images that the model uses, adds the provenance, and writes everything through the model store.

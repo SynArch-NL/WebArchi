@@ -278,6 +278,12 @@ mdl:Image
     rdfs:label "Image" ;
     rdfs:comment "An image of a model, as a file in the images/ folder of an .archimate archive. Diagram objects and profiles refer to it with mdl:imagePath. An SVG image is stored as its SVG source (mdl:imageSvg), any other image as its bytes (mdl:imageData)." .
 
+mdl:Template
+    a owl:Class ;
+    rdfs:label "Template" ;
+    rdfs:comment "A model kept as a template for new models, as one .architemplate file in Archi. Its model resource has both classes; the name and description of the template are dcterms:title and dcterms:abstract, as they may differ from the name and purpose of its model, and its thumbnails are images under Thumbnails/." ;
+    rdfs:subClassOf mdl:Model .
+
 # Properties
 
 mdl:model
@@ -573,6 +579,13 @@ mdl:lastOperation
     rdfs:label "last operation" ;
     rdfs:comment "The type of the last edit of the model, as the operations of the app-api name it, for example rename." ;
     rdfs:domain mdl:Model ;
+    rdfs:range xsd:string .
+
+mdl:keyThumbnail
+    a owl:DatatypeProperty ;
+    rdfs:label "key thumbnail" ;
+    rdfs:comment "The path of the key thumbnail of a template among its images, for example Thumbnails/1.png, as the manifest of an .architemplate file names it." ;
+    rdfs:domain mdl:Template ;
     rdfs:range xsd:string .
 
 # Value lists

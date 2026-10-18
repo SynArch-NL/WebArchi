@@ -30,10 +30,12 @@ import {
   PROVENANCE,
   XSD_STRING,
   isModelId,
+  isTemplate,
   literal,
   modelIdOf,
   modelIri,
   provenanceObject,
+  templateObject,
   triplesToModel,
   type RdfObject,
   type RdfTriple,
@@ -132,7 +134,7 @@ export interface ModelValidation {
 }
 
 export interface ModelCatalog {
-  /** The stored models under the base IRI, by name and then by import time. */
+  /** The stored models under the base IRI but the templates, by name and then by import time. */
   list(): Promise<ModelSummary[]>;
   /** The `.archimate` file of a stored model, or its file of another format. */
   exportFile(id: string, options?: ExportOptions): Promise<ModelFile>;
@@ -157,10 +159,14 @@ const LAST_CHANGE: ReadonlySet<string> = new Set([
   RDF_TERMS.lastOperation,
 ]);
 
-/** The provenance and the last change of a model as triples of its raw stored values. */
-function storedExtra(predicate: string, raw: string): RdfObject | undefined {
+/**
+ * The provenance, the last change, and the mark of a template of a model as triples of their raw
+ * stored values.
+ */
+export function storedExtra(predicate: string, raw: string): RdfObject | undefined {
   return (
     provenanceObject(predicate, raw) ??
+    templateObject(predicate, raw) ??
     (LAST_CHANGE.has(predicate) ? literal(raw, XSD_STRING) : undefined)
   );
 }
@@ -270,7 +276,8 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
       const summaries: ModelSummary[] = [];
       for (const graph of graphs) {
         const id = modelIdOf(options.baseIri, graph.subject);
-        if (id !== undefined) {
+        // A template is a model too, listed with the templates instead (iteration 17).
+        if (id !== undefined && !isTemplate(graph.triples)) {
           summaries.push(summaryOf(id, graph.subject, graph.triples));
         }
       }

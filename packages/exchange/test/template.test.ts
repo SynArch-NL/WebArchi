@@ -1,0 +1,236 @@
+// WebArchi's tests of the templates: Archi has no tests of its templates plug-in. The installed
+// template of Archi's plug-in is read as Archi made it.
+
+import { readFileSync } from 'node:fs';
+
+import { strToU8, unzipSync, zipSync } from 'fflate';
+import { describe, expect, it } from 'vitest';
+
+import { loadArchimateFile, writeArchimateFile } from '@webarchi/archimate-io';
+import { checkModel, visitModel, type ArchimateModel } from '@webarchi/core';
+
+import {
+  MAX_TEMPLATE_THUMBNAILS,
+  TEMPLATE_MESSAGES,
+  TemplateReadError,
+  isTemplateFile,
+  keyThumbnailNumber,
+  modelFromTemplate,
+  readManifest,
+  readTemplate,
+  thumbnailNumberOf,
+  thumbnailNumbers,
+  thumbnailPath,
+  writeManifest,
+  writeTemplate,
+} from '../src/index.ts';
+import { archisurance, kitchenSink, sequentialIds } from './support.ts';
+
+const INSTALLED = new URL(
+  '../../../archi-master/com.archimatetool.templates/templates/customizable-report.architemplate',
+  import.meta.url,
+);
+
+function installed(): Uint8Array {
+  return new Uint8Array(readFileSync(INSTALLED));
+}
+
+function failure(run: () => unknown): TemplateReadError {
+  try {
+    run();
+  } catch (error: unknown) {
+    if (error instanceof TemplateReadError) {
+      return error;
+    }
+    throw error;
+  }
+  throw new Error('No TemplateReadError');
+}
+
+function idsOf(model: ArchimateModel): string[] {
+  const ids: string[] = [];
+  visitModel(model, (object) => {
+    const { id } = object as { readonly id?: unknown };
+    if (typeof id === 'string') {
+      ids.push(id);
+    }
+  });
+  return ids;
+}
+
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+
+describe('readTemplate', () => {
+  it("reads Archi's installed template: the manifest, the thumbnails, and the model", () => {
+    const template = readTemplate(installed());
+    expect(template.manifest).toEqual({
+      name: 'Customizable Report (with tag support)',
+      description:
+        'This template contains properties used to tune the "Customizable Report".\n\nThe view "_READ_ME_" contains documentation.',
+      keyThumbnail: 'Thumbnails/1.png',
+    });
+    expect(keyThumbnailNumber(template.manifest)).toBe(1);
+    expect([...template.thumbnails.keys()]).toEqual([2, 1]);
+    expect(template.thumbnails.get(1)?.length).toBe(154120);
+    const loaded = loadArchimateFile(template.modelFile);
+    expect(loaded.modelCheck).toEqual([]);
+    // The model of Archi's template has no name: a new model is called "(new) ".
+    expect(loaded.model.name).toBe('');
+    expect(loaded.model.properties.length).toBeGreaterThan(0);
+  });
+
+  it('writes the manifest as Archi does, byte for byte', () => {
+    const original = new TextDecoder().decode(unzipSync(installed())['manifest.xml']);
+    const manifest = readManifest(original);
+    const timestamp = /timestamp="(\d+)"/.exec(original)?.[1];
+    expect(writeManifest(manifest, Number(timestamp))).toBe(original);
+  });
+
+  it('refuses what is not a template, with Archi messages where Archi has them', () => {
+    const zip = (entries: Record<string, string>) =>
+      zipSync(
+        Object.fromEntries(Object.entries(entries).map(([name, text]) => [name, strToU8(text)])),
+      );
+    expect(failure(() => readTemplate(strToU8('<model/>'))).code).toBe('NotATemplate');
+    expect(failure(() => readTemplate(zip({ 'model.archimate': '<x/>' }))).message).toBe(
+      TEMPLATE_MESSAGES.manifestMissing,
+    );
+    const wrong = failure(() =>
+      readTemplate(zip({ 'manifest.xml': '<manifest type="canvas"/>', 'model.archimate': '' })),
+    );
+    expect([wrong.code, wrong.message]).toEqual(['WrongFormat', 'Wrong template format.']);
+    expect(failure(() => readTemplate(zip({ 'manifest.xml': '<manifest' }))).code).toBe(
+      'ManifestInvalid',
+    );
+    expect(failure(() => readTemplate(zip({ 'manifest.xml': '<manifest/>' }))).code).toBe(
+      'ModelMissing',
+    );
+    expect(failure(() => readTemplate(installed(), { maxUnpackedBytes: 1000 })).code).toBe(
+      'TemplateTooLarge',
+    );
+  });
+
+  it('reads a manifest without a type, name, or description, as from Archi before 2.1', () => {
+    expect(readManifest('<manifest/>')).toEqual({ name: '', description: '' });
+    expect(readManifest('<manifest><description>D</description></manifest>')).toEqual({
+      name: '',
+      description: 'D',
+    });
+  });
+
+  it('takes only the numbered thumbnails, as Archi shows them', () => {
+    expect(thumbnailNumberOf('Thumbnails/1.png')).toBe(1);
+    expect(thumbnailNumberOf('Thumbnails/12.png')).toBe(12);
+    for (const path of [
+      'Thumbnails/01.png',
+      'Thumbnails/a.png',
+      'images/1.png',
+      'Thumbnails/1.PNG',
+    ]) {
+      expect(thumbnailNumberOf(path)).toBeUndefined();
+    }
+    expect(thumbnailPath(3)).toBe('Thumbnails/3.png');
+    expect(
+      keyThumbnailNumber({ name: '', description: '', keyThumbnail: 'Thumbnails/7.png' }),
+    ).toBe(7);
+    expect(keyThumbnailNumber({ name: '', description: '' })).toBeUndefined();
+  });
+});
+
+describe('writeTemplate', () => {
+  it('writes the manifest, the thumbnails, then the model, and reads back the same', () => {
+    const model = archisurance();
+    const modelFile = writeArchimateFile(model);
+    const thumbnails = new Map([
+      [1, PNG],
+      [2, PNG.slice(0, 9)],
+    ]);
+    const manifest = {
+      name: 'T <&>',
+      description: 'Line 1\nLine 2',
+      keyThumbnail: 'Thumbnails/1.png',
+    };
+    const bytes = writeTemplate({ manifest, modelFile, thumbnails }, { timestamp: 1700000000000 });
+    expect(Object.keys(unzipSync(bytes))).toEqual([
+      'manifest.xml',
+      'Thumbnails/1.png',
+      'Thumbnails/2.png',
+      'model.archimate',
+    ]);
+    expect(new TextDecoder().decode(unzipSync(bytes)['manifest.xml'])).toBe(
+      [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<manifest type="model" timestamp="1700000000000">',
+        '  <name>T &lt;&amp;&gt;</name>',
+        '  <description>Line 1\r\nLine 2</description>',
+        '  <key-thumbnail>Thumbnails/1.png</key-thumbnail>',
+        '</manifest>',
+        '',
+      ].join('\r\n'),
+    );
+    const read = readTemplate(bytes);
+    expect(read.manifest).toEqual(manifest);
+    expect(read.thumbnails).toEqual(thumbnails);
+    expect(read.modelFile).toEqual(modelFile);
+    expect(
+      writeTemplate({ manifest, modelFile, thumbnails }, { timestamp: 1700000000000 }),
+    ).toEqual(bytes);
+    expect(isTemplateFile(bytes)).toBe(true);
+  });
+
+  it('leaves the key thumbnail out of the manifest when it has none', () => {
+    expect(writeManifest({ name: 'N', description: '' }, 5)).toBe(
+      '<?xml version="1.0" encoding="UTF-8"?>\r\n<manifest type="model" timestamp="5">\r\n  <name>N</name>\r\n  <description />\r\n</manifest>\r\n',
+    );
+  });
+
+  it('tells a template from a .archimate archive and from plain XML', () => {
+    expect(isTemplateFile(installed())).toBe(true);
+    expect(
+      isTemplateFile(zipSync({ 'model.xml': strToU8('<x/>'), 'manifest.xml': strToU8('') })),
+    ).toBe(false);
+    expect(isTemplateFile(strToU8('<?xml version="1.0"?>'))).toBe(false);
+  });
+});
+
+describe('thumbnailNumbers', () => {
+  it('numbers the key view 1 and the others from 2, at most 50 besides the key', () => {
+    const views = Array.from({ length: 60 }, (_, index) => `v${String(index)}`);
+    const numbers = thumbnailNumbers(views, 'v55');
+    expect(numbers.get('v55')).toBe(1);
+    expect(numbers.get('v0')).toBe(2);
+    expect(numbers.get('v48')).toBe(MAX_TEMPLATE_THUMBNAILS);
+    expect(numbers.has('v49')).toBe(false);
+    expect(numbers.size).toBe(MAX_TEMPLATE_THUMBNAILS);
+    expect([...thumbnailNumbers(['a', 'b'], undefined)]).toEqual([
+      ['a', 2],
+      ['b', 3],
+    ]);
+  });
+});
+
+describe('modelFromTemplate', () => {
+  it.each([
+    ['Archisurance', archisurance],
+    ['the kitchen sink', kitchenSink],
+  ])('gives %s new IDs and the name "(new) <name>", and it passes the model checker', (_, load) => {
+    const original = load();
+    const template = readTemplate(
+      writeTemplate({
+        manifest: { name: original.name, description: original.purpose },
+        modelFile: writeArchimateFile(original),
+        thumbnails: new Map(),
+      }),
+    );
+    const model = modelFromTemplate(
+      loadArchimateFile(template.modelFile).model,
+      sequentialIds('t-'),
+    );
+    expect(model.name).toBe(`(new) ${original.name}`);
+    expect(checkModel(model)).toEqual([]);
+    const before = idsOf(original);
+    const after = idsOf(model);
+    expect(after).toHaveLength(before.length);
+    expect(after.filter((id) => before.includes(id))).toEqual([]);
+  });
+});

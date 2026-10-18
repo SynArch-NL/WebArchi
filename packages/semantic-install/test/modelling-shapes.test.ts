@@ -152,6 +152,29 @@ describe('shapes of the tool structure', () => {
     expect(violations).toHaveLength(5);
   });
 
+  it('take a template: a model with a name, a description, a key thumbnail, and thumbnails', async () => {
+    expect(
+      await violationsOf(`
+        models:m1 a mdl:Template ; dcterms:title "Template" ; dcterms:abstract "About it" ;
+            mdl:keyThumbnail "Thumbnails/1.png" .
+        <${M}/image/Thumbnails%2F1.png> a mdl:Image ; mdl:model models:m1 ;
+            mdl:imagePath "Thumbnails/1.png" ; mdl:imageData "89504E47"^^xsd:hexBinary .
+      `),
+    ).toEqual([]);
+    const violations = await violationsOf(`
+      models:m1 a mdl:Template ; dcterms:title "One", "Two" ; dcterms:abstract f:business ;
+          mdl:keyThumbnail "Thumbnails/1.png", "Thumbnails/2.png" .
+    `);
+    expect(violations).toEqual(
+      expect.arrayContaining([
+        violation('models:m1', 'MaxCount', 'shape:Template-title'),
+        violation('models:m1', 'NodeKind', 'shape:Template-abstract'),
+        violation('models:m1', 'MaxCount', 'shape:Template-keyThumbnail'),
+      ]),
+    );
+    expect(violations).toHaveLength(3);
+  });
+
   it('allow at most one name and one documentation per tool resource, as literals', async () => {
     const violations = await violationsOf(`
       f:named a mdl:Folder ; mdl:model models:m1 ; mdl:container models:m1 ;
