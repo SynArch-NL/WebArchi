@@ -60,13 +60,33 @@ const DUBLIN_CORE_QUERY = Object.fromEntries(
 
 export const ModelExportQuery = Type.Object({
   format: Type.Optional(
-    Type.Union([Type.Literal('archimate'), Type.Literal('exchange')], {
+    Type.Union([Type.Literal('archimate'), Type.Literal('exchange'), Type.Literal('csv')], {
       default: 'archimate',
       description:
-        'The format: the .archimate file that Archi saves, or the Open Group Exchange Format 3.1 ' +
-        "as Archi's Export Model To Open Exchange File writes it.",
+        'The format: the .archimate file that Archi saves, the Open Group Exchange Format 3.1 ' +
+        "as Archi's Export Model To Open Exchange File writes it, or Archi's three CSV files " +
+        '(Export Model to CSV) in one zip.',
     }),
   ),
+  delimiter: Type.Optional(
+    Type.Union([Type.Literal('comma'), Type.Literal('semicolon'), Type.Literal('tab')], {
+      default: 'comma',
+      description: 'CSV: the delimiter.',
+    }),
+  ),
+  prefix: Type.Optional(
+    Type.String({ maxLength: 200, description: 'CSV: the prefix of the three file names.' }),
+  ),
+  encoding: Type.Optional(
+    Type.Union([Type.Literal('UTF-8'), Type.Literal('UTF-8 BOM'), Type.Literal('ANSI')], {
+      default: 'UTF-8',
+      description: 'CSV: the encoding; ANSI is Windows-1252.',
+    }),
+  ),
+  stripNewlines: Type.Optional(
+    Type.Boolean({ default: false, description: 'CSV: "Strip newline characters".' }),
+  ),
+  excel: Type.Optional(Type.Boolean({ default: false, description: 'CSV: "Excel compatible".' })),
   organizations: Type.Optional(
     Type.Boolean({
       default: true,

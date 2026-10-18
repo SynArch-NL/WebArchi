@@ -254,6 +254,9 @@ importers:
       fast-check:
         specifier: ^4.10.2
         version: 4.10.2
+      fflate:
+        specifier: ^0.8.3
+        version: 0.8.3
       typescript:
         specifier: ~6.0.2
         version: 6.0.3
@@ -450,6 +453,9 @@ importers:
       '@webarchi/notation':
         specifier: workspace:*
         version: link:../notation
+      fflate:
+        specifier: ^0.8.3
+        version: 0.8.3
       libxml2-wasm:
         specifier: ^0.7.2
         version: 0.7.2

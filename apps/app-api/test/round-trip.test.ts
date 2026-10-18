@@ -615,6 +615,14 @@ describe('the round trip of every operation', { timeout: 60_000 }, () => {
     const replaced = await operate(app, imported.json<OperationResult>().inverse);
     expect(replaced.statusCode, replaced.body).toBe(200);
     applied.add('replaceModel');
+    const csvImported = await operate(app, {
+      type: 'importCsv',
+      elements:
+        '"ID","Type","Name","Documentation","Specialization"\r\n"csv-actor","BusinessActor","From CSV","",""',
+    });
+    expect(csvImported.statusCode, csvImported.body).toBe(200);
+    applied.add('importCsv');
+    expect((await operate(app, csvImported.json<OperationResult>().inverse)).statusCode).toBe(200);
     expect([...applied].sort()).toEqual(CONTRACT_TYPES);
 
     const exported = await app.inject({ url: '/api/models/m1/export' });

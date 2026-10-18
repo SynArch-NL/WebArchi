@@ -1985,6 +1985,31 @@ export async function operationsSmoke({
     },
   );
 
+  await step("app-api imports Archi's CSV test files into the model, and undoes it", async () => {
+    const read = (name) =>
+      readFileSync(
+        new URL(
+          `../../archi-master/tests/com.archimatetool.csv.tests/testdata/${name}`,
+          import.meta.url,
+        ),
+        'utf8',
+      );
+    const { response, json, durationMs } = await operate({
+      type: 'importCsv',
+      elements: read('test1-elements.csv'),
+      relations: read('test1-relations.csv'),
+      properties: read('test1-properties.csv'),
+    });
+    assert(response.status === 200, `the CSV import answered HTTP ${response.status}`);
+    assert(
+      json.importLog?.some((line) => line.code === 'ElementAdded'),
+      'the CSV import logs no added element',
+    );
+    const { response: undo } = await operate(json.inverse);
+    assert(undo.status === 200, `the undo answered HTTP ${undo.status}`);
+    return `import ${Math.round(durationMs)} ms`;
+  });
+
   await step(
     'the other operations and their inverses, with a valid export of the model between them',
     async () => {

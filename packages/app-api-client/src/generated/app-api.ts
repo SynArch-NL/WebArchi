@@ -1568,12 +1568,22 @@ export interface paths {
           'dc.title'?: string;
           /** @description The Dublin Core type of an exchange export's metadata. */
           'dc.type'?: string;
-          /** @description The format: the .archimate file that Archi saves, or the Open Group Exchange Format 3.1 as Archi's Export Model To Open Exchange File writes it. */
-          format?: 'archimate' | 'exchange';
+          /** @description CSV: the delimiter. */
+          delimiter?: 'comma' | 'semicolon' | 'tab';
+          /** @description CSV: the encoding; ANSI is Windows-1252. */
+          encoding?: 'UTF-8' | 'UTF-8 BOM' | 'ANSI';
+          /** @description CSV: "Excel compatible". */
+          excel?: boolean;
+          /** @description The format: the .archimate file that Archi saves, the Open Group Exchange Format 3.1 as Archi's Export Model To Open Exchange File writes it, or Archi's three CSV files (Export Model to CSV) in one zip. */
+          format?: 'archimate' | 'exchange' | 'csv';
           /** @description Exchange: the language code of xml:lang on every text, such as en. */
           language?: string;
           /** @description Exchange: write the folders as organizations ("Include Folder Organization"). */
           organizations?: boolean;
+          /** @description CSV: the prefix of the three file names. */
+          prefix?: string;
+          /** @description CSV: "Strip newline characters". */
+          stripNewlines?: boolean;
           /** @description Exchange: validate the file against the XSDs of the format before answering it ("Validate after export"). */
           validate?: boolean;
         };
@@ -1594,6 +1604,7 @@ export interface paths {
           content: {
             'application/octet-stream': string;
             'application/xml': string;
+            'application/zip': string;
           };
         };
         /** @description Default Response */
@@ -1613,6 +1624,16 @@ export interface paths {
               timestamp: string;
             };
             'application/xml': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+            'application/zip': {
               /** @description Machine-readable reason, for example MetamodelNotInstalled. */
               code?: string;
               message: string;
@@ -1672,6 +1693,27 @@ export interface paths {
               /** Format: date-time */
               timestamp: string;
             };
+            'application/zip': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description Why the exchange file is not valid against the XSDs of the format. */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
           };
         };
         /** @description Default Response */
@@ -1700,6 +1742,16 @@ export interface paths {
               /** Format: date-time */
               timestamp: string;
             };
+            'application/zip': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
           };
         };
         /** @description Default Response */
@@ -1719,6 +1771,16 @@ export interface paths {
               timestamp: string;
             };
             'application/xml': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+            'application/zip': {
               /** @description Machine-readable reason, for example MetamodelNotInstalled. */
               code?: string;
               message: string;
@@ -3207,6 +3269,13 @@ export interface paths {
                         updateAll: boolean;
                       }
                     | {
+                        elements?: string;
+                        properties?: string;
+                        relations?: string;
+                        /** @enum {string} */
+                        type: 'importCsv';
+                      }
+                    | {
                         /** @description The version of the whole content of the model as the operation that answered this one left it. When the stored content has another version, the operation answers 409 ConflictingChange and changes nothing. */
                         expected: string;
                         /** @description The images to store again, and those to take away, by path. */
@@ -4212,6 +4281,13 @@ export interface paths {
                           update: boolean;
                           /** @description "Update model information and top-level folders"; it implies update. */
                           updateAll: boolean;
+                        }
+                      | {
+                          elements?: string;
+                          properties?: string;
+                          relations?: string;
+                          /** @enum {string} */
+                          type: 'importCsv';
                         }
                       | {
                           /** @description The version of the whole content of the model as the operation that answered this one left it. When the stored content has another version, the operation answers 409 ConflictingChange and changes nothing. */
@@ -5770,6 +5846,13 @@ export interface paths {
                       updateAll: boolean;
                     }
                   | {
+                      elements?: string;
+                      properties?: string;
+                      relations?: string;
+                      /** @enum {string} */
+                      type: 'importCsv';
+                    }
+                  | {
                       /** @description The version of the whole content of the model as the operation that answered this one left it. When the stored content has another version, the operation answers 409 ConflictingChange and changes nothing. */
                       expected: string;
                       /** @description The images to store again, and those to take away, by path. */
@@ -6775,6 +6858,13 @@ export interface paths {
                         update: boolean;
                         /** @description "Update model information and top-level folders"; it implies update. */
                         updateAll: boolean;
+                      }
+                    | {
+                        elements?: string;
+                        properties?: string;
+                        relations?: string;
+                        /** @enum {string} */
+                        type: 'importCsv';
                       }
                     | {
                         /** @description The version of the whole content of the model as the operation that answered this one left it. When the stored content has another version, the operation answers 409 ConflictingChange and changes nothing. */
@@ -7839,6 +7929,13 @@ export interface paths {
                         updateAll: boolean;
                       }
                     | {
+                        elements?: string;
+                        properties?: string;
+                        relations?: string;
+                        /** @enum {string} */
+                        type: 'importCsv';
+                      }
+                    | {
                         /** @description The version of the whole content of the model as the operation that answered this one left it. When the stored content has another version, the operation answers 409 ConflictingChange and changes nothing. */
                         expected: string;
                         /** @description The images to store again, and those to take away, by path. */
@@ -8844,6 +8941,13 @@ export interface paths {
                           update: boolean;
                           /** @description "Update model information and top-level folders"; it implies update. */
                           updateAll: boolean;
+                        }
+                      | {
+                          elements?: string;
+                          properties?: string;
+                          relations?: string;
+                          /** @enum {string} */
+                          type: 'importCsv';
                         }
                       | {
                           /** @description The version of the whole content of the model as the operation that answered this one left it. When the stored content has another version, the operation answers 409 ConflictingChange and changes nothing. */

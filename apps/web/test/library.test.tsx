@@ -27,7 +27,11 @@ describe('the model library', () => {
     const formats = within(menu)
       .getAllByRole('menuitem')
       .map((item) => item.textContent);
-    expect(formats).toEqual(['Model File (.archimate)', 'Model To Open Exchange File...']);
+    expect(formats).toEqual([
+      'Model File (.archimate)',
+      'Model To Open Exchange File...',
+      'Model To CSV...',
+    ]);
 
     // The .archimate file downloads through a link to the export, as Archi saves the model.
     const clicked: { href: string; download: string }[] = [];

@@ -39,6 +39,8 @@ export type TreeActionId =
   | 'validateModel'
   | 'export:exchange'
   | 'import:model'
+  | 'import:csv'
+  | 'export:csv'
   | 'findReplace'
   | 'properties'
   | NewId;
@@ -297,7 +299,10 @@ export function treeMenu(
         kind: 'submenu',
         id: 'import',
         label: t('exchange.menu.import'),
-        entries: [{ kind: 'action', id: 'import:model', label: t('exchange.menu.importModel') }],
+        entries: [
+          { kind: 'action', id: 'import:model', label: t('exchange.menu.importModel') },
+          { kind: 'action', id: 'import:csv', label: t('exchange.menu.importCsv') },
+        ],
       },
       {
         kind: 'submenu',
@@ -305,6 +310,7 @@ export function treeMenu(
         label: t('exchange.menu.export'),
         entries: [
           { kind: 'action', id: 'export:exchange', label: t('exchange.menu.exportExchange') },
+          { kind: 'action', id: 'export:csv', label: t('exchange.menu.exportCsv') },
         ],
       },
     ]);

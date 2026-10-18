@@ -521,6 +521,25 @@ await step('an exchange file imports, and a second round trip changes nothing', 
   return `import ${Math.round(imported.durationMs)} ms`;
 });
 
+await step("app-api exports the demo model as Archi's three CSV files in one zip", async () => {
+  const response = await fetch(
+    `${APP_API_URL}/api/models/${DEMO_MODEL_ID}/export?format=csv&prefix=demo-`,
+    { signal: AbortSignal.timeout(READ_BUDGET_MS) },
+  );
+  assert(response.ok, `the CSV export answered HTTP ${response.status}`);
+  assert(
+    response.headers.get('content-type') === 'application/zip',
+    `the export is ${response.headers.get('content-type')}`,
+  );
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  const text = new TextDecoder('latin1').decode(bytes);
+  assert(bytes[0] === 0x50 && bytes[1] === 0x4b, 'the export is no zip');
+  for (const name of ['demo-elements.csv', 'demo-relations.csv', 'demo-properties.csv']) {
+    assert(text.includes(name), `the zip lacks ${name}`);
+  }
+  return `${bytes.length} bytes`;
+});
+
 await step('app-api refuses an exchange file that fails the XSDs', async () => {
   const sample = readFileSync(
     join(ARCHI_TESTS, 'org.opengroup.archimate.xmlexchange.tests/testdata/Sample1.xml'),

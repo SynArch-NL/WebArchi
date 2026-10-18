@@ -143,6 +143,7 @@ import type {
   SetProfileOperation,
   SetPropertyListsOperation,
   ImportModelOperation,
+  ImportCsvOperation,
   ReplaceModelOperation,
   VersionedTarget,
   Bendpoint,
@@ -501,6 +502,7 @@ type TextOperation = Exclude<
   | ChangePropertyKeysOperation
   | SetPropertyListsOperation
   | ImportModelOperation
+  | ImportCsvOperation
   | ReplaceModelOperation
   | CompoundOperation
 >;
@@ -5641,6 +5643,16 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       read,
       isModel: (own) => classesOf(own).some((mapping) => mapping.iriKind === 'model'),
       lastChange,
+      rules: async () => {
+        try {
+          return await options.rules();
+        } catch (error: unknown) {
+          throw new OperationError(
+            'MetamodelUnavailable',
+            error instanceof Error ? error.message : String(error),
+          );
+        }
+      },
       error: (code, message, issues) =>
         new OperationError(code, message, issues === undefined ? {} : { issues }),
     });
@@ -5654,6 +5666,8 @@ export function createModelEditor(options: ModelEditorOptions): ModelEditor {
       switch (operation.type) {
         case 'importModel':
           return replacement.buildImportModel(model, modelId, operation, at);
+        case 'importCsv':
+          return replacement.buildImportCsv(model, modelId, operation, at);
         case 'replaceModel':
           return replacement.buildReplaceModel(model, modelId, operation, at);
         case 'addComponents':

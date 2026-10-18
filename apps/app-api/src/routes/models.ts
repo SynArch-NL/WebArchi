@@ -73,6 +73,9 @@ const CATALOG_ERROR_STATUS: Readonly<Record<ModelCatalogErrorCode, 404 | 422 | 5
   StorageUnavailable: 503,
 };
 
+/** The delimiters of a CSV export by their names in the query. */
+const CSV_DELIMITERS = { comma: ',', semicolon: ';', tab: '\t' } as const;
+
 /** The Dublin Core metadata of an export's query. */
 function exportMetadata(query: ModelExportQuery): Partial<Record<DublinCoreTerm, string>> {
   const metadata: Partial<Record<DublinCoreTerm, string>> = {};
@@ -142,7 +145,7 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
         tags: ['models'],
         params: ModelParams,
         querystring: ModelExportQuery,
-        produces: ['application/octet-stream', 'application/xml'],
+        produces: ['application/octet-stream', 'application/xml', 'application/zip'],
         response: {
           200: ModelFileResponse,
           404: ErrorResponse,
@@ -158,15 +161,26 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
       try {
         file = await deps.catalog.exportFile(
           request.params.modelId,
-          query.format === 'exchange'
+          query.format === 'csv'
             ? {
-                format: 'exchange',
-                organizations: query.organizations ?? true,
-                validate: query.validate ?? true,
-                metadata: exportMetadata(query),
-                ...(query.language === undefined ? {} : { language: query.language }),
+                format: 'csv',
+                csv: {
+                  delimiter: CSV_DELIMITERS[query.delimiter ?? 'comma'],
+                  prefix: (query.prefix ?? '').trim(),
+                  encoding: query.encoding ?? 'UTF-8',
+                  stripNewlines: query.stripNewlines ?? false,
+                  excelCompatible: query.excel ?? false,
+                },
               }
-            : {},
+            : query.format === 'exchange'
+              ? {
+                  format: 'exchange',
+                  organizations: query.organizations ?? true,
+                  validate: query.validate ?? true,
+                  metadata: exportMetadata(query),
+                  ...(query.language === undefined ? {} : { language: query.language }),
+                }
+              : {},
         );
       } catch (error: unknown) {
         if (!(error instanceof ModelCatalogError)) {

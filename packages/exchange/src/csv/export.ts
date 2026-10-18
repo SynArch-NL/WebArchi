@@ -13,6 +13,8 @@
 // of the platform; WebArchi writes Windows-1252, ANSI on Windows, where a character that it lacks
 // becomes "?", as Java writes an unmappable character.
 
+import { zipSync, type Zippable } from 'fflate';
+
 import {
   isElementType,
   isRelationshipType,
@@ -333,4 +335,16 @@ export function writeCsv(model: ArchimateModel, options: CsvExportOptions = {}):
       bytes: encodeCsv(texts.properties, options.encoding),
     },
   ];
+}
+
+/** A fixed time for the entries of a zip, so that the same files give the same bytes. */
+const ZIP_ENTRY_TIME = new Date(1980, 0, 1);
+
+/** The three files in one zip, as a browser saves one file where Archi writes three. */
+export function zipCsv(files: readonly CsvFile[]): Uint8Array {
+  const entries: Zippable = {};
+  for (const file of files) {
+    entries[file.name] = [file.bytes, { mtime: ZIP_ENTRY_TIME }];
+  }
+  return zipSync(entries);
 }

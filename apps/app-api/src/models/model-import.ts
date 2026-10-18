@@ -13,6 +13,7 @@
 import { createHash } from 'node:crypto';
 
 import { ArchimateParseError, loadArchimateFile } from '@webarchi/archimate-io';
+import { CsvParseError, importCsv } from '@webarchi/exchange';
 import {
   ModelImportConflict,
   RDF_TERMS,
@@ -20,6 +21,8 @@ import {
   imagePathsOf,
   importModel,
   type ArchimateModel,
+  type ImportModelResult,
+  type RelationshipsMatrix,
 } from '@webarchi/core';
 import {
   ModelRdfError,
@@ -35,6 +38,7 @@ import type { HealthyDataClient, StoredTriple } from '../healthydata/client.ts';
 import type { TripleChange } from '../healthydata/client.ts';
 import { toTripleInput } from './model-store.ts';
 import type {
+  ImportCsvOperation,
   ImportModelOperation,
   Operation,
   OperationResult,
@@ -56,6 +60,8 @@ export interface ModelReplacementDeps {
     modelOwn: readonly StoredTriple[],
     change: LastChange,
   ): { readonly deleteIds: string[]; readonly insert: RdfTriple[] };
+  /** The relationship rules installed in OneDB, which the CSV import checks relationships with. */
+  rules(): Promise<RelationshipsMatrix>;
   /** Makes the editor's error with a code and a message. */
   error(code: ReplacementErrorCode, message: string, issues?: readonly ImportProblem[]): Error;
 }
@@ -249,10 +255,10 @@ export function modelReplacement(deps: ModelReplacementDeps) {
       }
       throw error;
     }
-    const { modelOwn, stored, current } = await readWhole(model, modelId);
-    let result;
+    const whole = await readWhole(model, modelId);
+    let result: ImportModelResult;
     try {
-      result = importModel(current, source, {
+      result = importModel(whole.current, source, {
         update: operation.update || operation.updateAll,
         updateAll: operation.updateAll,
       });
@@ -268,6 +274,19 @@ export function modelReplacement(deps: ModelReplacementDeps) {
       }
       throw error;
     }
+    return replacementOf(model, modelId, whole, result, at, operation.type);
+  }
+
+  /** The change and inverse of an import's result, with its status log. */
+  function replacementOf(
+    model: string,
+    modelId: string,
+    whole: Awaited<ReturnType<typeof readWhole>>,
+    result: ImportModelResult,
+    at: string,
+    operation: string,
+  ): ReplacementBuilt {
+    const { modelOwn, stored, current } = whole;
     // The images that the model had, used or not, and the new ones that it uses.
     const used = new Set(imagePathsOf(result.model));
     const images = new Map(
@@ -275,7 +294,7 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     );
     const next = nextTriples(modelId, result.model, images);
     return {
-      change: change(model, modelOwn, stored, next, at, operation.type),
+      change: change(model, modelOwn, stored, next, at, operation),
       versions: [],
       inverse: inverseOf(current, next, images),
       importLog: result.messages.map((message) => ({
@@ -284,6 +303,51 @@ export function modelReplacement(deps: ModelReplacementDeps) {
         objectIds: [...message.objectIds],
       })),
     };
+  }
+
+  async function buildImportCsv(
+    model: string,
+    modelId: string,
+    operation: ImportCsvOperation,
+    at: string,
+  ): Promise<ReplacementBuilt> {
+    if (
+      operation.elements === undefined &&
+      operation.relations === undefined &&
+      operation.properties === undefined
+    ) {
+      throw deps.error(
+        'InvalidFile',
+        'File should contain element, relations, or properties information',
+      );
+    }
+    const whole = await readWhole(model, modelId);
+    const matrix = await deps.rules();
+    let result: ImportModelResult;
+    try {
+      result = importCsv(
+        whole.current,
+        {
+          ...(operation.elements === undefined ? {} : { elements: operation.elements }),
+          ...(operation.relations === undefined ? {} : { relations: operation.relations }),
+          ...(operation.properties === undefined ? {} : { properties: operation.properties }),
+        },
+        { matrix },
+      );
+    } catch (error: unknown) {
+      if (error instanceof CsvParseError) {
+        throw deps.error('InvalidFile', error.message, [
+          { code: 'CsvError', message: error.message },
+        ]);
+      }
+      if (error instanceof ModelImportConflict) {
+        throw deps.error('ImportConflict', error.message, [
+          { code: error.code, message: error.message },
+        ]);
+      }
+      throw error;
+    }
+    return replacementOf(model, modelId, whole, result, at, operation.type);
   }
 
   async function buildReplaceModel(
@@ -320,5 +384,5 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     };
   }
 
-  return { buildImportModel, buildReplaceModel };
+  return { buildImportModel, buildImportCsv, buildReplaceModel };
 }

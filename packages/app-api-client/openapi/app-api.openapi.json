@@ -2926,17 +2926,67 @@
         "description": "Reads the model from HealthyData and writes it as Archi saves it, or, with format=exchange, as Archi's Export Model To Open Exchange File writes it, validated against the XSDs of the format unless validate=false. The file name is the imported file or the model name; an exchange file is named after the model.",
         "parameters": [
           {
-            "description": "The format: the .archimate file that Archi saves, or the Open Group Exchange Format 3.1 as Archi's Export Model To Open Exchange File writes it.",
+            "description": "The format: the .archimate file that Archi saves, the Open Group Exchange Format 3.1 as Archi's Export Model To Open Exchange File writes it, or Archi's three CSV files (Export Model to CSV) in one zip.",
             "in": "query",
             "name": "format",
             "required": false,
             "schema": {
               "anyOf": [
                 { "enum": ["archimate"], "type": "string" },
-                { "enum": ["exchange"], "type": "string" }
+                { "enum": ["exchange"], "type": "string" },
+                { "enum": ["csv"], "type": "string" }
               ],
               "default": "archimate"
             }
+          },
+          {
+            "description": "CSV: the delimiter.",
+            "in": "query",
+            "name": "delimiter",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                { "enum": ["comma"], "type": "string" },
+                { "enum": ["semicolon"], "type": "string" },
+                { "enum": ["tab"], "type": "string" }
+              ],
+              "default": "comma"
+            }
+          },
+          {
+            "description": "CSV: the prefix of the three file names.",
+            "in": "query",
+            "name": "prefix",
+            "required": false,
+            "schema": { "maxLength": 200, "type": "string" }
+          },
+          {
+            "description": "CSV: the encoding; ANSI is Windows-1252.",
+            "in": "query",
+            "name": "encoding",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                { "enum": ["UTF-8"], "type": "string" },
+                { "enum": ["UTF-8 BOM"], "type": "string" },
+                { "enum": ["ANSI"], "type": "string" }
+              ],
+              "default": "UTF-8"
+            }
+          },
+          {
+            "description": "CSV: \"Strip newline characters\".",
+            "in": "query",
+            "name": "stripNewlines",
+            "required": false,
+            "schema": { "default": false, "type": "boolean" }
+          },
+          {
+            "description": "CSV: \"Excel compatible\".",
+            "in": "query",
+            "name": "excel",
+            "required": false,
+            "schema": { "default": false, "type": "boolean" }
           },
           {
             "description": "Exchange: write the folders as organizations (\"Include Folder Organization\").",
@@ -3088,6 +3138,13 @@
                   "format": "binary",
                   "type": "string"
                 }
+              },
+              "application/zip": {
+                "schema": {
+                  "description": "The file of the format asked: the .archimate file as Archi saves it (plain XML, or an archive with model.xml and the images that the model uses), or the exchange file.",
+                  "format": "binary",
+                  "type": "string"
+                }
               }
             },
             "description": "The file of the format asked: the .archimate file as Archi saves it (plain XML, or an archive with model.xml and the images that the model uses), or the exchange file."
@@ -3112,6 +3169,23 @@
                 }
               },
               "application/xml": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              },
+              "application/zip": {
                 "schema": {
                   "properties": {
                     "code": {
@@ -3214,6 +3288,47 @@
                   "required": ["statusCode", "message", "method", "path", "timestamp"],
                   "type": "object"
                 }
+              },
+              "application/zip": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "issues": {
+                      "description": "Why the exchange file is not valid against the XSDs of the format.",
+                      "items": {
+                        "properties": {
+                          "code": {
+                            "description": "For example UnknownFeature, MissingImage, or WrongFolder.",
+                            "type": "string"
+                          },
+                          "column": { "type": "integer" },
+                          "line": {
+                            "description": "The line in the XML, from 1.",
+                            "type": "integer"
+                          },
+                          "message": { "type": "string" },
+                          "objectId": {
+                            "description": "The Archi ID of the object concerned.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["code", "message"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
               }
             },
             "description": "Default Response"
@@ -3253,6 +3368,23 @@
                   "required": ["statusCode", "message", "method", "path", "timestamp"],
                   "type": "object"
                 }
+              },
+              "application/zip": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
               }
             },
             "description": "Default Response"
@@ -3277,6 +3409,23 @@
                 }
               },
               "application/xml": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              },
+              "application/zip": {
                 "schema": {
                   "properties": {
                     "code": {
@@ -6479,6 +6628,17 @@
                               "type": "object"
                             },
                             {
+                              "description": "Imports Archi's CSV files into this model, as Archi's Import ▸ CSV Data Into Selected Model does it (CSVImporter): the texts of the elements, relations, and properties files, any of them; concepts updated by ID or created, properties updated by key or added, and nothing deleted. A file that Archi refuses answers 400 InvalidFile with its message. The answer has the status log of the import; the inverse is a replaceModel.",
+                              "properties": {
+                                "elements": { "maxLength": 33554432, "type": "string" },
+                                "properties": { "maxLength": 33554432, "type": "string" },
+                                "relations": { "maxLength": 33554432, "type": "string" },
+                                "type": { "enum": ["importCsv"], "type": "string" }
+                              },
+                              "required": ["type"],
+                              "type": "object"
+                            },
+                            {
                               "description": "Sets the whole content of the model to the given model, the stored model of the same ID: the inverse of importModel and of itself. The model passes Archi's model checker (400 ModelCheckFailed otherwise).",
                               "properties": {
                                 "expected": {
@@ -9014,6 +9174,17 @@
                                       }
                                     },
                                     "required": ["type", "file", "update", "updateAll"],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "description": "Imports Archi's CSV files into this model, as Archi's Import ▸ CSV Data Into Selected Model does it (CSVImporter): the texts of the elements, relations, and properties files, any of them; concepts updated by ID or created, properties updated by key or added, and nothing deleted. A file that Archi refuses answers 400 InvalidFile with its message. The answer has the status log of the import; the inverse is a replaceModel.",
+                                    "properties": {
+                                      "elements": { "maxLength": 33554432, "type": "string" },
+                                      "properties": { "maxLength": 33554432, "type": "string" },
+                                      "relations": { "maxLength": 33554432, "type": "string" },
+                                      "type": { "enum": ["importCsv"], "type": "string" }
+                                    },
+                                    "required": ["type"],
                                     "type": "object"
                                   },
                                   {
@@ -12605,6 +12776,17 @@
                             "type": "object"
                           },
                           {
+                            "description": "Imports Archi's CSV files into this model, as Archi's Import ▸ CSV Data Into Selected Model does it (CSVImporter): the texts of the elements, relations, and properties files, any of them; concepts updated by ID or created, properties updated by key or added, and nothing deleted. A file that Archi refuses answers 400 InvalidFile with its message. The answer has the status log of the import; the inverse is a replaceModel.",
+                            "properties": {
+                              "elements": { "maxLength": 33554432, "type": "string" },
+                              "properties": { "maxLength": 33554432, "type": "string" },
+                              "relations": { "maxLength": 33554432, "type": "string" },
+                              "type": { "enum": ["importCsv"], "type": "string" }
+                            },
+                            "required": ["type"],
+                            "type": "object"
+                          },
+                          {
                             "description": "Sets the whole content of the model to the given model, the stored model of the same ID: the inverse of importModel and of itself. The model passes Archi's model checker (400 ModelCheckFailed otherwise).",
                             "properties": {
                               "expected": {
@@ -15129,6 +15311,17 @@
                                     }
                                   },
                                   "required": ["type", "file", "update", "updateAll"],
+                                  "type": "object"
+                                },
+                                {
+                                  "description": "Imports Archi's CSV files into this model, as Archi's Import ▸ CSV Data Into Selected Model does it (CSVImporter): the texts of the elements, relations, and properties files, any of them; concepts updated by ID or created, properties updated by key or added, and nothing deleted. A file that Archi refuses answers 400 InvalidFile with its message. The answer has the status log of the import; the inverse is a replaceModel.",
+                                  "properties": {
+                                    "elements": { "maxLength": 33554432, "type": "string" },
+                                    "properties": { "maxLength": 33554432, "type": "string" },
+                                    "relations": { "maxLength": 33554432, "type": "string" },
+                                    "type": { "enum": ["importCsv"], "type": "string" }
+                                  },
+                                  "required": ["type"],
                                   "type": "object"
                                 },
                                 {
@@ -17783,6 +17976,17 @@
                               "type": "object"
                             },
                             {
+                              "description": "Imports Archi's CSV files into this model, as Archi's Import ▸ CSV Data Into Selected Model does it (CSVImporter): the texts of the elements, relations, and properties files, any of them; concepts updated by ID or created, properties updated by key or added, and nothing deleted. A file that Archi refuses answers 400 InvalidFile with its message. The answer has the status log of the import; the inverse is a replaceModel.",
+                              "properties": {
+                                "elements": { "maxLength": 33554432, "type": "string" },
+                                "properties": { "maxLength": 33554432, "type": "string" },
+                                "relations": { "maxLength": 33554432, "type": "string" },
+                                "type": { "enum": ["importCsv"], "type": "string" }
+                              },
+                              "required": ["type"],
+                              "type": "object"
+                            },
+                            {
                               "description": "Sets the whole content of the model to the given model, the stored model of the same ID: the inverse of importModel and of itself. The model passes Archi's model checker (400 ModelCheckFailed otherwise).",
                               "properties": {
                                 "expected": {
@@ -20318,6 +20522,17 @@
                                       }
                                     },
                                     "required": ["type", "file", "update", "updateAll"],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "description": "Imports Archi's CSV files into this model, as Archi's Import ▸ CSV Data Into Selected Model does it (CSVImporter): the texts of the elements, relations, and properties files, any of them; concepts updated by ID or created, properties updated by key or added, and nothing deleted. A file that Archi refuses answers 400 InvalidFile with its message. The answer has the status log of the import; the inverse is a replaceModel.",
+                                    "properties": {
+                                      "elements": { "maxLength": 33554432, "type": "string" },
+                                      "properties": { "maxLength": 33554432, "type": "string" },
+                                      "relations": { "maxLength": 33554432, "type": "string" },
+                                      "type": { "enum": ["importCsv"], "type": "string" }
+                                    },
+                                    "required": ["type"],
                                     "type": "object"
                                   },
                                   {

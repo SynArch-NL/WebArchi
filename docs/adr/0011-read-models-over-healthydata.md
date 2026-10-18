@@ -124,7 +124,7 @@ The validation (iteration 16) needs the whole model: an unused element is one th
 
 ### The export writes other formats from the same read
 
-The export (`GET /api/models/:modelId/export`) reads a whole model in the same way, and since iteration 17 writes it in the format asked: the `.archimate` file that Archi saves (the default), or, with `format=exchange`, the Open Group Exchange Format 3.1 as Archi's exporter writes it, validated against the format's XSDs before it is answered unless `validate=false`. The format changes nothing of the read: the same calls, the same check of the model's own triples, and the export's budget. The writing and the validation are computation in the app-api, measured with the read ([measurements/iteration17-exchange.md](../measurements/iteration17-exchange.md)).
+The export (`GET /api/models/:modelId/export`) reads a whole model in the same way, and since iteration 17 writes it in the format asked: the `.archimate` file that Archi saves (the default), or, with `format=exchange`, the Open Group Exchange Format 3.1 as Archi's exporter writes it, validated against the format's XSDs before it is answered unless `validate=false`, or, with `format=csv`, Archi's three CSV files in one zip. The format changes nothing of the read: the same calls, the same check of the model's own triples, and the export's budget. The writing and the validation are computation in the app-api, measured with the read ([measurements/iteration17-exchange.md](../measurements/iteration17-exchange.md)).
 
 ### Errors
 

@@ -37,7 +37,8 @@ test("imports Archi's importer test model into a model, shows the Status Log, an
     await page
       .getByRole('menu', { name: 'Import' })
       .getByRole('menuitem', { name: 'Another Model Into Selected Model...' })
-      .click();
+      // A click without moving the pointer, which would open the other submenu on its way.
+      .dispatchEvent('click');
 
     const dialog = page.getByRole('dialog', { name: 'Import Model' });
     await expect(dialog.getByRole('button', { name: 'Import' })).toBeDisabled();

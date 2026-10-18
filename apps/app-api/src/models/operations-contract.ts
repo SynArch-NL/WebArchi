@@ -1498,6 +1498,25 @@ export const ImportModelOperation = Type.Object(
   },
 );
 
+const CsvText = Type.String({ maxLength: 32 * 1024 * 1024 });
+
+export const ImportCsvOperation = Type.Object(
+  {
+    type: Type.Literal('importCsv'),
+    elements: Type.Optional(CsvText),
+    relations: Type.Optional(CsvText),
+    properties: Type.Optional(CsvText),
+  },
+  {
+    description:
+      "Imports Archi's CSV files into this model, as Archi's Import ▸ CSV Data Into Selected " +
+      'Model does it (CSVImporter): the texts of the elements, relations, and properties files, ' +
+      'any of them; concepts updated by ID or created, properties updated by key or added, and ' +
+      'nothing deleted. A file that Archi refuses answers 400 InvalidFile with its message. The ' +
+      'answer has the status log of the import; the inverse is a replaceModel.',
+  },
+);
+
 export const ReplaceModelOperation = Type.Object(
   {
     type: Type.Literal('replaceModel'),
@@ -1573,6 +1592,7 @@ export const SingleOperation = Type.Union(
     ChangePropertyKeysOperation,
     SetPropertyListsOperation,
     ImportModelOperation,
+    ImportCsvOperation,
     ReplaceModelOperation,
   ],
   { description: 'One edit of a model.' },
@@ -1719,6 +1739,7 @@ export const OperationResult = Type.Object(
 export type OperationResult = Static<typeof OperationResult>;
 export type DeleteOperation = Static<typeof DeleteOperation>;
 export type ImportModelOperation = Static<typeof ImportModelOperation>;
+export type ImportCsvOperation = Static<typeof ImportCsvOperation>;
 export type ReplaceModelOperation = Static<typeof ReplaceModelOperation>;
 export type RestoreOperation = Static<typeof RestoreOperation>;
 export type CreateElementOperation = Static<typeof CreateElementOperation>;

@@ -13,6 +13,18 @@ export type ExchangeDialogState =
       readonly modelName: string;
     }
   | {
+      /** Archi's "Export Model to CSV". */
+      readonly open: 'exportCsv';
+      readonly modelId: string;
+      readonly modelName: string;
+    }
+  | {
+      /** Archi's "Import ▸ CSV Data Into Selected Model", into the open model. */
+      readonly open: 'importCsv';
+      readonly modelId: string;
+      readonly modelName: string;
+    }
+  | {
       /** Archi's "Import ▸ Another Model Into Selected Model", into the open model. */
       readonly open: 'importModel';
       readonly modelId: string;
@@ -32,6 +44,16 @@ function set(next: ExchangeDialogState): void {
 /** Opens Archi's export to an Open Exchange file for a model. */
 export function openExchangeExport(modelId: string, modelName: string): void {
   set({ open: 'exportExchange', modelId, modelName });
+}
+
+/** Opens Archi's export to CSV for a model. */
+export function openCsvExport(modelId: string, modelName: string): void {
+  set({ open: 'exportCsv', modelId, modelName });
+}
+
+/** Opens Archi's import of CSV data into the open model. */
+export function openCsvImport(modelId: string, modelName: string): void {
+  set({ open: 'importCsv', modelId, modelName });
 }
 
 /** Opens Archi's import of another model into the open model. */

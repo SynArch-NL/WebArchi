@@ -22,7 +22,7 @@ import {
 } from '../api/queries.ts';
 import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
 import { ExchangeDialogs } from '../exchange/ExchangeDialogs.tsx';
-import { openExchangeExport } from '../exchange/exchangeDialogs.ts';
+import { openCsvExport, openExchangeExport } from '../exchange/exchangeDialogs.ts';
 import { ContextMenu } from '../menu/ContextMenu.tsx';
 import { hrefOf, navigate } from '../routing.ts';
 import { StatusPanel } from '../StatusPanel.tsx';
@@ -268,12 +268,15 @@ export function ModelLibrary() {
           entries={[
             { kind: 'action', id: 'archimate', label: t('exchange.menu.exportArchimate') },
             { kind: 'action', id: 'exchange', label: t('exchange.menu.exportExchange') },
+            { kind: 'action', id: 'csv', label: t('exchange.menu.exportCsv') },
           ]}
           onChoose={(id) => {
             const { id: modelId, name } = exportMenu;
             setExportMenu(undefined);
             if (id === 'archimate') {
               downloadArchimate(modelId);
+            } else if (id === 'csv') {
+              openCsvExport(modelId, name);
             } else {
               openExchangeExport(modelId, name);
             }

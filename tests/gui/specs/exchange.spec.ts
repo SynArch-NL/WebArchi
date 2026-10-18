@@ -87,7 +87,8 @@ test("exports from the model tree's Export menu with the options kept for the ne
   await page
     .getByRole('menu', { name: 'Export' })
     .getByRole('menuitem', { name: 'Model To Open Exchange File...' })
-    .click();
+    // A click without moving the pointer, which would open the other submenu on its way.
+    .dispatchEvent('click');
 
   const dialog = page.getByRole('dialog', { name: 'Export Model' });
   await dialog.getByRole('checkbox', { name: 'Include Folder Organization' }).uncheck();
@@ -102,7 +103,8 @@ test("exports from the model tree's Export menu with the options kept for the ne
   await page
     .getByRole('menu', { name: 'Export' })
     .getByRole('menuitem', { name: 'Model To Open Exchange File...' })
-    .click();
+    // A click without moving the pointer, which would open the other submenu on its way.
+    .dispatchEvent('click');
   await expect(
     page.getByRole('dialog', { name: 'Export Model' }).getByRole('checkbox', {
       name: 'Include Folder Organization',

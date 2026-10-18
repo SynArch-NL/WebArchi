@@ -7,7 +7,11 @@
 import { ArchimateWriteError, writeArchimateFile } from '@webarchi/archimate-io';
 import {
   validateExchangeXml,
+  writeCsv,
   writeExchangeXml,
+  zipCsv,
+  type CsvDelimiter,
+  type CsvEncoding,
   type DublinCoreTerm,
   type ExchangeValidationIssue,
 } from '@webarchi/exchange';
@@ -77,7 +81,7 @@ export class ModelCatalogError extends Error {
 }
 
 /** The formats of an export. */
-export type ExportFormat = 'archimate' | 'exchange';
+export type ExportFormat = 'archimate' | 'exchange' | 'csv';
 
 export interface ExportOptions {
   readonly format?: ExportFormat;
@@ -89,6 +93,14 @@ export interface ExportOptions {
   readonly metadata?: Partial<Readonly<Record<DublinCoreTerm, string>>>;
   /** Exchange: validate the file against the XSDs before answering it; on by default. */
   readonly validate?: boolean;
+  /** CSV: the options of Archi's dialog. */
+  readonly csv?: {
+    readonly delimiter?: CsvDelimiter;
+    readonly prefix?: string;
+    readonly encoding?: CsvEncoding;
+    readonly stripNewlines?: boolean;
+    readonly excelCompatible?: boolean;
+  };
 }
 
 export interface ModelSummary {
@@ -270,6 +282,14 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
 
     async exportFile(id, exportOptions = {}) {
       const { iri, triples, stored } = await readStored(id);
+      if (exportOptions.format === 'csv') {
+        const files = writeCsv(stored.model, exportOptions.csv ?? {});
+        return {
+          fileName: `${safeFileName(stored.model.name || 'model')}.zip`,
+          bytes: zipCsv(files),
+          contentType: 'application/zip',
+        };
+      }
       if (exportOptions.format === 'exchange') {
         const xml = writeExchangeXml(stored.model, {
           organizations: exportOptions.organizations ?? true,
