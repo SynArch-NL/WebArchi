@@ -41,6 +41,7 @@ export type TreeActionId =
   | 'import:model'
   | 'import:csv'
   | 'export:csv'
+  | 'saveAsTemplate'
   | 'findReplace'
   | 'properties'
   | NewId;
@@ -313,6 +314,8 @@ export function treeMenu(
           { kind: 'action', id: 'export:csv', label: t('exchange.menu.exportCsv') },
         ],
       },
+      // Archi's File menu has Save As Template... after Save As... (SaveAsTemplateHandler).
+      { kind: 'action', id: 'saveAsTemplate', label: t('templates.menu.saveAs') },
     ]);
     // Archi has Find/Replace... in its Edit menu only; WebArchi has no menu bar (refinement of
     // iteration 14).

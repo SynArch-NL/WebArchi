@@ -37,7 +37,7 @@ function dataUrl(blob: Blob): Promise<string> {
 }
 
 /** The images that the scene draws, each as a data URL by where the editor loads it. */
-async function inlineImages(scene: Scene): Promise<Map<string, string>> {
+export async function inlineImages(scene: Scene): Promise<Map<string, string>> {
   const hrefs = sceneImageHrefs(scene);
   const inlined = await Promise.all(
     hrefs.map(async (href) => {

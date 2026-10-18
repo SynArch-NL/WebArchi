@@ -163,6 +163,7 @@ describe('the context menu of the model tree', { timeout: 20_000 }, () => {
       'Validate Model',
       'Import▸',
       'Export▸',
+      'Save As Template...',
       'Find/Replace...Ctrl+F',
       'PropertiesAlt+Enter',
     ]);
@@ -199,6 +200,7 @@ describe('the context menu of the model tree', { timeout: 20_000 }, () => {
       'Validate Model',
       'Import▸',
       'Export▸',
+      'Save As Template...',
       'Find/Replace...Ctrl+F',
       'PropertiesAlt+Enter',
     ]);
@@ -243,6 +245,7 @@ describe('the context menu of the model tree', { timeout: 20_000 }, () => {
       'Validate Model',
       'Import▸',
       'Export▸',
+      'Save As Template...',
       'Find/Replace...Ctrl+F',
       'PropertiesAlt+Enter',
     ]);

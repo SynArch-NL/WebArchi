@@ -43,6 +43,7 @@ import {
   openCsvImport,
   openExchangeExport,
   openModelImport,
+  openSaveAsTemplate,
 } from '../../exchange/exchangeDialogs.ts';
 import { openPropertiesManager, openSpecializationsManager } from '../managers.ts';
 import { useGenerateView } from '../views/GenerateView.tsx';
@@ -641,6 +642,9 @@ export function TreeRows({
         break;
       case 'export:csv':
         openCsvExport(modelId, model.data?.name ?? '');
+        break;
+      case 'saveAsTemplate':
+        openSaveAsTemplate(modelId, model.data?.name ?? '');
         break;
       case 'findReplace':
         openFindReplace(findOwner);

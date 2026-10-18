@@ -796,6 +796,64 @@ export const en = {
   // The Validator (com.archimatetool.hammer: the messages.properties of validation/checkers,
   // validation/issues, view, and preferences, and plugin.properties), with Archi's two typing errors
   // corrected ("vaild", "duplicate..").
+  // The texts of templates (iteration 17), from the messages.properties of Archi's plug-in
+  // com.archimatetool.templates (wizard/, impl/wizard/, and dialog/).
+  templates: {
+    menu: {
+      newModel: 'New Model From Template...',
+      saveAs: 'Save As Template...',
+    },
+    newModel: {
+      title: 'New ArchiMate Model',
+      message: 'Choose a Template for your Model',
+      templates: 'Templates',
+      open: 'Open...',
+      manage: 'Manage...',
+      myTemplates: 'My Templates',
+      all: 'All',
+      openTitle: 'Open Template',
+      gallery: 'Templates',
+      size: 'Size',
+      loading: 'Loading the templates…',
+      failed: 'The templates cannot be read.',
+      none: 'There are no templates yet: save a model as a template from its model tree.',
+      create: 'Create',
+      cancel: 'Cancel',
+      creating: 'Creating the model…',
+      errorTitle: 'Error opening file',
+      ok: 'OK',
+    },
+    manager: {
+      title: 'Manage Templates',
+      message: 'My Templates',
+      templates: 'Templates',
+      add: 'Add Template...',
+      remove: 'Remove',
+      name: 'Name:',
+      description: 'Description:',
+      file: 'File:',
+      download: 'Download',
+      downloadFailed: 'The template cannot be downloaded.',
+      failed: 'Error saving template: {{message}}',
+      ok: 'OK',
+      cancel: 'Cancel',
+    },
+    save: {
+      title: 'Save Model As Template',
+      message: "Provide the Template's name, description and key thumbnail.",
+      name: 'Name:',
+      description: 'Description:',
+      noName: 'Provide a template name',
+      includeThumbnails: 'Include thumbnails',
+      keyThumbnail: 'Key thumbnail:',
+      preview: 'Preview of the key thumbnail',
+      save: 'Save',
+      cancel: 'Cancel',
+      saving: 'Drawing the thumbnails ({{done}} of {{total}}) and saving…',
+      errorTitle: 'Save As Template',
+      ok: 'OK',
+    },
+  },
   // The texts of exchange (iteration 17), from the messages.properties of Archi's plug-in
   // org.opengroup.archimate.xmlexchange (wizard/ and the handlers).
   exchange: {

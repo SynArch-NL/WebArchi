@@ -29,6 +29,12 @@ export type ExchangeDialogState =
       readonly open: 'importModel';
       readonly modelId: string;
       readonly modelName: string;
+    }
+  | {
+      /** Archi's "Save As Template..." of the open model (templates/…/SaveAsTemplateHandler). */
+      readonly open: 'saveAsTemplate';
+      readonly modelId: string;
+      readonly modelName: string;
     };
 
 const listeners = new Set<() => void>();
@@ -59,6 +65,11 @@ export function openCsvImport(modelId: string, modelName: string): void {
 /** Opens Archi's import of another model into the open model. */
 export function openModelImport(modelId: string, modelName: string): void {
   set({ open: 'importModel', modelId, modelName });
+}
+
+/** Opens Archi's Save As Template for the open model. */
+export function openSaveAsTemplate(modelId: string, modelName: string): void {
+  set({ open: 'saveAsTemplate', modelId, modelName });
 }
 
 export function closeExchangeDialog(): void {

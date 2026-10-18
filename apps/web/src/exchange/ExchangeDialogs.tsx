@@ -5,6 +5,7 @@ import { ExportCsvDialog } from './ExportCsvDialog.tsx';
 import { ExportExchangeDialog } from './ExportExchangeDialog.tsx';
 import { ImportCsvDialog } from './ImportCsvDialog.tsx';
 import { ImportModelDialog } from './ImportModelDialog.tsx';
+import { SaveAsTemplateDialog } from '../templates/SaveAsTemplateDialog.tsx';
 import { closeExchangeDialog, useExchangeDialog } from './exchangeDialogs.ts';
 
 export function ExchangeDialogs({ modelId }: { readonly modelId?: string }) {
@@ -37,6 +38,14 @@ export function ExchangeDialogs({ modelId }: { readonly modelId?: string }) {
         <ImportModelDialog
           key={state.modelId}
           modelName={state.modelName}
+          onClose={closeExchangeDialog}
+        />
+      ) : null;
+    case 'saveAsTemplate':
+      return state.modelId === modelId ? (
+        <SaveAsTemplateDialog
+          key={state.modelId}
+          modelId={state.modelId}
           onClose={closeExchangeDialog}
         />
       ) : null;
