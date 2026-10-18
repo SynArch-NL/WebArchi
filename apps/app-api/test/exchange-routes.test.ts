@@ -19,7 +19,7 @@ import { createModelImporter, importFormatOf } from '../src/models/import.ts';
 import { createModelStore } from '../src/models/model-store.ts';
 import { createModelReader } from '../src/models/reader.ts';
 import { fakeHealthyData } from './fake-healthydata.ts';
-import { UNUSED_EDITOR } from './unused-editor.ts';
+import { UNUSED_EDITOR, UNUSED_TEMPLATES } from './unused-editor.ts';
 
 const BASE = 'https://synarch.nl/id/';
 const NOW = '2026-10-18T10:00:00.000Z';
@@ -63,6 +63,7 @@ beforeAll(async () => {
     catalog: createModelCatalog({ client: healthyData, store, baseIri: BASE }),
     reader: createModelReader({ client: healthyData, baseIri: BASE }),
     editor: UNUSED_EDITOR,
+    templates: UNUSED_TEMPLATES,
   });
   await app.ready();
 }, 30_000);

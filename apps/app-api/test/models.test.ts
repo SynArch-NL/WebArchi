@@ -25,6 +25,7 @@ import { createModelCatalog } from '../src/models/catalog.ts';
 import { createModelImporter, localActorIri } from '../src/models/import.ts';
 import { createModelStore } from '../src/models/model-store.ts';
 import { createModelReader } from '../src/models/reader.ts';
+import { createTemplateService } from '../src/models/templates.ts';
 import { attachment } from '../src/routes/models.ts';
 import { fakeHealthyData } from './fake-healthydata.ts';
 import { UNUSED_EDITOR } from './unused-editor.ts';
@@ -74,6 +75,8 @@ function appUnderTest(): AppInstance {
   return app;
 }
 
+const catalog = createModelCatalog({ client, store, baseIri: BASE });
+
 beforeAll(async () => {
   app = await buildApp({
     config: { logLevel: 'silent', revision: 'test-revision', importMaxBytes: IMPORT_MAX_BYTES },
@@ -85,9 +88,17 @@ beforeAll(async () => {
       newModelId: () => `m${String(++modelIds)}`,
       now: () => new Date(NOW),
     }),
-    catalog: createModelCatalog({ client, store, baseIri: BASE }),
+    catalog,
     reader: createModelReader({ client, baseIri: BASE }),
     editor: UNUSED_EDITOR,
+    templates: createTemplateService({
+      client,
+      store,
+      catalog,
+      baseIri: BASE,
+      newTemplateId: () => `t${String(++modelIds)}`,
+      now: () => new Date(NOW),
+    }),
   });
   await app.ready();
 }, 30_000);

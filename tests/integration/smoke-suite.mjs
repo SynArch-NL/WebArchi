@@ -11,6 +11,7 @@ import { join } from 'node:path';
 
 import { loadArchimateFile, writeArchimateFile } from '../../packages/archimate-io/src/index.ts';
 import { ARCHI_MODEL_VERSION, compareModels } from '../../packages/core/src/index.ts';
+import { readTemplate } from '../../packages/exchange/src/index.ts';
 import {
   REFERENCE_FILES,
   loadReferenceModel,
@@ -730,6 +731,124 @@ await step('app-api creates a model as Archi does, and deletes it again', async 
   });
   assert(gone.status === 404, `the deleted model answered HTTP ${gone.status}`);
   return `create ${Math.round(createMs)} ms`;
+});
+
+// Templates (iteration 17): Save As Template of the demo model, the list, a thumbnail, the
+// download and upload of the .architemplate file, a new model from the template and from the
+// file, a rename, and the deletes, which leave no template behind.
+await step('app-api saves the demo model as a template and makes a new model from it', async () => {
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+  const json = async (url, method, body) => {
+    const response = await fetch(`${APP_API_URL}${url}`, {
+      method,
+      // A request without a body has no media type: Fastify refuses an empty JSON body.
+      headers:
+        body === undefined
+          ? { accept: 'application/json' }
+          : { 'content-type': 'application/json', accept: 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+    });
+    return { response, json: response.status === 204 ? undefined : await response.json() };
+  };
+  const started = performance.now();
+  const saved = await json('/api/templates', 'POST', {
+    modelId: DEMO_MODEL_ID,
+    name: 'Smoke template',
+    description: 'From the demo model',
+    thumbnails: [{ number: 1, png: png.toString('base64') }],
+  });
+  assert(
+    saved.response.status === 201,
+    `the save answered HTTP ${saved.response.status}: ${saved.json.code ?? ''}`,
+  );
+  const saveMs = performance.now() - started;
+  const template = saved.json;
+  const templates = [template.id];
+  try {
+    const { json: list } = await getJson(`${APP_API_URL}/api/templates`);
+    assert(
+      list.items.some((item) => item.id === template.id),
+      'the template is not listed',
+    );
+    const { json: models } = await getJson(`${APP_API_URL}/api/models`);
+    assert(
+      !models.items.some((item) => item.id === template.id),
+      'the template is listed as a model',
+    );
+    const { body: thumbnail } = await get(
+      `${APP_API_URL}/api/templates/${template.id}/thumbnails/1`,
+      {
+        accept: 'image/png',
+      },
+    );
+    assert(thumbnail.length > 0, 'the thumbnail is empty');
+
+    const download = await fetch(`${APP_API_URL}/api/templates/${template.id}/export`, {
+      signal: AbortSignal.timeout(READ_BUDGET_MS),
+    });
+    assert(download.ok, `the download answered HTTP ${download.status}`);
+    const bytes = new Uint8Array(await download.arrayBuffer());
+    const file = readTemplate(bytes);
+    assert(file.manifest.name === 'Smoke template', 'the manifest has another name');
+    assert(
+      loadArchimateFile(file.modelFile).modelCheck.length === 0,
+      "Archi's checker refuses the template's model",
+    );
+
+    const upload = await fetch(`${APP_API_URL}/api/templates/import?fileName=smoke.architemplate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
+      body: bytes,
+      signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+    });
+    const uploaded = await upload.json();
+    assert(
+      upload.status === 201,
+      `the upload answered HTTP ${upload.status}: ${uploaded.code ?? ''}`,
+    );
+    templates.push(uploaded.id);
+
+    const renamed = await json(`/api/templates/${uploaded.id}`, 'PATCH', { name: 'Renamed' });
+    assert(renamed.json.name === 'Renamed', 'the rename did not take');
+
+    const created = await json('/api/models', 'POST', { templateId: template.id });
+    assert(
+      created.response.status === 201,
+      `the new model answered HTTP ${created.response.status}`,
+    );
+    storedModels.push(created.json.id);
+    assert(
+      created.json.name === '(new) Archisurance',
+      `the new model is called ${created.json.name}`,
+    );
+    const { bytes: exported } = await exportModel(created.json.id);
+    assert(
+      loadArchimateFile(exported).modelCheck.length === 0,
+      "Archi's checker refuses the new model",
+    );
+
+    const opened = await importModel(bytes, 'smoke.architemplate');
+    assert(opened.response.status === 201, `the open answered HTTP ${opened.response.status}`);
+    assert(
+      opened.json.name === '(new) Archisurance',
+      `the opened model is called ${opened.json.name}`,
+    );
+  } finally {
+    for (const id of templates) {
+      const deleted = await json(`/api/templates/${id}`, 'DELETE');
+      assert(
+        deleted.response.status === 204,
+        `the delete of template ${id} answered HTTP ${deleted.response.status}`,
+      );
+    }
+  }
+  const { json: after } = await getJson(`${APP_API_URL}/api/templates`);
+  assert(
+    !after.items.some((item) => templates.includes(item.id)),
+    'a deleted template is still listed',
+  );
+  return `save ${Math.round(saveMs)} ms`;
 });
 
 // The suite leaves the smoke stack with the demo model only, as it found it.

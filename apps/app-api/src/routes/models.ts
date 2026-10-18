@@ -1,5 +1,4 @@
 import { DUBLIN_CORE_TERMS, type DublinCoreTerm } from '@webarchi/exchange';
-import { encodeIriSegment } from '@webarchi/model-rdf';
 
 import type { AppInstance } from '../app-instance.ts';
 import { ErrorResponse, errorBody } from '../errors.ts';
@@ -27,10 +26,17 @@ import {
   type ModelImporter,
 } from '../models/import.ts';
 import { ModelParams, ValidationQuery, ValidationResponse } from '../models/read-contract.ts';
+import { TemplateError, type TemplateService } from '../models/templates.ts';
+import { attachment } from './attachment.ts';
+import { TEMPLATE_ERROR_STATUS } from './templates.ts';
+
+export { attachment } from './attachment.ts';
 
 export interface ModelRouteDependencies {
   readonly importer: ModelImporter;
   readonly catalog: ModelCatalog;
+  /** The templates, for a new model from one. */
+  readonly templates: Pick<TemplateService, 'newModel'>;
   /** The largest `.archimate` file that an import accepts, in bytes. */
   readonly importMaxBytes: number;
 }
@@ -86,16 +92,6 @@ function exportMetadata(query: ModelExportQuery): Partial<Record<DublinCoreTerm,
     }
   }
   return metadata;
-}
-
-/**
- * A Content-Disposition for a download, with an ASCII fallback and the UTF-8 name (RFC 6266).
- * The UTF-8 name keeps only the unreserved characters of RFC 3986, which RFC 8187 allows; `'`
- * separates the parts of that value, so it must be encoded.
- */
-export function attachment(fileName: string): string {
-  const ascii = fileName.replace(/[^\x20-\x7e]|["\\]/g, '_');
-  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeIriSegment(fileName)}`;
 }
 
 /** A summary in the contract's form: absent provenance is left out. */
@@ -273,16 +269,20 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
     '/api/models',
     {
       schema: {
-        summary: 'Create a new, empty model',
+        summary: 'Create a new model, empty or from a template',
         description:
           'Stores a new model as Archi creates one (EditorModelManager.createNewModel): the given ' +
           'name or "(new model)", the nine top-level folders, and one view, "Default View", with ' +
-          'its provenance. There is no file, so the answer has no source.',
+          'its provenance. With templateId, as New Model From Template creates one: the ' +
+          'template\'s model with new IDs and the name "(new) <name>". There is no file, so the ' +
+          'answer has no source.',
         tags: ['models'],
         body: ModelCreateRequest,
         response: {
           201: ModelImportResponse,
           400: ModelImportErrorResponse,
+          404: ModelImportErrorResponse,
+          409: ModelImportErrorResponse,
           413: ModelImportErrorResponse,
           500: ModelImportErrorResponse,
           503: ModelImportErrorResponse,
@@ -293,10 +293,16 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
     async (request, reply) => {
       let result: ImportResult;
       try {
-        result = await deps.importer.createModel(
-          request.body.name === undefined ? {} : { name: request.body.name },
-        );
+        const { name, templateId } = request.body;
+        result = await deps.importer.createModel({
+          ...(name === undefined ? {} : { name }),
+          ...(templateId === undefined ? {} : { from: await deps.templates.newModel(templateId) }),
+        });
       } catch (error: unknown) {
+        if (error instanceof TemplateError) {
+          const status = TEMPLATE_ERROR_STATUS[error.code];
+          return reply.code(status).send(errorBody(request, status, error.message, error.code));
+        }
         if (!(error instanceof ModelImportError)) {
           throw error;
         }
@@ -338,13 +344,15 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
     {
       bodyLimit: deps.importMaxBytes,
       schema: {
-        summary: 'Import an .archimate file or an Open Exchange file as a new model',
+        summary: 'Import an .archimate file, an Open Exchange file, or a template as a new model',
         description:
           'The body is the file (`application/octet-stream`): an .archimate file as Archi saves ' +
           'it (XML or an archive with images), or an Open Group Exchange Format 3.1 file, ' +
           'recognised by its content or named by format. An .archimate file is opened as Archi ' +
           'opens it; an exchange file is validated against the XSDs of the format and read as ' +
-          "Archi's Import Model From Open Exchange File reads it. A model with problems of " +
+          "Archi's Import Model From Open Exchange File reads it. An .architemplate file is " +
+          "opened as Archi's New Model From Template opens a file: its model gets new IDs and " +
+          'the name "(new) <name>". A model with problems of ' +
           "Archi's model checker is refused, because Archi would not save it. The model is " +
           'stored under a new ID, all or nothing, with its provenance.',
         tags: ['models'],

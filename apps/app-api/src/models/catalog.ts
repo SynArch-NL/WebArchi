@@ -140,6 +140,8 @@ export interface ModelCatalog {
   exportFile(id: string, options?: ExportOptions): Promise<ModelFile>;
   /** The issues of Archi's Validator in a stored model, of the given checks or all of them. */
   validate(id: string, checks?: readonly ValidationCheck[]): Promise<ModelValidation>;
+  /** A stored model with all its images, read as the export reads it. */
+  readModel(id: string): Promise<StoredModel>;
 }
 
 export interface ModelCatalogOptions {
@@ -345,6 +347,10 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
         bytes,
         contentType: 'application/octet-stream',
       };
+    },
+
+    async readModel(id) {
+      return (await readStored(id)).stored;
     },
 
     async validate(id, checks) {

@@ -21,10 +21,12 @@ export const ModelImportQuery = Type.Object({
     }),
   ),
   format: Type.Optional(
-    Type.Union([Type.Literal('archimate'), Type.Literal('exchange')], {
+    Type.Union([Type.Literal('archimate'), Type.Literal('exchange'), Type.Literal('template')], {
       description:
-        'The format of the file: an .archimate file (XML or an archive with images), or an Open ' +
-        'Group Exchange Format 3.1 file. Recognised by the content when not given.',
+        'The format of the file: an .archimate file (XML or an archive with images), an Open ' +
+        'Group Exchange Format 3.1 file, or an .architemplate file, whose model is stored as ' +
+        'a new model with new IDs and the name "(new) <name>". Recognised by the content when ' +
+        'not given.',
     }),
   ),
 });
@@ -116,7 +118,18 @@ export const ModelCreateRequest = Type.Object({
   name: Type.Optional(
     Type.String({
       maxLength: 10_000,
-      description: 'The name of the new model; Archi\'s "(new model)" without it.',
+      description:
+        'The name of the new model; Archi\'s "(new model)" without it, or "(new) <name>" of ' +
+        "the template's model.",
+    }),
+  ),
+  templateId: Type.Optional(
+    Type.String({
+      pattern: '^[A-Za-z0-9._~-]+$',
+      maxLength: 200,
+      description:
+        "Archi's New Model From Template: the stored template whose model is copied with new " +
+        'IDs.',
     }),
   ),
 });

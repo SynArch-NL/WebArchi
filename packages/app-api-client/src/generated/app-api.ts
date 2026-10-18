@@ -221,8 +221,8 @@ export interface paths {
     };
     put?: never;
     /**
-     * Create a new, empty model
-     * @description Stores a new model as Archi creates one (EditorModelManager.createNewModel): the given name or "(new model)", the nine top-level folders, and one view, "Default View", with its provenance. There is no file, so the answer has no source.
+     * Create a new model, empty or from a template
+     * @description Stores a new model as Archi creates one (EditorModelManager.createNewModel): the given name or "(new model)", the nine top-level folders, and one view, "Default View", with its provenance. With templateId, as New Model From Template creates one: the template's model with new IDs and the name "(new) <name>". There is no file, so the answer has no source.
      */
     post: {
       parameters: {
@@ -234,8 +234,10 @@ export interface paths {
       requestBody: {
         content: {
           'application/json': {
-            /** @description The name of the new model; Archi's "(new model)" without it. */
+            /** @description The name of the new model; Archi's "(new model)" without it, or "(new) <name>" of the template's model. */
             name?: string;
+            /** @description Archi's New Model From Template: the stored template whose model is copied with new IDs. */
+            templateId?: string;
           };
         };
       };
@@ -283,6 +285,84 @@ export interface paths {
         };
         /** @description The error shape of the app-api, with the details of a refused import. */
         400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              /** @description The name of the model with the problems (ModelCheckFailed), as Archi's error names it. */
+              model?: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused import. */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of an invalid file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              /** @description The name of the model with the problems (ModelCheckFailed), as Archi's error names it. */
+              model?: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused import. */
+        409: {
           headers: {
             [name: string]: unknown;
           };
@@ -11363,16 +11443,16 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Import an .archimate file or an Open Exchange file as a new model
-     * @description The body is the file (`application/octet-stream`): an .archimate file as Archi saves it (XML or an archive with images), or an Open Group Exchange Format 3.1 file, recognised by its content or named by format. An .archimate file is opened as Archi opens it; an exchange file is validated against the XSDs of the format and read as Archi's Import Model From Open Exchange File reads it. A model with problems of Archi's model checker is refused, because Archi would not save it. The model is stored under a new ID, all or nothing, with its provenance.
+     * Import an .archimate file, an Open Exchange file, or a template as a new model
+     * @description The body is the file (`application/octet-stream`): an .archimate file as Archi saves it (XML or an archive with images), or an Open Group Exchange Format 3.1 file, recognised by its content or named by format. An .archimate file is opened as Archi opens it; an exchange file is validated against the XSDs of the format and read as Archi's Import Model From Open Exchange File reads it. An .architemplate file is opened as Archi's New Model From Template opens a file: its model gets new IDs and the name "(new) <name>". A model with problems of Archi's model checker is refused, because Archi would not save it. The model is stored under a new ID, all or nothing, with its provenance.
      */
     post: {
       parameters: {
         query?: {
           /** @description The name of the imported file, stored with the model as its source. */
           fileName?: string;
-          /** @description The format of the file: an .archimate file (XML or an archive with images), or an Open Group Exchange Format 3.1 file. Recognised by the content when not given. */
-          format?: 'archimate' | 'exchange';
+          /** @description The format of the file: an .archimate file (XML or an archive with images), an Open Group Exchange Format 3.1 file, or an .architemplate file, whose model is stored as a new model with new IDs and the name "(new) <name>". Recognised by the content when not given. */
+          format?: 'archimate' | 'exchange' | 'template';
         };
         header?: never;
         path?: never;
@@ -11640,6 +11720,2500 @@ export interface paths {
               method: string;
               /** @description The name of the model with the problems (ModelCheckFailed), as Archi's error names it. */
               model?: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/templates': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The stored templates
+     * @description The templates for new models, as Archi's New Model From Template lists them, with the numbers of their thumbnails. Only reads.
+     */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description The stored templates, by name and then by the time they were stored. */
+              items: {
+                /** Format: date-time */
+                createdAt?: string;
+                description: string;
+                id: string;
+                iri: string;
+                /** @description The number of the key thumbnail, when it names one. */
+                keyThumbnail?: number;
+                /** @description The name of its model, which a new model takes after "(new) ". */
+                modelName: string;
+                /** @description The name of the template. */
+                name: string;
+                /** @description The name of the file it came from. */
+                source?: string;
+                /** @description The numbers of its thumbnails, in their order; 1 is the key view. */
+                thumbnails: number[];
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        507: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    /**
+     * Save a model as a template
+     * @description Archi's Save As Template: the model is read as the export reads it, copied with new IDs, checked with Archi's model checker, and stored as a template with its name, description, and the thumbnails that the web rendered; with thumbnails, the key thumbnail is Thumbnails/1.png, as in Archi.
+     */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            description?: string;
+            /** @description The stored model to save as a template. */
+            modelId: string;
+            /** @description The name of the template. */
+            name: string;
+            /** @description The thumbnails of the views, which the web renders: 1 for the key view, 2 to 50 for the others in their order. Without them the template has none. */
+            thumbnails?: {
+              number: number;
+              /** @description The PNG file in base64. */
+              png: string;
+            }[];
+          };
+        };
+      };
+      responses: {
+        /** @description Default Response */
+        201: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** Format: date-time */
+              createdAt?: string;
+              description: string;
+              id: string;
+              iri: string;
+              /** @description The number of the key thumbnail, when it names one. */
+              keyThumbnail?: number;
+              /** @description The name of its model, which a new model takes after "(new) ". */
+              modelName: string;
+              /** @description The name of the template. */
+              name: string;
+              /** @description The name of the file it came from. */
+              source?: string;
+              /** @description The numbers of its thumbnails, in their order; 1 is the key view. */
+              thumbnails: number[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        507: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/templates/{templateId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A stored template */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The ID of a stored template. */
+          templateId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** Format: date-time */
+              createdAt?: string;
+              description: string;
+              id: string;
+              iri: string;
+              /** @description The number of the key thumbnail, when it names one. */
+              keyThumbnail?: number;
+              /** @description The name of its model, which a new model takes after "(new) ". */
+              modelName: string;
+              /** @description The name of the template. */
+              name: string;
+              /** @description The name of the file it came from. */
+              source?: string;
+              /** @description The numbers of its thumbnails, in their order; 1 is the key view. */
+              thumbnails: number[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        507: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    /**
+     * Delete a template
+     * @description As Archi's template manager removes one, in one transaction, without undo.
+     */
+    delete: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The ID of a stored template. */
+          templateId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description The template is deleted. */
+        204: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        507: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+      };
+    };
+    options?: never;
+    head?: never;
+    /**
+     * Change the name or the description of a template
+     * @description As Archi's template manager changes them.
+     */
+    patch: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The ID of a stored template. */
+          templateId: string;
+        };
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            description?: string;
+            name?: string;
+          };
+        };
+      };
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** Format: date-time */
+              createdAt?: string;
+              description: string;
+              id: string;
+              iri: string;
+              /** @description The number of the key thumbnail, when it names one. */
+              keyThumbnail?: number;
+              /** @description The name of its model, which a new model takes after "(new) ". */
+              modelName: string;
+              /** @description The name of the template. */
+              name: string;
+              /** @description The name of the file it came from. */
+              source?: string;
+              /** @description The numbers of its thumbnails, in their order; 1 is the key view. */
+              thumbnails: number[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        507: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+      };
+    };
+    trace?: never;
+  };
+  '/api/templates/{templateId}/export': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Download a template as an .architemplate file
+     * @description The file as Archi saves a template: the manifest, the thumbnails, and the model as it saves it. Only reads.
+     */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The ID of a stored template. */
+          templateId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description The PNG of a thumbnail, or the .architemplate file of a template. */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/octet-stream': string;
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/octet-stream': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/octet-stream': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/octet-stream': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/octet-stream': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/octet-stream': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/octet-stream': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        507: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/octet-stream': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/templates/{templateId}/thumbnails/{number}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A thumbnail of a template
+     * @description The PNG of a thumbnail, at most 512 pixels wide and high.
+     */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path: {
+          /** @description The number of the thumbnail. */
+          number: number;
+          /** @description The ID of a stored template. */
+          templateId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description The PNG of a thumbnail, or the .architemplate file of a template. */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'image/png': string;
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'image/png': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'image/png': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'image/png': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'image/png': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'image/png': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'image/png': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        507: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'image/png': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/templates/import': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Add a template from an .architemplate file
+     * @description The body is the file (`application/octet-stream`), as Archi's template manager adds one: its manifest, its thumbnails, and its model, which is opened as Archi opens a .archimate file and refused with problems of Archi's model checker.
+     */
+    post: {
+      parameters: {
+        query?: {
+          /** @description The name of the file, stored as its source. */
+          fileName?: string;
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        201: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** Format: date-time */
+              createdAt?: string;
+              description: string;
+              id: string;
+              iri: string;
+              /** @description The number of the key thumbnail, when it names one. */
+              keyThumbnail?: number;
+              /** @description The name of its model, which a new model takes after "(new) ". */
+              modelName: string;
+              /** @description The name of the template. */
+              name: string;
+              /** @description The name of the file it came from. */
+              source?: string;
+              /** @description The numbers of its thumbnails, in their order; 1 is the key view. */
+              thumbnails: number[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        413: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        415: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+              /** @description HealthyData's SHACL violations (ValidationFailed). */
+              violations?: {
+                code?: string;
+                focusNode?: string;
+                message?: string;
+                path?: string;
+                sourceShape?: string;
+              }[];
+            };
+          };
+        };
+        /** @description The error shape of the app-api, with the details of a refused template. */
+        507: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description The problems of a refused file (InvalidFile) or model (ModelCheckFailed). */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
               path: string;
               statusCode: number;
               /** Format: date-time */

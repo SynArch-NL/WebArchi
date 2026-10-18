@@ -37,8 +37,12 @@ import {
 
 import {
   ExchangeImportError,
+  TemplateReadError,
   isExchangeXml,
+  isTemplateFile,
+  modelFromTemplate,
   parseExchangeXml,
+  readTemplate,
   validateExchangeXml,
 } from '@webarchi/exchange';
 import type { HealthyDataViolation } from '../healthydata/client.ts';
@@ -121,7 +125,7 @@ export interface ImportResult {
 }
 
 /** The formats of a file that an import reads. */
-export const IMPORT_FORMATS = ['archimate', 'exchange'] as const;
+export const IMPORT_FORMATS = ['archimate', 'exchange', 'template'] as const;
 export type ImportFormat = (typeof IMPORT_FORMATS)[number];
 
 export interface ImportOptions {
@@ -132,13 +136,13 @@ export interface ImportOptions {
 }
 
 /**
- * The format of a file by its content: an archive is an `.archimate` file with images, XML whose
- * root is the exchange format's `model` is an exchange file, anything else is read as
- * `.archimate`.
+ * The format of a file by its content: an archive with a manifest and no model.xml is a template,
+ * any other archive an `.archimate` file with images, XML whose root is the exchange format's
+ * `model` an exchange file, anything else is read as `.archimate`.
  */
 export function importFormatOf(bytes: Uint8Array): ImportFormat {
   if (isZip(bytes)) {
-    return 'archimate';
+    return isTemplateFile(bytes) ? 'template' : 'archimate';
   }
   try {
     return isExchangeXml(decodeXml(bytes)) ? 'exchange' : 'archimate';
@@ -152,15 +156,21 @@ export function importFormatOf(bytes: Uint8Array): ImportFormat {
 const EXCHANGE_IMPORT_LANGUAGE = 'en';
 
 export interface CreateModelOptions {
-  /** The name of the new model; Archi's "(new model)" without it. */
+  /** The name of the new model; Archi's "(new model)", or that of the template's model. */
   readonly name?: string;
+  /** The model to store instead of an empty one: a new model from a template. */
+  readonly from?: {
+    readonly model: ArchimateModel;
+    readonly images: ReadonlyMap<string, Uint8Array>;
+  };
 }
 
 export interface ModelImporter {
   importFile(bytes: Uint8Array, options?: ImportOptions): Promise<ImportResult>;
   /**
    * Stores a new model as Archi creates one (EditorModelManager.createNewModel): the name, the
-   * nine top-level folders of ArchimateModel.setDefaults, and one view, "Default View".
+   * nine top-level folders of ArchimateModel.setDefaults, and one view, "Default View"; or the
+   * model of a template (NewArchimateModelFromTemplateWizard.createNewModel).
    */
   createModel(options?: CreateModelOptions): Promise<ImportResult>;
 }
@@ -316,13 +326,36 @@ export function createModelImporter(options: ModelImporterOptions): ModelImporte
 
   return {
     async createModel(createOptions = {}) {
-      const name = createOptions.name ?? NEW_MODEL_NAME;
+      const name = createOptions.name ?? createOptions.from?.model.name ?? NEW_MODEL_NAME;
       const character = firstNonXmlCharacter(name);
       if (character !== undefined) {
         throw new ModelImportError(
           'InvalidValue',
           `The name holds the character ${character}, which an .archimate file cannot hold`,
         );
+      }
+      if (createOptions.from !== undefined) {
+        const model = { ...createOptions.from.model, name };
+        const problems = checkModel(model);
+        if (problems.length > 0) {
+          throw new ModelImportError(
+            'ModelCheckFailed',
+            "Archi's model checker finds problems in the model, so Archi would not save it",
+            { issues: problems.map(toIssue), model: name },
+          );
+        }
+        const images = createOptions.from.images;
+        const stored = await store(model, images, undefined);
+        return {
+          id: stored.id,
+          iri: stored.iri,
+          name,
+          source: undefined,
+          importedAt: stored.importedAt,
+          counts: { ...countModel(model), images: images.size, triples: stored.triples },
+          warnings: [],
+          compatibilityHandlers: [],
+        };
       }
       const empty = addDefaultFolders(createObject('ArchimateModel', { name }));
       const model: ArchimateModel = {
@@ -376,9 +409,24 @@ export function createModelImporter(options: ModelImporterOptions): ModelImporte
           compatibilityHandlers: [],
         };
       }
+      let modelBytes = bytes;
+      if (format === 'template') {
+        // Archi's Open... of New Model From Template: the template's model with new IDs and the
+        // name "(new) <name>", without keeping the template.
+        try {
+          modelBytes = readTemplate(bytes).modelFile;
+        } catch (error: unknown) {
+          if (error instanceof TemplateReadError) {
+            throw new ModelImportError('InvalidFile', error.message, {
+              issues: [{ code: error.code, message: error.message }],
+            });
+          }
+          throw error;
+        }
+      }
       let file;
       try {
-        file = loadArchimateFile(bytes);
+        file = loadArchimateFile(modelBytes);
       } catch (error: unknown) {
         if (error instanceof ArchimateParseError) {
           throw new ModelImportError('InvalidFile', 'The file is no model that Archi opens', {
@@ -393,6 +441,9 @@ export function createModelImporter(options: ModelImporterOptions): ModelImporte
           "Archi's model checker finds problems in the model, so Archi would not save it",
           { issues: file.modelCheck.map(toIssue), model: file.model.name },
         );
+      }
+      if (format === 'template') {
+        file = { ...file, model: modelFromTemplate(file.model) };
       }
       // The images that the model uses, as Archi keeps them when it saves the model.
       const images = new Map<string, Uint8Array>();

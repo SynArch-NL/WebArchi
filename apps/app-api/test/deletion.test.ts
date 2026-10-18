@@ -32,7 +32,7 @@ import type {
 import { createModelEditor } from '../src/models/operations.ts';
 import { createModelReader } from '../src/models/reader.ts';
 import { memoryHealthyData, type MemoryHealthyData } from './memory-healthydata.ts';
-import { UNUSED_IMPORTER } from './unused-editor.ts';
+import { UNUSED_IMPORTER, UNUSED_TEMPLATES } from './unused-editor.ts';
 
 const BASE_IRI = 'https://synarch.nl/id/';
 const TOKEN = 'token';
@@ -121,6 +121,7 @@ async function setUp(): Promise<Setup> {
       rules: () => Promise.resolve(relationshipsMatrix),
       viewpoints: () => Promise.resolve(VIEWPOINTS.map((viewpoint) => viewpoint.id)),
     }),
+    templates: UNUSED_TEMPLATES,
   });
   return { app, healthyData };
 }

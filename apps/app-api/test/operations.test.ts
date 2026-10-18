@@ -36,7 +36,7 @@ import {
   type MemoryHealthyData,
   type MemoryHealthyDataOptions,
 } from './memory-healthydata.ts';
-import { UNUSED_IMPORTER } from './unused-editor.ts';
+import { UNUSED_IMPORTER, UNUSED_TEMPLATES } from './unused-editor.ts';
 
 const BASE_IRI = 'https://synarch.nl/id/';
 const MODEL = modelIri(BASE_IRI, 'm1');
@@ -115,6 +115,7 @@ async function setUp(
       rules: () => Promise.resolve(relationshipsMatrix),
       viewpoints: () => Promise.resolve(VIEWPOINTS.map((viewpoint) => viewpoint.id)),
     }),
+    templates: UNUSED_TEMPLATES,
   });
   return { app, healthyData };
 }
