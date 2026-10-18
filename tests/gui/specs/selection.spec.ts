@@ -49,6 +49,9 @@ test('opens several views from the context menu, and the menu with Shift+F10', a
     'Properties Manager',
     'Specializations Manager',
     'Validate Model',
+    'Import▸',
+    'Export▸',
+    'Save As Template...',
     'Find/Replace...Ctrl+F',
     'PropertiesAlt+Enter',
   ]);
@@ -71,6 +74,9 @@ test('opens several views from the context menu, and the menu with Shift+F10', a
     'Properties Manager',
     'Specializations Manager',
     'Validate Model',
+    'Import▸',
+    'Export▸',
+    'Save As Template...',
     'Find/Replace...Ctrl+F',
     'PropertiesAlt+Enter',
   ]);

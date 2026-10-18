@@ -37,6 +37,32 @@ The durations are the minimum, the median, and the maximum of five. The exchange
 - **The import** is HealthyData's write and validation of the model's 7,000 triples, as for an `.archimate` file of the same model (1.6 to 2.0 s in iteration 4, with incremental validation); the validation and reading of the file take about 0.1 s.
 - **The import of the large model** as `.archimate` took 74 s, as in earlier iterations (backlog); its exchange file is not imported here, as that import is the same write.
 
+## The acceptance (workset 13)
+
+A clean smoke stack, HealthyData `main` `a7c0f3a`, 2026-10-18, after the smoke suite and the GUI suite had run on another clean stack; `pnpm measure:exchange` now also measures the CSV export and the templates of worksets 9 to 11.
+
+| Model | `.archimate` export | Exchange export, validated | Exchange export, `validate=false` | CSV export (zip) | HealthyData calls |
+| --- | --- | --- | --- | --- | --- |
+| Archisurance (the demo model) | 0.11 / 0.14 / 0.20 s | 0.16 / 0.18 / 0.33 s | 0.14 / 0.17 / 0.19 s | 0.12 / 0.13 / 0.15 s | 3 |
+| The large model (197,051 triples) | 3.28 / 3.59 / 4.22 s | 4.24 / 4.89 / 5.03 s | 3.30 / 3.60 / 4.11 s | 3.07 / 3.73 / 3.96 s | 27 |
+
+| Write | min / median / max |
+| --- | --- |
+| Archisurance's exchange file imported as a new model | 2.25 / 2.31 / 2.44 s |
+| Archisurance into an empty model | 6.10 / 6.16 / 7.49 s |
+| Archisurance into the model it gave, with update | 0.17 / 0.19 / 0.24 s |
+| Save As Template of Archisurance, without thumbnails | 2.47 / 2.48 / 2.53 s |
+| Save As Template of Archisurance, with 17 thumbnails | 2.46 / 2.56 / 2.58 s |
+| A new model from that template | 2.51 / 2.54 / 2.55 s |
+
+| Read | min / median / max |
+| --- | --- |
+| The download of the template with 17 thumbnails (`.architemplate`) | 0.13 / 0.16 / 0.17 s |
+
+- **Within the budgets:** every export of Archisurance within 0.33 s of the 0.5 s, every export of the large model within 5.1 s of the 10 s, and every write but one within 2.6 s of the 5 s: the import of an exchange file, Save As Template, and a new model from a template each write a whole model once, as an `.archimate` import does.
+- **Above the budget:** the import of Archisurance into an empty model, 6.1 to 7.5 s, as in workset 6 (waiting for the user's decision, `docs/todo.md`).
+- **The thumbnails cost nothing measurable** in the write: 17 PNGs of a few bytes here; the key thumbnail of Archisurance that the web drew in the Playwright flow (453 by 512 pixels) has 33 KB, so a template of its 17 views holds well under 1 MB of thumbnails.
+
 ## What follows
 
 - A model at the capacity budget exports as an exchange file within the hard limit, with about 3 s to spare. The validation blocks the app-api's event loop for up to about 1.3 s at the capacity budget; with one user, that stays unnoticed. Should it matter with more users (iteration 20), the validation can run in a worker thread.

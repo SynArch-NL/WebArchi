@@ -2,7 +2,8 @@
 // docs/testing.md): the duration and HealthyData calls of the exchange export (validated against
 // the XSDs, and without the validation) next to the .archimate export that reads the model the
 // same way, for the demo model (Archisurance) and the largest generated model within the capacity
-// budget (about 197,000 triples); and the import of Archisurance's exchange file. Not part of the
+// budget (about 197,000 triples), with the CSV export; the import of Archisurance's exchange
+// file and into a model; and Save As Template, its download, and a new model from it. Not part of the
 // smoke suite: the import of the large model takes about a minute. Starts from a clean smoke
 // stack:
 //
@@ -94,8 +95,10 @@ async function measureExports(label, id) {
   const archimate = [];
   const exchange = [];
   const unvalidated = [];
+  const csv = [];
   for (let time = 0; time < TIMES; time++) {
     archimate.push(await timed(`/api/models/${id}/export`));
+    csv.push(await timed(`/api/models/${id}/export?format=csv`));
     exchange.push(await timed(`/api/models/${id}/export?format=exchange&language=en`));
     unvalidated.push(
       await timed(`/api/models/${id}/export?format=exchange&language=en&validate=false`),
@@ -106,6 +109,7 @@ async function measureExports(label, id) {
     archimate: summary(archimate),
     exchange: summary(exchange),
     exchangeWithoutValidation: summary(unvalidated),
+    csv: summary(csv),
   };
   log(`${label}: ${JSON.stringify(result)}`);
   return { result, exchangeFile: exchange.at(-1)?.body };
@@ -178,6 +182,66 @@ for (const [label, list] of [
   ['Archisurance into itself with update', intoItself],
 ]) {
   list.sort((a, b) => a - b);
+  const result = {
+    label,
+    times: list.length,
+    ms: { min: list[0], median: list[Math.floor(list.length / 2)], max: list.at(-1) },
+  };
+  log(JSON.stringify(result));
+  results.push(result);
+}
+
+// Templates (workset 11): Save As Template of the demo model without thumbnails and with 17
+// small thumbnails, the download of the template, and a new model from it, each deleted again.
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]).toString(
+  'base64',
+);
+async function sendJson(path, method, body) {
+  const started = performance.now();
+  const response = await fetch(`${APP_API_URL}${path}`, {
+    method,
+    headers:
+      body === undefined
+        ? { accept: 'application/json' }
+        : { 'content-type': 'application/json', accept: 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(IMPORT_TIMEOUT_MS),
+  });
+  const json = response.status === 204 ? undefined : await response.json();
+  if (!response.ok) {
+    throw new Error(`${method} ${path} answered HTTP ${response.status}: ${json?.code ?? ''}`);
+  }
+  return { json, ms: Math.round((performance.now() - started) * 10) / 10 };
+}
+const templateTimes = { save: [], saveWithThumbnails: [], download: [], newModel: [] };
+for (let time = 0; time < TIMES; time++) {
+  const plain = await sendJson('/api/templates', 'POST', {
+    modelId: DEMO_MODEL_ID,
+    name: 'Measured template',
+  });
+  templateTimes.save.push(plain.ms);
+  const withThumbnails = await sendJson('/api/templates', 'POST', {
+    modelId: DEMO_MODEL_ID,
+    name: 'Measured template',
+    thumbnails: Array.from({ length: 17 }, (_, index) => ({ number: index + 1, png: PNG })),
+  });
+  templateTimes.saveWithThumbnails.push(withThumbnails.ms);
+  const download = await timed(`/api/templates/${withThumbnails.json.id}/export`);
+  templateTimes.download.push(download.ms);
+  const created = await sendJson('/api/models', 'POST', { templateId: plain.json.id });
+  templateTimes.newModel.push(created.ms);
+  await deleteModel(created.json.id);
+  for (const id of [plain.json.id, withThumbnails.json.id]) {
+    await sendJson(`/api/templates/${id}`, 'DELETE');
+  }
+}
+for (const [key, label] of [
+  ['save', 'Save As Template of Archisurance, without thumbnails'],
+  ['saveWithThumbnails', 'Save As Template of Archisurance, with 17 thumbnails'],
+  ['download', 'the download of that template'],
+  ['newModel', 'a new model from the template'],
+]) {
+  const list = templateTimes[key].sort((a, b) => a - b);
   const result = {
     label,
     times: list.length,
