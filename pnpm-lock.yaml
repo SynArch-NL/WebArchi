@@ -436,6 +436,37 @@ importers:
         specifier: ^5.0.0
         version: 5.0.3(@types/node@24.19.1)(happy-dom@20.14.6)(jsdom@30.1.2)(msw@3.0.2(@types/node@24.19.1)(supports-color@10.2.2)(typescript@6.0.3)(vite@8.3.2(@types/node@24.19.1)(yaml@2.9.1)))(vite@8.3.2(@types/node@24.19.1)(yaml@2.9.1))
 
+  packages/exchange:
+    dependencies:
+      '@webarchi/archimate-io':
+        specifier: workspace:*
+        version: link:../archimate-io
+      '@webarchi/core':
+        specifier: workspace:*
+        version: link:../core
+      '@webarchi/notation':
+        specifier: workspace:*
+        version: link:../notation
+      saxes:
+        specifier: ^6.0.0
+        version: 6.0.0
+      xmllint-wasm:
+        specifier: ^5.3.0
+        version: 5.3.0(@types/node@24.19.1)
+    devDependencies:
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.1
+      fast-check:
+        specifier: ^4.10.2
+        version: 4.10.2
+      typescript:
+        specifier: ~6.0.2
+        version: 6.0.3
+      vitest:
+        specifier: ^5.0.0
+        version: 5.0.3(@types/node@24.19.1)(happy-dom@20.14.6)(jsdom@30.1.2)(msw@3.0.2(@types/node@24.19.1)(supports-color@10.2.2)(typescript@6.0.3)(vite@8.3.2(@types/node@24.19.1)(yaml@2.9.1)))(vite@8.3.2(@types/node@24.19.1)(yaml@2.9.1))
+
   packages/healthydata-client:
     dependencies:
       openapi-fetch:
@@ -3731,6 +3762,12 @@ packages:
 
   xmlchars@2.2.0:
     resolution: {integrity: sha512-JZnDKK8B0RCDw84FNdDAIpZK+JuJw+s7Lz8nksI7SIuU3UXJJslUthsi+uWBUYOwPFwW7W7PRLRfUKpxjtjFCw==}
+
+  xmllint-wasm@5.3.0:
+    resolution: {integrity: sha512-sEgRXdf2t13eYCFCURmCE6h2hwleEOIS9VL/jOh9JJJnez2YXIooi2Ghm05/JZEPXyPawN8sMASPVZlmh8Sd6A==}
+    engines: {node: '>=16'}
+    peerDependencies:
+      '@types/node': '>=16'
 
   y18n@5.0.8:
     resolution: {integrity: sha512-0pfFzegeDWJHJIAmTLRP2DwHjdF5s7jo9tuztdQxAhINCdvS+3nGINqPd00AphqJR/0LhANUS6/+7SCb98YOfA==}
@@ -8691,6 +8728,10 @@ snapshots:
   xml-name-validator@5.0.0: {}
 
   xmlchars@2.2.0: {}
+
+  xmllint-wasm@5.3.0(@types/node@24.19.1):
+    dependencies:
+      '@types/node': 24.19.1
 
   y18n@5.0.8: {}
 

@@ -56,6 +56,8 @@ The `.archimate` round trips run on three kinds of models:
 - the frozen fixtures that Archi 5.5 saved (`packages/archimate-io/test/fixtures/archi-5.5/`, with a README on how they were made), and the kitchen sink model that the user checked and saved in Archi 5.5 desktop (`packages/archimate-io/test/fixtures/kitchen-sink/`);
 - generated models.
 
+The exchange formats of `packages/exchange` are tested with Archi's own tests of them, translated with their fixtures from the submodule (`test/archi-tests.test.ts`), and with WebArchi's tests: the form of an export of a small model with something of every kind, frozen in `test/fixtures/small-model.xml` after a check line by line against Archi's exporter; the import of what the format holds; the validation against the XSDs; and the round trips of Archisurance and the kitchen sink, of which a second round trip changes nothing.
+
 The same models make round trips through the stored form in `packages/model-rdf`: mapped to triples and read back, they are canonically equal, and storing the model read back gives the same triples in the same order. `test/triple-counts.test.ts` holds the number of triples per reference model; a change of the mapping changes them deliberately. Generated models get their access and junction types from the value lists first, because storage refuses other values (ADR-0007).
 
 `@webarchi/core/testing` exports fast-check arbitraries of complete, valid models (`archimateModel`), which pass the model checker and have random values for every attribute, with text that XML has to escape. Property tests compare models with `compareModels`, which names the path of every difference. They get an explicit timeout of 30 s, because a loaded machine can exceed the default 5 s.
@@ -92,6 +94,14 @@ The budgets leave room for slower CI runners. They catch costs that grow faster 
 | Read back (`triplesToModel`) | 3 s | 0.5 s |
 
 `packages/core/test/validator.performance.ts` holds the validator's budget of iteration 16 on the same model: all eight checks of `validateModel` within 2 s; measured 0.3 s on the development machine. The validation read of the app-api reads a whole model as the export does, so the checks have to stay well within the hard limit of 10 s of a read.
+
+`packages/exchange/test/large-model.performance.ts` holds the budgets of the Open Group Exchange Format of iteration 17 on the same model, a file of 19 MB:
+
+| Step | Budget | Measured on the development machine |
+| --- | --- | --- |
+| Write (`writeExchangeXml`, with folders and a language) | 3 s | 1.0 s |
+| Validate against the XSDs (`validateExchangeXml`, libxml2 through `xmllint-wasm`) | 10 s | 3.5 s |
+| Read (`parseExchangeXml`) | 5 s | 2.2 s |
 
 ## Docker stacks
 

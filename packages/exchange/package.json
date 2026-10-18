@@ -1,0 +1,26 @@
+{
+  "name": "@webarchi/exchange",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Exchanges models beyond .archimate: the Open Group Exchange Format, CSV, and templates; isomorphic and independent of storage.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -b"
+  },
+  "dependencies": {
+    "@webarchi/archimate-io": "workspace:*",
+    "@webarchi/core": "workspace:*",
+    "@webarchi/notation": "workspace:*",
+    "saxes": "^6.0.0",
+    "xmllint-wasm": "^5.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "fast-check": "^4.10.2",
+    "typescript": "~6.0.2",
+    "vitest": "^5.0.0"
+  }
+}

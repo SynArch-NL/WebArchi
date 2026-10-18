@@ -234,6 +234,7 @@ Further:
   - `archimate-io` imports the generated large model (10.4 MB, about 63,000 objects) within 5 s, writes it within 3 s, and checks it within 2 s (set in iteration 3, `docs/testing.md`);
   - `model-rdf` maps the large model to its 593,472 triples within 2 s and reads it back within 3 s (set in iteration 4, `docs/testing.md`).
   - the validator runs its eight checks on the large model within 2 s (set in iteration 16, `docs/testing.md`), and the validation read of a model answers within 1 s for a model of Archisurance size and within the hard limit of 10 s at the capacity budget.
+  - `packages/exchange` writes the large model in the Open Group Exchange Format within 3 s, validates the file against the XSDs within 10 s, and reads it within 5 s (set in iteration 17, `docs/testing.md`).
 
 ## 10. Environments
 

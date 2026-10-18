@@ -1,0 +1,109 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:dc="http://purl.org/dc/elements/1.1/" xsi:schemaLocation="http://www.opengroup.org/xsd/archimate/3.0/ http://www.opengroup.org/xsd/archimate/3.1/archimate3_Diagram.xsd http://purl.org/dc/elements/1.1/ http://www.opengroup.org/xsd/archimate/3.1/dc.xsd" identifier="id-1model">
+  <name xml:lang="en">Model &amp; "Co"</name>
+  <documentation xml:lang="en">P &amp; &lt;q&gt;</documentation>
+  <properties>
+    <property propertyDefinitionRef="propid-2">
+      <value xml:lang="en">v</value>
+    </property>
+  </properties>
+  <metadata>
+    <schema>Dublin Core</schema>
+    <schemaversion>1.1</schemaversion>
+    <dc:title>T</dc:title>
+    <dc:creator>C</dc:creator>
+  </metadata>
+  <elements>
+    <element identifier="id-1actor" xsi:type="BusinessActor">
+      <name xml:lang="en">Actor</name>
+      <documentation xml:lang="en">Line 1&#xD;
+Line 2</documentation>
+      <properties>
+        <property propertyDefinitionRef="propid-1">
+          <value xml:lang="en">Me</value>
+        </property>
+        <property propertyDefinitionRef="specialization">
+          <value xml:lang="en">Customer</value>
+        </property>
+      </properties>
+    </element>
+    <element identifier="role" xsi:type="BusinessRole">
+      <name xml:lang="en">Role</name>
+    </element>
+    <element identifier="j" xsi:type="OrJunction">
+      <name xml:lang="en" />
+    </element>
+  </elements>
+  <relationships>
+    <relationship identifier="r1" source="id-1actor" target="role" xsi:type="Access" accessType="Read" />
+    <relationship identifier="r2" source="role" target="j" xsi:type="Association" isDirected="true" />
+    <relationship identifier="r3" source="role" target="j" xsi:type="Influence" modifier="++" />
+  </relationships>
+  <organizations>
+    <item>
+      <label xml:lang="en">Business</label>
+      <item identifierRef="id-1actor" />
+      <item identifierRef="role" />
+    </item>
+    <item>
+      <label xml:lang="en">Other</label>
+      <item identifierRef="j" />
+    </item>
+    <item>
+      <label xml:lang="en">Relations</label>
+      <item identifierRef="r1" />
+      <item identifierRef="r2" />
+      <item identifierRef="r3" />
+    </item>
+    <item>
+      <label xml:lang="en">Views</label>
+      <item identifierRef="v1" />
+    </item>
+  </organizations>
+  <propertyDefinitions>
+    <propertyDefinition identifier="propid-1" type="string">
+      <name>Owner</name>
+    </propertyDefinition>
+    <propertyDefinition identifier="specialization" type="string">
+      <name>Specialization</name>
+    </propertyDefinition>
+    <propertyDefinition identifier="propid-2" type="string">
+      <name>k</name>
+    </propertyDefinition>
+  </propertyDefinitions>
+  <views>
+    <diagrams>
+      <view identifier="v1" xsi:type="Diagram" viewpoint="Layered">
+        <name xml:lang="en">View</name>
+        <node identifier="o1" elementRef="id-1actor" xsi:type="Element" x="30" y="20" w="120" h="55">
+          <style>
+            <fillColor r="255" g="0" b="0" a="50" />
+            <lineColor r="92" g="92" b="92" a="100" />
+            <font name="Segoe UI" size="9">
+              <color r="0" g="0" b="0" />
+            </font>
+          </style>
+          <node identifier="o2" elementRef="role" xsi:type="Element" x="35" y="25" w="50" h="20">
+            <style>
+              <fillColor r="255" g="255" b="181" a="100" />
+              <lineColor r="92" g="92" b="92" a="100" />
+              <font name="Arial" size="11" style="bold">
+                <color r="0" g="0" b="0" />
+              </font>
+            </style>
+          </node>
+        </node>
+        <node identifier="n1" xsi:type="Label" x="0" y="200" w="100" h="40">
+          <label xml:lang="en">A note</label>
+          <style>
+            <fillColor r="255" g="255" b="255" a="100" />
+            <lineColor r="92" g="92" b="92" a="100" />
+            <font name="Segoe UI" size="9">
+              <color r="0" g="0" b="0" />
+            </font>
+          </style>
+        </node>
+      </view>
+    </diagrams>
+  </views>
+</model>
