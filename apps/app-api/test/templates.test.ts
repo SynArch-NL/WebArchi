@@ -350,3 +350,74 @@ describe('reads', () => {
     expect(context?.healthyData.stored().length).toBe(before);
   });
 });
+
+describe('a template edited through the model routes', () => {
+  async function stillATemplate(id: string) {
+    const listed = (await app().inject({ method: 'GET', url: '/api/templates' })).json<{
+      items: Summary[];
+    }>().items;
+    const template = listed.find((item) => item.id === id);
+    expect(template).toBeDefined();
+    expect(template?.thumbnails).toEqual([1]);
+    const models = (await app().inject({ method: 'GET', url: '/api/models' })).json<{
+      items: { id: string }[];
+    }>().items;
+    expect(models.map((item) => item.id)).not.toContain(id);
+  }
+
+  async function version(id: string): Promise<string> {
+    return (await app().inject({ method: 'GET', url: `/api/models/${id}` })).json<{
+      version: string;
+    }>().version;
+  }
+
+  async function apply(id: string, operation: Record<string, unknown>) {
+    const response = await app().inject({
+      method: 'POST',
+      url: `/api/models/${id}/operations`,
+      payload: { operation },
+    });
+    expect(response.statusCode).toBe(200);
+    return response.json<{ inverse: Record<string, unknown> }>().inverse;
+  }
+
+  it('stays a template with its thumbnails through an import, a CSV import, an edit, and their undo', async () => {
+    const { id } = (
+      await saveAsTemplate({
+        modelId: 'm1',
+        name: 'Edited',
+        thumbnails: [{ number: 1, png: PNG.toString('base64') }],
+      })
+    ).json<Summary>();
+    const exported = await app().inject({ method: 'GET', url: `/api/models/${id}/export` });
+    const file = Buffer.from(exported.rawPayload).toString('base64');
+
+    const undoImport = await apply(id, {
+      type: 'importModel',
+      file,
+      update: false,
+      updateAll: false,
+    });
+    await stillATemplate(id);
+    await apply(id, undoImport);
+    await stillATemplate(id);
+
+    const undoCsv = await apply(id, {
+      type: 'importCsv',
+      elements:
+        '"ID","Type","Name","Documentation","Specialization"\r\n"csv-1","BusinessActor","Added","",""',
+    });
+    await stillATemplate(id);
+    await apply(id, undoCsv);
+    await stillATemplate(id);
+
+    const undoPurpose = await apply(id, {
+      type: 'setPurpose',
+      purpose: 'Changed',
+      expected: await version(id),
+    });
+    await stillATemplate(id);
+    await apply(id, undoPurpose);
+    await stillATemplate(id);
+  });
+});

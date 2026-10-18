@@ -226,6 +226,53 @@ describe('POST /api/models/:modelId/import', { timeout: 60_000 }, () => {
     }
   });
 
+  it('undoes a replaceModel that gives an image other bytes, back to the bytes it had', async () => {
+    const zipped = new URL(
+      'com.archimatetool.editor.tests/testdata/models/model_zipped.archimate',
+      ARCHI_TESTS,
+    );
+    const created = await app().inject({ method: 'POST', url: '/api/models', payload: {} });
+    const { id } = created.json<{ id: string }>();
+    const imported = await importInto(id, new Uint8Array(readFileSync(zipped)));
+    expect(imported.statusCode).toBe(200);
+    const { expected } = imported.json<Answer>().inverse as Extract<
+      Operation,
+      { type: 'replaceModel' }
+    >;
+    const exportedFile = loadArchimateFile(
+      new Uint8Array(
+        (await app().inject({ method: 'GET', url: `/api/models/${id}/export` })).rawPayload,
+      ),
+    );
+    const [path, original] = [...exportedFile.images][0] ?? ['', new Uint8Array()];
+    expect(path).not.toBe('');
+    const image = async () =>
+      new Uint8Array(
+        (
+          await app().inject({
+            method: 'GET',
+            url: `/api/models/${id}/image?path=${encodeURIComponent(path)}`,
+          })
+        ).rawPayload,
+      );
+    const changed = await operate(
+      app(),
+      {
+        type: 'replaceModel',
+        expected,
+        model: exportedFile.model as unknown as Record<string, unknown>,
+        images: { remove: [], add: [{ path, data: Buffer.from([1, 2, 3]).toString('base64') }] },
+      },
+      { modelId: id },
+    );
+    expect(changed.statusCode).toBe(200);
+    expect([...(await image())]).toEqual([1, 2, 3]);
+    const undo = await operate(app(), changed.json<Answer>().inverse, { modelId: id });
+    expect(undo.statusCode).toBe(200);
+    expect(undo.json<Answer>().changed).toBe(true);
+    expect(await image()).toEqual(original);
+  });
+
   it('refuses a replaceModel whose model changed since, with 409', async () => {
     const response = await importInto('m3', new Uint8Array(readFileSync(IMPORTER_TEST)));
     const inverse = response.json<Answer>().inverse;

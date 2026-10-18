@@ -127,6 +127,13 @@ function base64Bytes(text: string): Uint8Array | undefined {
 export function modelReplacement(deps: ModelReplacementDeps) {
   const { client, baseIri, actor } = deps;
 
+  function sameBytes(a: Uint8Array | undefined, b: Uint8Array): boolean {
+    if (a === undefined) {
+      return false;
+    }
+    return a.length === b.length && a.every((byte, index) => byte === b[index]);
+  }
+
   /** The stored model whole: its triples of the mapping with their IDs, and the model they map. */
   async function readWhole(
     model: string,
@@ -143,6 +150,7 @@ export function modelReplacement(deps: ModelReplacementDeps) {
     if (!deps.isModel(modelOwn)) {
       throw deps.error('ModelNotFound', `No model ${modelId} is stored`);
     }
+    // storedRdf leaves out the class that marks a template, which a replacement keeps (ADR-0007).
     const stored = storedRdf([...modelOwn, ...graphs.flatMap((graph) => graph.triples)]);
     let current: StoredModel;
     try {
@@ -221,8 +229,9 @@ export function modelReplacement(deps: ModelReplacementDeps) {
       expected: contentVersion(next),
       model: current.model as unknown as Record<string, unknown>,
       images: {
+        // An image that the change takes away or gives other bytes comes back as it was.
         add: [...current.images]
-          .filter(([path]) => !nextImages.has(path))
+          .filter(([path, bytes]) => !sameBytes(nextImages.get(path), bytes))
           .map(([path, bytes]) => ({ path, data: base64Text(bytes) })),
         remove: [...nextImages.keys()].filter((path) => !current.images.has(path)),
       },
