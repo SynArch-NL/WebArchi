@@ -1,3 +1,4 @@
+import { DUBLIN_CORE_TERMS, type DublinCoreTerm } from '@webarchi/exchange';
 import { encodeIriSegment } from '@webarchi/model-rdf';
 
 import type { AppInstance } from '../app-instance.ts';
@@ -11,6 +12,8 @@ import {
 import type { ModelSummary } from '../models/contract.ts';
 import {
   ModelCreateRequest,
+  ModelExportErrorResponse,
+  ModelExportQuery,
   ModelFileResponse,
   ModelImportErrorResponse,
   ModelImportQuery,
@@ -60,12 +63,27 @@ export const IMPORT_ERROR_STATUS: Readonly<
   WritesDisabled: 503,
 };
 
-const CATALOG_ERROR_STATUS: Readonly<Record<ModelCatalogErrorCode, 404 | 500 | 503>> = {
+const CATALOG_ERROR_STATUS: Readonly<Record<ModelCatalogErrorCode, 404 | 422 | 500 | 503>> = {
   ModelNotFound: 404,
+  // The model is stored and readable, but its exchange file fails the format's XSDs, as an
+  // export from Archi then fails ("Error Exporting").
+  ExportInvalid: 422,
   StoredModelInvalid: 500,
   MetamodelUnavailable: 503,
   StorageUnavailable: 503,
 };
+
+/** The Dublin Core metadata of an export's query. */
+function exportMetadata(query: ModelExportQuery): Partial<Record<DublinCoreTerm, string>> {
+  const metadata: Partial<Record<DublinCoreTerm, string>> = {};
+  for (const term of DUBLIN_CORE_TERMS) {
+    const value = (query as Readonly<Record<string, string | undefined>>)[`dc.${term}`];
+    if (value !== undefined && value !== '') {
+      metadata[term] = value;
+    }
+  }
+  return metadata;
+}
 
 /**
  * A Content-Disposition for a download, with an ASCII fallback and the UTF-8 name (RFC 6266).
@@ -115,16 +133,20 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
     '/api/models/:modelId/export',
     {
       schema: {
-        summary: 'Export a stored model as an .archimate file',
+        summary: 'Export a stored model as an .archimate file or an Open Exchange file',
         description:
-          'Reads the model from HealthyData and writes it as Archi saves it. The file name is the ' +
-          'imported file, or the model name.',
+          'Reads the model from HealthyData and writes it as Archi saves it, or, with ' +
+          "format=exchange, as Archi's Export Model To Open Exchange File writes it, validated " +
+          'against the XSDs of the format unless validate=false. The file name is the imported ' +
+          'file or the model name; an exchange file is named after the model.',
         tags: ['models'],
         params: ModelParams,
-        produces: ['application/octet-stream'],
+        querystring: ModelExportQuery,
+        produces: ['application/octet-stream', 'application/xml'],
         response: {
           200: ModelFileResponse,
           404: ErrorResponse,
+          422: ModelExportErrorResponse,
           500: ErrorResponse,
           503: ErrorResponse,
         },
@@ -132,8 +154,20 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
     },
     async (request, reply) => {
       let file;
+      const query = request.query;
       try {
-        file = await deps.catalog.exportFile(request.params.modelId);
+        file = await deps.catalog.exportFile(
+          request.params.modelId,
+          query.format === 'exchange'
+            ? {
+                format: 'exchange',
+                organizations: query.organizations ?? true,
+                validate: query.validate ?? true,
+                metadata: exportMetadata(query),
+                ...(query.language === undefined ? {} : { language: query.language }),
+              }
+            : {},
+        );
       } catch (error: unknown) {
         if (!(error instanceof ModelCatalogError)) {
           throw error;
@@ -145,13 +179,23 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
             'stored model not readable',
           );
         }
-        return reply
-          .code(statusCode)
-          .send(errorBody(request, statusCode, error.message, error.code));
+        const body: ModelExportErrorResponse = {
+          ...errorBody(request, statusCode, error.message, error.code),
+          ...(error.issues.length > 0
+            ? {
+                issues: error.issues.map((issue) => ({
+                  code: 'SchemaViolation',
+                  message: issue.message,
+                  ...(issue.line === undefined ? {} : { line: issue.line }),
+                })),
+              }
+            : {}),
+        };
+        return reply.code(statusCode).send(body);
       }
       return reply
         .code(200)
-        .header('content-type', 'application/octet-stream')
+        .header('content-type', file.contentType)
         .header('content-disposition', attachment(file.fileName))
         .send(file.bytes);
     },
@@ -195,7 +239,9 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
         if (!(error instanceof ModelCatalogError)) {
           throw error;
         }
-        const statusCode = CATALOG_ERROR_STATUS[error.code];
+        // A validation writes no exchange file, so it never fails as an export does.
+        const status = CATALOG_ERROR_STATUS[error.code];
+        const statusCode = status === 422 ? 500 : status;
         if (statusCode === 500) {
           request.log.error(
             { err: error, modelId: request.params.modelId },
@@ -278,10 +324,13 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
     {
       bodyLimit: deps.importMaxBytes,
       schema: {
-        summary: 'Import an .archimate file as a new model',
+        summary: 'Import an .archimate file or an Open Exchange file as a new model',
         description:
-          'The body is the file (`application/octet-stream`), as Archi saves it: XML or an ' +
-          'archive with images. The file is opened as Archi opens it; a file with problems of ' +
+          'The body is the file (`application/octet-stream`): an .archimate file as Archi saves ' +
+          'it (XML or an archive with images), or an Open Group Exchange Format 3.1 file, ' +
+          'recognised by its content or named by format. An .archimate file is opened as Archi ' +
+          'opens it; an exchange file is validated against the XSDs of the format and read as ' +
+          "Archi's Import Model From Open Exchange File reads it. A model with problems of " +
           "Archi's model checker is refused, because Archi would not save it. The model is " +
           'stored under a new ID, all or nothing, with its provenance.',
         tags: ['models'],
@@ -321,10 +370,10 @@ export function registerModelRoutes(app: AppInstance, deps: ModelRouteDependenci
       const started = performance.now();
       let result: ImportResult;
       try {
-        result = await deps.importer.importFile(
-          body,
-          request.query.fileName === undefined ? {} : { fileName: request.query.fileName },
-        );
+        result = await deps.importer.importFile(body, {
+          ...(request.query.fileName === undefined ? {} : { fileName: request.query.fileName }),
+          ...(request.query.format === undefined ? {} : { format: request.query.format }),
+        });
       } catch (error: unknown) {
         if (!(error instanceof ModelImportError)) {
           throw error;

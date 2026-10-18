@@ -20,7 +20,77 @@ export const ModelImportQuery = Type.Object({
       description: 'The name of the imported file, stored with the model as its source.',
     }),
   ),
+  format: Type.Optional(
+    Type.Union([Type.Literal('archimate'), Type.Literal('exchange')], {
+      description:
+        'The format of the file: an .archimate file (XML or an archive with images), or an Open ' +
+        'Group Exchange Format 3.1 file. Recognised by the content when not given.',
+    }),
+  ),
 });
+
+/** The Dublin Core terms of an exchange export, in the order Archi writes them. */
+const DUBLIN_CORE_QUERY = Object.fromEntries(
+  [
+    'title',
+    'creator',
+    'subject',
+    'description',
+    'publisher',
+    'contributor',
+    'date',
+    'type',
+    'format',
+    'identifier',
+    'source',
+    'language',
+    'relation',
+    'coverage',
+    'rights',
+  ].map((term) => [
+    `dc.${term}`,
+    Type.Optional(
+      Type.String({
+        maxLength: 10_000,
+        description: `The Dublin Core ${term} of an exchange export's metadata.`,
+      }),
+    ),
+  ]),
+);
+
+export const ModelExportQuery = Type.Object({
+  format: Type.Optional(
+    Type.Union([Type.Literal('archimate'), Type.Literal('exchange')], {
+      default: 'archimate',
+      description:
+        'The format: the .archimate file that Archi saves, or the Open Group Exchange Format 3.1 ' +
+        "as Archi's Export Model To Open Exchange File writes it.",
+    }),
+  ),
+  organizations: Type.Optional(
+    Type.Boolean({
+      default: true,
+      description: 'Exchange: write the folders as organizations ("Include Folder Organization").',
+    }),
+  ),
+  language: Type.Optional(
+    Type.String({
+      pattern: '^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$',
+      description: 'Exchange: the language code of xml:lang on every text, such as en.',
+    }),
+  ),
+  validate: Type.Optional(
+    Type.Boolean({
+      default: true,
+      description:
+        'Exchange: validate the file against the XSDs of the format before answering it ' +
+        '("Validate after export").',
+    }),
+  ),
+  ...DUBLIN_CORE_QUERY,
+});
+
+export type ModelExportQuery = Static<typeof ModelExportQuery>;
 
 export const ModelCreateRequest = Type.Object({
   name: Type.Optional(
@@ -112,6 +182,17 @@ export const ModelFileResponse = Type.Unsafe<Uint8Array>({
   type: 'string',
   format: 'binary',
   description:
-    'The .archimate file as Archi saves it: plain XML, or an archive with model.xml and the ' +
-    'images that the model uses.',
+    'The file of the format asked: the .archimate file as Archi saves it (plain XML, or an ' +
+    'archive with model.xml and the images that the model uses), or the exchange file.',
 });
+
+export const ModelExportErrorResponse = Type.Object({
+  ...ErrorResponse.properties,
+  issues: Type.Optional(
+    Type.Array(ImportIssue, {
+      description: 'Why the exchange file is not valid against the XSDs of the format.',
+    }),
+  ),
+});
+
+export type ModelExportErrorResponse = Static<typeof ModelExportErrorResponse>;

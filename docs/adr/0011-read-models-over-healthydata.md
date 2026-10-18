@@ -122,6 +122,10 @@ Regular expressions are deferred, a deviation from Archi: a pattern from a reque
 
 The validation (iteration 16) needs the whole model: an unused element is one that no view shows, and a duplicate one that another element of its class shares the name of. It reads the model as the export does, in one search of all the model's subjects between two reads of the model's own triples (`ModelStore.read`), maps it back, and runs the checks of `core` with the relationship rules installed in OneDB. It is the one read route that reads a whole model, which the alternatives below reject for navigation; the validation is not navigation: a client asks for it when the user validates, as Archi validates on "Validate Model", and never while opening or browsing a model. Its budget is the export's: within 1 s for a model of Archisurance size, and within the hard limit of 10 s at the capacity budget (development agreements §9); the checks take at most 2 s on the large model.
 
+### The export writes other formats from the same read
+
+The export (`GET /api/models/:modelId/export`) reads a whole model in the same way, and since iteration 17 writes it in the format asked: the `.archimate` file that Archi saves (the default), or, with `format=exchange`, the Open Group Exchange Format 3.1 as Archi's exporter writes it, validated against the format's XSDs before it is answered unless `validate=false`. The format changes nothing of the read: the same calls, the same check of the model's own triples, and the export's budget. The writing and the validation are computation in the app-api, measured with the read ([measurements/iteration17-exchange.md](../measurements/iteration17-exchange.md)).
+
 ### Errors
 
 | Reason | HTTP | When |
@@ -132,6 +136,7 @@ The validation (iteration 16) needs the whole model: an unused element is one th
 | `ViewNotFound` | 404 | no view with this ID in the model |
 | `ImageNotFound` | 404 | no image with this path in the model |
 | `InvalidSearch` | 400 | a search without any criterion |
+| `ExportInvalid` | 422 | the export with `format=exchange`: the file fails the XSDs of the format, as an export from Archi then fails ("Error Exporting"); the answer lists the problems |
 | `StoredModelInvalid` | 500 | stored triples that the mapping cannot read, such as a relationship whose end the store lacks |
 | `MetamodelUnavailable` | 503 | the validation: the relationship rules installed in OneDB are not loaded |
 | `StorageUnavailable` | 503 | HealthyData could not be read |

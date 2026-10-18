@@ -5,15 +5,29 @@
 //                                                              xml.xsd, and the tolerated errors
 //
 // Archi builds one schema of the Diagram XSD and the Dublin Core XSD and resolves the W3C's
-// xml.xsd to its local copy. libxml2 (through xmllint-wasm) takes one schema, so a schema that
+// xml.xsd to its local copy. libxml2 (through libxml2-wasm) takes one schema, so a schema that
 // imports both namespaces stands in for the pair, and the locations of xml.xsd become the local
-// file. As in Archi, an element of an unknown namespace where the format allows any ("the matching
-// wildcard is strict, but no declaration can be found") is not an error.
+// file, which an input provider serves from memory. The schema is compiled once and kept. As in
+// Archi, an element of an unknown namespace where the format allows any ("the matching wildcard
+// is strict, but no declaration can be found") is not an error.
 
-import { validateXML } from 'xmllint-wasm';
+import {
+  ParseOption,
+  XmlBufferInputProvider,
+  XmlDocument,
+  XmlLibError,
+  XsdValidator,
+  xmlRegisterInputProvider,
+  type ErrorDetail,
+} from 'libxml2-wasm';
 
 import { EXCHANGE_XSD_FILES } from '../generated/exchange-xsd.ts';
 import { ARCHIMATE3_NAMESPACE, DC_NAMESPACE } from './globals.ts';
+
+/** The TextEncoder of browsers and Node (no DOM or Node types in this package). */
+declare class TextEncoder {
+  encode(input?: string): Uint8Array;
+}
 
 export interface ExchangeValidationIssue {
   readonly message: string;
@@ -26,8 +40,8 @@ export interface ExchangeValidation {
   readonly issues: readonly ExchangeValidationIssue[];
 }
 
-const ENTRY_SCHEMA = 'exchange.xsd';
-const FILE_NAME = 'model.xml';
+/** The schema that imports both namespaces, under a name that no other file uses. */
+const ENTRY_SCHEMA = 'webarchi-exchange-entry.xsd';
 
 const ENTRY_SCHEMA_TEXT = `<?xml version="1.0" encoding="UTF-8"?>
 <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
@@ -36,42 +50,79 @@ const ENTRY_SCHEMA_TEXT = `<?xml version="1.0" encoding="UTF-8"?>
 </xs:schema>
 `;
 
-/** The schemas with xml.xsd at its local name, as Archi's ResourceResolver resolves it. */
-const SCHEMAS = EXCHANGE_XSD_FILES.map((schema) => ({
-  fileName: schema.fileName,
-  contents: schema.contents
-    .replaceAll('"http://www.w3.org/2001/xml.xsd"', '"xml.xsd"')
-    .replaceAll('"http://www.w3.org/2001/03/xml.xsd"', '"xml.xsd"'),
-}));
-
 /** libxml2's message for an element of an unknown namespace in a strict wildcard. */
 const STRICT_WILDCARD =
   'No matching global element declaration available, but demanded by the strict wildcard';
 
-/** 16 MiB pages of WebAssembly memory up to 2 GiB, enough for a model at the capacity budget. */
-const MAX_MEMORY_PAGES = 32768;
+/** Line numbers above 65,535 as they are; no network and no external entities. */
+const PARSE_OPTIONS: number =
+  ParseOption.XML_PARSE_BIG_LINES | ParseOption.XML_PARSE_NONET | ParseOption.XML_PARSE_NO_XXE;
+
+let validator: XsdValidator | undefined;
+
+/** The compiled schema, made on first use. */
+function compiledSchema(): XsdValidator {
+  if (validator === undefined) {
+    const encoder = new TextEncoder();
+    const files: Record<string, Uint8Array> = {};
+    for (const schema of EXCHANGE_XSD_FILES) {
+      // The location of the W3C's xml.xsd becomes the local copy, as Archi's ResourceResolver.
+      files[schema.fileName] = encoder.encode(
+        schema.contents
+          .replaceAll('"http://www.w3.org/2001/xml.xsd"', '"xml.xsd"')
+          .replaceAll('"http://www.w3.org/2001/03/xml.xsd"', '"xml.xsd"'),
+      );
+    }
+    xmlRegisterInputProvider(new XmlBufferInputProvider(files));
+    const schemaDocument = XmlDocument.fromString(ENTRY_SCHEMA_TEXT, { url: ENTRY_SCHEMA });
+    try {
+      validator = XsdValidator.fromDoc(schemaDocument);
+    } finally {
+      schemaDocument.dispose();
+    }
+  }
+  return validator;
+}
+
+function issuesOf(details: readonly ErrorDetail[]): ExchangeValidationIssue[] {
+  return details
+    .filter((detail) => !detail.message.includes(STRICT_WILDCARD))
+    .map((detail) => {
+      const message = detail.message.trim();
+      return detail.line > 0 ? { message, line: detail.line } : { message };
+    });
+}
 
 /** Whether the text of an exchange file is valid against the XSDs of the format. */
-export async function validateExchangeXml(text: string): Promise<ExchangeValidation> {
-  const result = await validateXML({
-    xml: { fileName: FILE_NAME, contents: text },
-    schema: { fileName: ENTRY_SCHEMA, contents: ENTRY_SCHEMA_TEXT },
-    preload: SCHEMAS,
-    maxMemoryPages: MAX_MEMORY_PAGES,
-  });
-  const issues = result.errors
-    .filter((error) => !error.message.includes(STRICT_WILDCARD))
-    .map((error) => {
-      const message = error.message.replace(/^(Schemas validity error|parser error)\s*:\s*/, '');
-      return error.loc?.fileName !== FILE_NAME
-        ? { message }
-        : { message, line: error.loc.lineNumber };
+export function validateExchangeXml(text: string): ExchangeValidation {
+  const schema = compiledSchema();
+  let document: XmlDocument;
+  try {
+    document = XmlDocument.fromString(text, {
+      // The options are flags, which libxml2 combines; the enum names each flag alone.
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-enum-assignment
+      option: PARSE_OPTIONS,
     });
-  if (result.valid || (issues.length === 0 && result.errors.length > 0)) {
-    return { valid: true, issues: [] };
+  } catch (error: unknown) {
+    if (error instanceof XmlLibError) {
+      const issues = issuesOf(error.details);
+      return {
+        valid: false,
+        issues: issues.length > 0 ? issues : [{ message: error.message.trim() }],
+      };
+    }
+    throw error;
   }
-  return {
-    valid: false,
-    issues: issues.length > 0 ? issues : [{ message: 'The file could not be validated.' }],
-  };
+  try {
+    schema.validate(document);
+    return { valid: true, issues: [] };
+  } catch (error: unknown) {
+    if (error instanceof XmlLibError) {
+      const issues = issuesOf(error.details);
+      return issues.length === 0 ? { valid: true, issues: [] } : { valid: false, issues };
+    }
+    throw error;
+  } finally {
+    document.dispose();
+  }
 }

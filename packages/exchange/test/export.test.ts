@@ -230,10 +230,10 @@ describe('writeExchangeXml', () => {
     expect(xml.split('<bendpoint ')).toHaveLength(2);
   });
 
-  it('writes valid files of Archisurance and the kitchen sink', async () => {
+  it('writes valid files of Archisurance and the kitchen sink', () => {
     for (const model of [archisurance(), kitchenSink()]) {
       const xml = writeExchangeXml(model, { language: 'en', organizations: true });
-      const validation = await validateExchangeXml(xml);
+      const validation = validateExchangeXml(xml);
       expect(validation.issues).toEqual([]);
     }
   });

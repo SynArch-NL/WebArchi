@@ -214,6 +214,9 @@ importers:
       '@webarchi/core':
         specifier: workspace:*
         version: link:../../packages/core
+      '@webarchi/exchange':
+        specifier: workspace:*
+        version: link:../../packages/exchange
       '@webarchi/healthydata-client':
         specifier: workspace:*
         version: link:../../packages/healthydata-client
@@ -447,12 +450,12 @@ importers:
       '@webarchi/notation':
         specifier: workspace:*
         version: link:../notation
+      libxml2-wasm:
+        specifier: ^0.7.2
+        version: 0.7.2
       saxes:
         specifier: ^6.0.0
         version: 6.0.0
-      xmllint-wasm:
-        specifier: ^5.3.0
-        version: 5.3.0(@types/node@24.19.1)
     devDependencies:
       '@types/node':
         specifier: ^24.0.0
@@ -2858,6 +2861,10 @@ packages:
     resolution: {integrity: sha512-+bT2uH4E5LGE7h/n3evcS/sQlJXCpIp6ym8OWJ5eV6+67Dsql/LaaT7qJBAt2rzfoa/5QBGBhxDix1dMt2kQKQ==}
     engines: {node: '>= 0.8.0'}
 
+  libxml2-wasm@0.7.2:
+    resolution: {integrity: sha512-Ek8Fdb8fIl6mBCvrMGImkOP02aDpANwus0PV827v4gobV9jnoYEHNoPTwWokt71egUBl+sng53fjZ5y2PexLqQ==}
+    engines: {node: '>=18'}
+
   light-my-request@6.6.0:
     resolution: {integrity: sha512-CHYbu8RtboSIoVsHZ6Ye4cj4Aw/yg2oAFimlF7mNvfDV192LR7nDiKtSIfCuLT7KokPSTn/9kfVLm5OGN0A28A==}
 
@@ -3762,12 +3769,6 @@ packages:
 
   xmlchars@2.2.0:
     resolution: {integrity: sha512-JZnDKK8B0RCDw84FNdDAIpZK+JuJw+s7Lz8nksI7SIuU3UXJJslUthsi+uWBUYOwPFwW7W7PRLRfUKpxjtjFCw==}
-
-  xmllint-wasm@5.3.0:
-    resolution: {integrity: sha512-sEgRXdf2t13eYCFCURmCE6h2hwleEOIS9VL/jOh9JJJnez2YXIooi2Ghm05/JZEPXyPawN8sMASPVZlmh8Sd6A==}
-    engines: {node: '>=16'}
-    peerDependencies:
-      '@types/node': '>=16'
 
   y18n@5.0.8:
     resolution: {integrity: sha512-0pfFzegeDWJHJIAmTLRP2DwHjdF5s7jo9tuztdQxAhINCdvS+3nGINqPd00AphqJR/0LhANUS6/+7SCb98YOfA==}
@@ -7880,6 +7881,8 @@ snapshots:
       prelude-ls: 1.2.1
       type-check: 0.4.0
 
+  libxml2-wasm@0.7.2: {}
+
   light-my-request@6.6.0:
     dependencies:
       cookie: 1.1.1
@@ -8728,10 +8731,6 @@ snapshots:
   xml-name-validator@5.0.0: {}
 
   xmlchars@2.2.0: {}
-
-  xmllint-wasm@5.3.0(@types/node@24.19.1):
-    dependencies:
-      '@types/node': 24.19.1
 
   y18n@5.0.8: {}
 

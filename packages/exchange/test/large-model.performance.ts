@@ -3,7 +3,7 @@
 // against the XSDs, and its import, with the time each takes.
 //
 // The budgets are generous, as those of packages/archimate-io: on the development machine the
-// export takes about 1 s, the validation about 3.5 s, and the import about 2.2 s. They catch a cost
+// export takes about 1 s, the validation about 2.8 s, and the import about 2.2 s. They catch a cost
 // per object that grows with the model, not a few per cent. See docs/testing.md.
 
 import { checkModel, type ArchimateModel } from '@webarchi/core';

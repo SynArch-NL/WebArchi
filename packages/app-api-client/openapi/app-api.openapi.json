@@ -720,7 +720,7 @@
     },
     "/api/models/import": {
       "post": {
-        "description": "The body is the file (`application/octet-stream`), as Archi saves it: XML or an archive with images. The file is opened as Archi opens it; a file with problems of Archi's model checker is refused, because Archi would not save it. The model is stored under a new ID, all or nothing, with its provenance.",
+        "description": "The body is the file (`application/octet-stream`): an .archimate file as Archi saves it (XML or an archive with images), or an Open Group Exchange Format 3.1 file, recognised by its content or named by format. An .archimate file is opened as Archi opens it; an exchange file is validated against the XSDs of the format and read as Archi's Import Model From Open Exchange File reads it. A model with problems of Archi's model checker is refused, because Archi would not save it. The model is stored under a new ID, all or nothing, with its provenance.",
         "parameters": [
           {
             "description": "The name of the imported file, stored with the model as its source.",
@@ -728,6 +728,18 @@
             "name": "fileName",
             "required": false,
             "schema": { "maxLength": 255, "type": "string" }
+          },
+          {
+            "description": "The format of the file: an .archimate file (XML or an archive with images), or an Open Group Exchange Format 3.1 file. Recognised by the content when not given.",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                { "enum": ["archimate"], "type": "string" },
+                { "enum": ["exchange"], "type": "string" }
+              ]
+            }
           }
         ],
         "responses": {
@@ -1194,7 +1206,7 @@
             "description": "The error shape of the app-api, with the details of a refused import."
           }
         },
-        "summary": "Import an .archimate file as a new model",
+        "summary": "Import an .archimate file or an Open Exchange file as a new model",
         "tags": ["models"]
       }
     },
@@ -2806,8 +2818,147 @@
     },
     "/api/models/{modelId}/export": {
       "get": {
-        "description": "Reads the model from HealthyData and writes it as Archi saves it. The file name is the imported file, or the model name.",
+        "description": "Reads the model from HealthyData and writes it as Archi saves it, or, with format=exchange, as Archi's Export Model To Open Exchange File writes it, validated against the XSDs of the format unless validate=false. The file name is the imported file or the model name; an exchange file is named after the model.",
         "parameters": [
+          {
+            "description": "The format: the .archimate file that Archi saves, or the Open Group Exchange Format 3.1 as Archi's Export Model To Open Exchange File writes it.",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                { "enum": ["archimate"], "type": "string" },
+                { "enum": ["exchange"], "type": "string" }
+              ],
+              "default": "archimate"
+            }
+          },
+          {
+            "description": "Exchange: write the folders as organizations (\"Include Folder Organization\").",
+            "in": "query",
+            "name": "organizations",
+            "required": false,
+            "schema": { "default": true, "type": "boolean" }
+          },
+          {
+            "description": "Exchange: the language code of xml:lang on every text, such as en.",
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": { "pattern": "^[A-Za-z]{2,8}(-[A-Za-z0-9]{1,8})*$", "type": "string" }
+          },
+          {
+            "description": "Exchange: validate the file against the XSDs of the format before answering it (\"Validate after export\").",
+            "in": "query",
+            "name": "validate",
+            "required": false,
+            "schema": { "default": true, "type": "boolean" }
+          },
+          {
+            "description": "The Dublin Core title of an exchange export's metadata.",
+            "in": "query",
+            "name": "dc.title",
+            "required": false,
+            "schema": { "maxLength": 10000, "type": "string" }
+          },
+          {
+            "description": "The Dublin Core creator of an exchange export's metadata.",
+            "in": "query",
+            "name": "dc.creator",
+            "required": false,
+            "schema": { "maxLength": 10000, "type": "string" }
+          },
+          {
+            "description": "The Dublin Core subject of an exchange export's metadata.",
+            "in": "query",
+            "name": "dc.subject",
+            "required": false,
+            "schema": { "maxLength": 10000, "type": "string" }
+          },
+          {
+            "description": "The Dublin Core description of an exchange export's metadata.",
+            "in": "query",
+            "name": "dc.description",
+            "required": false,
+            "schema": { "maxLength": 10000, "type": "string" }
+          },
+          {
+            "description": "The Dublin Core publisher of an exchange export's metadata.",
+            "in": "query",
+            "name": "dc.publisher",
+            "required": false,
+            "schema": { "maxLength": 10000, "type": "string" }
+          },
+          {
+            "description": "The Dublin Core contributor of an exchange export's metadata.",
+            "in": "query",
+            "name": "dc.contributor",
+            "required": false,
+            "schema": { "maxLength": 10000, "type": "string" }
+          },
+          {
+            "description": "The Dublin Core date of an exchange export's metadata.",
+            "in": "query",
+            "name": "dc.date",
+            "required": false,
+            "schema": { "maxLength": 10000, "type": "string" }
+          },
+          {
+            "description": "The Dublin Core type of an exchange export's metadata.",
+            "in": "query",
+            "name": "dc.type",
+            "required": false,
+            "schema": { "maxLength": 10000, "type": "string" }
+          },
+          {
+            "description": "The Dublin Core format of an exchange export's metadata.",
+            "in": "query",
+            "name": "dc.format",
+            "required": false,
+            "schema": { "maxLength": 10000, "type": "string" }
+          },
+          {
+            "description": "The Dublin Core identifier of an exchange export's metadata.",
+            "in": "query",
+            "name": "dc.identifier",
+            "required": false,
+            "schema": { "maxLength": 10000, "type": "string" }
+          },
+          {
+            "description": "The Dublin Core source of an exchange export's metadata.",
+            "in": "query",
+            "name": "dc.source",
+            "required": false,
+            "schema": { "maxLength": 10000, "type": "string" }
+          },
+          {
+            "description": "The Dublin Core language of an exchange export's metadata.",
+            "in": "query",
+            "name": "dc.language",
+            "required": false,
+            "schema": { "maxLength": 10000, "type": "string" }
+          },
+          {
+            "description": "The Dublin Core relation of an exchange export's metadata.",
+            "in": "query",
+            "name": "dc.relation",
+            "required": false,
+            "schema": { "maxLength": 10000, "type": "string" }
+          },
+          {
+            "description": "The Dublin Core coverage of an exchange export's metadata.",
+            "in": "query",
+            "name": "dc.coverage",
+            "required": false,
+            "schema": { "maxLength": 10000, "type": "string" }
+          },
+          {
+            "description": "The Dublin Core rights of an exchange export's metadata.",
+            "in": "query",
+            "name": "dc.rights",
+            "required": false,
+            "schema": { "maxLength": 10000, "type": "string" }
+          },
           {
             "description": "The ID of a stored model, as the import answered it.",
             "in": "path",
@@ -2821,13 +2972,20 @@
             "content": {
               "application/octet-stream": {
                 "schema": {
-                  "description": "The .archimate file as Archi saves it: plain XML, or an archive with model.xml and the images that the model uses.",
+                  "description": "The file of the format asked: the .archimate file as Archi saves it (plain XML, or an archive with model.xml and the images that the model uses), or the exchange file.",
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "description": "The file of the format asked: the .archimate file as Archi saves it (plain XML, or an archive with model.xml and the images that the model uses), or the exchange file.",
                   "format": "binary",
                   "type": "string"
                 }
               }
             },
-            "description": "The .archimate file as Archi saves it: plain XML, or an archive with model.xml and the images that the model uses."
+            "description": "The file of the format asked: the .archimate file as Archi saves it (plain XML, or an archive with model.xml and the images that the model uses), or the exchange file."
           },
           "404": {
             "content": {
@@ -2847,6 +3005,110 @@
                   "required": ["statusCode", "message", "method", "path", "timestamp"],
                   "type": "object"
                 }
+              },
+              "application/xml": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "422": {
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "issues": {
+                      "description": "Why the exchange file is not valid against the XSDs of the format.",
+                      "items": {
+                        "properties": {
+                          "code": {
+                            "description": "For example UnknownFeature, MissingImage, or WrongFolder.",
+                            "type": "string"
+                          },
+                          "column": { "type": "integer" },
+                          "line": {
+                            "description": "The line in the XML, from 1.",
+                            "type": "integer"
+                          },
+                          "message": { "type": "string" },
+                          "objectId": {
+                            "description": "The Archi ID of the object concerned.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["code", "message"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              },
+              "application/xml": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "issues": {
+                      "description": "Why the exchange file is not valid against the XSDs of the format.",
+                      "items": {
+                        "properties": {
+                          "code": {
+                            "description": "For example UnknownFeature, MissingImage, or WrongFolder.",
+                            "type": "string"
+                          },
+                          "column": { "type": "integer" },
+                          "line": {
+                            "description": "The line in the XML, from 1.",
+                            "type": "integer"
+                          },
+                          "message": { "type": "string" },
+                          "objectId": {
+                            "description": "The Archi ID of the object concerned.",
+                            "type": "string"
+                          }
+                        },
+                        "required": ["code", "message"],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
               }
             },
             "description": "Default Response"
@@ -2854,6 +3116,23 @@
           "500": {
             "content": {
               "application/octet-stream": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              },
+              "application/xml": {
                 "schema": {
                   "properties": {
                     "code": {
@@ -2891,12 +3170,29 @@
                   "required": ["statusCode", "message", "method", "path", "timestamp"],
                   "type": "object"
                 }
+              },
+              "application/xml": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
               }
             },
             "description": "Default Response"
           }
         },
-        "summary": "Export a stored model as an .archimate file",
+        "summary": "Export a stored model as an .archimate file or an Open Exchange file",
         "tags": ["models"]
       }
     },

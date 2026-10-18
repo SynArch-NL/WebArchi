@@ -1,0 +1,31 @@
+# Iteration 17: the exchange format at the export and the import
+
+The export with `format=exchange` (`GET /api/models/:modelId/export`) reads the whole model as the `.archimate` export does, writes it in the Open Group Exchange Format, and validates it against the format's XSDs before it answers ([ADR-0011](../adr/0011-read-models-over-healthydata.md)). The import of an exchange file (`POST /api/models/import`) validates the file, reads it, and stores the model as an `.archimate` import does. The budgets are the export's for the export (within 0.5 s for a model of Archisurance size, within the hard limit of 10 s at the capacity budget) and the import's for the import (within 5 s for a model of Archisurance size; [development agreements](../development-agreements.md) §9).
+
+## Setup
+
+- **Stack:** a clean `webarchi-smoke` stack (`pnpm stack:test:down && pnpm stack:test:up`), HealthyData `main` `a7c0f3a`, on the development machine, 2026-10-18.
+- **Script:** `pnpm measure:exchange` (`tests/integration/measure-exchange.mjs`): the `.archimate` export, the exchange export, and the exchange export with `validate=false`, five times each, one after the other, for the demo model and for the largest generated model within the capacity budget, which it imports first and deletes afterwards; and the import of Archisurance's exchange file, five times, each into a new model that it deletes again.
+
+## Results
+
+| Model | `.archimate` export | Exchange export, validated | Exchange export, `validate=false` | HealthyData calls |
+| --- | --- | --- | --- | --- |
+| Archisurance (the demo model) | 0.17 / 0.19 / 0.32 s | 0.19 / 0.23 / 0.35 s | 0.14 / 0.18 / 0.27 s | 3 |
+| The large model (197,051 triples) | 3.34 / 4.18 / 4.65 s | 5.42 / 5.66 / 6.90 s | 3.42 / 4.39 / 5.41 s | 27 |
+
+The durations are the minimum, the median, and the maximum of five. The exchange file of Archisurance has 223,493 bytes, that of the large model 6,369,012.
+
+| Import | min / median / max |
+| --- | --- |
+| Archisurance's exchange file (223,493 bytes) | 2.33 / 2.88 / 3.00 s |
+
+- **The budgets are met:** Archisurance exports as an exchange file within 0.35 s of the 0.5 s, the large model within 6.9 s of the 10 s, and Archisurance's exchange file imports within 3.0 s of the 5 s.
+- **The validation** takes about 0.04 s for Archisurance and about 1.3 s for the large model, with the schema compiled once in the app-api (`libxml2-wasm`). A first measurement with `xmllint-wasm`, which starts a worker and compiles the schema for every file, took 0.27 s for Archisurance and put its export at 0.55 s, above the budget; the app-api now uses `libxml2-wasm` (commit summary of workset 3).
+- **The calls** are those of the `.archimate` export: the model's own triples, its subjects in pages of 1000, and its own triples again, within the bound of ADR-0011.
+- **The import** is HealthyData's write and validation of the model's 7,000 triples, as for an `.archimate` file of the same model (1.6 to 2.0 s in iteration 4, with incremental validation); the validation and reading of the file take about 0.1 s.
+- **The import of the large model** as `.archimate` took 74 s, as in earlier iterations (backlog); its exchange file is not imported here, as that import is the same write.
+
+## What follows
+
+- A model at the capacity budget exports as an exchange file within the hard limit, with about 3 s to spare. The validation blocks the app-api's event loop for up to about 1.3 s at the capacity budget; with one user, that stays unnoticed. Should it matter with more users (iteration 20), the validation can run in a worker thread.

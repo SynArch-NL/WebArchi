@@ -13,6 +13,7 @@ COPY packages/archimate-io/package.json packages/archimate-io/
 COPY packages/model-rdf/package.json packages/model-rdf/
 COPY packages/healthydata-client/package.json packages/healthydata-client/
 COPY packages/notation/package.json packages/notation/
+COPY packages/exchange/package.json packages/exchange/
 RUN pnpm install --frozen-lockfile --prod --filter @webarchi/app-api...
 
 COPY packages/core/src packages/core/src
@@ -20,6 +21,7 @@ COPY packages/archimate-io/src packages/archimate-io/src
 COPY packages/model-rdf/src packages/model-rdf/src
 COPY packages/healthydata-client/src packages/healthydata-client/src
 COPY packages/notation/src packages/notation/src
+COPY packages/exchange/src packages/exchange/src
 COPY apps/app-api/src apps/app-api/src
 
 FROM node:24-bookworm-slim

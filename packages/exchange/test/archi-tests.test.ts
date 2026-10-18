@@ -48,7 +48,7 @@ describe('XMLExchangeUtilsTests', () => {
 });
 
 describe('XMLModelExporterTests', () => {
-  it('testExportModel', async () => {
+  it('testExportModel', () => {
     const xml = writeExchangeXml(archisurance(), {
       language: 'en',
       organizations: true,
@@ -61,7 +61,7 @@ describe('XMLModelExporterTests', () => {
         title: 'Archisurance Test Exchange Model',
       },
     });
-    const validation = await validateExchangeXml(xml);
+    const validation = validateExchangeXml(xml);
     expect(validation.issues).toEqual([]);
     expect(validation.valid).toBe(true);
   });

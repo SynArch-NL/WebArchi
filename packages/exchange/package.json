@@ -14,8 +14,8 @@
     "@webarchi/archimate-io": "workspace:*",
     "@webarchi/core": "workspace:*",
     "@webarchi/notation": "workspace:*",
-    "saxes": "^6.0.0",
-    "xmllint-wasm": "^5.3.0"
+    "libxml2-wasm": "^0.7.2",
+    "saxes": "^6.0.0"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

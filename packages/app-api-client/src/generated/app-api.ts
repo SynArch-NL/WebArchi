@@ -1476,12 +1476,51 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Export a stored model as an .archimate file
-     * @description Reads the model from HealthyData and writes it as Archi saves it. The file name is the imported file, or the model name.
+     * Export a stored model as an .archimate file or an Open Exchange file
+     * @description Reads the model from HealthyData and writes it as Archi saves it, or, with format=exchange, as Archi's Export Model To Open Exchange File writes it, validated against the XSDs of the format unless validate=false. The file name is the imported file or the model name; an exchange file is named after the model.
      */
     get: {
       parameters: {
-        query?: never;
+        query?: {
+          /** @description The Dublin Core contributor of an exchange export's metadata. */
+          'dc.contributor'?: string;
+          /** @description The Dublin Core coverage of an exchange export's metadata. */
+          'dc.coverage'?: string;
+          /** @description The Dublin Core creator of an exchange export's metadata. */
+          'dc.creator'?: string;
+          /** @description The Dublin Core date of an exchange export's metadata. */
+          'dc.date'?: string;
+          /** @description The Dublin Core description of an exchange export's metadata. */
+          'dc.description'?: string;
+          /** @description The Dublin Core format of an exchange export's metadata. */
+          'dc.format'?: string;
+          /** @description The Dublin Core identifier of an exchange export's metadata. */
+          'dc.identifier'?: string;
+          /** @description The Dublin Core language of an exchange export's metadata. */
+          'dc.language'?: string;
+          /** @description The Dublin Core publisher of an exchange export's metadata. */
+          'dc.publisher'?: string;
+          /** @description The Dublin Core relation of an exchange export's metadata. */
+          'dc.relation'?: string;
+          /** @description The Dublin Core rights of an exchange export's metadata. */
+          'dc.rights'?: string;
+          /** @description The Dublin Core source of an exchange export's metadata. */
+          'dc.source'?: string;
+          /** @description The Dublin Core subject of an exchange export's metadata. */
+          'dc.subject'?: string;
+          /** @description The Dublin Core title of an exchange export's metadata. */
+          'dc.title'?: string;
+          /** @description The Dublin Core type of an exchange export's metadata. */
+          'dc.type'?: string;
+          /** @description The format: the .archimate file that Archi saves, or the Open Group Exchange Format 3.1 as Archi's Export Model To Open Exchange File writes it. */
+          format?: 'archimate' | 'exchange';
+          /** @description Exchange: the language code of xml:lang on every text, such as en. */
+          language?: string;
+          /** @description Exchange: write the folders as organizations ("Include Folder Organization"). */
+          organizations?: boolean;
+          /** @description Exchange: validate the file against the XSDs of the format before answering it ("Validate after export"). */
+          validate?: boolean;
+        };
         header?: never;
         path: {
           /** @description The ID of a stored model, as the import answered it. */
@@ -1491,13 +1530,14 @@ export interface paths {
       };
       requestBody?: never;
       responses: {
-        /** @description The .archimate file as Archi saves it: plain XML, or an archive with model.xml and the images that the model uses. */
+        /** @description The file of the format asked: the .archimate file as Archi saves it (plain XML, or an archive with model.xml and the images that the model uses), or the exchange file. */
         200: {
           headers: {
             [name: string]: unknown;
           };
           content: {
             'application/octet-stream': string;
+            'application/xml': string;
           };
         };
         /** @description Default Response */
@@ -1509,6 +1549,66 @@ export interface paths {
             'application/octet-stream': {
               /** @description Machine-readable reason, for example MetamodelNotInstalled. */
               code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+            'application/xml': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/octet-stream': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description Why the exchange file is not valid against the XSDs of the format. */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+            'application/xml': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              /** @description Why the exchange file is not valid against the XSDs of the format. */
+              issues?: {
+                /** @description For example UnknownFeature, MissingImage, or WrongFolder. */
+                code: string;
+                column?: number;
+                /** @description The line in the XML, from 1. */
+                line?: number;
+                message: string;
+                /** @description The Archi ID of the object concerned. */
+                objectId?: string;
+              }[];
               message: string;
               method: string;
               path: string;
@@ -1534,6 +1634,16 @@ export interface paths {
               /** Format: date-time */
               timestamp: string;
             };
+            'application/xml': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
           };
         };
         /** @description Default Response */
@@ -1543,6 +1653,16 @@ export interface paths {
           };
           content: {
             'application/octet-stream': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+            'application/xml': {
               /** @description Machine-readable reason, for example MetamodelNotInstalled. */
               code?: string;
               message: string;
@@ -8278,14 +8398,16 @@ export interface paths {
     get?: never;
     put?: never;
     /**
-     * Import an .archimate file as a new model
-     * @description The body is the file (`application/octet-stream`), as Archi saves it: XML or an archive with images. The file is opened as Archi opens it; a file with problems of Archi's model checker is refused, because Archi would not save it. The model is stored under a new ID, all or nothing, with its provenance.
+     * Import an .archimate file or an Open Exchange file as a new model
+     * @description The body is the file (`application/octet-stream`): an .archimate file as Archi saves it (XML or an archive with images), or an Open Group Exchange Format 3.1 file, recognised by its content or named by format. An .archimate file is opened as Archi opens it; an exchange file is validated against the XSDs of the format and read as Archi's Import Model From Open Exchange File reads it. A model with problems of Archi's model checker is refused, because Archi would not save it. The model is stored under a new ID, all or nothing, with its provenance.
      */
     post: {
       parameters: {
         query?: {
           /** @description The name of the imported file, stored with the model as its source. */
           fileName?: string;
+          /** @description The format of the file: an .archimate file (XML or an archive with images), or an Open Group Exchange Format 3.1 file. Recognised by the content when not given. */
+          format?: 'archimate' | 'exchange';
         };
         header?: never;
         path?: never;

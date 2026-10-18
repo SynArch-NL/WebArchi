@@ -483,6 +483,56 @@ await step('an exported model imports and exports again to the same bytes', asyn
   return `${first.bytes.length} bytes`;
 });
 
+// The Open Group Exchange Format (iteration 17): the export of the demo model, validated by the
+// app-api against the format's XSDs; its import; and a second round trip that changes nothing.
+
+async function exportExchange(id) {
+  const started = performance.now();
+  const response = await fetch(
+    `${APP_API_URL}/api/models/${id}/export?format=exchange&language=en`,
+    { signal: AbortSignal.timeout(READ_BUDGET_MS) },
+  );
+  assert(response.ok, `the exchange export of ${id} answered HTTP ${response.status}`);
+  const contentType = response.headers.get('content-type') ?? '';
+  assert(contentType.startsWith('application/xml'), `the export is ${contentType}`);
+  return { text: await response.text(), durationMs: performance.now() - started };
+}
+
+await step('app-api exports the demo model as a valid exchange file', async () => {
+  const { text, durationMs } = await exportExchange(DEMO_MODEL_ID);
+  assert(
+    text.includes('<model xmlns="http://www.opengroup.org/xsd/archimate/3.0/"'),
+    'the export is no exchange file',
+  );
+  assert(durationMs < READ_BUDGET_MS, `the export took ${Math.round(durationMs)} ms`);
+  return `${text.length} characters in ${Math.round(durationMs)} ms`;
+});
+
+await step('an exchange file imports, and a second round trip changes nothing', async () => {
+  const first = await exportExchange(DEMO_MODEL_ID);
+  const imported = await importModel(new TextEncoder().encode(first.text), 'Archisurance.xml');
+  assert(imported.response.status === 201, `the import answered HTTP ${imported.response.status}`);
+  assert(imported.json.counts.views === 17, `${imported.json.counts.views} views imported`);
+  const second = await exportExchange(imported.json.id);
+  const again = await importModel(new TextEncoder().encode(second.text), 'Archisurance.xml');
+  assert(again.response.status === 201, `the second import answered HTTP ${again.response.status}`);
+  const third = await exportExchange(again.json.id);
+  assert(third.text === second.text, 'the third export differs from the second');
+  return `import ${Math.round(imported.durationMs)} ms`;
+});
+
+await step('app-api refuses an exchange file that fails the XSDs', async () => {
+  const sample = readFileSync(
+    join(ARCHI_TESTS, 'org.opengroup.archimate.xmlexchange.tests/testdata/Sample1.xml'),
+    'utf8',
+  ).replace('xsi:type="BusinessRole"', 'xsi:type="Nonsense"');
+  const { response, json } = await importModel(new TextEncoder().encode(sample), 'Sample1.xml');
+  assert(response.status === 400, `import answered HTTP ${response.status}`);
+  assert(json.code === 'InvalidFile', `import answered ${json.code}`);
+  assert(json.issues?.[0]?.code === 'SchemaViolation', 'no schema violation reported');
+  return json.issues[0].message;
+});
+
 await step("app-api refuses a model that Archi's model checker refuses", async () => {
   const file = MODEL_FILES.edgeCases;
   const { response, json } = await importModel(readFileSync(file.path), file.name);

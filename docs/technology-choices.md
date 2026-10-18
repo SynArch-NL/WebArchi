@@ -29,7 +29,7 @@ Fixed constraints: HealthyData as storage (HTTP/JSON with OpenAPI), development 
 
 | Option | Code sharing with the client | Reuse of Archi code | RDF/XML ecosystem | Verdict |
 | --- | --- | --- | --- | --- |
-| **TypeScript / Node.js** | complete: metamodel, rules, commands, notation, I/O | none (port concepts) | good (N3.js, `shacl-engine`, saxes, xmllint-wasm) | **recommended** |
+| **TypeScript / Node.js** | complete: metamodel, rules, commands, notation, I/O | none (port concepts) | good (N3.js, `shacl-engine`, saxes, libxml2-wasm) | **recommended** |
 | Java / Kotlin with Archi's EMF code | none; rules twice (Java + TS) | high for model and I/O | excellent (Jena, JAXB) | rejected: two implementations of the rules, a heavy EMF/OSGi/Tycho build, and an EMF↔RDF mapping on top |
 | C# / .NET | none | none | reasonable (dotNetRDF) | no advantage over TS |
 | Go | none | none | weak for RDF/SHACL | rejected |
@@ -102,7 +102,7 @@ A generic form layer such as JSON Forms adds little here. Properties panels foll
 | Schemas | TypeBox (or Zod 4, but choose one) | TypeBox is JSON Schema directly, so nothing is lost when generating OpenAPI. |
 | HealthyData client | `packages/healthydata-client` (since iteration 5): types generated with `openapi-typescript` from a committed snapshot of HealthyData's `/docs/openapi.json`, without its Dutch prose, and typed calls through `openapi-fetch`. The app-api and the semantic installation build on it. | Typed calls; the smoke suite shows when the HealthyData contract changes. |
 | Web client for the app-api | The same generation from the app-api OpenAPI | Contract changes become compile errors. |
-| XML | `saxes` (streaming) for import; an own deterministic serialiser for export; `xmllint-wasm` (MIT, libxml2) for XSD validation; `fflate` for zipped `.archimate` archives | Large models, stable round-trip diffs, XSD validation without a native dependency. |
+| XML | `saxes` (streaming) for import; an own deterministic serialiser for export; `libxml2-wasm` (MIT, libxml2) for XSD validation, with the schema compiled once (since iteration 17; `xmllint-wasm` compiled it again for every file and took about 0.27 s per export); `fflate` for zipped `.archimate` archives | Large models, stable round-trip diffs, XSD validation without a native dependency. |
 | RDF | N3.js for Turtle; `shacl-engine` in the same version as HealthyData on `main` (currently 1.1.2) | Validate assets and mapped models already in unit tests, without Docker, with the same engine as production. The contract check in CI reports a version difference with HealthyData `main`. |
 | CSV | `csv-parse` / `csv-stringify` | Port of Archi's CSV import and export. |
 | Logging and tracing | pino (built into Fastify), a `Server-Timing` header, and later OpenTelemetry | Read model performance visible from day one. |
@@ -141,7 +141,7 @@ Visual comparison with Archi exports: pixel diffs differ because of font renderi
 | App-api | Fastify, TypeBox, OpenAPI, generated HealthyData client | recommended |
 | Web | React, Vite, dockview, `headless-tree`/`react-arborist`, React Aria, TanStack Query, own command stack with Immer patches | recommended |
 | Diagram engine | own SVG engine (preferred) or JointJS core | spike (development agreements §12-C) |
-| Files and RDF | saxes, own serialiser, xmllint-wasm, fflate, N3.js, `shacl-engine`, csv-parse | recommended |
+| Files and RDF | saxes, own serialiser, libxml2-wasm, fflate, N3.js, `shacl-engine`, csv-parse | recommended |
 | Testing | Vitest, Playwright, fast-check, MSW, optionally Testcontainers, autocannon | recommended |
 | Quality | ESLint (type-aware), Prettier, dependency-cruiser, knip, Renovate | recommended |
 | Decisions | ADRs in `docs/adr/` | in place |
@@ -153,5 +153,5 @@ Visual comparison with Archi exports: pixel diffs differ because of font renderi
 - React Flow without native connections between edges: <https://reactflow.dev/examples/edges/temporary-edges>
 - Sirius Web on React Flow since 2024.3: <https://blog.obeosoft.com/sirius-web-2024-5-0>
 - Eclipse GLSP (Sprotty client, Node server): <https://eclipse.dev/glsp/>
-- xmllint-wasm (MIT, libxml2 2.13): <https://github.com/notengrafik/xmllint-wasm>
+- libxml2-wasm (MIT, libxml2): <https://github.com/jameslan/libxml2-wasm>
 - Node.js 26 LTS in October 2026, yearly releases from 27: <https://endoflife.date/nodejs>, <https://infoq.com/news/2026/06/nodejs-release-changes>
