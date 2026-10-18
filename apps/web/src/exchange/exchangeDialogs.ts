@@ -11,6 +11,12 @@ export type ExchangeDialogState =
       readonly open: 'exportExchange';
       readonly modelId: string;
       readonly modelName: string;
+    }
+  | {
+      /** Archi's "Import ▸ Another Model Into Selected Model", into the open model. */
+      readonly open: 'importModel';
+      readonly modelId: string;
+      readonly modelName: string;
     };
 
 const listeners = new Set<() => void>();
@@ -26,6 +32,11 @@ function set(next: ExchangeDialogState): void {
 /** Opens Archi's export to an Open Exchange file for a model. */
 export function openExchangeExport(modelId: string, modelName: string): void {
   set({ open: 'exportExchange', modelId, modelName });
+}
+
+/** Opens Archi's import of another model into the open model. */
+export function openModelImport(modelId: string, modelName: string): void {
+  set({ open: 'importModel', modelId, modelName });
 }
 
 export function closeExchangeDialog(): void {

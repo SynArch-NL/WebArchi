@@ -1,9 +1,11 @@
-// The exchange dialog that is open, over the library or the workbench (exchangeDialogs.ts).
+// The exchange dialog that is open, over the library or the workbench (exchangeDialogs.ts). The
+// dialogs that edit the open model show in its workbench only, where its command stack is.
 
 import { ExportExchangeDialog } from './ExportExchangeDialog.tsx';
+import { ImportModelDialog } from './ImportModelDialog.tsx';
 import { closeExchangeDialog, useExchangeDialog } from './exchangeDialogs.ts';
 
-export function ExchangeDialogs() {
+export function ExchangeDialogs({ modelId }: { readonly modelId?: string }) {
   const state = useExchangeDialog();
   switch (state.open) {
     case 'exportExchange':
@@ -15,6 +17,14 @@ export function ExchangeDialogs() {
           onClose={closeExchangeDialog}
         />
       );
+    case 'importModel':
+      return state.modelId === modelId ? (
+        <ImportModelDialog
+          key={state.modelId}
+          modelName={state.modelName}
+          onClose={closeExchangeDialog}
+        />
+      ) : null;
     case 'none':
       return null;
   }

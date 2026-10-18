@@ -38,6 +38,7 @@ export type TreeActionId =
   | 'specializationsManager'
   | 'validateModel'
   | 'export:exchange'
+  | 'import:model'
   | 'findReplace'
   | 'properties'
   | NewId;
@@ -289,9 +290,15 @@ export function treeMenu(
     groups.push([
       { kind: 'action', id: 'validateModel', label: t('validator.menu'), icon: 'Validator' },
     ]);
-    // Archi's File menu has Export ▸ with Model To Open Exchange File...; WebArchi has no menu bar
-    // (refinement of iteration 17).
+    // Archi's File menu has Import ▸ and Export ▸; WebArchi has no menu bar (refinement of
+    // iteration 17).
     groups.push([
+      {
+        kind: 'submenu',
+        id: 'import',
+        label: t('exchange.menu.import'),
+        entries: [{ kind: 'action', id: 'import:model', label: t('exchange.menu.importModel') }],
+      },
       {
         kind: 'submenu',
         id: 'export',

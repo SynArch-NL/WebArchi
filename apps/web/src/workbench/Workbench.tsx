@@ -233,7 +233,7 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
         )}
         <FindReplaceDialog />
         <ManagerDialogs />
-        <ExchangeDialogs />
+        <ExchangeDialogs modelId={modelId} />
       </div>
     </WorkbenchProvider>
   );

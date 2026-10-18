@@ -21,6 +21,8 @@ import { targetOf, type Addressable, type Target } from './targets.ts';
 export class OperationFailure extends AppApiError {
   /** The objects that changed since they were read (409 ConflictingChange). */
   readonly conflicts: readonly OperationConflict[];
+  /** The problems of an imported file or of the model it gives (InvalidFile, ModelCheckFailed). */
+  readonly issues: NonNullable<OperationErrorResponse['issues']>;
 
   constructor(status: number, body: Partial<OperationErrorResponse>) {
     super(
@@ -30,6 +32,7 @@ export class OperationFailure extends AppApiError {
     );
     this.name = 'OperationFailure';
     this.conflicts = Array.isArray(body.conflicts) ? body.conflicts : [];
+    this.issues = Array.isArray(body.issues) ? body.issues : [];
   }
 }
 

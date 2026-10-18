@@ -38,7 +38,7 @@ import { ClassIcon, MenuIcon } from '../../icons.tsx';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import { openFindReplace } from '../findReplace.ts';
-import { openExchangeExport } from '../../exchange/exchangeDialogs.ts';
+import { openExchangeExport, openModelImport } from '../../exchange/exchangeDialogs.ts';
 import { openPropertiesManager, openSpecializationsManager } from '../managers.ts';
 import { useGenerateView } from '../views/GenerateView.tsx';
 import { requestValidation } from '../validator/validation.ts';
@@ -627,6 +627,9 @@ export function TreeRows({
         break;
       case 'export:exchange':
         openExchangeExport(modelId, model.data?.name ?? '');
+        break;
+      case 'import:model':
+        openModelImport(modelId, model.data?.name ?? '');
         break;
       case 'findReplace':
         openFindReplace(findOwner);
