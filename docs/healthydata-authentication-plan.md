@@ -7,7 +7,7 @@ Status: note and plan, written on 2026-10-18 and reworked on 2026-10-19 on branc
 | Area of WebArchi | What changes | Workset | Forced by HD phase |
 | --- | --- | --- | --- |
 | Both Docker stacks (`infra/docker/docker-compose.test.yml`, `docker-compose.preview.yml`) | Laid out as if on separate hosts: host groups (process plus sidecar), one network per hop (`net-ca`, `net-db` internal, `net-api`, `net-web`), production-like aliases as certificate SANs, trust only over the network, PostgreSQL and the CA no longer published. A `ca` service (step-ca), a certificate sidecar for HD, for PostgreSQL, for the schema service, for the app-api, for `semantic-install` and for the smoke scripts; HD on `https://`; PostgreSQL with `ssl=on` and a `pg_hba.conf` that only accepts TLS; new variables for HD (`TLS_*`, `AUTH_CLIENTS`, `DB_SSL_*`); health checks that verify the certificate | W0, W2, W5, W6 | 0, 1, 1b, 2 |
-| `infra/docker/healthydata.Dockerfile` | Keeps `NODE_ENV=production`; therefore every HD switch for development (`AUTH_DISABLED`, `TLS_MODE=off`, `DB_SSL_MODE=disable`) is unavailable and clients and certificates must be in place before HD phase 1 runs | W0, W2 | 1 |
+| `infra/docker/healthydata.Dockerfile` | Keeps `NODE_ENV=production` (decision 6.7); therefore every HD switch for development (`AUTH_DISABLED`, `TLS_MODE=off`, `DB_SSL_MODE=disable`) is unavailable and clients and certificates must be in place before HD phase 1 runs | W0, W2 | 1 |
 | `scripts/stack.mjs`, `scripts/lib/healthydata.mjs` | Generates client secrets and hashes for the preview, exports `root_ca.crt` and the CA fingerprint to `.cache/`, waits for the CA before HD, supports a run against an HD branch for the readiness check | W0, W2 | 0, 1 |
 | `packages/healthydata-client` | One place that adds `Authorization: Bearer` (phase 1) or presents the client certificate (phase 1b) and trusts the root CA; the generated client and the OpenAPI snapshot change twice | W1, W4, W5 | 1, 1b |
 | `apps/app-api` | Configuration for the HD client credential and certificate; `x-on-behalf-of`; error mapping for `401`/`403`; `HEALTHYDATA_URL` on `https://`; readiness that uses the credential | W1, W5 | 1, 1b |
@@ -101,7 +101,7 @@ Prepares HD phase 0 and the TLS part of phase 1. HD stays on plain HTTP until HD
 - **One network per hop**, fixed subnets: `net-ca` (every sidecar ↔ `ca`, nothing else); `net-db` (`internal: true`; `healthydata`, `healthydata-schema` ↔ `postgres`), whose subnet is the `API_HOST_CIDR` of `pg_hba.conf` in W5; `net-api` (`app-api`, `semantic-install` ↔ `healthydata`); `net-web` (`web` ↔ `app-api`). The app-api and the web are not on `net-db`, so they cannot reach PostgreSQL; the test scripts on the host reach only the published ports.
 - **Names as in production.** Network aliases `healthydata.webarchi-<stack>.test`, `postgres.webarchi-<stack>.test`, `ca.webarchi-<stack>.test` next to the service names; certificates carry the aliases as SANs; `HEALTHYDATA_URL` and HD's `DB_HOST` use the aliases.
 - **Trust over the network only.** Each sidecar runs `step ca bootstrap --fingerprint` against the CA; the fingerprint comes from `.cache/` (preview, pinned) or from the ephemeral CA's `ca_fingerprint` volume (smoke), which carries nothing but the fingerprint. There is no shared trust volume. The host-side scripts get `root_ca.crt` exported after `up` (`.cache/pki/<stack>/root_ca.crt`).
-- **Published ports** only for the operator on the machine: HD (`127.0.0.1:3011`/`3010`), the app-api (`127.0.0.1:3201`/`3200`), the web as today. PostgreSQL (`5443`/`5442` today) and the CA are no longer published; `measure-storage.mjs` and any database inspection use `docker compose exec postgres psql` over the local socket, the equivalent of a shell on the database host.
+- **Published ports** only for the operator on the machine: HD (`127.0.0.1:3011`/`3010`), the app-api (`127.0.0.1:3201`/`3200`), the smoke web on `127.0.0.1`; the preview web stays on the LAN (`5273`, decision 6.5), proxying `/api` to the app-api over the compose network. PostgreSQL (`5443`/`5442` today) and the CA are no longer published; `measure-storage.mjs` and any database inspection use `docker compose exec postgres psql` over the local socket, the equivalent of a shell on the database host.
 - **What the stack cannot mimic**, listed rather than hidden: NTP is the machine's; `pid: "service:postgres"` plus `kill -HUP 1` stands for `systemctl reload postgresql`; `internal: true` stands for a firewall. Section 4.9 covers the three for real hosts.
 
 - **`ca` service** in `docker-compose.test.yml` and `docker-compose.preview.yml`: image `smallstep/step-ca`, port not published, env `DOCKER_STEPCA_INIT_NAME=WebArchi <stack> CA`, `DOCKER_STEPCA_INIT_DNS_NAMES=ca`, `DOCKER_STEPCA_INIT_PROVISIONER_NAME=webarchi`, `DOCKER_STEPCA_INIT_PASSWORD_FILE=/run/secrets/ca_provisioner_password`, health check on `https://localhost:9000/health`. Smoke stack: anonymous volume (a fresh CA per run) and a fixed, documented provisioner password, like the smoke secrets. Preview: named volume `webarchi_preview_ca`, password in `.cache/preview-ca-password` generated by `scripts/stack.mjs` like the mutation token today; the volume is included in the preview backup.
@@ -192,7 +192,22 @@ WebArchi has no production deployment yet; the stacks are built so that the same
 
 Coordination: HD's plan commits to merging a phase only after every known consumer has confirmed readiness in the pull request: a CA in the consumer's stacks, HD's URL on `https` with the root trusted by every caller, credentials for every caller on `main`, the HD-facing suites green against the phase branch, and the contract snapshot regenerated from that branch. For WebArchi that means W0 to W3 on `main`, a run of the smoke and GUI suites against a stack whose HD is the phase branch, W4 prepared from the same branch, and the result reported in the HD pull request. HD removes `TRIPLE_MUTATION_TOKEN`, `DB_SSL`, the header and, after 1b, bearer secrets only after the consumers confirm they no longer use them. Reporting in the HD pull request needs the user's approval (`AGENTS.md`, changes to HealthyData).
 
-## 6. Decisions to take (proposal first)
+## 6. Decisions
+
+### Taken on 2026-10-19
+
+| # | Decision | Choice | Consequence |
+| --- | --- | --- | --- |
+| 6.1 | Clients and scopes | One client per caller with the least scopes: `webarchi-app-api` (`triples:read`, `triples:write`, `triples:transaction`, `validation:read`), `webarchi-installer` (all), `webarchi-smoke` (all) | W1, W2, W5 as written |
+| 6.2 | `x-on-behalf-of` | The app-api sends the actor IRI of the provenance now; the OIDC subject replaces it in iteration 20 | W1 |
+| 6.3 | Preview secrets | Generated by `scripts/stack.mjs` into `.cache/`; fixed, documented values for the smoke stack | W2 |
+| 6.4 | Contract snapshot timing | W4 prepared against HD's phase 1 branch and merged the day HD merges | W4, section 5 |
+| 6.5 | Network exposure | HD, the app-api, PostgreSQL and the CA are not on the network (`127.0.0.1` or unpublished); **the preview web stays on the LAN** (`5273`) for functional testing | W0; the risk (anyone on the LAN can change models until iteration 20) is recorded in D1 and ADR-0015 |
+| 6.6 | The CA in the stacks | One step-ca per stack: ephemeral in the smoke stack, persistent and backed up in the preview | W0 can start |
+| 6.7 | `NODE_ENV` of the HD image | Keep `production` | W0, W2 |
+
+### Original proposals and alternatives
+
 
 1. **Clients and scopes.** Proposal:
    - `webarchi-app-api` without `shapes:write` and without `validation:audit`;
