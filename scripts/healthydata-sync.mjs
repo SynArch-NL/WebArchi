@@ -1,4 +1,5 @@
-// Moves .cache/healthydata to the current origin/main of HealthyData.
+// Moves .cache/healthydata to the current origin/main of HealthyData (or to the branch of
+// WEBARCHI_HEALTHYDATA_REF, see scripts/lib/healthydata.mjs).
 // Normally called by scripts/stack.mjs; usable on its own as `pnpm healthydata:sync`.
 
 import { syncHealthyData } from './lib/healthydata.mjs';

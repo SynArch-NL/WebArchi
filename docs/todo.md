@@ -2,13 +2,15 @@
 
 The single source for the current state of work. Updated at the start and end of every workset (see `AGENTS.md`). To resume after an interruption: read this file, check `git status`, and continue with the next step.
 
-Last updated: 2026-10-18
+Last updated: 2026-10-19
 
 ## Current
 
+- **Workset:** HealthyData authentication W0 `healthydata-pki` (the CA, certificate sidecars and PostgreSQL over TLS in both stacks; [healthydata-authentication-plan.md](healthydata-authentication-plan.md)), started on 2026-10-19 on the user's request, after HealthyData's phase 0 (HealthyData pull request #32)
+- **Branch:** `feat/healthydata-pki`, from `main` at `aa8342b` (the merge of pull request #22, the authentication plan); pull request open, not merged
 - **Iteration:** 17, exchange (phase D, milestone M3), started on 2026-10-17 ([development-plan.md](development-plan.md), the refinement of iteration 17)
-- **Branch:** `iteration17`, from `main` at `8dccc59` (2026-10-17, asked for by the user after the merge of iteration 16)
-- **HealthyData:** `main` `a7c0f3a` (since 2026-10-13: the schema alters a value column only when its type differs, HealthyData pull request #30), with pages of up to 1000 items, incremental validation, and a worker heap of 2048 MB in both stacks
+- **Branch of iteration 17:** `iteration17`, from `main` at `8dccc59` (2026-10-17), merged through pull request [#21](https://github.com/SynArch-NL/WebArchi/pull/21)
+- **HealthyData:** `main` `c4ecffd` (2026-10-19, the authentication ADR and plan, HealthyData pull request #31; no code change since `a7c0f3a` of 2026-10-13, whose schema alters a value column only when its type differs), with pages of up to 1000 items, incremental validation, and a worker heap of 2048 MB in both stacks. The smoke stack runs it with W0; the preview still runs `a7c0f3a` without W0
 - **Preview:** install profile `demo` (Archisurance), since 2026-10-10 at the user's request; its web is reachable on the local network at `http://<machine-ip>:5273` since 2026-10-15, at the user's request (`commit-summary-preview-on-lan.md`)
 
 Iteration 16 is merged through pull request [#20](https://github.com/SynArch-NL/WebArchi/pull/20) (`8dccc59`), with green CI, by the user. Its worksets are described in the development plan and in `commit-summaries/commit-summary-iteration16-*.md`.
@@ -49,6 +51,8 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Exchanging m
 
 ## Waiting for the user
 
+- **The preview rollout of W0** (`healthydata-pki`): the preview was not touched. The conservative steps, with the dataset fingerprint before and after, are in `commit-summaries/commit-summary-healthydata-auth-w0.md` and the pull request; they run after the user's approval, best after the merge.
+- **The preview's install profile on this machine:** this file says `demo` since 2026-10-10, but the preview's last installation (2026-10-18) ran with `empty`, and there is no `.cache/preview-install-profile` here, so a plain `pnpm stack:preview:update` installs `empty` again; the preview holds one imported model and no demo model (2026-10-19). Which profile should the preview have? (`-- --profile demo` installs the demo model when it is missing.)
 - **Reference exports from Archi 5.5's command line** (workset 13 of iteration 17): the exchange format and CSV of Archisurance (`packages/semantic-install/assets/generated/Archisurance.archimate`) and the kitchen sink (`packages/archimate-io/test/fixtures/kitchen-sink/kitchen-sink.saved.archimate`), made as the Archi 5.5 fixtures of iteration 3 were, to be stored under `packages/archimate-io/test/fixtures/archi-5.5/exchange/` and `csv/` with a README:
 
   ```bash
@@ -64,7 +68,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Exchanging m
 
 ## Next step
 
-The merge of pull request [#21](https://github.com/SynArch-NL/WebArchi/pull/21) (iteration 17) by the user, once CI is green. Claude's review is posted on GitHub with 20 findings: 16 fixed in `ddc7c53` (`commit-summary-iteration17-review-fixes.md`), 4 answered with their reason; every comment has a reply and the fixed threads are resolved. Codex's review added 2 findings, both fixed (`commit-summary-iteration17-codex-review-fixes.md`). After the merge: the refinement of iteration 18 (visualiser, navigator, and sharing) on a new branch that the user asks for.
+The review of the W0 pull request (`feat/healthydata-pki`) as `AGENTS.md` describes it, its merge by the user once CI is green, and the preview rollout of W0 after the user's approval. Then W1 (`healthydata-client-credentials`), W2 and W3, which must be on `main` before HealthyData merges its phase 1. The refinement of iteration 18 (visualiser, navigator, and sharing) waits for a branch that the user asks for.
 
 ## Decisions taken
 
@@ -94,7 +98,7 @@ The merge of pull request [#21](https://github.com/SynArch-NL/WebArchi/pull/21) 
 
 Known follow-up work from earlier commit summaries, not yet scheduled in an iteration:
 
-- **HealthyData authentication** (HealthyData pull request #31, ADR 0001: service clients with scopes, `x-on-behalf-of`, the end of `TRIPLE_MUTATION_TOKEN`, a runtime database role): impact and plan in [healthydata-authentication-plan.md](healthydata-authentication-plan.md). Worksets W0 (CA and TLS in both stacks), W1 (client credentials), W2 (stacks) and W3 (test scripts) must be on `main` before HealthyData merges phase 1, because the stacks and the daily CI follow HealthyData `main`; W4 (contract snapshot) follows the same day, W5 (mutual TLS: PostgreSQL first, then WebArchi's clients) with HealthyData phase 1b, W6 (database roles and secrets) after HealthyData phase 2, W7 with iteration 20; section 4.9 describes the production layout with HD, PostgreSQL and the app-api on separate hosts. Decisions 6.1 to 6.7 were taken on 2026-10-19 (one client per caller, actor IRI as `x-on-behalf-of`, generated preview secrets, snapshot prepared against HD's branch, preview web stays on the LAN, one CA per stack, `NODE_ENV=production` kept), so W0 can start; section 9 holds the review of 2026-10-19 and HD's additions (fail-fast without clients, `authentication.mode` in `/health`, secret rotation, readiness confirmation before HD merges).
+- **HealthyData authentication** (HealthyData pull request #31, ADR 0001: service clients with scopes, `x-on-behalf-of`, the end of `TRIPLE_MUTATION_TOKEN`, a runtime database role): impact and plan in [healthydata-authentication-plan.md](healthydata-authentication-plan.md). W0 is implemented on `feat/healthydata-pki` (2026-10-19; `commit-summary-healthydata-auth-w0.md`). Worksets W0 (CA and TLS in both stacks), W1 (client credentials), W2 (stacks) and W3 (test scripts) must be on `main` before HealthyData merges phase 1, because the stacks and the daily CI follow HealthyData `main`; W4 (contract snapshot) follows the same day, W5 (mutual TLS: PostgreSQL first, then WebArchi's clients) with HealthyData phase 1b, W6 (database roles and secrets) after HealthyData phase 2, W7 with iteration 20; section 4.9 describes the production layout with HD, PostgreSQL and the app-api on separate hosts. Decisions 6.1 to 6.7 were taken on 2026-10-19 (one client per caller, actor IRI as `x-on-behalf-of`, generated preview secrets, snapshot prepared against HD's branch, preview web stays on the LAN, one CA per stack, `NODE_ENV=production` kept), so W0 can start; section 9 holds the review of 2026-10-19 and HD's additions (fail-fast without clients, `authentication.mode` in `/health`, secret rotation, readiness confirmation before HD merges).
 - **Set Concept Type** in the model tree (`SetConceptTypeCommandFactory`, `SetConceptTypeExtensionContributionFactory`): changes the class of elements or relationships, and turns relationships that become invalid into associations after a question. No iteration of the plan names it yet; it needs an operation of its own (refinement of iteration 10).
 - **A preferences dialog** with Archi's connection preferences that are not the model's ARM settings (`ConnectionsPreferencePage`: orthogonal anchors, line curves and jumps, the label background, the Magic Connector's polarity, the reconnect warning, the highlight of selected connections) and Archi's appearance preferences that are not the model's appearance defaults (the default view font, gradient, size, text alignment and position of new objects, the word wrap of figures, and the custom labels of legends), kept per browser as the grid is; WebArchi follows Archi's defaults until then (refinements of iterations 12 and 13).
 - **The model tree's drill-down** (Go Into, Go Back, Go Home) and **dropping `.archimate` files on the tree** (Archi opens them as models; WebArchi imports in the model library). Not planned yet (refinement of iteration 10).

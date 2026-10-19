@@ -1,0 +1,119 @@
+# Docker stacks
+
+The two local stacks, `webarchi-preview` (`docker-compose.preview.yml`) and `webarchi-smoke` (`docker-compose.test.yml`), are started, updated and stopped only through `pnpm stack:*` (`scripts/stack.mjs`; `AGENTS.md`, development agreements §10). Ports, services and the smoke suite are described in [docs/testing.md](../../docs/testing.md); this file describes how the stacks are built and their PKI.
+
+| File | Role |
+| --- | --- |
+| `docker-compose.preview.yml`, `docker-compose.test.yml` | The two stacks; they differ in names, ports, subnets, secrets and restart policies only |
+| `healthydata.Dockerfile` | HealthyData, built from `.cache/healthydata` (`origin/main`) |
+| `semantic-install.Dockerfile` | The one-shot installation of the semantic assets |
+| `postgres.Dockerfile` | `postgres:16-alpine` with `pki/wait-for-files.sh` |
+| `cert-sidecar.Dockerfile` | `smallstep/step-cli` with `pki/issue-and-renew.sh` |
+| `pki/issue-and-renew.sh`, `pki/wait-for-files.sh` | HealthyData's PKI scripts, copied unchanged (below) |
+
+## PKI
+
+HealthyData's authentication plan (ADR 0001, phase 0) requires a certificate authority in every environment that runs HealthyData. The stacks follow HealthyData's pattern, documented in HealthyData's `docs/operations/pki.md`, and WebArchi's plan ([docs/healthydata-authentication-plan.md](../../docs/healthydata-authentication-plan.md), workset W0). HealthyData itself still listens on plain HTTP; it serves its certificate from its phase 1 (W4 switches the URLs to `https://`).
+
+### The scripts, copied from HealthyData
+
+`pki/issue-and-renew.sh` (the sidecar entrypoint) and `pki/wait-for-files.sh` (PostgreSQL's entrypoint wrapper) are HealthyData's `scripts/pki/` files, byte for byte, from pull request [SynArch-NL/HealthyData#32](https://github.com/SynArch-NL/HealthyData/pull/32) (branch `feat/pki-phase-0`, commit `3d6b93f`; the scripts are unchanged since `e4a964a`). Do not edit them here: when HealthyData changes them, copy them again and compare:
+
+```bash
+git -C .cache/healthydata show origin/main:scripts/pki/issue-and-renew.sh | diff - infra/docker/pki/issue-and-renew.sh
+git -C .cache/healthydata show origin/main:scripts/pki/wait-for-files.sh | diff - infra/docker/pki/wait-for-files.sh
+```
+
+The scripts are baked into two small images instead of being bind-mounted as in HealthyData's own stack: a sidecar runs its script again on every restart, and a running stack must not depend on the branch that the working copy happens to have checked out. `.gitattributes` keeps them on LF line endings on Windows as well.
+
+### Host groups and networks
+
+Each stack is laid out as if its processes ran on separate hosts. A host group is a process and its certificate sidecar; its `*_certs` volume is mounted by nobody else, and it reaches another host group only over a network.
+
+| Host group | Sidecar | Certificate subject, SANs | Used in W0 |
+| --- | --- | --- | --- |
+| `ca` (+ the one-shot `ca-fingerprint`) | none | | the stack's step-ca |
+| `healthydata-postgres` | `healthydata-postgres-cert` | `postgres.webarchi-<stack>.test`; that name and `healthydata-postgres` | PostgreSQL's server certificate (`ssl=on`) |
+| `healthydata-schema` | `healthydata-schema-cert` | `onedb_owner`; `onedb-owner.webarchi-<stack>.test` | the root, for `PGSSLMODE=verify-full`; the certificate is the owner role's client certificate from W6 |
+| `healthydata-api` | `healthydata-api-cert` | `healthydata.webarchi-<stack>.test`; that name, `healthydata-api`, `localhost` | the root; the files are HealthyData's server certificate from its phase 1 (`TLS_CERT_FILE`, `TLS_KEY_FILE`) |
+| `semantic-install` | `semantic-install-cert` | `webarchi-installer` | the root (`NODE_EXTRA_CA_CERTS`); the client certificate from W5 |
+| `app-api` | `app-api-cert` | `webarchi-app-api` | the root (`NODE_EXTRA_CA_CERTS`); the client certificate from W5 |
+| `web` | none | | |
+
+| Network | Members | Smoke | Preview |
+| --- | --- | --- | --- |
+| `net-ca` (internal) | `ca` and every sidecar | `10.231.13.0/24` | `10.231.14.0/24` |
+| `net-db` (internal) | `healthydata-postgres`, `healthydata-schema`, `healthydata-api` | `10.231.11.0/24` | `10.231.12.0/24` |
+| `net-api` | `healthydata-api`, `semantic-install`, `app-api` | `10.231.15.0/24` | `10.231.16.0/24` |
+| `net-web` | `app-api`, `web` | `10.231.17.0/24` | `10.231.18.0/24` |
+
+WebArchi uses `10.231.10.0/24` to `10.231.19.0/24`; HealthyData's development stack uses `10.231.1.0/24` and the OneDB-Scheduler `10.231.20.0/24` to `10.231.29.0/24`. `docker network inspect` shows what else a machine uses. The network aliases `ca.`, `postgres.` and `healthydata.webarchi-<stack>.test` stand for the DNS names of production; HealthyData's `DB_HOST`, the schema service's `PGHOST` and `HEALTHYDATA_API_BASE_URL` use them. The app-api and the web are not on `net-db` and cannot reach PostgreSQL. PostgreSQL and the CA publish no port.
+
+What the stacks cannot mimic: NTP is the machine's; the PostgreSQL sidecar's SIGHUP through a shared PID namespace stands for `systemctl reload postgresql`; the internal networks stand for firewalls.
+
+### The CA
+
+`smallstep/step-ca:0.30.2`, with one JWK provisioner `webarchi`, initialised on an empty `ca_data` volume. Its provisioner password reaches the CA and the sidecars as the Compose secret `ca_provisioner_password`, from the variable `WEBARCHI_CA_PROVISIONER_PASSWORD` that `scripts/stack.mjs` sets (Compose refuses to start without it; an empty value would silently give no secret file).
+
+| | Smoke | Preview |
+| --- | --- | --- |
+| CA volume | `ca_data`, removed by `pnpm stack:test:down` with the other volumes | `ca_data`, persistent; part of the preview's state, as the PostgreSQL volume is; removed only by `destroy` and `reset` |
+| Provisioner password | fixed and not secret: `SMOKE_CA_PROVISIONER_PASSWORD` in `scripts/lib/pki.mjs` | generated once into `.cache/preview-ca-password` |
+| Root fingerprint | handed on by `ca-fingerprint` | pinned in `.cache/preview-ca-fingerprint` at the CA's first start, and also handed on by `ca-fingerprint` |
+
+The step-ca image prints the provisioner password once, in the first log of a new CA (`Your CA administrative password is: …`). Never paste the first log of the preview's CA anywhere. Keep `.cache/preview-ca-password` and `.cache/preview-ca-fingerprint` with the preview's volumes: without the password, the sidecars get no certificates from the preview's CA.
+
+### Trust and the fingerprint
+
+`pnpm stack:*:up` and `stack:preview:update` start the CA alone first, read its root (`docker compose exec ca cat /home/step/certs/root_ca.crt`), and compute its fingerprint, the SHA-256 of the DER form:
+
+- the preview compares it with `.cache/preview-ca-fingerprint`, or pins it at the first start; a different root stops the update before anything else changes (the CA's volume was replaced, or another CA answers);
+- the root and its fingerprint are exported to `.cache/pki/<preview|smoke>/root_ca.crt` and `root_ca.fingerprint`, for the scripts on this machine (W3 uses them).
+
+Every sidecar then fetches the root over `net-ca` itself (`step ca bootstrap --fingerprint`) and checks it against `CA_FINGERPRINT_FILE` (from `ca-fingerprint`, which reads the CA's volume and hands on nothing but the fingerprint) and, in the preview, against `CA_FINGERPRINT` (the pin). When both are set and differ, the sidecar stops. No volume carries a root certificate or a key between host groups.
+
+To compute a fingerprint by hand:
+
+```bash
+openssl x509 -in .cache/pki/smoke/root_ca.crt -outform der | sha256sum
+docker compose -p webarchi-smoke -f infra/docker/docker-compose.test.yml exec -T ca step certificate fingerprint certs/root_ca.crt
+```
+
+`pnpm stack:test:down`, `stack:preview:destroy` and `stack:preview:reset` forget the CA with its volume: they remove `.cache/pki/<stack>/` and, for the preview, the pin. The preview's password stays and initialises the next CA.
+
+### The sidecars
+
+`scripts/pki/issue-and-renew.sh` of HealthyData, on `smallstep/step-cli:0.31.0`, as `root`, with `restart: unless-stopped`. On every start it bootstraps trust, issues a new certificate with the provisioner password (an earlier one may have expired while the stack was stopped), and renews it with `step ca renew --daemon` at two thirds of its 24-hour lifetime. When the certificate has expired anyway (the CA was unreachable for more than a third of its lifetime), the sidecar exits and its restart issues a new one. Its health check (`issue-and-renew.sh health`) passes once this run has issued and while the certificate verifies against the root; the process of the host group waits for it (`depends_on: service_healthy`).
+
+The files in each `*_certs` volume: `tls.crt` (leaf and intermediate), `tls.key` (mode `0600`) and `root_ca.crt`. `CERT_OWNER` gives them to the user of the process: `70:70` for PostgreSQL, `1000:1000` for the `node` user of the app-api and the installer.
+
+### PostgreSQL
+
+- `ssl=on` with the sidecar's files and `ssl_min_protocol_version=TLSv1.2`; `ssl_ca_file` is the root that verifies client certificates from W5.
+- The sidecar joins PostgreSQL's PID namespace (`pid: "service:healthydata-postgres"`) to reload it with SIGHUP (`RELOAD_PROCESS: postgres`) after each renewal. Compose therefore starts PostgreSQL before its sidecar, so PostgreSQL waits for the files with `wait-for-files.sh` instead of `depends_on`.
+- `init: true`: Docker's init is PID 1 of the shared namespace and reaps the processes the sidecar leaves behind. Without it, PostgreSQL as PID 1 would take their death on a sidecar stop for a crashed backend and restart every connection.
+- `pg_hba.conf` is the image's default in W0: a password, with or without TLS, from any address. Only HealthyData and the schema service reach PostgreSQL (`net-db`), both over TLS. W5 writes a `pg_hba.conf` that refuses connections without TLS.
+- HealthyData connects with `DB_SSL=true`: encrypted, not verified, until its phase 1b image verifies with `DB_SSL_MODE=verify-full` (W5). node-postgres then verifies against `DB_HOST`, which is why `DB_HOST` is the certificate's name. The schema service verifies already (`PGSSLMODE=verify-full`).
+
+### Inspecting
+
+These commands only read. `docker compose` needs the variables that `scripts/stack.mjs` sets, so they address the containers directly; for the preview, replace `webarchi-smoke` by `webarchi-preview` in the container and host names.
+
+```bash
+docker ps --filter label=com.docker.compose.project=webarchi-smoke --format '{{.Names}}\t{{.Status}}'
+docker exec webarchi-smoke-healthydata-api-cert-1 step certificate inspect /certs/tls.crt --short
+docker exec webarchi-smoke-healthydata-postgres-cert-1 step certificate inspect /certs/tls.crt --short
+docker logs webarchi-smoke-healthydata-postgres-cert-1     # issue, renewal and reload lines
+docker exec webarchi-smoke-healthydata-postgres-1 psql -U onedb -d onedb \
+  -c 'SELECT a.client_addr, s.ssl, s.version FROM pg_stat_activity a JOIN pg_stat_ssl s USING (pid) WHERE a.client_addr IS NOT NULL'
+# PostgreSQL's certificate verified by name, from inside the database host group:
+docker exec webarchi-smoke-healthydata-postgres-1 sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql \
+  "host=postgres.webarchi-smoke.test dbname=onedb user=onedb sslmode=verify-full sslrootcert=/certs/root_ca.crt" -c "SELECT 1"'
+# HealthyData's certificate against the exported root (leaf and intermediate in one file):
+docker exec webarchi-smoke-healthydata-api-cert-1 cat /certs/tls.crt > /tmp/healthydata.crt
+openssl verify -CAfile .cache/pki/smoke/root_ca.crt -untrusted /tmp/healthydata.crt /tmp/healthydata.crt
+```
+
+### Testing renewal (smoke stack only)
+
+`WEBARCHI_CERT_DURATION=10m pnpm stack:test:up` gives the smoke stack's sidecars certificates of ten minutes. After about six and a half minutes each sidecar logs `renewed certificate`, and PostgreSQL logs `received SIGHUP, reloading configuration files`; new connections get the new certificate while existing ones continue. Run `pnpm stack:test:up` without the variable to return to 24 hours. The preview has no such variable.

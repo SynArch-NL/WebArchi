@@ -2,52 +2,209 @@
 # Always start and update via `pnpm stack:preview:update` (scripts/stack.mjs): it first moves
 # HealthyData to origin/main and keeps the PostgreSQL volume.
 # Preview data can only be deleted explicitly: `pnpm stack:preview:destroy -- --confirm`.
+#
+# Laid out as if on separate hosts (infra/docker/README.md; HealthyData docs/operations/pki.md).
+# A host group is a process plus its certificate sidecar; its *_certs volume is mounted by nobody
+# else, and it reaches another host group only over a network:
+#
+#   ca (+ ca-fingerprint)                               step-ca, the stack's CA (net-ca)
+#   healthydata-postgres + healthydata-postgres-cert    PostgreSQL with TLS (net-db)
+#   healthydata-schema + healthydata-schema-cert        the migration host (net-db)
+#   healthydata-api + healthydata-api-cert              HealthyData (net-db, net-api)
+#   semantic-install + semantic-install-cert            the installer (net-api)
+#   app-api + app-api-cert                              the app-api (net-api, net-web)
+#   web                                                 nginx (net-web)
+#
+# The CA is persistent (the volume ca_data belongs to the preview's state, with the PostgreSQL
+# volume). scripts/stack.mjs generates its provisioner password into .cache/preview-ca-password
+# and pins its root fingerprint in .cache/preview-ca-fingerprint at the first start.
 name: webarchi-preview
 
 x-healthydata-db-env: &healthydata-db-env
-  DB_HOST: healthydata-postgres
+  DB_HOST: postgres.webarchi-preview.test
   DB_PORT: 5432
   DB_NAME: onedb
   DB_USER: onedb
   DB_PASSWORD: webarchi-preview
+  # Encrypted but not verified, until HealthyData's phase 1b image verifies with DB_SSL_MODE
+  # (docs/healthydata-authentication-plan.md, W5).
+  DB_SSL: 'true'
+
+# A certificate sidecar (infra/docker/pki/issue-and-renew.sh): it bootstraps trust in the CA over
+# net-ca, issues a certificate on every start, renews it at two thirds of its lifetime, and exits
+# when it has expired anyway, so that its restart issues a new one.
+x-cert-sidecar: &cert-sidecar
+  build:
+    context: pki
+    dockerfile: ../cert-sidecar.Dockerfile
+  user: root
+  restart: unless-stopped
+  depends_on:
+    ca-fingerprint:
+      condition: service_completed_successfully
+  entrypoint: ['/bin/sh', '/pki/issue-and-renew.sh']
+  secrets:
+    - ca_provisioner_password
+  networks:
+    - net-ca
+  healthcheck:
+    test: ['CMD', '/bin/sh', '/pki/issue-and-renew.sh', 'health']
+    interval: 5s
+    timeout: 5s
+    retries: 30
+    start_period: 10s
+
+x-cert-env: &cert-env
+  CA_URL: https://ca.webarchi-preview.test:9000
+  # The fingerprint pinned in .cache/preview-ca-fingerprint, passed by scripts/stack.mjs. The
+  # sidecars stop when it differs from the one ca-fingerprint hands on (the CA was replaced).
+  CA_FINGERPRINT: ${WEBARCHI_CA_FINGERPRINT:-}
+  CA_FINGERPRINT_FILE: /run/ca-fingerprint/root_ca.fingerprint
+  CA_PROVISIONER: webarchi
 
 services:
+  ca:
+    image: smallstep/step-ca:0.30.2
+    environment:
+      DOCKER_STEPCA_INIT_NAME: WebArchi preview CA
+      DOCKER_STEPCA_INIT_DNS_NAMES: ca.webarchi-preview.test,ca,localhost
+      DOCKER_STEPCA_INIT_PROVISIONER_NAME: webarchi
+      DOCKER_STEPCA_INIT_PASSWORD_FILE: /run/secrets/ca_provisioner_password
+    secrets:
+      - ca_provisioner_password
+    volumes:
+      - ca_data:/home/step
+    networks:
+      net-ca:
+        aliases: [ca.webarchi-preview.test]
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'step',
+          'ca',
+          'health',
+          '--ca-url',
+          'https://localhost:9000',
+          '--root',
+          '/home/step/certs/root_ca.crt',
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  # Reads the root's fingerprint inside the CA's host group and hands on only the fingerprint. The
+  # sidecars fetch the root over net-ca and check it against this value.
+  ca-fingerprint:
+    image: smallstep/step-cli:0.31.0
+    user: root
+    depends_on:
+      ca:
+        condition: service_healthy
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - step certificate fingerprint /ca/certs/root_ca.crt > /fingerprint/root_ca.fingerprint.tmp
+        && mv /fingerprint/root_ca.fingerprint.tmp /fingerprint/root_ca.fingerprint
+        && cat /fingerprint/root_ca.fingerprint
+    volumes:
+      - ca_data:/ca:ro
+      - ca_fingerprint:/fingerprint
+    network_mode: none
+    restart: 'no'
+
+  # PostgreSQL publishes no port; inspect it over its local socket with `docker compose exec
+  # healthydata-postgres psql -U onedb -d onedb` (docs/testing.md). The data volume is kept; a
+  # changed pg_hba.conf reaches it only by an explicit step (W5). Its certificate sidecar joins
+  # its PID namespace, so Compose starts PostgreSQL first, and PostgreSQL waits for the sidecar's
+  # files. The init is PID 1 of the shared namespace: it reaps what the sidecar leaves behind,
+  # which PostgreSQL as PID 1 would take for a crashed backend and restart every connection.
   healthydata-postgres:
-    # PostgreSQL major versions do not automatically follow HealthyData main: a major
-    # upgrade requires an explicit data migration.
-    image: postgres:16-alpine
+    build:
+      context: pki
+      dockerfile: ../postgres.Dockerfile
     environment:
       POSTGRES_DB: onedb
       POSTGRES_USER: onedb
       POSTGRES_PASSWORD: webarchi-preview
-    ports:
-      - '127.0.0.1:5442:5432'
+    init: true
+    entrypoint:
+      [
+        '/bin/sh',
+        '/pki/wait-for-files.sh',
+        '/certs/tls.crt',
+        '/certs/tls.key',
+        '/certs/root_ca.crt',
+        '--',
+        'docker-entrypoint.sh',
+      ]
+    command:
+      - postgres
+      - -c
+      - ssl=on
+      - -c
+      - ssl_cert_file=/certs/tls.crt
+      - -c
+      - ssl_key_file=/certs/tls.key
+      - -c
+      - ssl_ca_file=/certs/root_ca.crt
+      - -c
+      - ssl_min_protocol_version=TLSv1.2
     volumes:
       - healthydata_postgres_data:/var/lib/postgresql/data
+      - healthydata_postgres_certs:/certs:ro
+    networks:
+      net-db:
+        aliases: [postgres.webarchi-preview.test]
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U onedb -d onedb']
       interval: 5s
       timeout: 5s
-      retries: 20
+      retries: 30
+      start_period: 10s
+
+  healthydata-postgres-cert:
+    <<: *cert-sidecar
+    # Stands for `systemctl reload postgresql` on a host: SIGHUP to PostgreSQL after each renewal.
+    pid: 'service:healthydata-postgres'
+    environment:
+      <<: *cert-env
+      CERT_SUBJECT: postgres.webarchi-preview.test
+      CERT_SANS: postgres.webarchi-preview.test,healthydata-postgres
+      # The postgres user of the image; PostgreSQL refuses a key that others can read.
+      CERT_OWNER: '70:70'
+      RELOAD_PROCESS: postgres
+    volumes:
+      - healthydata_postgres_certs:/certs
+      - ca_fingerprint:/run/ca-fingerprint:ro
 
   # Applies the idempotent OneDB schema of HealthyData main on every start,
   # so schema changes arrive without resetting the preview data, and then refreshes the planner
   # statistics. Until HealthyData#30 the schema's ALTER COLUMN ... TYPE cleared those of the value
   # columns on every run, after which every lookup of a stored value scanned all values until the
   # next autoanalyze (reads of seconds, and 503 answers, on a stack with many values; iteration 10).
-  # The ANALYZE stays as a cheap guard.
+  # The ANALYZE stays as a cheap guard. psql verifies PostgreSQL's certificate and name against the
+  # root that its own sidecar bootstrapped.
   healthydata-schema:
     image: postgres:16-alpine
     depends_on:
       healthydata-postgres:
         condition: service_healthy
+      healthydata-schema-cert:
+        condition: service_healthy
     environment:
-      PGHOST: healthydata-postgres
+      PGHOST: postgres.webarchi-preview.test
       PGUSER: onedb
       PGPASSWORD: webarchi-preview
       PGDATABASE: onedb
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: /certs/root_ca.crt
     volumes:
       - ../../.cache/healthydata/sql:/healthydata-sql:ro
+      - healthydata_schema_certs:/certs:ro
+    networks:
+      - net-db
     command:
       [
         'psql',
@@ -60,6 +217,18 @@ services:
         'ANALYZE',
       ]
     restart: 'no'
+
+  # Only the root of this host group is used until W6, which presents the certificate as the
+  # owner role's client certificate (docs/healthydata-authentication-plan.md).
+  healthydata-schema-cert:
+    <<: *cert-sidecar
+    environment:
+      <<: *cert-env
+      CERT_SUBJECT: onedb_owner
+      CERT_SANS: onedb-owner.webarchi-preview.test
+    volumes:
+      - healthydata_schema_certs:/certs
+      - ca_fingerprint:/run/ca-fingerprint:ro
 
   healthydata-api:
     image: webarchi-healthydata:${HEALTHYDATA_REVISION:?start via pnpm stack:preview:update}
@@ -74,6 +243,8 @@ services:
     depends_on:
       healthydata-schema:
         condition: service_completed_successfully
+      healthydata-api-cert:
+        condition: service_healthy
     environment:
       <<: *healthydata-db-env
       HOST: 0.0.0.0
@@ -87,6 +258,15 @@ services:
       # A full validation (the audit, the first write after a start, a change of the shapes) holds
       # the whole dataset in the worker; 512 MB ran out at about 160,000 triples.
       SHACL_WORKER_MAX_OLD_GENERATION_MB: 2048
+      # The HTTPS listener of HealthyData's phase 1; the current image ignores them.
+      TLS_CERT_FILE: /certs/tls.crt
+      TLS_KEY_FILE: /certs/tls.key
+    volumes:
+      - healthydata_api_certs:/certs:ro
+    networks:
+      net-db: {}
+      net-api:
+        aliases: [healthydata.webarchi-preview.test]
     ports:
       - '127.0.0.1:3010:3000'
     restart: unless-stopped
@@ -103,6 +283,17 @@ services:
       retries: 30
       start_period: 10s
 
+  healthydata-api-cert:
+    <<: *cert-sidecar
+    environment:
+      <<: *cert-env
+      CERT_SUBJECT: healthydata.webarchi-preview.test
+      # localhost is the name the scripts on this machine use through the published port.
+      CERT_SANS: healthydata.webarchi-preview.test,healthydata-api,localhost
+    volumes:
+      - healthydata_api_certs:/certs
+      - ca_fingerprint:/run/ca-fingerprint:ro
+
   # Installs the semantic assets (vocabularies, rules, viewpoints, shapes) on every start;
   # a repeated installation changes nothing (packages/semantic-install).
   semantic-install:
@@ -112,13 +303,34 @@ services:
     depends_on:
       healthydata-api:
         condition: service_healthy
+      semantic-install-cert:
+        condition: service_healthy
     environment:
-      HEALTHYDATA_API_BASE_URL: http://healthydata-api:3000
+      HEALTHYDATA_API_BASE_URL: http://healthydata.webarchi-preview.test:3000
       HEALTHYDATA_MUTATION_TOKEN: ${WEBARCHI_MUTATION_TOKEN:?start via pnpm stack:preview:update}
       # The install variant: `empty` (the assets) or `demo` (also Archisurance). scripts/stack.mjs
       # passes the profile chosen with --profile, which the preview keeps for later updates.
       WEBARCHI_INSTALL_PROFILE: ${WEBARCHI_INSTALL_PROFILE:-empty}
+      # The root its own sidecar bootstrapped; Node's fetch honours it.
+      NODE_EXTRA_CA_CERTS: /certs/root_ca.crt
+    volumes:
+      - semantic_install_certs:/certs:ro
+    networks:
+      - net-api
     restart: 'no'
+
+  # Only the root of this host group is used until W5, which presents the certificate as the
+  # installer's client certificate (docs/healthydata-authentication-plan.md, decision 6.1).
+  semantic-install-cert:
+    <<: *cert-sidecar
+    environment:
+      <<: *cert-env
+      CERT_SUBJECT: webarchi-installer
+      # The node user of the installer's image.
+      CERT_OWNER: '1000:1000'
+    volumes:
+      - semantic_install_certs:/certs
+      - ca_fingerprint:/run/ca-fingerprint:ro
 
   app-api:
     build:
@@ -129,14 +341,23 @@ services:
         condition: service_healthy
       semantic-install:
         condition: service_completed_successfully
+      app-api-cert:
+        condition: service_healthy
     environment:
       WEBARCHI_APP_API_HOST: 0.0.0.0
       WEBARCHI_APP_API_PORT: 3200
-      HEALTHYDATA_API_BASE_URL: http://healthydata-api:3000
+      HEALTHYDATA_API_BASE_URL: http://healthydata.webarchi-preview.test:3000
       HEALTHYDATA_BODY_LIMIT_BYTES: 67108864
       # Edits change and delete triples through HealthyData's transaction (ADR-0014).
       HEALTHYDATA_MUTATION_TOKEN: ${WEBARCHI_MUTATION_TOKEN:?start via pnpm stack:preview:update}
       WEBARCHI_REVISION: ${WEBARCHI_REVISION:-unknown}
+      # The root its own sidecar bootstrapped; Node's fetch honours it.
+      NODE_EXTRA_CA_CERTS: /certs/root_ca.crt
+    volumes:
+      - app_api_certs:/certs:ro
+    networks:
+      - net-api
+      - net-web
     ports:
       - '127.0.0.1:3200:3200'
     restart: unless-stopped
@@ -152,6 +373,19 @@ services:
       timeout: 5s
       retries: 20
 
+  # Only the root of this host group is used until W5, which presents the certificate as the
+  # app-api's client certificate (docs/healthydata-authentication-plan.md, decision 6.1).
+  app-api-cert:
+    <<: *cert-sidecar
+    environment:
+      <<: *cert-env
+      CERT_SUBJECT: webarchi-app-api
+      # The node user of the app-api's image.
+      CERT_OWNER: '1000:1000'
+    volumes:
+      - app_api_certs:/certs
+      - ca_fingerprint:/run/ca-fingerprint:ro
+
   web:
     build:
       context: ../..
@@ -159,9 +393,12 @@ services:
     depends_on:
       app-api:
         condition: service_healthy
+    networks:
+      - net-web
     # The preview web is reachable on the local network, at the same port, on the user's request
-    # (2026-10-15). The app-api, HealthyData, and PostgreSQL stay bound to the loopback interface:
-    # the browser reaches the app-api only through this web's /api proxy.
+    # (2026-10-15). The app-api and HealthyData stay bound to the loopback interface, and
+    # PostgreSQL and the CA publish no port: the browser reaches the app-api only through this
+    # web's /api proxy.
     ports:
       - '5273:80'
     restart: unless-stopped
@@ -171,5 +408,46 @@ services:
       timeout: 5s
       retries: 20
 
+# One network per hop, with fixed subnets from WebArchi's range 10.231.10.0/24 to 10.231.19.0/24:
+# the even ones for the preview, the odd ones for the smoke stack. The internal networks stand for
+# firewalls between hosts.
+networks:
+  # The sidecars to the CA, nothing else.
+  net-ca:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.231.14.0/24
+  # HealthyData and the schema service to PostgreSQL. The subnet becomes API_HOST_CIDR of
+  # pg_hba.conf in W5, so that the network and the database rule restrict the same hop.
+  net-db:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.231.12.0/24
+  # The app-api and the installer to HealthyData; also HealthyData's published port.
+  net-api:
+    ipam:
+      config:
+        - subnet: 10.231.16.0/24
+  # The web to the app-api; also their published ports.
+  net-web:
+    ipam:
+      config:
+        - subnet: 10.231.18.0/24
+
+secrets:
+  # Set by scripts/stack.mjs. Compose refuses to start when the variable is unset, but an empty
+  # value would silently give no secret file.
+  ca_provisioner_password:
+    environment: WEBARCHI_CA_PROVISIONER_PASSWORD
+
 volumes:
+  ca_data:
+  ca_fingerprint:
   healthydata_postgres_data:
+  healthydata_postgres_certs:
+  healthydata_schema_certs:
+  healthydata_api_certs:
+  semantic_install_certs:
+  app_api_certs:
