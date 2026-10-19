@@ -1,0 +1,250 @@
+# HealthyData authentication: impact and implementation plan for WebArchi
+
+Status: note and plan, written on 2026-10-18 and reworked on 2026-10-19 on branch `docs/healthydata-auth-impact` (from `main` at `8dccc59`). No code changes. Source: HealthyData pull request #31 (branch `docs/auth-adr-and-implementation-plan`, `6098e25`), with `docs/architecture/adr-0001-authentication-and-authorization.md` and `docs/architecture/authentication-implementation-plan.md`. That ADR is still `proposed`; on 2026-10-19 it took the decisions on transport security: TLS mandatory and terminated by HD, mutual TLS as the service identity from HD phase 1b, one step-ca per environment with 24-hour certificates. This plan follows HealthyData's phases and is updated when the ADR or its phasing changes. When the worksets are scheduled, they move into [development-plan.md](development-plan.md) and an ADR records the decisions of section 6.
+
+## 0. Impact at a glance
+
+| Area of WebArchi | What changes | Workset | Forced by HD phase |
+| --- | --- | --- | --- |
+| Both Docker stacks (`infra/docker/docker-compose.test.yml`, `docker-compose.preview.yml`) | Laid out as if on separate hosts: host groups (process plus sidecar), one network per hop (`net-ca`, `net-db` internal, `net-api`, `net-web`), production-like aliases as certificate SANs, trust only over the network, PostgreSQL and the CA no longer published. A `ca` service (step-ca), a certificate sidecar for HD, for PostgreSQL, for the schema service, for the app-api, for `semantic-install` and for the smoke scripts; HD on `https://`; PostgreSQL with `ssl=on` and a `pg_hba.conf` that only accepts TLS; new variables for HD (`TLS_*`, `AUTH_CLIENTS`, `DB_SSL_*`); health checks that verify the certificate | W0, W2, W5, W6 | 0, 1, 1b, 2 |
+| `infra/docker/healthydata.Dockerfile` | Keeps `NODE_ENV=production` (decision 6.7); therefore every HD switch for development (`AUTH_DISABLED`, `TLS_MODE=off`, `DB_SSL_MODE=disable`) is unavailable and clients and certificates must be in place before HD phase 1 runs | W0, W2 | 1 |
+| `scripts/stack.mjs`, `scripts/lib/healthydata.mjs` | Generates client secrets and hashes for the preview, exports `root_ca.crt` and the CA fingerprint to `.cache/`, waits for the CA before HD, supports a run against an HD branch for the readiness check | W0, W2 | 0, 1 |
+| `packages/healthydata-client` | One place that adds `Authorization: Bearer` (phase 1) or presents the client certificate (phase 1b) and trusts the root CA; the generated client and the OpenAPI snapshot change twice | W1, W4, W5 | 1, 1b |
+| `apps/app-api` | Configuration for the HD client credential and certificate; `x-on-behalf-of`; error mapping for `401`/`403`; `HEALTHYDATA_URL` on `https://`; readiness that uses the credential | W1, W5 | 1, 1b |
+| `packages/semantic-install` | Its own client credential and certificate (all scopes); the CLI gets the matching options | W1, W5 | 1, 1b |
+| Test scripts (`smoke-suite.mjs`, `read-smoke.mjs`, `measure-storage.mjs`) | Trust the stack's root CA, send the smoke credential, new `401`/`403` steps, `/health` fields | W3 | 1, 1b |
+| CI (`.github/workflows/ci.yml`) | Ephemeral CA on every run (nothing secret); the daily run stays green only when W4 lands the day HD merges | W2, W4 | 1 |
+| Documentation (`AGENTS.md`, development agreements §2, ADR-0014, `docs/testing.md`) | The token disappears, ADR-0015 "Access to HealthyData" records clients, scopes, certificates and the end-user boundary | W1, W4 | 1 |
+| Production deployment (not yet defined for WebArchi) | HD, PostgreSQL and the app-api on separate hosts: DNS names in certificates, firewall per hop, renewal timers per host, CA host, NTP | section 4.9 | all |
+
+What does **not** change: the data model, the app-api's own routes, the web, the preview's data (every step is configuration; fingerprints before and after), and the "no proxy" boundary, which WebArchi already meets.
+
+## 1. What changes in HealthyData
+
+HealthyData (HD) will behave towards its callers as a database does: it authenticates services, enforces coarse scopes, and keeps an audit trail. The authorisation of end users stays with the application API, for WebArchi the app-api.
+
+| HD phase | Change | Consequence for callers |
+| --- | --- | --- |
+| 0 | One step-ca per environment issues 24-hour certificates that are renewed automatically by a sidecar (compose) or a systemd timer (hosts); trust is `root_ca.crt`; the root key is offline in production; NTP everywhere. HD documents the pattern in `docs/operations/pki.md`. | Every stack that runs HD runs a CA and sidecars, and every caller trusts the root. |
+| 1 | HD listens on HTTPS only (`TLS_MODE=required`, `TLS_CERT_FILE`, `TLS_KEY_FILE`, live reload on renewal); `TLS_MODE=off` only outside production. `/health` reports `tls` and `authentication`. | `HEALTHYDATA_URL` becomes `https://`; health checks verify the certificate (`NODE_EXTRA_CA_CERTS` or `ca`), never `-k`. |
+| 1 | Every endpoint except `/health` and the OpenAPI documents requires `Authorization: Bearer <clientId>.<secret>`. Clients are configured in `AUTH_CLIENTS` (JSON with the SHA-256 hash of the secret and the scopes). | No header gives `401`; a missing scope gives `403`. |
+| 1 | The scopes:<br>`triples:read`: all `GET /triples*` and `POST /triples/subjects/search`<br>`triples:write`: `POST /triples`, `POST /triples/batch`<br>`triples:transaction`: `POST /triples/transaction`<br>`shapes:write`: additionally, for any write that creates or deletes SHACL shape triples<br>`validation:read`: `GET /validation/capabilities`, `GET /validation/subjects/:id/shapes`<br>`validation:audit`: `POST /validation/*` | Every caller gets a client with exactly the scopes it needs. |
+| 1 | `TRIPLE_MUTATION_TOKEN` and the header `x-triple-mutation-token` keep working for one release on `POST /triples/transaction` only, then disappear. HD's OpenAPI gains a bearer scheme and marks the header deprecated. | `HEALTHYDATA_MUTATION_TOKEN` and the generated client's header parameter are replaced; the contract snapshot changes. |
+| 1 | The optional header `x-on-behalf-of` with an opaque user identifier is logged and set as a PostgreSQL session setting. | HD's audit line can name the WebArchi actor. |
+| 1 | An empty `AUTH_CLIENTS` without `AUTH_DISABLED=true` is a startup error in every environment; `AUTH_DISABLED=true` is refused when `NODE_ENV=production`. `GET /health` stays public and gains `authentication.mode` (`enforced` or `disabled`). | A stack without clients does not come up and names the cause in its log. WebArchi's HD image sets `NODE_ENV=production` (`infra/docker/healthydata.Dockerfile`), so `AUTH_DISABLED` is not available in either stack: W2 must supply clients before HD phase 1 runs. |
+| 1 | Several `secretHashes` per client, for rotation without downtime. Client ids match `^[a-z0-9][a-z0-9-]{0,63}$` (no `.`). `x-on-behalf-of` is at most 256 printable characters, else `400`. | WebArchi picks ids without a dot and rotates by adding the new hash first. The actor IRI fits the header limits. |
+| 1b | Mutual TLS. First HD → PostgreSQL: `DB_SSL_MODE=verify-full` with a client certificate (CN `onedb_api`), `pg_hba.conf` with `hostssl … cert` and `hostnossl … reject`, no database password. Then callers of HD: a client certificate whose CN is the client id, `TLS_CLIENT_CERT` `off` → `optional` → `required`; bearer secrets disappear at `required`. | PostgreSQL in WebArchi's stacks gets `ssl=on`, a server certificate and the new `pg_hba.conf`; every WebArchi client gets a certificate and a renewal sidecar. |
+| 2 | Roles `onedb_owner` (schema, migrations) and `onedb_api` (DML only), both without passwords; the bootstrap superuser is used by `initdb` only. HD ships idempotent `sql/OneDB Owner Role.sql` and `sql/OneDB API Role.sql`. | The `healthydata-schema` service applies both files and runs as `onedb_owner` with its own certificate. |
+| 3 (optional) | JWTs from a client-credentials flow in the same `Authorization` header. | Relevant once WebArchi has an OIDC provider (iteration 20). |
+
+The ADR sets a hard requirement for every consumer: the application API authenticates and authorises its end users itself, never exposes HD to browsers or proxies its routes unchanged, and states this in its architecture documentation.
+
+## 2. How WebArchi uses HealthyData today (verified)
+
+| Caller | Routes | Scopes after phase 1 | Source |
+| --- | --- | --- | --- |
+| app-api, reads | `GET /triples` (subject or predicate filter, limit 1000), `POST /triples/subjects/search`, `GET /health`, `GET /validation/capabilities` | `triples:read`, `validation:read` | `apps/app-api/src/healthydata/client.ts` (`GET /triples` at :204-224 and :329-335; search at :257-293; health at :296-314; capabilities at :316-327). All but `probeHealth()` go through `send()` (`packages/healthydata-client/src/api.ts:89-96`); every call, the health probe included, goes through the one openapi-fetch client from `createHealthyDataApi` (`api.ts:25-32`, created once at `client.ts:192-202`) |
+| app-api, writes | `POST /triples/batch` (no token) and `POST /triples/transaction` (dry run and commit with `expectedStateHash`, the only call with `x-triple-mutation-token`) | `triples:write`, `triples:transaction` | `client.ts` (batch at :345-362; transaction at :226-251, header at :240); callers in `apps/app-api/src/models/model-store.ts` (:189, :200, :249, :257, :269) and `routes/health.ts:59` |
+| `semantic-install` (one-shot compose service on every stack start) | capabilities, subject search, `GET /triples`, `POST /triples/batch` (including `archimate-shapes.ttl` and `modelling-shapes.ttl`), `POST /triples/transaction` with the token, `POST /validation/dataset` | `triples:read`, `triples:write`, `triples:transaction`, `shapes:write`, `validation:read`, `validation:audit` | `packages/semantic-install/src/healthydata.ts` (:153, :178, :206, :229, :243-262, :275-280), `install.ts` (:322-391), `assets.ts:13-18`; environment in `cli.ts:6-11` and `cli-args.ts:46-58` |
+| Smoke suite, direct and through the installer's client | `/health`, `/validation/capabilities`, `/docs/openapi.json` (public), subject search, `GET /triples`, `POST /validation/dataset`; and `readInstallationState(new HealthyDataClient(...))` from `semantic-install`, which reads through subject search and `GET /triples` | `triples:read`, `validation:read`, `validation:audit` | `tests/integration/smoke-suite.mjs` (`WEBARCHI_SMOKE_HEALTHYDATA_URL` at :39; calls at :98-189; installer client at :181); `measure-storage.mjs:205` uses the installer client too |
+| Read smoke | `GET /triples?offset=` for the dataset fingerprint | `triples:read` | `tests/integration/read-smoke.mjs:44-55` (used at :342, :903) |
+| Storage measurement | `GET /triples`, `POST /triples/transaction` with the token read from the compose file, `POST /validation/dataset`, `GET /validation/capabilities` | `triples:read`, `triples:transaction`, `validation:read`, `validation:audit` | `tests/integration/measure-storage.mjs` (:81-89, :138, :157-158, :195, :216); the documented exception of `AGENTS.md:41` and development agreements §2 (:44) |
+| Contract check | `GET /docs/openapi.json` compared with the snapshot of the generated client | public | `tests/integration/smoke-suite.mjs:108-124`, `scripts/healthydata-contract.mjs:42`, `packages/healthydata-client/openapi/healthydata.openapi.json` and `src/generated/healthydata-api.ts` (both contain `x-triple-mutation-token`) |
+| `healthydata-schema` (compose service) | `psql -f "OneDB Postgres.sql"` and `ANALYZE` as the owner `onedb` on every start | none in HD; owner role | `infra/docker/docker-compose.test.yml:37-60` and the preview equivalent |
+
+Infrastructure:
+
+- **HD source:** the stacks build HD from `.cache/healthydata`. `pnpm stack:* up` and `update` move that clone to HD `origin/main` first and refuse a stack that does not run it (`scripts/stack.mjs:6`, `:94`; `scripts/lib/healthydata.mjs:88-120`).
+- **CI:** clones HD with `HEALTHYDATA_REPO_TOKEN`, runs the smoke and GUI suites, and also runs daily on a schedule (`.github/workflows/ci.yml:9-11`, `:60-122`).
+- **Compose:**
+  - HD runs as `DB_USER: onedb` (the owner) with the development passwords `webarchi-smoke` and `webarchi-preview`.
+  - The smoke stack sets `TRIPLE_MUTATION_TOKEN` to a fixed value that is not secret.
+  - The preview receives a token that `scripts/stack.mjs:51-58` generates into `.cache/preview-mutation-token`.
+- **Ports and proxying:**
+  - HD (`3011`, `3010`) and PostgreSQL (`5443`, `5442`) publish on `127.0.0.1` only.
+  - The preview web is reachable on the local network on `5273`, at the user's request (`commit-summary-preview-on-lan.md`).
+  - nginx and Vite proxy only `/api` (`apps/web/nginx.conf:10-21`, `apps/web/vite.config.ts:10-12`).
+  - The app-api re-exposes no `/triples` or `/validation` route (`AGENTS.md`, architecture boundaries).
+  - WebArchi therefore already meets the ADR's "no proxy" requirement.
+- **End users:** WebArchi has none today. The actor is the constant IRI `${baseIri}actor/local` (`apps/app-api/src/models/operations.ts:675`, `models/import.ts:188-190`, `templates.ts:406`), following decision H: single-user first, with an actor ID for provenance. OIDC, roles per model and authorisation in the app-api are iteration 20 of the development plan.
+- **Documentation that names the token and goes stale after phase 1:**
+  - `AGENTS.md:41`;
+  - development agreements §2, lines 44 and 50-58 ("The mutation token stays on the server" and the routes table);
+  - ADR-0014 (:115-120, `MUTATION_TOKEN_MISSING` as `503 WritesDisabled`);
+  - `docs/testing.md` (:134, :185, :193, :339);
+  - `apps/app-api/src/config.ts:16-21`;
+  - `client.ts:179-183`;
+  - `packages/semantic-install/src/cli.ts:8`.
+
+## 3. What breaks per HD phase without preparation
+
+- **HD phase 1 on `main`:**
+  - The next `pnpm stack:* up` or `update` moves HD to it. Without `AUTH_CLIENTS` the HD container refuses to start (the image runs `NODE_ENV=production`, so `AUTH_DISABLED` is no way out), `semantic-install` and the app-api never get a healthy HD, and the stack does not come up.
+  - The daily CI run fails twice over: on authentication, and on the contract step, because HD's OpenAPI gains the bearer scheme and the deprecated header.
+  - Updating the preview would take it down, which the agreements forbid.
+- **HD phase 2:**
+  - HD connects as `onedb_api` only when the compose files change `DB_USER`, and the role exists only when something creates it.
+  - Existing volumes (the preview) do not run init scripts again.
+- **HD phase 3:** no effect while WebArchi uses static client credentials.
+
+## 4. Implementation plan
+
+Principle: WebArchi trusts the CA, sends the `Authorization` header and later presents its certificate **before** HD enforces any of it. An HD without the corresponding phase ignores what it does not know, so each workset is compatible in both directions and lands on WebArchi `main` before HD merges the phase it prepares for. Each workset gets its own commit summary (`commit-summary-healthydata-auth-<workset>.md`), its unit tests, and a smoke run on a clean smoke stack; W2 onwards also a conservative preview update with equal fingerprints.
+
+### W0 `healthydata-pki` (both stacks, `scripts/stack.mjs`): the CA as a precondition
+
+Prepares HD phase 0 and the TLS part of phase 1. HD stays on plain HTTP until HD's phase 1 image is in use; everything here is additive.
+
+**Layout principle: everything runs in Docker on this machine, as if on separate hosts.** HD's plan ("Stacks as if on separate hosts") is followed literally:
+
+- **Host groups.** A process and its certificate sidecar share one `*_certs` volume and nothing else: `ca`; `postgres` + `postgres-cert`; `healthydata` + `healthydata-cert` (+ `healthydata-db-cert` in W5); `healthydata-schema` + `schema-cert` (the migration host); `semantic-install` + `installer-cert`; `app-api` + `app-api-cert`; `web`. No volume is mounted by two host groups.
+- **One network per hop**, fixed subnets: `net-ca` (every sidecar ↔ `ca`, nothing else); `net-db` (`internal: true`; `healthydata`, `healthydata-schema` ↔ `postgres`), whose subnet is the `API_HOST_CIDR` of `pg_hba.conf` in W5; `net-api` (`app-api`, `semantic-install` ↔ `healthydata`); `net-web` (`web` ↔ `app-api`). The app-api and the web are not on `net-db`, so they cannot reach PostgreSQL; the test scripts on the host reach only the published ports.
+- **Names as in production.** Network aliases `healthydata.webarchi-<stack>.test`, `postgres.webarchi-<stack>.test`, `ca.webarchi-<stack>.test` next to the service names; certificates carry the aliases as SANs; `HEALTHYDATA_URL` and HD's `DB_HOST` use the aliases.
+- **Trust over the network only.** Each sidecar runs `step ca bootstrap --fingerprint` against the CA; the fingerprint comes from `.cache/` (preview, pinned) or from the ephemeral CA's `ca_fingerprint` volume (smoke), which carries nothing but the fingerprint. There is no shared trust volume. The host-side scripts get `root_ca.crt` exported after `up` (`.cache/pki/<stack>/root_ca.crt`).
+- **Published ports** only for the operator on the machine: HD (`127.0.0.1:3011`/`3010`), the app-api (`127.0.0.1:3201`/`3200`), the smoke web on `127.0.0.1`; the preview web stays on the LAN (`5273`, decision 6.5), proxying `/api` to the app-api over the compose network. PostgreSQL (`5443`/`5442` today) and the CA are no longer published; database inspection uses `docker compose exec postgres psql` over the local socket, the equivalent of a shell on the database host. No script needs the port: `measure-storage.mjs` measures over HTTP and only reads the compose file for the token.
+- **What the stack cannot mimic**, listed rather than hidden: NTP is the machine's; `pid: "service:postgres"` plus `kill -HUP 1` stands for `systemctl reload postgresql`; `internal: true` stands for a firewall. Section 4.9 covers the three for real hosts.
+
+- **`ca` service** in `docker-compose.test.yml` and `docker-compose.preview.yml`: image `smallstep/step-ca`, port not published, env `DOCKER_STEPCA_INIT_NAME=WebArchi <stack> CA`, `DOCKER_STEPCA_INIT_DNS_NAMES=ca`, `DOCKER_STEPCA_INIT_PROVISIONER_NAME=webarchi`, `DOCKER_STEPCA_INIT_PASSWORD_FILE=/run/secrets/ca_provisioner_password`, health check on `https://localhost:9000/health`. Smoke stack: anonymous volume (a fresh CA per run) and a fixed, documented provisioner password, like the smoke secrets. Preview: named volume `webarchi_preview_ca`, password in `.cache/preview-ca-password` generated by `scripts/stack.mjs` like the mutation token today; the volume is included in the preview backup.
+- **`ca-fingerprint` one-shot service** (smoke stack only): waits for the CA and writes its fingerprint, nothing else, into the `ca_fingerprint` volume the sidecars read. The preview pins `WEBARCHI_PREVIEW_CA_FINGERPRINT` in `.cache/` after the first start (`docker compose exec ca step ca root`), which `scripts/stack.mjs` reads back and compares on every `up`; its sidecars get the fingerprint as an environment variable.
+- **Sidecars** on `smallstep/step-cli`, one per certificate, each with its own `*_certs` volume, running HD's reference entrypoint (`scripts/pki/issue-and-renew.sh`, copied into `infra/docker/pki/` with the WebArchi provisioner name): `healthydata-cert` (server certificate, SAN `healthydata` plus the host alias the test scripts use, `localhost`), `postgres-cert` (server certificate, SAN `postgres`, with `pid: "service:postgres"` so renewal sends `kill -HUP 1`), and in W5 the client certificates. Renewal: `step ca renew --daemon`.
+- **PostgreSQL** mounts `postgres_certs` (which holds its bootstrapped `root_ca.crt` as `ssl_ca_file`), starts with `-c ssl=on -c ssl_cert_file=… -c ssl_key_file=… -c ssl_ca_file=… -c ssl_min_protocol_version=TLSv1.2`. `pg_hba.conf` stays as it is in W0 (password over TLS or plain); W5 tightens it. The `healthydata-schema` service verifies from W0 on: `PGSSLMODE=verify-full` and `PGSSLROOTCERT=/certs/root_ca.crt` from its own sidecar's volume, which `psql` supports today. Only HD's own connection waits for HD's phase 1b image (`DB_SSL_MODE`); until then HD uses `DB_SSL=true` (encrypt, no verification) as the interim.
+- **HD** mounts `healthydata_certs` (with its bootstrapped `root_ca.crt`). The `TLS_*` variables are set in the compose file now; the current HD image ignores unknown variables, HD's phase 1 image needs them from its first start.
+- **Trust for callers** inside the stack: `NODE_EXTRA_CA_CERTS=/certs/root_ca.crt` on the app-api and `semantic-install`, pointing at the `root_ca.crt` their own sidecar bootstrapped into their host group's volume, and the same file for the health-check commands. Node's `fetch` (undici), which `openapi-fetch` uses, honours it. On the host, `scripts/stack.mjs` exports `root_ca.crt` to `.cache/pki/<stack>/root_ca.crt` after `up` and the test scripts read `WEBARCHI_SMOKE_CA_FILE` (W3).
+- **Health checks**: HD's and the app-api's HD probe use a Node one-liner with `https` and the CA, not `curl -k`. `scripts/stack.mjs` `checkStack` likewise.
+- **Order in compose**: `ca` healthy → `ca-fingerprint` done (smoke) → sidecars have a certificate (health check on the certificate file) → `postgres` → `healthydata-schema` → `healthydata` → `semantic-install` → `app-api`.
+- **Readiness run against an HD branch**: `scripts/lib/healthydata.mjs` gets `WEBARCHI_HEALTHYDATA_REF` (default `origin/main`) so the smoke and GUI suites can run against HD's phase branch for the confirmation HD asks for (section 5). The guard "HealthyData does not run origin/main" accepts the configured ref.
+- **Tests**: a stack-level smoke step (W3) verifies the HD certificate chains to `root_ca.crt` and that PostgreSQL answers `sslmode=verify-full`; `scripts/stack.mjs` unit tests for the fingerprint comparison and the export.
+- **Documentation**: `docs/testing.md` (the CA in the stacks, where the root and fingerprint live, how to inspect a certificate), `infra/docker/README` section "PKI".
+
+### W1 `healthydata-client-credentials` (app-api, installer, client package)
+
+- **Configuration:** `apps/app-api/src/config.ts`: `HEALTHYDATA_CLIENT_ID`, `HEALTHYDATA_CLIENT_SECRET`; `packages/semantic-install` (`cli.ts`, `cli-args.ts`): `HEALTHYDATA_INSTALL_CLIENT_ID`, `HEALTHYDATA_INSTALL_CLIENT_SECRET`. Optional until HD phase 1 is live; without them no header is sent. `HEALTHYDATA_URL` accepts `https://`.
+- **Header:** `packages/healthydata-client` adds `Authorization: Bearer <id>.<secret>` in `createHealthyDataApi` (`api.ts:25-32`), as an `openapi-fetch` middleware or on the fetch wrapper, so every route, `probeHealth()` included, carries it. The credential is a constructor option of the installer's `HealthyDataClient` as well, because the smoke suite and the storage measurement build that client themselves. `x-triple-mutation-token` keeps being sent while HD accepts it. The test fakes `apps/app-api/test/memory-healthydata.ts` and `packages/semantic-install/test/fake-healthydata.ts` check the bearer header.
+- **`x-on-behalf-of`:** the app-api sends the actor IRI it writes into the provenance (decision 6.2); it fits HD's limit of 256 printable characters.
+- **Errors and readiness:** a `401` or `403` from HD becomes a clear app-api error naming the missing scope, never the secret. ADR-0014's mapping of `MUTATION_TOKEN_MISSING` to `503 WritesDisabled` is extended to a missing client credential. `probeHealth()` additionally performs one credentialed call (`GET /validation/capabilities`) so the app-api reports a wrong secret as degraded instead of "up".
+- **ADR-0015 "Access to HealthyData":** the clients and their scopes, the certificates of W5, the end-user boundary (the app-api authorises, HD is never exposed), and the decisions of section 6.
+- **Tests:** header present or absent; secrets absent from errors and logs; the right client per caller; the error mapping; the readiness call.
+
+### W2 `healthydata-auth-stacks` (compose, `scripts/stack.mjs`, CI)
+
+- **Smoke stack:** `AUTH_CLIENTS` with three clients: `webarchi-app-api` (`triples:read`, `triples:write`, `triples:transaction`, `validation:read`), `webarchi-installer` (all scopes), `webarchi-smoke` (all scopes, test scripts only). Secrets are fixed values that are not secret, documented in `docs/testing.md`; the hashes stand in the compose file.
+- **Preview:** `scripts/stack.mjs` generates the three secrets and their hashes into `.cache/` as it generates the mutation token now, passes `AUTH_CLIENTS` to HD and the secrets to the app-api and the installer. Nothing is written to the repository. The rotation path (add a hash, redeploy, remove the old hash) is a `scripts/stack.mjs` subcommand `rotate-client <id>`.
+- **CI:** the smoke stack's values; no new repository secret. The CA is ephemeral (W0).
+- **Deprecation:** `TRIPLE_MUTATION_TOKEN` and `HEALTHYDATA_MUTATION_TOKEN` stay until HD removes them.
+- **Documentation:** `docs/testing.md`, `infra/docker/README`.
+
+### W3 `healthydata-auth-test-scripts` (smoke suite, read smoke, storage measurement)
+
+- `smoke-suite.mjs`, `read-smoke.mjs` and `measure-storage.mjs` read `WEBARCHI_SMOKE_CA_FILE` (set by `scripts/stack.mjs`, default `.cache/pki/smoke/root_ca.crt`) and pass it as `ca` (or set `NODE_EXTRA_CA_CERTS` before `fetch`), and send the `webarchi-smoke` header on their direct HD calls and through the installer's `HealthyDataClient`. `measure-storage.mjs` reads the credential where it now reads the token. `/health` and `/docs/openapi.json` stay without a header but are fetched over TLS with verification.
+- New smoke steps, active when `/health` reports `authentication.mode = enforced`: `GET /triples` without a header answers `401`; the `webarchi-app-api` client gets `403` on a shape insert and on `POST /validation/dataset`, and nothing is written. When `/health` reports `tls.mode = required`: the certificate chains to the stack's root and expires within 24 hours (proof that the sidecar, not a hand-made certificate, issued it).
+- The full smoke and GUI suites run green with an app-api client without `shapes:write`. The installer, by contrast, also deletes stale shape triples through the transaction (`install.ts:35`, `:49-50`); HD applies `shapes:write` to deletions as well, so the installer client keeps that scope.
+
+### W4 `healthydata-auth-contract` (the day HD phase 1 merges)
+
+- `pnpm healthydata:contract:update` and `pnpm generate:healthydata-client` against HD's phase 1 branch, prepared in advance; merged the day HD merges (decision 6.4). The check is whole-text (`scripts/lib/healthydata-openapi.mjs:109`), so `securitySchemes`, `security` and `deprecated` all fail it; the generated client's required header parameter disappears when HD removes it.
+- Update the documentation listed in section 2 that names the token; switch `HEALTHYDATA_URL` in both stacks to `https://healthydata:3000`.
+- Preview: `pnpm stack:preview:update`; dataset fingerprint equal before and after.
+- Repeat for HD phase 1b (the `mutualTLS` security scheme) and for the removal of the deprecated header.
+
+### W5 `healthydata-mtls` (both stacks, client package, app-api, installer, test scripts): HD phase 1b
+
+Two halves, in HD's order.
+
+- **PostgreSQL first.** `pg_hba.conf` in both stacks (an init script `infra/docker/postgres/30-pg-hba.sh`, template from HD's `scripts/pki/`), with the fixed `net-db` subnet as `API_HOST_CIDR`: `hostssl onedb onedb_api <net-db subnet> cert`, `hostssl onedb onedb_owner <net-db subnet> cert`, `hostssl onedb onedb <net-db subnet> scram-sha-256` as long as the owner is still `onedb`, `hostnossl all all 0.0.0.0/0 reject`, and `local all all trust` for `docker exec psql` inside the container only. HD gets `DB_SSL_MODE=verify-full`, `DB_SSL_CA`, `DB_SSL_CERT`, `DB_SSL_KEY` from a `healthydata-db-cert` sidecar (client certificate, CN `onedb_api`); `DB_PASSWORD` goes. The `healthydata-schema` service gets `PGSSLMODE=verify-full`, `PGSSLROOTCERT`, and in W6 its own client certificate as `onedb_owner`. The preview switches by adding the `cert` lines first, verifying with `psql`, then removing the password lines; no data is touched. Existing preview volume: `pg_hba.conf` is written by the init script only on an empty volume, so the preview gets a one-time `docker compose exec postgres` to place the file and `pg_reload_conf()`; recorded in the commit summary with the fingerprint before and after.
+- **Then WebArchi's clients.** Sidecars `app-api-cert` (CN `webarchi-app-api`), `installer-cert` (CN `webarchi-installer`), `smoke-cert` (CN `webarchi-smoke`, exported to `.cache/pki/<stack>/` for the host scripts). `createHealthyDataApi` gets `clientCertificate: { certFile, keyFile }` and re-reads the files per request (or on change), since the sidecar replaces them daily; `openapi-fetch` needs a custom `fetch` with an `https.Agent`/undici `Agent` carrying `cert`, `key`, `ca`. The app-api, the installer CLI and the test scripts get the matching options (`HEALTHYDATA_CLIENT_CERT_FILE`, `HEALTHYDATA_CLIENT_KEY_FILE`, the installer and smoke equivalents). HD's `AUTH_CLIENTS` entries gain `certificateSubject` equal to the id; `TLS_CLIENT_CERT=optional` in both stacks; the audit line shows `credential: certificate`; then `required` and the `secretHashes` are removed. The step-ca provisioner policy restricts the CNs to the three client ids plus `healthydata`, `postgres`, `onedb_api`, `onedb_owner`.
+- **Tests:** client package unit tests with a test CA generated by `openssl` (certificate presented, files re-read after replacement, server certificate verified against `ca`); smoke steps: under `optional`, a certificate-only request succeeds and a bearer-only request succeeds; under `required`, bearer-only is `401`; the installer deletes and inserts shapes with its certificate.
+- **Documentation:** ADR-0015 (certificates per client, the transition), `docs/testing.md` (where the client certificates are, how to inspect them), `infra/docker/README`.
+
+### W6 `healthydata-db-roles-and-secrets` (both stacks): HD phase 2
+
+- The `healthydata-schema` service applies HD's `sql/OneDB Owner Role.sql` and `sql/OneDB API Role.sql` after the schema on every start (both idempotent), then runs the schema as `onedb_owner` with the `schema-cert` sidecar's client certificate. HD runs as `onedb_api`. The bootstrap superuser `onedb` keeps its password in `.env` (`${VAR:?}`) and loses its network `pg_hba` line.
+- `POSTGRES_PASSWORD`, the CA provisioner password and, until W5 `required`, `AUTH_CLIENTS` come from `.env` with `${VAR:?}`; `scripts/stack.mjs` writes the preview `.env` from `.cache/`. The smoke stack keeps fixed values that are not secret. `webarchi-smoke` and `webarchi-preview` leave the compose files.
+- The owner is no longer the superuser; HD's plan accepts the superuser owner for development stacks, so this is hygiene, done because the stacks are the only deployment WebArchi has today and should match the production layout of section 4.9.
+- **Tests:** stack smoke step: `onedb_api` cannot `CREATE TABLE`; the schema service runs twice without error; fingerprints equal.
+
+### W7 `end-user-authentication` (iteration 20)
+
+- OIDC, roles per model and authorisation in the app-api, as planned. `x-on-behalf-of` then carries the OIDC subject instead of `actor/local`.
+- Until then, the preview on the local network (`5273`) lets anyone on that network read and change models (finding D1).
+
+### 4.9 Production layout: HD, PostgreSQL and the app-api on separate hosts
+
+WebArchi has no production deployment yet; the stacks are built so that the same configuration moves to hosts without redesign.
+
+- **Hosts:** app-api (with the web behind nginx), HD, PostgreSQL, and a CA host (or the CA on the HD host; never on the PostgreSQL host). Each has a DNS name; certificates carry those names, never IP addresses. `HEALTHYDATA_URL=https://healthydata.<domain>`; HD's `DB_HOST=postgres.<domain>`.
+- **Firewall per hop:** app-api host → HD `:3000` only; HD host → PostgreSQL `:5432` only; all three → CA `:9000`; nothing else inbound. `pg_hba.conf` repeats the restriction with the HD host's address as `API_HOST_CIDR`. This is the `net-api`/`net-db`/`net-ca` layout of W0 with real networks; the compose networks map one to one onto firewall rules.
+- **Certificates on hosts:** the `step` CLI with the `cert-renewer@.timer` systemd units from the step documentation (renew at two-thirds of 24 hours, every 15 minutes checked); PostgreSQL's unit reloads with `systemctl reload postgresql`; HD and the app-api reload their files themselves. The provisioner password is in the host's secret store.
+- **CA:** root key offline after init; CA data backed up with the database; NTP on every host; an alert when a certificate has less than six hours left.
+- **Migrations:** `sql/OneDB Postgres.sql` and the role files are applied from a migration host or pipeline as `onedb_owner` with its own certificate; neither HD nor the app-api holds that role.
+- **The installer** (`semantic-install`) runs from the migration host or pipeline too, with its certificate (`webarchi-installer`); the app-api holds the runtime certificate only. This is the production form of decision 6.1.
+
+## 5. Order relative to HealthyData
+
+| Moment | HealthyData | WebArchi |
+| --- | --- | --- |
+| Now | Pull request #31 (ADR and plan) open | This note; the decisions of section 6 |
+| Before HD phase 0 and 1 merge | Phase 0 and 1 in pull requests | W0, W1, W2 and W3 on `main`: the CA runs, the root is trusted, the header is sent and ignored. W4 prepared against the phase 1 branch. Readiness confirmed in HD's pull request after a smoke and GUI run against that branch (`WEBARCHI_HEALTHYDATA_REF`). |
+| HD phase 1 merges | `main` enforces TLS and credentials | W4 merged the same day; stacks and CI stay green; the preview is updated with its data kept |
+| HD removes the deprecated token | separate pull request, after confirmation | The token variables and the header parameter go |
+| HD phase 1b | `verify-full` and `cert` towards PostgreSQL; `TLS_CLIENT_CERT` `optional` → `required` | W5, in the same two halves; readiness confirmed again; W4 repeated for the `mutualTLS` scheme |
+| HD phase 2 | roles without passwords, secrets | W6 |
+| Iteration 20 | none | W7 |
+
+Coordination: HD's plan commits to merging a phase only after every known consumer has confirmed readiness in the pull request: a CA in the consumer's stacks, HD's URL on `https` with the root trusted by every caller, credentials for every caller on `main`, the HD-facing suites green against the phase branch, and the contract snapshot regenerated from that branch. For WebArchi that means W0 to W3 on `main`, a run of the smoke and GUI suites against a stack whose HD is the phase branch, W4 prepared from the same branch, and the result reported in the HD pull request. HD removes `TRIPLE_MUTATION_TOKEN`, `DB_SSL`, the header and, after 1b, bearer secrets only after the consumers confirm they no longer use them. Reporting in the HD pull request needs the user's approval (`AGENTS.md`, changes to HealthyData).
+
+## 6. Decisions
+
+### Taken on 2026-10-19
+
+| # | Decision | Choice | Consequence |
+| --- | --- | --- | --- |
+| 6.1 | Clients and scopes | One client per caller with the least scopes: `webarchi-app-api` (`triples:read`, `triples:write`, `triples:transaction`, `validation:read`), `webarchi-installer` (all), `webarchi-smoke` (all) | W1, W2, W5 as written |
+| 6.2 | `x-on-behalf-of` | The app-api sends the actor IRI of the provenance now; the OIDC subject replaces it in iteration 20 | W1 |
+| 6.3 | Preview secrets | Generated by `scripts/stack.mjs` into `.cache/`; fixed, documented values for the smoke stack | W2 |
+| 6.4 | Contract snapshot timing | W4 prepared against HD's phase 1 branch and merged the day HD merges | W4, section 5 |
+| 6.5 | Network exposure | HD, the app-api, PostgreSQL and the CA are not on the network (`127.0.0.1` or unpublished); **the preview web stays on the LAN** (`5273`) for functional testing | W0; the risk (anyone on the LAN can change models until iteration 20) is recorded in D1 and ADR-0015 |
+| 6.6 | The CA in the stacks | One step-ca per stack: ephemeral in the smoke stack, persistent and backed up in the preview | W0 can start |
+| 6.7 | `NODE_ENV` of the HD image | Keep `production` | W0, W2 |
+
+### Original proposals and alternatives
+
+
+1. **Clients and scopes.** Proposal:
+   - `webarchi-app-api` without `shapes:write` and without `validation:audit`;
+   - `webarchi-installer` with all scopes;
+   - `webarchi-smoke` for the test scripts.
+
+   A leaked app-api secret then cannot change the ArchiMate model that every write is validated against. The installer is already a separate one-shot service, the "deployment pipeline" of the ADR. Alternative: one client with all scopes; simpler, against the purpose of the ADR.
+2. **`x-on-behalf-of`.** Proposal: send the actor IRI of the provenance now (`actor/local`), so HD's audit line and WebArchi's provenance name the same actor; the OIDC subject replaces it in iteration 20. Alternative: send nothing until iteration 20.
+3. **Preview secrets.** Proposal: generated by `scripts/stack.mjs` into `.cache/`, as the mutation token is now. Alternative: an `.env` file kept by hand.
+4. **Contract snapshot timing.** Proposal: prepare W4 against HD's phase 1 branch and merge it the day HD merges. Alternative: accept one red daily CI run and regenerate afterwards.
+5. **The preview on the local network until iteration 20.** Proposal: keep it, as the user asked on 2026-10-15, and record the risk in ADR-0015. Alternative: back to `127.0.0.1` until end users authenticate.
+6. **The CA in WebArchi's stacks.** Proposal: a step-ca service per stack (ephemeral in the smoke stack, persistent and backed up in the preview), with sidecars per certificate, copied from HD's reference pattern. Alternative: a single CA for both stacks on the development machine; rejected by HD's rule of one CA per environment.
+7. **`NODE_ENV` of the HD image.** Proposal: keep `production` in `infra/docker/healthydata.Dockerfile`; it is the stricter setting and costs nothing once W0 and W2 are in place. Alternative: `development`, which would allow HD's switches but make the stacks differ from production.
+
+## 7. Findings
+
+- **D1** The preview web is reachable on the local network (`5273`) without authentication of end users. Anyone on that network can read, change and delete models through the app-api. HD's ADR requires the application to authorise its end users; WebArchi does so only from iteration 20. See decision 6.5.
+- **D2** The stacks and the daily CI follow HD `main` automatically. A merge of HD phase 1 reaches WebArchi on the next stack start or the next morning, without a WebArchi change. W1 to W3 therefore have to come first.
+- **D3** ADR-0014 maps a missing token to `503 WritesDisabled`. With client credentials a missing credential concerns reads as well. W1 extends the mapping, so that a misconfigured app-api reports itself instead of failing per request.
+- **D4** The `healthydata-schema` service runs the schema as the owner on every start. That already matches the ADR (schema by a migrator, not by the HD process) and makes it the natural place for the runtime role of phase 2.
+
+## 8. Risks
+
+- **Order:** if HD phase 1 merges before W1 to W3, the next stack start and the daily CI fail, and the preview cannot be updated. See section 5.
+- **Shape detection:** HD treats a triple on an existing shape subject as a shape change. If the app-api ever writes one, it gets `403`. W3 proves with the full suites that it does not.
+- **Contract:** the generated client follows HD's OpenAPI. The bearer scheme and the deprecation change the snapshot, and the removal of the header later changes the generated types. Both are handled in W4.
+- **Secrets:** the preview gets three more secrets in `.cache/`, plus the CA provisioner password and the CA fingerprint. They stay ignored and never appear in commits, messages or logs.
+- **Clock and renewal:** 24-hour certificates renew at 16 hours. A stack that is stopped for more than a day starts with expired certificates; the sidecars request new ones at start (`step ca certificate`, not `renew`), which W0's entrypoint handles. The development machine needs NTP.
+- **CA down:** HD, PostgreSQL and the app-api keep working with their current certificates until expiry; renewal retries every minute. The preview's CA volume is in the backup.
+- **Interim `DB_SSL=true` without verification** (HD's own connection only, W0 until HD's phase 1b image; the schema service verifies from W0 on): encrypts, does not verify. Acceptable on the compose network for the transition, recorded here so it is not forgotten.
+
+## 9. Review additions (2026-10-19)
+
+The claims of sections 2 and 3 were checked against the code; the corrections are applied above (the health probe outside `send()`, the installer client in the test scripts, the HD image's `NODE_ENV`, the contract check). HD extended its plan the same day; the consequences are in sections 1, 4 and 5. Further findings:
+
+- **D5 WebArchi's HD image sets `NODE_ENV=production`** (`infra/docker/healthydata.Dockerfile`). HD derives "production" from that variable, so HD's development-only switches (`AUTH_DISABLED`) do not apply, and HD's own `docker-compose.yml`, `Dockerfile` and `.env.example` reach WebArchi in no way: every new HD variable is WebArchi's to set in its compose files. Either keep `production` and treat the stacks as production-like (clients always configured, which W2 does), or switch the image to `development` deliberately. Proposal: keep `production`; it is the stricter setting and costs nothing once W2 is in place.
+- **D6 The installer deletes shapes.** `install.ts` tracks `sh:NodeShape` and `sh:PropertyShape` and removes stale shape triples through `POST /triples/transaction`. The installer client needs `shapes:write` for that path as well; HD's check covers deletions in a transaction, so no extra HD work.
+- **D7 Nothing parses HD's `/health` body.** The app-api (`client.ts:305-310`), the compose health checks and the smoke suite look at the status only. `/health` must stay unauthenticated, which HD's plan guarantees, and the new `authentication.mode` field is available to W3 without breaking anything.
+- **D8 The contract check is whole-text.** See W4: any change in `securitySchemes`, `security` or `deprecated` fails the daily CI, not only path or schema changes.
+- **D9 Unused HD routes.** The app-api calls six HD routes; `POST /triples`, `GET /triples/{tripleId}`, the `GET /triples/subjects/*` reads and the `/validation/subjects/*` routes are in the snapshot but unused. `POST /validation/dataset` is used only by the installer and the test scripts. The scope sets of decision 6.1 follow from this and are confirmed: the app-api client needs `triples:read`, `triples:write`, `triples:transaction` and `validation:read` only.
