@@ -128,6 +128,9 @@ services:
       POSTGRES_DB: onedb
       POSTGRES_USER: onedb
       POSTGRES_PASSWORD: webarchi-preview
+    # Comes back after a crash or a restart of Docker, like the other long-running services; its
+    # sidecar restarts too and joins the new PID namespace (checked by crashing PostgreSQL).
+    restart: unless-stopped
     init: true
     entrypoint:
       [
