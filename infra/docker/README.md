@@ -35,7 +35,7 @@ Each stack is laid out as if its processes ran on separate hosts. A host group i
 | `ca` (+ the one-shot `ca-fingerprint`) | none | | the stack's step-ca |
 | `healthydata-postgres` | `healthydata-postgres-cert` | `postgres.webarchi-<stack>.test`; that name and `healthydata-postgres` | PostgreSQL's server certificate (`ssl=on`) |
 | `healthydata-schema` | `healthydata-schema-cert` | `onedb_owner`; `onedb-owner.webarchi-<stack>.test` | the root, for `PGSSLMODE=verify-full`; the certificate is the owner role's client certificate from W6 |
-| `healthydata-api` | `healthydata-api-cert` | `healthydata.webarchi-<stack>.test`; that name, `healthydata-api`, `localhost` | the root; the files are HealthyData's server certificate from its phase 1 (`TLS_CERT_FILE`, `TLS_KEY_FILE`) |
+| `healthydata-api` | `healthydata-api-cert` | `healthydata.webarchi-<stack>.test`; that name, `healthydata-api`, `localhost` | nothing yet: the certificate and key are HealthyData's from its phase 1 (`TLS_CERT_FILE`, `TLS_KEY_FILE`), the root from its phase 1b (`DB_SSL_MODE=verify-full`); until then it encrypts without verifying (`DB_SSL=true`) |
 | `semantic-install` | `semantic-install-cert` | `webarchi-installer` | the root (`NODE_EXTRA_CA_CERTS`); the client certificate from W5 |
 | `app-api` | `app-api-cert` | `webarchi-app-api` | the root (`NODE_EXTRA_CA_CERTS`); the client certificate from W5 |
 | `web` | none | | |

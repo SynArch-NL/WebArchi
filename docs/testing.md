@@ -120,7 +120,7 @@ All published ports listen on `127.0.0.1` only, except the web of `webarchi-prev
 docker exec -it webarchi-smoke-healthydata-postgres-1 psql -U onedb -d onedb
 ```
 
-Each stack runs seven services and a certificate sidecar per process (W0, [infra/docker/README.md](../infra/docker/README.md)):
+Each stack runs seven services, and a certificate sidecar for each process that holds a certificate or trusts the stack's root, which is every process but the web (W0, [infra/docker/README.md](../infra/docker/README.md)):
 
 - `ca`: the stack's certificate authority (step-ca), with the one-shot `ca-fingerprint`, which hands its root's fingerprint on to the sidecars;
 - `healthydata-postgres`: PostgreSQL 16 with TLS (`ssl=on`);

@@ -112,11 +112,11 @@ services:
     network_mode: none
     restart: 'no'
 
-  # PostgreSQL publishes no port; inspect it over its local socket with `docker compose exec
-  # healthydata-postgres psql -U onedb -d onedb` (docs/testing.md). Its certificate sidecar joins
-  # its PID namespace, so Compose starts PostgreSQL first, and PostgreSQL waits for the sidecar's
-  # files. The init is PID 1 of the shared namespace: it reaps what the sidecar leaves behind,
-  # which PostgreSQL as PID 1 would take for a crashed backend and restart every connection.
+  # PostgreSQL publishes no port; inspect it over its local socket with `docker exec -it
+  # webarchi-smoke-healthydata-postgres-1 psql -U onedb -d onedb` (docs/testing.md). Its certificate
+  # sidecar joins its PID namespace, so Compose starts PostgreSQL first, and PostgreSQL waits for
+  # the sidecar's files. The init is PID 1 of the shared namespace: it reaps what the sidecar leaves
+  # behind, which PostgreSQL as PID 1 would take for a crashed backend and restart every connection.
   healthydata-postgres:
     build:
       context: pki
