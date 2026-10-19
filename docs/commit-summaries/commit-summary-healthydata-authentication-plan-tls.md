@@ -21,3 +21,7 @@ Documentation only, on branch `docs/healthydata-auth-impact`. HealthyData's ADR 
 
 - Decisions 6.1 to 6.7 are open for the user; W0 cannot start before 6.6 and 6.7.
 - The interim without server-certificate verification towards PostgreSQL (W0 until HD's phase 1b image) is recorded as a risk.
+
+## Addendum (same day): stacks as if on separate hosts
+
+W0 now follows HealthyData's layout principle literally: host groups that share one volume and nothing else, one Docker network per hop with fixed subnets (`net-ca`, `net-db` internal, `net-api`, `net-web`) so the app-api cannot reach PostgreSQL and `pg_hba.conf` uses the `net-db` subnet, production-like network aliases as certificate SANs, trust obtained only over the network (`step ca bootstrap` with a pinned fingerprint; the ephemeral smoke CA shares its fingerprint only), PostgreSQL and the CA no longer published, and the list of what a stack cannot mimic. The shared trust volume of the first version is gone; the impact table and W5's `pg_hba.conf` are aligned.
