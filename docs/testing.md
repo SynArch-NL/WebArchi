@@ -430,9 +430,16 @@ It runs in a real browser on the development machine, not in CI. Keep the result
 
 This job requires the repository secret `HEALTHYDATA_REPO_TOKEN` with read access to `SynArch-NL/HealthyData`. Without that secret, the job fails with a clear message.
 
+Both jobs run on the repository's self-hosted runner on the development server (labels `self-hosted`, `Linux`, `X64`; the systemd service `actions.runner.SynArch-NL-WebArchi.*`, as the server's user, with Docker and without `sudo`), since 2026-10-20, when GitHub stopped starting jobs on its hosted runners for the organisation. Consequences:
+
+- `integration-smoke` uses the smoke stack of a local run: the same project name `webarchi-smoke`, ports and subnets. A local smoke run and a CI run must not overlap, and after a CI run (also the daily one) the smoke stack is down. Jobs of this repository run one at a time on the single runner.
+- Playwright installs Chromium without `--with-deps`: the runner cannot use `sudo`, and the server already has Chromium's libraries.
+
 Thanks to the daily run, a breaking HealthyData change is noticed even without a WebArchi commit.
 
 ### What GitHub still runs when the smoke tests ran locally
+
+On the self-hosted runner (since 2026-10-20) a run costs no GitHub minutes; the assessment below is from the time of GitHub-hosted runners and still describes what a run adds to the local runs.
 
 Assessed in iteration 11 (2026-10-13), when the runs used up the minutes of the plan too fast. A run took about 13 billable minutes: `checks` 5.7 minutes (the unit tests 3.2 of them), and `integration-smoke` 7 minutes (starting the stack 2, the smoke suite 1, installing Chromium 0.7, the GUI tests 2.5). Every push to an iteration branch with an open pull request ran twice, as a push and as a pull request update: 26 minutes per push, and 180 minutes on the busiest day of iteration 10, plus 13 minutes for the daily run.
 
