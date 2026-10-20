@@ -3,6 +3,7 @@ import { modelIri } from '@webarchi/model-rdf';
 import { describe, expect, it } from 'vitest';
 
 import {
+  ClientCredential,
   DEMO_MODEL_ID,
   HealthyDataClient,
   demoModelTriples,
@@ -28,11 +29,19 @@ const RETIRED_VIEWPOINT = {
   object: { termType: 'iri', value: 'https://synarch.nl/ns/archimate#Viewpoint' },
 } as const;
 
+/** The installer's client (ADR-0015): every installation below runs with HealthyData requiring it. */
+const INSTALLER = new ClientCredential('webarchi-installer', 'installer-test-secret');
+
 function setup(options: ConstructorParameters<typeof FakeHealthyData>[0] = {}, token?: string) {
-  const healthyData = new FakeHealthyData({ mutationToken: TOKEN, ...options });
+  const healthyData = new FakeHealthyData({
+    mutationToken: TOKEN,
+    credential: 'webarchi-installer.installer-test-secret',
+    ...options,
+  });
   const client = new HealthyDataClient('http://healthydata.test/', {
     fetch: healthyData.fetch,
     mutationToken: token,
+    credential: INSTALLER,
   });
   return { healthyData, client };
 }
@@ -44,6 +53,19 @@ function writes(healthyData: FakeHealthyData): string[] {
 }
 
 describe('installProfile', { timeout: 30_000 }, () => {
+  it('fails without writing when HealthyData requires a client credential it was not given', async () => {
+    const healthyData = new FakeHealthyData({
+      mutationToken: TOKEN,
+      credential: 'webarchi-installer.installer-test-secret',
+    });
+    const client = new HealthyDataClient('http://healthydata.test/', {
+      fetch: healthyData.fetch,
+      mutationToken: TOKEN,
+    });
+    await expect(installProfile(client, 'empty')).rejects.toMatchObject({ status: 401 });
+    expect(healthyData.triples.size).toBe(0);
+  });
+
   it('installs every triple of a profile in an empty dataset', async () => {
     const { healthyData, client } = setup();
     const result = await installProfile(client, 'empty');

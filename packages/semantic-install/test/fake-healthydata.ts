@@ -39,6 +39,11 @@ export interface FakeHealthyDataOptions {
   readonly profile?: string;
   readonly maxDataTriples?: number;
   readonly mutationToken?: string;
+  /**
+   * The bearer credential `<clientId>.<secret>` that HealthyData's phase 1 requires (ADR-0015):
+   * with it, every call without exactly this credential answers 401.
+   */
+  readonly credential?: string;
 }
 
 export class FakeHealthyData {
@@ -105,6 +110,14 @@ export class FakeHealthyData {
     const url = new URL(request.url);
     const method = request.method;
     this.requests.push(`${method} ${url.pathname}`);
+    if (
+      this.#options.credential !== undefined &&
+      request.headers.get('authorization') !== `Bearer ${this.#options.credential}`
+    ) {
+      const refusal = json(401, { statusCode: 401, message: 'Unauthorized' });
+      refusal.headers.set('www-authenticate', 'Bearer');
+      return refusal;
+    }
     const text = await request.text();
     const body: unknown = text === '' ? undefined : JSON.parse(text);
     await Promise.resolve();

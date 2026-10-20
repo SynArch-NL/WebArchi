@@ -12,6 +12,8 @@ import {
 } from '@webarchi/core';
 import { modelToTriples } from '@webarchi/model-rdf';
 
+import { ClientCredential } from '@webarchi/healthydata-client';
+
 import type { AppInstance } from '../src/app-instance.ts';
 import { buildApp } from '../src/app.ts';
 import { createHealthyDataClient } from '../src/healthydata/client.ts';
@@ -25,12 +27,23 @@ import { createModelReader } from '../src/models/reader.ts';
 import { createTemplateService } from '../src/models/templates.ts';
 import {
   memoryHealthyData,
+  type MemoryClient,
   type MemoryHealthyData,
   type MemoryHealthyDataOptions,
 } from './memory-healthydata.ts';
 
 export const BASE_IRI = 'https://synarch.nl/id/';
 export const TOKEN = 'token';
+/**
+ * The app-api's client with the scopes of decision 6.1 (ADR-0015): no `shapes:write` and no
+ * `validation:audit`. Every test of the operations runs with it, so each operation shows that the
+ * app-api sends its credential and needs no other scope.
+ */
+export const APP_API_CLIENT: MemoryClient = {
+  id: 'webarchi-app-api',
+  secret: 'app-api-test-secret',
+  scopes: ['triples:read', 'triples:write', 'triples:transaction', 'validation:read'],
+};
 
 export interface OperationsApp {
   readonly app: AppInstance;
@@ -62,7 +75,7 @@ export async function operationsApp(
         ...(modelImages === undefined ? {} : { images: modelImages }),
       });
     }),
-    { ...memoryOptions, mutationToken: TOKEN },
+    { clients: [APP_API_CLIENT], ...memoryOptions, mutationToken: TOKEN },
   );
   const token = tokenOption === undefined ? TOKEN : tokenOption;
   const client = createHealthyDataClient({
@@ -70,6 +83,8 @@ export async function operationsApp(
     timeoutMs: 1000,
     fetch: healthyData.fetch,
     ...(token === null ? {} : { mutationToken: token }),
+    credential: new ClientCredential(APP_API_CLIENT.id, APP_API_CLIENT.secret),
+    onBehalfOf: `${BASE_IRI}actor/local`,
   });
   const store = createModelStore(client, {
     writeTimeoutMs: 1000,

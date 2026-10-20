@@ -9,6 +9,7 @@ import {
   createHealthyDataApi,
   send,
   toViolations,
+  type ClientCredential,
   type HealthyDataApi,
   type SubjectGraphResponse,
   type TransactionResult,
@@ -18,7 +19,7 @@ import {
 
 import { datatypeToken } from './triples.ts';
 
-export { HealthyDataError } from '@webarchi/healthydata-client';
+export { ClientCredential, HealthyDataError } from '@webarchi/healthydata-client';
 
 const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
 
@@ -127,6 +128,11 @@ export interface HealthyDataClientOptions {
   readonly fetch?: typeof fetch;
   /** Needed for `replace`, which deletes triples through `POST /triples/transaction`. */
   readonly mutationToken?: string | undefined;
+  /**
+   * The client credential sent with every call (ADR-0015): the installer's, or the test scripts'
+   * client when they read through this client. Without it, no `Authorization` header is sent.
+   */
+  readonly credential?: ClientCredential;
   readonly timeoutMs?: number;
 }
 
@@ -139,6 +145,7 @@ export class HealthyDataClient {
     this.#api = createHealthyDataApi({
       baseUrl,
       ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+      ...(options.credential === undefined ? {} : { credential: options.credential }),
     });
     this.#mutationToken = options.mutationToken;
     this.#timeoutMs = options.timeoutMs ?? 120_000;

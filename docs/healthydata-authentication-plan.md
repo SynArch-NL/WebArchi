@@ -155,6 +155,14 @@ WebArchi's own deviations: the existing service names stay (`healthydata-postgre
 - **ADR-0015 "Access to HealthyData":** the clients and their scopes, the certificates of W5, the end-user boundary (the app-api authorises, HD is never exposed), and the decisions of section 6.
 - **Tests:** header present or absent; secrets absent from errors and logs; the right client per caller; the error mapping; the readiness call.
 
+**Built** on branch `feat/healthydata-auth-clients` (2026-10-20, `commit-summary-healthydata-auth-w1.md`), as above, with these choices where the plan left room:
+
+- `ClientCredential` (`packages/healthydata-client/src/credential.ts`) holds the secret in a private field, so that `JSON.stringify`, `util.inspect` and structured logs show the client ID only; it refuses an ID that HD refuses and a secret that is no bearer token (`b64token` of RFC 6750), with a message that never contains the secret.
+- `x-on-behalf-of` goes with every call of the app-api, reads included. A base IRI whose actor IRI is longer than 256 characters or not printable ASCII (a `fetch` header is a byte string) is a `ConfigError` at start. The installer sends none.
+- The error mapping: a `401` or `403` on a write is `503 WritesDisabled` (with HD's message: the scope, or "the client credential is missing or not accepted"); on a read it is `503 StorageUnavailable`, which no longer says `WritesDisabled` for a refused read.
+- The in-memory HD of the app-api's tests (`memory-healthydata.ts`) enforces phase 1 when given `clients`: `401`, the scope of every route, and `shapes:write` for a write or transaction that inserts or deletes a shape triple. Stricter than HD, the mutation token grants no scope there. Every operations test (`operations-app.ts`) runs with the `webarchi-app-api` client of decision 6.1, so each operation already shows in memory that the app-api needs neither `shapes:write` nor `validation:audit`.
+- ADR-0015 records the decisions of section 6; ADR-0014 names it as its extension.
+
 ### W2 `healthydata-auth-stacks` (compose, `scripts/stack.mjs`, CI)
 
 - **Smoke stack:** `AUTH_CLIENTS` with three clients: `webarchi-app-api` (`triples:read`, `triples:write`, `triples:transaction`, `validation:read`), `webarchi-installer` (all scopes), `webarchi-smoke` (all scopes, test scripts only). Secrets are fixed values that are not secret, documented in `docs/testing.md`; the hashes stand in the compose file.

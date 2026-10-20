@@ -1,11 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { ClientCredential } from '@webarchi/healthydata-client';
+
 import {
   MUTATION_TOKEN_MISSING,
   createHealthyDataClient,
   type TripleInput,
 } from '../src/healthydata/client.ts';
-import { memoryHealthyData, type MemoryHealthyData } from './memory-healthydata.ts';
+import {
+  memoryHealthyData,
+  type MemoryClient,
+  type MemoryHealthyData,
+} from './memory-healthydata.ts';
 
 function fakeClock(...timestamps: number[]): () => number {
   let index = 0;
@@ -25,9 +31,13 @@ describe('createHealthyDataClient', () => {
     });
 
     await expect(client.probeHealth()).resolves.toEqual({ status: 'up', durationMs: 12.5 });
-    expect(fetchStub).toHaveBeenCalledOnce();
+    // The public /health, then one call that needs the credential (ADR-0015).
+    expect(fetchStub).toHaveBeenCalledTimes(2);
     expect(calledUrl(fetchStub.mock.calls[0]).href).toBe(
       'http://healthydata.test:3000/onedb/health',
+    );
+    expect(calledUrl(fetchStub.mock.calls[1]).href).toBe(
+      'http://healthydata.test:3000/onedb/validation/capabilities',
     );
   });
 
@@ -475,5 +485,114 @@ describe('changing triples (ADR-0014)', () => {
     await expect(
       clientOf(memory, 'other').dryRun({ deleteTripleIds: ['1'], insert: [] }),
     ).rejects.toMatchObject({ status: 403 });
+  });
+});
+
+describe('the client credential (ADR-0015)', () => {
+  const APP_API: MemoryClient = {
+    id: 'webarchi-app-api',
+    secret: 'app-api-secret',
+    scopes: ['triples:read', 'triples:write', 'triples:transaction', 'validation:read'],
+  };
+  const READER: MemoryClient = { id: 'reader', secret: 'reader-secret', scopes: ['triples:read'] };
+  const ACTOR = 'https://synarch.nl/id/actor/local';
+
+  function clientWith(memory: MemoryHealthyData, credential?: ClientCredential) {
+    return createHealthyDataClient({
+      baseUrl: new URL('http://healthydata.test'),
+      timeoutMs: 1000,
+      mutationToken: 'token',
+      fetch: memory.fetch,
+      onBehalfOf: ACTOR,
+      ...(credential === undefined ? {} : { credential }),
+    });
+  }
+
+  it('reports HealthyData up when it accepts the credential, with the actor on every call', async () => {
+    const memory = memoryHealthyData([], { clients: [APP_API], mutationToken: 'token' });
+    const client = clientWith(memory, new ClientCredential(APP_API.id, APP_API.secret));
+
+    await expect(client.probeHealth()).resolves.toMatchObject({ status: 'up' });
+    expect(memory.audit()).toEqual([
+      { route: 'GET /health', status: 200, client: undefined, onBehalfOf: ACTOR },
+      {
+        route: 'GET /validation/capabilities',
+        status: 200,
+        client: 'webarchi-app-api',
+        onBehalfOf: ACTOR,
+      },
+    ]);
+  });
+
+  it('reports HealthyData down when the app-api has no credential, naming the variables', async () => {
+    const memory = memoryHealthyData([], { clients: [APP_API] });
+    await expect(clientWith(memory).probeHealth()).resolves.toMatchObject({
+      status: 'down',
+      detail:
+        'HealthyData requires a client credential, and the app-api has none (HEALTHYDATA_CLIENT_ID, HEALTHYDATA_CLIENT_SECRET)',
+    });
+  });
+
+  it('reports HealthyData down for a wrong secret, naming the client and never a secret', async () => {
+    const memory = memoryHealthyData([], { clients: [APP_API] });
+    const probe = await clientWith(
+      memory,
+      new ClientCredential(APP_API.id, 'wrong-secret'),
+    ).probeHealth();
+    expect(probe).toMatchObject({
+      status: 'down',
+      detail: 'HealthyData does not accept the credential of client webarchi-app-api (HTTP 401)',
+    });
+    expect(JSON.stringify(probe)).not.toMatch(/secret/);
+  });
+
+  it('reports HealthyData down for a client without validation:read, naming the scope', async () => {
+    const memory = memoryHealthyData([], { clients: [READER] });
+    await expect(
+      clientWith(memory, new ClientCredential(READER.id, READER.secret)).probeHealth(),
+    ).resolves.toMatchObject({
+      status: 'down',
+      detail: 'HealthyData refused client reader (HTTP 403): validation:read scope required',
+    });
+  });
+
+  it('sends the credential with reads and writes, and refuses a shape insert without shapes:write', async () => {
+    const memory = memoryHealthyData([], { clients: [APP_API], mutationToken: 'token' });
+    const client = clientWith(memory, new ClientCredential(APP_API.id, APP_API.secret));
+    const shape: TripleInput = {
+      subject: { termType: 'iri', value: 'https://example.org/Shape' },
+      predicate: { termType: 'iri', value: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type' },
+      object: { termType: 'iri', value: 'http://www.w3.org/ns/shacl#NodeShape' },
+    };
+
+    const label: TripleInput = {
+      subject: { termType: 'iri', value: 'https://example.org/a' },
+      predicate: { termType: 'iri', value: 'http://www.w3.org/2000/01/rdf-schema#label' },
+      object: { termType: 'literal', value: 'a', datatype: 'xsd:string' },
+    };
+
+    await expect(client.insertAll([label])).resolves.toBe(1);
+    await expect(client.triplesOfSubject('https://example.org/a')).resolves.toHaveLength(1);
+    await expect(client.insertAll([shape])).rejects.toMatchObject({
+      status: 403,
+      message: 'HealthyData POST /triples/batch answered HTTP 403: shapes:write scope required',
+    });
+    expect(memory.stored()).toHaveLength(1);
+    expect(memory.audit().map((line) => [line.route, line.status, line.client])).toEqual([
+      ['POST /triples/batch', 200, 'webarchi-app-api'],
+      ['GET /triples', 200, 'webarchi-app-api'],
+      ['POST /triples/batch', 403, 'webarchi-app-api'],
+    ]);
+  });
+
+  it('answers 401 for a read without a credential', async () => {
+    const memory = memoryHealthyData([], { clients: [APP_API] });
+    await expect(
+      clientWith(memory).triplesOfSubject('https://example.org/a'),
+    ).rejects.toMatchObject({
+      status: 401,
+      message:
+        'HealthyData GET /triples answered HTTP 401: Unauthorized (the client credential is missing or not accepted)',
+    });
   });
 });

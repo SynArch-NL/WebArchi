@@ -9,6 +9,7 @@
   - [ADR-0009](0009-current-state-with-provenance.md) (the current state with its last change);
   - [ADR-0010](0010-models-per-dataset.md) (models per dataset);
   - [ADR-0011](0011-read-models-over-healthydata.md) (the read models).
+- Extended by: [ADR-0015](0015-access-to-healthydata.md), which maps a refused client credential or scope on a write to `WritesDisabled` as well (2026-10-20)
 
 ## Context
 

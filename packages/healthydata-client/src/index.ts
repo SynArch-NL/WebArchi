@@ -2,8 +2,17 @@
 // (openapi/healthydata.openapi.json). For server-side code only: the web talks to the app-api.
 
 export {
+  CLIENT_ID_PATTERN,
+  ClientCredential,
+  ON_BEHALF_OF_MAX_LENGTH,
+  credentialProblem,
+  isOnBehalfOf,
+} from './credential.ts';
+export {
+  FORBIDDEN,
   HealthyDataError,
   MAX_PAGE_SIZE,
+  UNAUTHORIZED,
   allPages,
   createHealthyDataApi,
   describeError,

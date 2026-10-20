@@ -1,12 +1,16 @@
 import { readFileSync } from 'node:fs';
+import { inspect } from 'node:util';
 
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  ClientCredential,
   HealthyDataError,
   MAX_PAGE_SIZE,
   allPages,
   createHealthyDataApi,
+  credentialProblem,
+  isOnBehalfOf,
   send,
 } from '../src/index.ts';
 
@@ -159,5 +163,166 @@ describe('allPages', () => {
     });
     expect(items).toEqual([1, 2, 3]);
     expect(seen).toEqual([undefined, 'b', 'c']);
+  });
+});
+
+describe('the client credential', () => {
+  const SECRET = 'Zm9vYmFyLXNlY3JldC12YWx1ZS0wMTIzNDU2Nzg5YWJj';
+
+  it('is the bearer header HealthyData expects: the ID, a dot, and the secret', () => {
+    expect(new ClientCredential('webarchi-app-api', SECRET).authorization()).toBe(
+      `Bearer webarchi-app-api.${SECRET}`,
+    );
+  });
+
+  it('never shows its secret in JSON, inspection, or text', () => {
+    const credential = new ClientCredential('webarchi-app-api', SECRET);
+    const shown = [
+      JSON.stringify({ credential }),
+      inspect(credential),
+      inspect({ nested: { credential } }, { depth: 5 }),
+      String(credential),
+      credential.toString(),
+    ];
+    for (const text of shown) {
+      expect(text).toContain('webarchi-app-api');
+      expect(text).not.toContain(SECRET);
+    }
+  });
+
+  it('refuses an ID that HealthyData refuses, and a secret that is no bearer token, without showing the secret', () => {
+    expect(credentialProblem('webarchi-app-api', SECRET)).toBeUndefined();
+    expect(credentialProblem('a', 'b')).toBeUndefined();
+    for (const clientId of ['', 'WebArchi', 'webarchi.app-api', '-webarchi', 'a'.repeat(65)]) {
+      expect(() => new ClientCredential(clientId, SECRET)).toThrow(/client ID/);
+    }
+    for (const secret of ['', 'with space', 'line\nbreak', 'tab\t', 'é', 'a=b', 'x'.repeat(513)]) {
+      let message = '';
+      try {
+        new ClientCredential('webarchi-app-api', secret);
+      } catch (error: unknown) {
+        message = (error as Error).message;
+      }
+      expect(message).toMatch(/secret of client webarchi-app-api/);
+      if (secret.length > 1) {
+        expect(message).not.toContain(secret);
+      }
+    }
+  });
+});
+
+describe('the headers of every call', () => {
+  const credential = new ClientCredential('webarchi-smoke', 'not-secret-smoke-value');
+
+  async function headersOf(options: { credential?: ClientCredential; onBehalfOf?: string }) {
+    const seen: Request[] = [];
+    const api = createHealthyDataApi({
+      baseUrl: 'http://healthydata.test:3000',
+      fetch: (request) => {
+        seen.push(request as Request);
+        return Promise.resolve(json({ items: [], limit: 1, status: 'ok' }));
+      },
+      ...options,
+    });
+    await api.GET('/health');
+    await api.GET('/triples', { params: { query: { limit: 1 } } });
+    await api.POST('/triples/subjects/search', { body: { patterns: [] } as never });
+    await api.POST('/triples/transaction', {
+      params: { header: { 'x-triple-mutation-token': 'token' } },
+      body: { deleteTripleIds: [], insert: [], dryRun: true },
+    });
+    return seen.map((request) => ({
+      route: `${request.method} ${new URL(request.url).pathname}`,
+      authorization: request.headers.get('authorization'),
+      onBehalfOf: request.headers.get('x-on-behalf-of'),
+      token: request.headers.get('x-triple-mutation-token'),
+    }));
+  }
+
+  it('carry the bearer credential and x-on-behalf-of, the health probe included', async () => {
+    const calls = await headersOf({ credential, onBehalfOf: 'https://synarch.nl/id/actor/local' });
+    expect(calls.map((call) => call.route)).toEqual([
+      'GET /health',
+      'GET /triples',
+      'POST /triples/subjects/search',
+      'POST /triples/transaction',
+    ]);
+    for (const call of calls) {
+      expect(call.authorization).toBe('Bearer webarchi-smoke.not-secret-smoke-value');
+      expect(call.onBehalfOf).toBe('https://synarch.nl/id/actor/local');
+    }
+    // The deprecated mutation token is still sent while HealthyData accepts it.
+    expect(calls.at(-1)?.token).toBe('token');
+  });
+
+  it('carry neither header without a credential or an actor', async () => {
+    for (const call of await headersOf({})) {
+      expect(call.authorization).toBeNull();
+      expect(call.onBehalfOf).toBeNull();
+    }
+  });
+
+  it('refuse an x-on-behalf-of beyond HealthyData limits before any call', () => {
+    expect(isOnBehalfOf('https://synarch.nl/id/actor/local')).toBe(true);
+    expect(isOnBehalfOf('a'.repeat(256))).toBe(true);
+    for (const value of ['', 'a'.repeat(257), 'line\nbreak', 'https://example.org/actör']) {
+      expect(isOnBehalfOf(value)).toBe(false);
+      expect(() =>
+        createHealthyDataApi({ baseUrl: 'http://healthydata.test', onBehalfOf: value }),
+      ).toThrow(/x-on-behalf-of/);
+    }
+  });
+
+  it('turn a 401 into an error that names the credential and never its secret', async () => {
+    const api = createHealthyDataApi({
+      baseUrl: 'http://healthydata.test:3000',
+      credential,
+      fetch: () =>
+        Promise.resolve(
+          new Response(JSON.stringify({ statusCode: 401, message: 'Unauthorized' }), {
+            status: 401,
+            headers: { 'content-type': 'application/json', 'www-authenticate': 'Bearer' },
+          }),
+        ),
+    });
+    const error = await send(
+      'GET /triples',
+      (signal) => api.GET('/triples', { signal }),
+      1000,
+    ).catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(HealthyDataError);
+    expect(error).toMatchObject({ status: 401 });
+    expect((error as Error).message).toBe(
+      'HealthyData GET /triples answered HTTP 401: Unauthorized (the client credential is missing or not accepted)',
+    );
+    expect(JSON.stringify(error)).not.toContain('not-secret-smoke-value');
+  });
+
+  it('keep the message of a 403 that names the missing scope', async () => {
+    const api = createHealthyDataApi({
+      baseUrl: 'http://healthydata.test:3000',
+      credential,
+      fetch: () =>
+        Promise.resolve(
+          json(
+            { statusCode: 403, message: 'shapes:write scope required', error: 'Forbidden' },
+            403,
+          ),
+        ),
+    });
+    await expect(
+      send(
+        'POST /triples/batch',
+        (signal) =>
+          api.POST('/triples/batch', {
+            body: { mode: 'all-or-nothing', includeItems: false, items: [] },
+            signal,
+          }),
+        1000,
+      ),
+    ).rejects.toMatchObject({
+      status: 403,
+      message: 'HealthyData POST /triples/batch answered HTTP 403: shapes:write scope required',
+    });
   });
 });

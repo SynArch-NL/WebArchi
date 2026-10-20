@@ -363,6 +363,7 @@ The app-api only reads variables with their own names:
 - `HEALTHYDATA_API_BASE_URL` and `HEALTHYDATA_TIMEOUT_MS` (a read, 5 s by default);
 - `HEALTHYDATA_WRITE_TIMEOUT_MS` (an import or a change, with its validation; 120 s by default) and `HEALTHYDATA_BODY_LIMIT_BYTES`;
 - `HEALTHYDATA_MUTATION_TOKEN`, HealthyData's mutation token, which edits need (ADR-0014). It has no default: without it, reads work and operations answer `WritesDisabled`. The stacks set it for their app-api. For `pnpm dev`, give it in the environment when the development app-api should write to the smoke stack;
+- `HEALTHYDATA_CLIENT_ID` and `HEALTHYDATA_CLIENT_SECRET`, the app-api's client credential of HealthyData (ADR-0015), both or neither, without a default. The app-api sends it as `Authorization: Bearer <id>.<secret>` with every call, and its actor (`<WEBARCHI_SEMANTIC_BASE_IRI>actor/local`) as `x-on-behalf-of`. A HealthyData before its phase 1 ignores both; one that enforces credentials answers `401` without it, which `GET /api/health` reports as HealthyData `down` with the reason, and edits as `WritesDisabled`. For `pnpm dev` against a smoke stack that enforces them, give the smoke stack's app-api credential;
 - `WEBARCHI_SEMANTIC_BASE_IRI`, `WEBARCHI_IMPORT_MAX_BYTES`, and `WEBARCHI_DATASET_TRIPLE_BUDGET`;
 - `WEBARCHI_REVISION`.
 

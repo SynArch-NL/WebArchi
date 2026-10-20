@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { HealthyDataClient, HealthyDataError, parseCliArguments } from '../src/index.ts';
+import {
+  ClientCredential,
+  HealthyDataClient,
+  HealthyDataError,
+  parseCliArguments,
+} from '../src/index.ts';
 
 const IRI = {
   rawValue: 'https://synarch.nl/ns/archimate#x',
@@ -65,6 +70,28 @@ describe('HealthyDataClient of the installation', () => {
       status: 400,
       violations: [violation],
     });
+  });
+
+  it('sends its client credential with every call, and reports a 401 without showing the secret', async () => {
+    const seen: (string | null)[] = [];
+    const client = new HealthyDataClient('http://healthydata.test', {
+      credential: new ClientCredential('webarchi-installer', 'installer-secret'),
+      fetch: (input) => {
+        seen.push(input instanceof Request ? input.headers.get('authorization') : null);
+        return Promise.resolve(
+          new Response(JSON.stringify({ statusCode: 401, message: 'Unauthorized' }), {
+            status: 401,
+          }),
+        );
+      },
+    });
+    const failure = await client.validateDataset().catch((error: unknown) => error);
+    expect(seen).toEqual(['Bearer webarchi-installer.installer-secret']);
+    expect(failure).toMatchObject({ status: 401 });
+    expect((failure as Error).message).toContain(
+      'the client credential is missing or not accepted',
+    );
+    expect(JSON.stringify(failure)).not.toContain('installer-secret');
   });
 
   it('refuses triples without their RDF term type', async () => {
@@ -144,6 +171,7 @@ describe('parseCliArguments', () => {
       profile: 'demo',
       baseUrl: 'http://healthydata-api:3000',
       mutationToken: 'secret',
+      credential: undefined,
       semanticBaseIri: 'https://synarch.nl/id/',
     });
     expect(
@@ -171,6 +199,36 @@ describe('parseCliArguments', () => {
       error:
         'WEBARCHI_SEMANTIC_BASE_IRI must be an absolute IRI that ends with a slash, got "https://example.org/id"',
     });
+  });
+
+  it("reads the installer's client credential, both variables or neither (ADR-0015)", () => {
+    const parsed = parseCliArguments(['install'], {
+      ...env,
+      HEALTHYDATA_INSTALL_CLIENT_ID: 'webarchi-installer',
+      HEALTHYDATA_INSTALL_CLIENT_SECRET: ' installer-secret ',
+    });
+    expect('credential' in parsed && parsed.credential?.authorization()).toBe(
+      'Bearer webarchi-installer.installer-secret',
+    );
+    expect(JSON.stringify(parsed)).not.toContain('installer-secret');
+    for (const half of [
+      { HEALTHYDATA_INSTALL_CLIENT_ID: 'webarchi-installer' },
+      { HEALTHYDATA_INSTALL_CLIENT_SECRET: 'installer-secret' },
+    ]) {
+      expect(parseCliArguments(['install'], { ...env, ...half })).toEqual({
+        error:
+          'HEALTHYDATA_INSTALL_CLIENT_ID and HEALTHYDATA_INSTALL_CLIENT_SECRET must be set together, or neither',
+      });
+    }
+    const refused = parseCliArguments(['install'], {
+      ...env,
+      HEALTHYDATA_INSTALL_CLIENT_ID: 'webarchi-installer',
+      HEALTHYDATA_INSTALL_CLIENT_SECRET: 'not a bearer token',
+    });
+    expect(refused).toMatchObject({
+      error: expect.stringMatching(/secret of client webarchi-installer/) as unknown,
+    });
+    expect(JSON.stringify(refused)).not.toContain('not a bearer token');
   });
 
   it('rejects a --profile without a value instead of falling back', () => {
