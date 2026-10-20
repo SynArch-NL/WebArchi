@@ -40,7 +40,7 @@ This repository has two local Docker environments, each with its own HealthyData
    - Web: `http://localhost:5273`, and on the local network at `http://<machine-ip>:5273` (decided by the user on 2026-10-15; the other preview ports stay on `127.0.0.1`)
    - App-api: `http://localhost:3200`
    - HealthyData: `http://localhost:3010`
-   - PostgreSQL: `localhost:5442`
+   - PostgreSQL: not published (since HealthyData authentication W0); `docker exec -it webarchi-preview-healthydata-postgres-1 psql -U onedb -d onedb`
    - Compose: `infra/docker/docker-compose.preview.yml`
    - Purpose: manual GUI review, demos, and functional preview.
    - Data: persistent; treat it conservatively.
@@ -49,7 +49,7 @@ This repository has two local Docker environments, each with its own HealthyData
    - Web: `http://localhost:5274`
    - App-api: `http://localhost:3201`
    - HealthyData: `http://localhost:3011`
-   - PostgreSQL: `localhost:5443`
+   - PostgreSQL: not published (since HealthyData authentication W0); `docker exec -it webarchi-smoke-healthydata-postgres-1 psql -U onedb -d onedb`
    - Compose: `infra/docker/docker-compose.test.yml`
    - Purpose: smoke tests and test data.
    - Data: may be changed, polluted, and rebuilt for smoke tests.

@@ -1,6 +1,8 @@
 // HealthyData always follows the current `main` of the online repository
 // (docs/development-agreements.md §10). This module manages the clone in .cache/healthydata
-// and compares the revision of running stacks with origin/main.
+// and compares the revision of running stacks with origin/main. For a readiness run against a
+// phase branch of HealthyData, the smoke stack may follow another branch instead
+// (WEBARCHI_HEALTHYDATA_REF, see healthyDataBranch); the preview always follows main.
 
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -12,6 +14,7 @@ export const CACHE_DIR = join(REPO_ROOT, '.cache');
 export const HEALTHYDATA_DIR = join(CACHE_DIR, 'healthydata');
 export const HEALTHYDATA_STATE_FILE = join(CACHE_DIR, 'healthydata.json');
 export const HEALTHYDATA_BRANCH = 'main';
+export const HEALTHYDATA_REF_VARIABLE = 'WEBARCHI_HEALTHYDATA_REF';
 export const DEFAULT_HEALTHYDATA_REPO_URL = 'git@github.com:SynArch-NL/HealthyData.git';
 export const REVISION_LABEL = 'org.opencontainers.image.revision';
 
@@ -27,6 +30,34 @@ export const STACKS = {
     appApiUrl: 'http://localhost:3201',
   },
 };
+
+/**
+ * The HealthyData branch asked for in WEBARCHI_HEALTHYDATA_REF (`feat/x` or `origin/feat/x`), or
+ * `main` without one. For the readiness confirmation that HealthyData asks of its consumers before
+ * it merges a phase (docs/healthydata-authentication-plan.md, section 5); results against another
+ * branch than main say nothing about WebArchi's main.
+ */
+export function requestedHealthyDataBranch(env = process.env) {
+  const value = (env[HEALTHYDATA_REF_VARIABLE] ?? '').trim().replace(/^origin\//, '');
+  if (value === '') {
+    return HEALTHYDATA_BRANCH;
+  }
+  if (
+    !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(value) ||
+    value.includes('..') ||
+    value.includes('//') ||
+    value.endsWith('/') ||
+    value.endsWith('.lock')
+  ) {
+    throw new Error(`${HEALTHYDATA_REF_VARIABLE}="${value}" is not a branch name`);
+  }
+  return value;
+}
+
+/** The HealthyData branch a stack follows: the preview always main, the smoke stack as asked. */
+export function healthyDataBranch(stackName, env = process.env) {
+  return stackName === 'preview' ? HEALTHYDATA_BRANCH : requestedHealthyDataBranch(env);
+}
 
 /** Returns the image of the first FROM instruction of a Dockerfile. */
 export function parseDockerfileBaseImage(dockerfile) {
@@ -50,8 +81,8 @@ export function parseLsRemote(output, ref = `refs/heads/${HEALTHYDATA_BRANCH}`) 
   throw new Error(`git ls-remote returned no commit for ${ref}`);
 }
 
-/** Compares the revision of a running HealthyData container with origin/main. */
-export function compareRevisions({ stack, expected, running }) {
+/** Compares the revision of a running HealthyData container with origin/<branch>. */
+export function compareRevisions({ stack, expected, running, branch = HEALTHYDATA_BRANCH }) {
   if (running === null) {
     return { ok: false, running: false, message: `${stack}: HealthyData is not running` };
   }
@@ -59,7 +90,7 @@ export function compareRevisions({ stack, expected, running }) {
     return {
       ok: true,
       running: true,
-      message: `${stack}: HealthyData runs origin/${HEALTHYDATA_BRANCH} (${short(expected)})`,
+      message: `${stack}: HealthyData runs origin/${branch} (${short(expected)})`,
     };
   }
   return {
@@ -67,8 +98,8 @@ export function compareRevisions({ stack, expected, running }) {
     running: true,
     message:
       `${stack}: HealthyData runs ${running ? short(running) : 'an unlabelled image'}, ` +
-      `but origin/${HEALTHYDATA_BRANCH} is ${short(expected)}. ` +
-      `Run the stack update to follow ${HEALTHYDATA_BRANCH}.`,
+      `but origin/${branch} is ${short(expected)}. ` +
+      `Run the stack update to follow ${branch}.`,
   };
 }
 
@@ -85,43 +116,40 @@ export function git(args, options = {}) {
 }
 
 /**
- * Brings .cache/healthydata to origin/main. The clone is owned by this script:
- * local changes in it are discarded.
+ * Brings .cache/healthydata to origin/<branch> (main unless WEBARCHI_HEALTHYDATA_REF asks for
+ * another). The clone is owned by this script: local changes in it are discarded.
  */
 export function syncHealthyData({
   repoUrl = process.env.HEALTHYDATA_REPO_URL ?? DEFAULT_HEALTHYDATA_REPO_URL,
+  branch = requestedHealthyDataBranch(),
   log = console.log,
 } = {}) {
-  if (existsSync(join(HEALTHYDATA_DIR, '.git'))) {
-    log(`Fetching HealthyData origin/${HEALTHYDATA_BRANCH} ...`);
-    git(
-      [
-        'fetch',
-        '--prune',
-        'origin',
-        `+refs/heads/${HEALTHYDATA_BRANCH}:refs/remotes/origin/${HEALTHYDATA_BRANCH}`,
-      ],
-      { cwd: HEALTHYDATA_DIR },
-    );
-  } else {
+  const cloned = !existsSync(join(HEALTHYDATA_DIR, '.git'));
+  if (cloned) {
     log(`Cloning HealthyData (${HEALTHYDATA_BRANCH}) into .cache/healthydata ...`);
     mkdirSync(CACHE_DIR, { recursive: true });
     git(['clone', '--branch', HEALTHYDATA_BRANCH, '--single-branch', repoUrl, HEALTHYDATA_DIR]);
   }
+  if (!cloned || branch !== HEALTHYDATA_BRANCH) {
+    log(`Fetching HealthyData origin/${branch} ...`);
+    git(['fetch', '--prune', 'origin', `+refs/heads/${branch}:refs/remotes/origin/${branch}`], {
+      cwd: HEALTHYDATA_DIR,
+    });
+  }
 
-  git(['checkout', '--force', '--detach', `origin/${HEALTHYDATA_BRANCH}`], {
+  git(['checkout', '--force', '--detach', `origin/${branch}`], {
     cwd: HEALTHYDATA_DIR,
   });
   git(['clean', '-ffdx'], { cwd: HEALTHYDATA_DIR });
 
   const state = {
-    branch: HEALTHYDATA_BRANCH,
+    branch,
     revision: git(['rev-parse', 'HEAD'], { cwd: HEALTHYDATA_DIR }),
     nodeImage: parseDockerfileBaseImage(readFileSync(join(HEALTHYDATA_DIR, 'Dockerfile'), 'utf8')),
     syncedAt: new Date().toISOString(),
   };
   writeFileSync(HEALTHYDATA_STATE_FILE, `${JSON.stringify(state, null, 2)}\n`);
-  log(`HealthyData at origin/${HEALTHYDATA_BRANCH} ${short(state.revision)}`);
+  log(`HealthyData at origin/${branch} ${short(state.revision)}`);
   return state;
 }
 
@@ -132,11 +160,12 @@ export function readSyncState() {
   return JSON.parse(readFileSync(HEALTHYDATA_STATE_FILE, 'utf8'));
 }
 
-/** Current commit of main on the online repository. */
-export function remoteMainRevision({
+/** Current commit of a branch (default main) on the online repository. */
+export function remoteRevision({
   repoUrl = process.env.HEALTHYDATA_REPO_URL ?? DEFAULT_HEALTHYDATA_REPO_URL,
+  branch = HEALTHYDATA_BRANCH,
 } = {}) {
-  const ref = `refs/heads/${HEALTHYDATA_BRANCH}`;
+  const ref = `refs/heads/${branch}`;
   const output = existsSync(join(HEALTHYDATA_DIR, '.git'))
     ? git(['ls-remote', 'origin', ref], { cwd: HEALTHYDATA_DIR })
     : git(['ls-remote', repoUrl, ref]);
@@ -170,6 +199,15 @@ export function runningRevision(stackName) {
   ).trim();
 }
 
-export function checkStack(stackName, expected = remoteMainRevision()) {
-  return compareRevisions({ stack: stackName, expected, running: runningRevision(stackName) });
+/** Compares a running stack with the branch it follows (healthyDataBranch). */
+export function checkStack(
+  stackName,
+  expected = remoteRevision({ branch: healthyDataBranch(stackName) }),
+) {
+  return compareRevisions({
+    stack: stackName,
+    expected,
+    running: runningRevision(stackName),
+    branch: healthyDataBranch(stackName),
+  });
 }

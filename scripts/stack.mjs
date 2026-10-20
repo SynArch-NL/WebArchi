@@ -7,22 +7,41 @@
 // `destroy` and `reset` delete preview data and require --confirm.
 // `--profile` chooses the install variant of the preview (scripts/lib/install-profile.mjs): the
 // preview keeps it for later updates; the smoke stack always installs `demo`.
+// `up` starts the stack's CA first, checks its root against the fingerprint the preview pinned
+// (scripts/lib/pki.mjs), and exports the root to .cache/pki/<preview|smoke>/root_ca.crt.
+// WEBARCHI_HEALTHYDATA_REF=<branch> lets the smoke stack follow a HealthyData branch other than
+// main, for a readiness run (scripts/lib/healthydata.mjs); the preview refuses it.
 
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 
 import { waitForMetamodel } from './lib/app-api-readiness.mjs';
 import { chooseProfile, keepProfile } from './lib/install-profile.mjs';
 import {
   CACHE_DIR,
+  HEALTHYDATA_BRANCH,
+  HEALTHYDATA_REF_VARIABLE,
+  REPO_ROOT,
   STACKS,
   checkStack,
   git,
+  healthyDataBranch,
   readSyncState,
+  requestedHealthyDataBranch,
   syncHealthyData,
 } from './lib/healthydata.mjs';
+import {
+  CA_ROOT_PATH,
+  caProvisionerPassword,
+  compareFingerprints,
+  exportRoot,
+  forgetCa,
+  pinFingerprint,
+  readPinnedFingerprint,
+  rootFingerprint,
+} from './lib/pki.mjs';
 
 const ACTIONS = {
   preview: ['up', 'update', 'stop', 'down', 'destroy', 'reset'],
@@ -64,26 +83,85 @@ function composeEnv(state, profile) {
     HEALTHYDATA_REVISION: state?.revision ?? 'unknown',
     HEALTHYDATA_NODE_IMAGE: state?.nodeImage ?? 'node:22-bookworm-slim',
     WEBARCHI_REVISION: webarchiRevision(),
+    WEBARCHI_CA_PROVISIONER_PASSWORD: caProvisionerPassword({ cacheDir: CACHE_DIR, stackName }),
+    // The preview's sidecars check the CA's root against the pinned fingerprint as well as
+    // against the one ca-fingerprint hands on; the smoke stack pins none.
+    WEBARCHI_CA_FINGERPRINT:
+      stackName === 'preview' ? (readPinnedFingerprint(CACHE_DIR) ?? '') : '',
     ...(stackName === 'preview' ? { WEBARCHI_MUTATION_TOKEN: previewMutationToken() } : {}),
   };
 }
 
+function composeArgs(args) {
+  return ['compose', '--project-name', stack.project, '--file', stack.composeFile, ...args];
+}
+
 function compose(args, env) {
-  const result = spawnSync(
-    'docker',
-    ['compose', '--project-name', stack.project, '--file', stack.composeFile, ...args],
-    { stdio: 'inherit', env },
-  );
+  const result = spawnSync('docker', composeArgs(args), { stdio: 'inherit', env });
   if (result.status !== 0) {
     throw new Error(`docker compose ${args.join(' ')} failed with exit code ${result.status}`);
   }
 }
 
+/** Runs a compose command and returns its standard output. */
+function composeOutput(args, env) {
+  const result = spawnSync('docker', composeArgs(args), {
+    stdio: ['ignore', 'pipe', 'inherit'],
+    encoding: 'utf8',
+    env,
+  });
+  if (result.status !== 0) {
+    throw new Error(`docker compose ${args.join(' ')} failed with exit code ${result.status}`);
+  }
+  return result.stdout;
+}
+
+/**
+ * Starts the stack's CA alone and checks its root before any sidecar trusts it: the preview's
+ * against the pinned fingerprint (pinned at the CA's first start), so that a replaced CA stops
+ * the update before anything else changes. Exports the root for the scripts on this machine, as
+ * an operator hands a root certificate on, and returns its fingerprint.
+ */
+function startCa(env) {
+  compose(['up', '--detach', '--wait', 'ca'], env);
+  const pem = composeOutput(['exec', '-T', 'ca', 'cat', CA_ROOT_PATH], env);
+  const fingerprint = rootFingerprint(pem);
+  if (stackName === 'preview') {
+    const check = compareFingerprints({
+      stack: stackName,
+      pinned: readPinnedFingerprint(CACHE_DIR),
+      actual: fingerprint,
+    });
+    if (!check.ok) {
+      throw new Error(check.message);
+    }
+    console.log(check.message);
+    if (check.pin) {
+      pinFingerprint(CACHE_DIR, fingerprint);
+    }
+  }
+  const rootFile = exportRoot({ cacheDir: CACHE_DIR, stackName, pem, fingerprint });
+  console.log(`${stackName}: the CA's root is exported to ${relative(REPO_ROOT, rootFile)}`);
+  return fingerprint;
+}
+
 async function up() {
   const { profile, source } = chooseProfile({ cacheDir: CACHE_DIR, stackName, flags });
   console.log(`${stackName}: install profile ${profile} (${source})`);
-  const state = syncHealthyData();
-  compose(['up', '--build', '--detach', '--wait', '--remove-orphans'], composeEnv(state, profile));
+  const branch = healthyDataBranch(stackName);
+  if (branch !== HEALTHYDATA_BRANCH) {
+    console.warn(
+      `${stackName}: HealthyData follows origin/${branch} (${HEALTHYDATA_REF_VARIABLE}), not ` +
+        `${HEALTHYDATA_BRANCH}: a readiness run, whose results say nothing about WebArchi's main.`,
+    );
+  }
+  const state = syncHealthyData({ branch });
+  const env = composeEnv(state, profile);
+  const fingerprint = startCa(env);
+  if (stackName === 'preview') {
+    env.WEBARCHI_CA_FINGERPRINT = fingerprint;
+  }
+  compose(['up', '--build', '--detach', '--wait', '--remove-orphans'], env);
   // The installation ran (compose fails otherwise), so a profile asked for is kept from now on.
   if (source === 'flag') {
     keepProfile({ cacheDir: CACHE_DIR, stackName, profile });
@@ -91,7 +169,7 @@ async function up() {
   const check = checkStack(stackName);
   console.log(check.message);
   if (!check.ok) {
-    throw new Error('HealthyData does not run origin/main');
+    throw new Error(`HealthyData does not run origin/${branch}`);
   }
   // The stack runs; report whether the app-api is ready. A metamodel problem leaves the web
   // service running with a degraded app-api, so it is a warning here, not a failure.
@@ -117,7 +195,24 @@ function requireConfirmation() {
   }
 }
 
+/** Removes the stack with its volumes, the CA's included, and forgets that CA. */
+function downWithVolumes() {
+  compose(['down', '--volumes', '--remove-orphans'], composeEnv(readSyncState()));
+  forgetCa({ cacheDir: CACHE_DIR, stackName });
+}
+
 try {
+  // The preview always follows main; refuse before anything changes.
+  if (
+    stackName === 'preview' &&
+    ['up', 'update', 'reset'].includes(action) &&
+    requestedHealthyDataBranch() !== HEALTHYDATA_BRANCH
+  ) {
+    throw new Error(
+      `${HEALTHYDATA_REF_VARIABLE} applies to the smoke stack only; the preview always follows ` +
+        `${HEALTHYDATA_BRANCH}. Unset it.`,
+    );
+  }
   switch (action) {
     case 'up':
     case 'update':
@@ -127,20 +222,19 @@ try {
       compose(['stop'], composeEnv(readSyncState()));
       break;
     case 'down':
-      compose(
-        stackName === 'test'
-          ? ['down', '--volumes', '--remove-orphans']
-          : ['down', '--remove-orphans'],
-        composeEnv(readSyncState()),
-      );
+      if (stackName === 'test') {
+        downWithVolumes();
+      } else {
+        compose(['down', '--remove-orphans'], composeEnv(readSyncState()));
+      }
       break;
     case 'destroy':
       requireConfirmation();
-      compose(['down', '--volumes', '--remove-orphans'], composeEnv(readSyncState()));
+      downWithVolumes();
       break;
     case 'reset':
       requireConfirmation();
-      compose(['down', '--volumes', '--remove-orphans'], composeEnv(readSyncState()));
+      downWithVolumes();
       await up();
       break;
   }

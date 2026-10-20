@@ -111,19 +111,34 @@ The budgets leave room for slower CI runners. They catch costs that grow faster 
 
 | Stack | Web | App-api | HealthyData | PostgreSQL |
 | --- | --- | --- | --- | --- |
-| `webarchi-preview` | 5273 | 3200 | 3010 | 5442 |
-| `webarchi-smoke` | 5274 | 3201 | 3011 | 5443 |
+| `webarchi-preview` | 5273 | 3200 | 3010 | not published |
+| `webarchi-smoke` | 5274 | 3201 | 3011 | not published |
 
-All ports listen on `127.0.0.1` only, except the web of `webarchi-preview`: it listens on all interfaces, so the preview is reachable on the local network at `http://<machine-ip>:5273` (development agreements §10).
+All published ports listen on `127.0.0.1` only, except the web of `webarchi-preview`: it listens on all interfaces, so the preview is reachable on the local network at `http://<machine-ip>:5273` (development agreements §10). PostgreSQL and the CA publish no port (HealthyData authentication plan, W0): inspect the database over its local socket, the equivalent of a shell on the database host:
 
-Each stack consists of six services:
+```bash
+docker exec -it webarchi-smoke-healthydata-postgres-1 psql -U onedb -d onedb
+```
 
-- `healthydata-postgres`: PostgreSQL 16;
-- `healthydata-schema`: applies the OneDB schema of HealthyData `main` on every start, and then `ANALYZE`, so that the planner statistics are current (until HealthyData#30 the schema cleared those of the value columns);
-- `healthydata-api`;
+Each stack runs seven services, and a certificate sidecar for each process that holds a certificate or trusts the stack's root, which is every process but the web (W0, [infra/docker/README.md](../infra/docker/README.md)):
+
+- `ca`: the stack's certificate authority (step-ca), with the one-shot `ca-fingerprint`, which hands its root's fingerprint on to the sidecars;
+- `healthydata-postgres`: PostgreSQL 16 with TLS (`ssl=on`);
+- `healthydata-schema`: applies the OneDB schema of HealthyData `main` on every start, and then `ANALYZE`, so that the planner statistics are current (until HealthyData#30 the schema cleared those of the value columns); it connects with `sslmode=verify-full`;
+- `healthydata-api`, which connects to PostgreSQL with `DB_SSL=true` (encrypted, not yet verified);
 - `semantic-install`: installs the install variant of the stack on every start, before the app-api starts (see below): the profile `empty` (the semantic assets of `packages/semantic-install`) or `demo` (also the demo model Archisurance);
 - `app-api`: healthy as soon as it runs; it then loads the installed metamodel in the background (see "Readiness" below);
 - `web`: nginx with the production build and an `/api` proxy.
+
+The stacks are laid out as if on separate hosts, with one network per hop (`net-ca`, `net-db`, `net-api`, `net-web`) and production-like names (`postgres.`, `healthydata.` and `ca.webarchi-<stack>.test`): the app-api and the web cannot reach PostgreSQL, and only the sidecars reach the CA.
+
+### The CA of a stack
+
+- `pnpm stack:*:up` and `stack:preview:update` start the CA first and export its root certificate to `.cache/pki/smoke/root_ca.crt` (or `.cache/pki/preview/`), with its fingerprint in `root_ca.fingerprint` next to it. Scripts on this machine that call into a stack over TLS trust that file (W3).
+- The smoke stack's CA is a new one after every `pnpm stack:test:down`; its provisioner password is fixed and not secret (`scripts/lib/pki.mjs`).
+- The preview's CA is persistent. `scripts/stack.mjs` generates its provisioner password into `.cache/preview-ca-password` and pins its root's fingerprint in `.cache/preview-ca-fingerprint` at its first start; an update whose CA presents another root stops before anything else changes. Keep both files with the preview's volumes.
+- Every certificate lives 24 hours and is renewed by its sidecar after 16; a stack that was stopped longer gets new certificates at its next start.
+- How to inspect a certificate, verify PostgreSQL by name, and test a renewal: [infra/docker/README.md](../infra/docker/README.md), "PKI".
 
 ### Semantic installation
 
@@ -170,7 +185,7 @@ pnpm smoke:integration
 pnpm stack:test:down
 ```
 
-`stack:test:down` also removes the volumes. The smoke stack may be polluted and rebuilt. Do not use it for manual preview or demos.
+`stack:test:down` also removes the volumes, the CA's included. The smoke stack may be polluted and rebuilt. Do not use it for manual preview or demos.
 
 ### Preview stack
 
@@ -184,13 +199,13 @@ This command starts the preview or updates it:
 - the schema is applied idempotently;
 - the install variant is installed or updated: the profile that `--profile` chose, or the one the preview kept (stale triples are replaced with the preview's mutation token);
 - the app-api and web are rebuilt;
-- the PostgreSQL volume is kept.
+- the PostgreSQL volume and the CA's volume are kept.
 
 Further:
 
 - `pnpm stack:preview:stop` and `pnpm stack:preview:down` stop the stack without deleting data.
-- `pnpm stack:preview:destroy -- --confirm` and `pnpm stack:preview:reset -- --confirm` delete the preview data. Only use them on explicit request; without `--confirm` the script refuses.
-- On its first start, the preview generates its own `TRIPLE_MUTATION_TOKEN` in `.cache/preview-mutation-token`.
+- `pnpm stack:preview:destroy -- --confirm` and `pnpm stack:preview:reset -- --confirm` delete the preview data, and its CA with the pinned fingerprint. Only use them on explicit request; without `--confirm` the script refuses.
+- On its first start, the preview generates its own `TRIPLE_MUTATION_TOKEN` in `.cache/preview-mutation-token`, and its CA's provisioner password in `.cache/preview-ca-password`.
 
 ## HealthyData follows `main`
 
@@ -201,6 +216,17 @@ The stacks build HealthyData from `.cache/healthydata`, a clone managed only by 
 3. `pnpm healthydata:check` compares the label of every running stack with `git ls-remote origin refs/heads/main`. The smoke suite stops on a difference.
 
 PostgreSQL does not follow automatically: a PostgreSQL major upgrade requires an explicit data migration.
+
+**A readiness run against a HealthyData branch.** Before HealthyData merges a phase of its authentication plan, it asks its consumers to confirm that their suites pass against the phase branch (HealthyData authentication plan, section 5). `WEBARCHI_HEALTHYDATA_REF=<branch>` (with or without `origin/`) makes the smoke stack, `pnpm healthydata:sync`, `pnpm healthydata:check` and the smoke suite's revision step follow that branch instead of `main`:
+
+```bash
+WEBARCHI_HEALTHYDATA_REF=feat/pki-phase-0 pnpm stack:test:up
+WEBARCHI_HEALTHYDATA_REF=feat/pki-phase-0 pnpm smoke:integration
+pnpm test:gui
+pnpm stack:test:up    # back to main
+```
+
+Its results say nothing about WebArchi's `main`, and commit summaries do not count them as smoke runs. The preview refuses the variable: it always follows `main`.
 
 ## Smoke suite
 
@@ -424,7 +450,7 @@ It runs in a real browser on the development machine, not in CI. Keep the result
 - **`checks`:** install, typecheck, lint, formatting, architecture rules, unit tests, and build. Not in the daily run: its code ran at the last pull request, and only HealthyData is new then.
 - **`integration-smoke`,** after green checks on a pull request that is ready for review (a draft pull request gets the checks only), and daily on its own:
   1. checks WebArchi out with the Archi submodule (the suite imports Archisurance from it), installs the dependencies (the suite compares models with `archimate-io` and `core`), and checks HealthyData `main` out into `.cache/healthydata`;
-  2. starts the smoke stack and runs the smoke suite;
+  2. starts the smoke stack, with a new CA of its own and nothing secret (W0), and runs the smoke suite;
   3. installs Playwright's Chromium and runs the GUI tests against the same stack, without retries;
   4. keeps `test-results/` (with the GUI report, and container logs on failure) as an artifact.
 
