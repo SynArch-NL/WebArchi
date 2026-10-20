@@ -33,10 +33,14 @@ import {
   isCurrent,
   readInstallationState,
 } from '../../packages/semantic-install/src/index.ts';
+import { healthyDataAccess, trustStackRoot } from '../../scripts/lib/healthydata-access.mjs';
 import { REPO_ROOT, checkStack } from '../../scripts/lib/healthydata.mjs';
 
 const APP_API_URL = process.env.WEBARCHI_SMOKE_APP_API_URL ?? 'http://localhost:3201';
-const HEALTHYDATA_URL = process.env.WEBARCHI_SMOKE_HEALTHYDATA_URL ?? 'http://localhost:3011';
+/** HealthyData of the smoke stack with the test scripts' client and the stack's root (ADR-0015). */
+const HEALTHYDATA = healthyDataAccess('test');
+const HEALTHYDATA_URL = HEALTHYDATA.url;
+trustStackRoot(HEALTHYDATA);
 const RDFS_LABEL = 'http://www.w3.org/2000/01/rdf-schema#label';
 /** Above HealthyData's audit limit of 300 s: an import near the limit validates the whole dataset. */
 const REQUEST_TIMEOUT_MS = 330_000;
@@ -75,7 +79,8 @@ const ARCHISURANCE = readFileSync(
 
 /**
  * The fixed, non-secret mutation token of the smoke stack (AGENTS.md), read from its compose
- * definition so that it is written down in one place only.
+ * definition so that it is written down in one place only. HealthyData still requires it on the
+ * transaction until it removes the token; the scripts' client credential goes with it.
  */
 function smokeMutationToken() {
   const compose = readFileSync(join(REPO_ROOT, 'infra/docker/docker-compose.test.yml'), 'utf8');
@@ -92,9 +97,17 @@ function smokeMutationToken() {
 
 async function request(method, url, { body, headers = {} } = {}) {
   const started = performance.now();
+  // The scripts' credential goes to HealthyData only, never to the app-api.
+  const authorization = url.startsWith(`${HEALTHYDATA_URL}/`)
+    ? HEALTHYDATA.authorization()
+    : undefined;
   const response = await fetch(url, {
     method,
-    headers: { accept: 'application/json, application/octet-stream', ...headers },
+    headers: {
+      accept: 'application/json, application/octet-stream',
+      ...(authorization === undefined ? {} : { authorization }),
+      ...headers,
+    },
     ...(body === undefined ? {} : { body }),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
@@ -202,7 +215,10 @@ async function preconditions() {
   if (!revision.ok) {
     throw new Error(revision.message);
   }
-  const state = await readInstallationState(new HealthyDataClient(HEALTHYDATA_URL), 'demo');
+  const state = await readInstallationState(
+    new HealthyDataClient(HEALTHYDATA_URL, { credential: HEALTHYDATA.credential }),
+    'demo',
+  );
   if (!isCurrent(state)) {
     throw new Error('The profile demo is not current; rebuild the smoke stack');
   }

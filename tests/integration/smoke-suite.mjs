@@ -25,6 +25,16 @@ import {
   readInstallationState,
 } from '../../packages/semantic-install/src/index.ts';
 import { waitForMetamodel } from '../../scripts/lib/app-api-readiness.mjs';
+import {
+  bearer,
+  checkAppApiScopes,
+  checkCredentialsEnforced,
+  checkServerCertificate,
+  healthyDataAccess,
+  healthyDataEnforcement,
+  trustStackRoot,
+} from '../../scripts/lib/healthydata-access.mjs';
+import { APP_API_CLIENT_ID, SMOKE_CLIENT_SECRETS } from '../../scripts/lib/healthydata-clients.mjs';
 import { operationsSmoke } from './operations-smoke.mjs';
 import { readSmoke } from './read-smoke.mjs';
 import { REPO_ROOT, checkStack } from '../../scripts/lib/healthydata.mjs';
@@ -36,7 +46,15 @@ import {
 
 const WEB_URL = process.env.WEBARCHI_SMOKE_WEB_URL ?? 'http://localhost:5274';
 const APP_API_URL = process.env.WEBARCHI_SMOKE_APP_API_URL ?? 'http://localhost:3201';
-const HEALTHYDATA_URL = process.env.WEBARCHI_SMOKE_HEALTHYDATA_URL ?? 'http://localhost:3011';
+/**
+ * HealthyData of the smoke stack, its root, and the test scripts' client `webarchi-smoke`
+ * (scripts/lib/healthydata-access.mjs, ADR-0015). The root is trusted by every `fetch` of the
+ * suite; `/health` and `/docs/openapi.json` are public and go without the credential.
+ */
+const HEALTHYDATA = healthyDataAccess('test');
+const HEALTHYDATA_URL = HEALTHYDATA.url;
+const SCRIPTS_AUTHORIZATION = HEALTHYDATA.authorization();
+const STACK_ROOT_TRUSTED = trustStackRoot(HEALTHYDATA);
 /** Hard limit per read request (docs/development-agreements.md §9). */
 const READ_BUDGET_MS = 10_000;
 
@@ -60,10 +78,10 @@ async function step(name, run) {
   }
 }
 
-async function get(url, { accept = 'application/json' } = {}) {
+async function get(url, { accept = 'application/json', authorization } = {}) {
   const started = performance.now();
   const response = await fetch(url, {
-    headers: { accept },
+    headers: { accept, ...(authorization === undefined ? {} : { authorization }) },
     signal: AbortSignal.timeout(READ_BUDGET_MS),
   });
   const body = await response.text();
@@ -77,9 +95,14 @@ async function get(url, { accept = 'application/json' } = {}) {
   return { response, body };
 }
 
-async function getJson(url) {
-  const { response, body } = await get(url);
+async function getJson(url, options) {
+  const { response, body } = await get(url, options);
   return { response, json: JSON.parse(body) };
+}
+
+/** A read of HealthyData with the test scripts' credential. */
+function getHealthyData(path) {
+  return getJson(`${HEALTHYDATA_URL}${path}`, { authorization: SCRIPTS_AUTHORIZATION });
 }
 
 function assert(condition, message) {
@@ -94,12 +117,48 @@ await step('HealthyData runs origin/main', () => {
   return check.message;
 });
 
+/** What HealthyData reports that it enforces (its phase 1); nothing before it. */
+let enforcement = {};
+
 await step('HealthyData is healthy', async () => {
-  await get(`${HEALTHYDATA_URL}/health`);
+  enforcement = await healthyDataEnforcement(HEALTHYDATA_URL);
+  return (
+    `authentication ${enforcement.authentication ?? 'not reported'}, ` +
+    `TLS ${enforcement.tls ?? 'not reported'}` +
+    (STACK_ROOT_TRUSTED ? '' : '; the stack root is not exported, so not trusted')
+  );
+});
+
+// HealthyData's phase 1 (ADR-0015): the checks run once /health reports what HealthyData enforces;
+// before that they have nothing to check and say so.
+await step('HealthyData refuses calls without a client credential', async () => {
+  if (enforcement.authentication !== 'enforced') {
+    return `skipped: authentication ${enforcement.authentication ?? 'not reported'} by HealthyData`;
+  }
+  return checkCredentialsEnforced({ url: HEALTHYDATA_URL, authorization: SCRIPTS_AUTHORIZATION });
+});
+
+await step("the app-api's client can change no shapes and audit nothing", async () => {
+  if (enforcement.authentication !== 'enforced') {
+    return `skipped: authentication ${enforcement.authentication ?? 'not reported'} by HealthyData`;
+  }
+  return checkAppApiScopes({
+    url: HEALTHYDATA_URL,
+    appApiAuthorization: bearer(APP_API_CLIENT_ID, SMOKE_CLIENT_SECRETS[APP_API_CLIENT_ID]),
+    authorization: SCRIPTS_AUTHORIZATION,
+  });
+});
+
+await step("HealthyData's certificate is the sidecar's, from the stack's CA", async () => {
+  if (enforcement.tls !== 'required') {
+    return `skipped: TLS ${enforcement.tls ?? 'not reported'} by HealthyData`;
+  }
+  const certificate = await checkServerCertificate(HEALTHYDATA);
+  return `${certificate.subject} from ${certificate.issuer}, ${certificate.hoursLeft} hours left`;
 });
 
 await step('HealthyData offers SHACL Core 1.0 validation', async () => {
-  const { json } = await getJson(`${HEALTHYDATA_URL}/validation/capabilities`);
+  const { json } = await getHealthyData('/validation/capabilities');
   assert(json.profile === 'SHACL Core 1.0', `unexpected profile ${JSON.stringify(json.profile)}`);
   return `${json.engine} ${json.engineVersion}, max ${json.limits?.maxDataTriples} triples`;
 });
@@ -130,7 +189,11 @@ const SHAPES = 'https://synarch.nl/ns/shapes#';
 await step('the semantic assets are installed', async () => {
   const response = await fetch(`${HEALTHYDATA_URL}/triples/subjects/search`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    headers: {
+      'content-type': 'application/json',
+      accept: 'application/json',
+      authorization: SCRIPTS_AUTHORIZATION,
+    },
     body: JSON.stringify({
       patterns: [
         {
@@ -147,16 +210,16 @@ await step('the semantic assets are installed', async () => {
   assert(viewpoints === 25, `expected 25 viewpoints, found ${viewpoints}`);
 
   const rule = `${AM}RelationshipRule-BusinessActor-BusinessRole`;
-  const { json } = await getJson(
-    `${HEALTHYDATA_URL}/triples?${new URLSearchParams({ subjectType: 'uri', subjectValue: rule, limit: '100' })}`,
+  const { json } = await getHealthyData(
+    `/triples?${new URLSearchParams({ subjectType: 'uri', subjectValue: rule, limit: '100' })}`,
   );
   const keys = json.items.find((triple) => triple.predicate.rawValue === `${AM}relationshipKeys`);
   assert(keys?.object.rawValue === 'fiotv', `unexpected relationship keys for ${rule}`);
 
   // The mdl: vocabulary and the shapes of the tool structure (ADR-0007).
   const objectOf = async (subject, predicate) => {
-    const { json: triples } = await getJson(
-      `${HEALTHYDATA_URL}/triples?${new URLSearchParams({ subjectType: 'uri', subjectValue: subject, limit: '100' })}`,
+    const { json: triples } = await getHealthyData(
+      `/triples?${new URLSearchParams({ subjectType: 'uri', subjectValue: subject, limit: '100' })}`,
     );
     return triples.items.find((triple) => triple.predicate.rawValue === predicate)?.object.rawValue;
   };
@@ -178,7 +241,10 @@ await step('the semantic assets are installed', async () => {
 
 await step('the installation profile demo is current', async () => {
   // Read-only: the installer's own comparison of the stored triples with the profile.
-  const state = await readInstallationState(new HealthyDataClient(HEALTHYDATA_URL), 'demo');
+  const state = await readInstallationState(
+    new HealthyDataClient(HEALTHYDATA_URL, { credential: HEALTHYDATA.credential }),
+    'demo',
+  );
   assert(isCurrent(state), describeState(state).join(' '));
   return `${state.assets.expected} asset triples, ${state.demoModel?.expected} demo model triples`;
 });
@@ -188,7 +254,7 @@ async function auditDataset() {
   const started = performance.now();
   const response = await fetch(`${HEALTHYDATA_URL}/validation/dataset`, {
     method: 'POST',
-    headers: { accept: 'application/json' },
+    headers: { accept: 'application/json', authorization: SCRIPTS_AUTHORIZATION },
     signal: AbortSignal.timeout(READ_BUDGET_MS),
   });
   assert(response.ok, `dataset validation answered HTTP ${response.status}`);
@@ -578,6 +644,7 @@ await readSmoke({
   assert,
   appApiUrl: APP_API_URL,
   healthyDataUrl: HEALTHYDATA_URL,
+  healthyDataAuthorization: SCRIPTS_AUTHORIZATION,
   readBudgetMs: READ_BUDGET_MS,
   models: [
     {

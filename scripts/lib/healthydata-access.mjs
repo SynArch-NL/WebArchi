@@ -1,0 +1,298 @@
+// How the scripts on this machine reach a stack's HealthyData (ADR-0015, plan W3): its URL, the
+// trust in the stack's root CA (exported by scripts/stack.mjs to .cache/pki/<smoke|preview>/), and
+// the client credential of the test scripts (`webarchi-smoke`). And the checks of what a
+// HealthyData enforces, which the smoke suite runs once `/health` reports them: the refusal without
+// a credential, the limits of the app-api's scopes, and the certificate from the stack's CA.
+
+import { X509Certificate } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { isIP } from 'node:net';
+import { join } from 'node:path';
+import tls from 'node:tls';
+
+import { ClientCredential } from '../../packages/healthydata-client/src/index.ts';
+import {
+  APP_API_CLIENT_ID,
+  SCRIPTS_CLIENT_ID,
+  SMOKE_CLIENT_SECRETS,
+  currentSecret,
+  previewClientSecrets,
+} from './healthydata-clients.mjs';
+import { CACHE_DIR } from './healthydata.mjs';
+import { pkiDir } from './pki.mjs';
+
+/** The published HealthyData port of each stack (docs/testing.md). */
+const DEFAULT_URLS = { test: 'http://localhost:3011', preview: 'http://localhost:3010' };
+
+/** A certificate of a stack lives 24 hours (W0); a few minutes more for the CA's backdating. */
+export const CERTIFICATE_LIFETIME_MS = 24 * 60 * 60 * 1000;
+const CLOCK_SKEW_MS = 5 * 60 * 1000;
+
+const SHACL = 'http://www.w3.org/ns/shacl#';
+
+/** The value of the `Authorization` header of a client credential. */
+export function bearer(clientId, secret) {
+  return `Bearer ${clientId}.${secret}`;
+}
+
+/**
+ * How the scripts reach the HealthyData of a stack. The smoke stack (`test`): the URL from
+ * `WEBARCHI_SMOKE_HEALTHYDATA_URL`, the root from `WEBARCHI_SMOKE_CA_FILE`, and the credential
+ * from `WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID` and `WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_SECRET`, by
+ * default the stack's own and the fixed secret of `webarchi-smoke`. The preview: port 3010, its
+ * exported root, and the secret of `webarchi-smoke` from .cache/preview-healthydata-clients.json;
+ * none before the preview generated it, which a HealthyData without its phase 1 does not need.
+ * The credential's secret never shows in a log of the result (`ClientCredential`).
+ * @returns {{ url: string, caFile: string, credential: ClientCredential | undefined,
+ *   authorization: () => string | undefined }}
+ */
+export function healthyDataAccess(stackName = 'test', env = process.env, cacheDir = CACHE_DIR) {
+  const caDefault = join(pkiDir(cacheDir, stackName), 'root_ca.crt');
+  let url;
+  let caFile;
+  let credential;
+  if (stackName === 'preview') {
+    const secrets = previewClientSecrets(cacheDir)?.[SCRIPTS_CLIENT_ID];
+    url = DEFAULT_URLS.preview;
+    caFile = caDefault;
+    credential =
+      secrets === undefined
+        ? undefined
+        : new ClientCredential(SCRIPTS_CLIENT_ID, currentSecret(secrets));
+  } else {
+    url = (env.WEBARCHI_SMOKE_HEALTHYDATA_URL?.trim() || DEFAULT_URLS.test).replace(/\/+$/, '');
+    caFile = env.WEBARCHI_SMOKE_CA_FILE?.trim() || caDefault;
+    const clientId = env.WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID?.trim() || SCRIPTS_CLIENT_ID;
+    const secret =
+      env.WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_SECRET?.trim() || SMOKE_CLIENT_SECRETS[clientId];
+    if (secret === undefined) {
+      throw new Error(
+        `WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_SECRET must be set for client ${clientId}, which has no smoke secret`,
+      );
+    }
+    credential = new ClientCredential(clientId, secret);
+  }
+  return { url, caFile, credential, authorization: () => credential?.authorization() };
+}
+
+/** The certificates of a PEM file, or none. */
+function pemCertificates(text) {
+  return String(text).match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) ?? [];
+}
+
+/**
+ * Adds a stack's root to the certificates this process trusts, `fetch` included, as
+ * `NODE_EXTRA_CA_CERTS` does at start (which a running process cannot set any more). Over `https`
+ * the root is required; over `http` it is added when it exists, for the certificate check.
+ * @returns {boolean} whether the root was added
+ */
+export function trustStackRoot({ url, caFile }) {
+  const required = new URL(url).protocol === 'https:';
+  if (!existsSync(caFile)) {
+    if (required) {
+      throw new Error(
+        `${caFile} does not exist; it is the root that ${url} is verified against. ` +
+          'pnpm stack:test:up exports it (or set WEBARCHI_SMOKE_CA_FILE).',
+      );
+    }
+    return false;
+  }
+  const roots = pemCertificates(readFileSync(caFile, 'utf8'));
+  if (roots.length === 0) {
+    throw new Error(`${caFile} holds no certificate`);
+  }
+  tls.setDefaultCACertificates([...tls.getCACertificates('default'), ...roots]);
+  return true;
+}
+
+/**
+ * What a HealthyData reports in its public `/health`: `authentication.mode` (`enforced` or
+ * `disabled`) and `tls.mode` (`required` or `off`) from its phase 1 on, `undefined` before.
+ */
+export async function healthyDataEnforcement(url, { fetch: doFetch = fetch } = {}) {
+  const response = await doFetch(`${url}/health`, {
+    headers: { accept: 'application/json' },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) {
+    throw new Error(`GET /health answered HTTP ${response.status}`);
+  }
+  const health = await response.json();
+  return {
+    authentication: health?.authentication?.mode,
+    tls: health?.tls?.mode,
+    clientCertificates: health?.tls?.clientCertificates,
+    notAfter: health?.tls?.notAfter,
+  };
+}
+
+async function call(doFetch, url, { method = 'GET', authorization, body } = {}) {
+  const response = await doFetch(url, {
+    method,
+    headers: {
+      accept: 'application/json',
+      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      ...(authorization === undefined ? {} : { authorization }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    signal: AbortSignal.timeout(30_000),
+  });
+  const text = await response.text();
+  let json;
+  try {
+    json = text === '' ? undefined : JSON.parse(text);
+  } catch {
+    json = undefined;
+  }
+  return { status: response.status, headers: response.headers, json };
+}
+
+function expectStatus(result, status, what) {
+  if (result.status !== status) {
+    throw new Error(`${what} answered HTTP ${result.status}, expected ${status}`);
+  }
+}
+
+/**
+ * HealthyData refuses a call without a credential and with a wrong one (`401`, `WWW-Authenticate:
+ * Bearer`), and answers the test scripts' own. For a HealthyData that reports
+ * `authentication.mode = enforced`.
+ */
+export async function checkCredentialsEnforced({ url, authorization, fetch: doFetch = fetch }) {
+  const read = `${url}/triples?limit=1`;
+  const without = await call(doFetch, read);
+  expectStatus(without, 401, 'GET /triples without a credential');
+  const challenge = without.headers.get('www-authenticate') ?? '';
+  if (!/^Bearer\b/i.test(challenge)) {
+    throw new Error(`the 401 has WWW-Authenticate "${challenge}", expected Bearer`);
+  }
+  const wrong = await call(doFetch, read, {
+    authorization: bearer(SCRIPTS_CLIENT_ID, 'not-the-secret-of-this-client'),
+  });
+  expectStatus(wrong, 401, 'GET /triples with a wrong secret');
+  // The same answer, so that a caller cannot tell an unknown client from a wrong secret; the
+  // error shape's timestamp and path may differ.
+  const essence = (result) =>
+    JSON.stringify([result.json?.statusCode, result.json?.code, result.json?.message]);
+  if (essence(wrong) !== essence(without)) {
+    throw new Error('the 401 for a wrong secret differs from the one without a credential');
+  }
+  expectStatus(await call(doFetch, read, { authorization }), 200, 'GET /triples with the scripts');
+  return 'GET /triples: 401 without a credential and with a wrong secret, 200 with the scripts';
+}
+
+/** The subject of the shape that the app-api's client must not be able to write. */
+export const FORBIDDEN_SHAPE = 'https://synarch.nl/ns/smoke#ForbiddenShape';
+
+/**
+ * The app-api's client cannot change the shapes or audit the dataset (decision 6.1): a shape
+ * insert and `POST /validation/dataset` answer `403` naming the scope, and nothing is written; a
+ * read and the capabilities answer `200`. For a HealthyData that enforces credentials.
+ */
+export async function checkAppApiScopes({
+  url,
+  appApiAuthorization,
+  authorization,
+  fetch: doFetch = fetch,
+}) {
+  const capabilities = await call(doFetch, `${url}/validation/capabilities`, {
+    authorization: appApiAuthorization,
+  });
+  expectStatus(capabilities, 200, `GET /validation/capabilities as ${APP_API_CLIENT_ID}`);
+
+  const shape = {
+    subject: { termType: 'iri', value: FORBIDDEN_SHAPE },
+    predicate: { termType: 'iri', value: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type' },
+    object: { termType: 'iri', value: `${SHACL}NodeShape` },
+  };
+  const insert = await call(doFetch, `${url}/triples/batch`, {
+    method: 'POST',
+    authorization: appApiAuthorization,
+    body: { mode: 'all-or-nothing', includeItems: false, items: [shape] },
+  });
+  expectStatus(insert, 403, `a shape insert as ${APP_API_CLIENT_ID}`);
+  if (!String(insert.json?.message ?? '').includes('shapes:write')) {
+    throw new Error(
+      `the 403 of the shape insert does not name shapes:write: ${insert.json?.message}`,
+    );
+  }
+  const stored = await call(
+    doFetch,
+    `${url}/triples?${new URLSearchParams({ subjectType: 'uri', subjectValue: FORBIDDEN_SHAPE, limit: '10' })}`,
+    { authorization },
+  );
+  expectStatus(stored, 200, 'GET /triples of the refused shape');
+  if ((stored.json?.items ?? []).length !== 0) {
+    throw new Error(`the refused shape was written: ${stored.json.items.length} triples`);
+  }
+
+  const audit = await call(doFetch, `${url}/validation/dataset`, {
+    method: 'POST',
+    authorization: appApiAuthorization,
+  });
+  expectStatus(audit, 403, `POST /validation/dataset as ${APP_API_CLIENT_ID}`);
+  if (!String(audit.json?.message ?? '').includes('validation:audit')) {
+    throw new Error(`the 403 of the audit does not name validation:audit: ${audit.json?.message}`);
+  }
+  return `${APP_API_CLIENT_ID}: 403 shapes:write on a shape insert (nothing written), 403 validation:audit on the audit, 200 on the capabilities`;
+}
+
+/**
+ * The certificate that a HealthyData over `https` serves: it chains to the given root and names
+ * the host, and it lives at most 24 hours, as the stack's sidecar issues it (W0), so a certificate
+ * made by hand or by another CA fails.
+ * @returns {Promise<{ subject: string, issuer: string, validTo: string, hoursLeft: number }>}
+ */
+export function checkServerCertificate({ url, caFile, now = Date.now() }) {
+  const { hostname, port, protocol } = new URL(url);
+  if (protocol !== 'https:') {
+    return Promise.reject(new Error(`${url} is not https`));
+  }
+  const ca = pemCertificates(readFileSync(caFile, 'utf8'));
+  const host = hostname.replace(/^\[|\]$/g, '');
+  return new Promise((resolve, reject) => {
+    const socket = tls.connect(
+      {
+        host,
+        port: Number(port || 443),
+        ca,
+        ...(isIP(host) === 0 ? { servername: host } : {}),
+        rejectUnauthorized: false,
+      },
+      () => {
+        const peer = socket.getPeerCertificate();
+        const authorized = socket.authorized;
+        const reason = socket.authorizationError;
+        socket.end();
+        if (!authorized) {
+          reject(
+            new Error(`the certificate of ${url} is not trusted by ${caFile}: ${String(reason)}`),
+          );
+          return;
+        }
+        const certificate = new X509Certificate(peer.raw);
+        const validFrom = Date.parse(certificate.validFrom);
+        const validTo = Date.parse(certificate.validTo);
+        if (validTo - validFrom > CERTIFICATE_LIFETIME_MS + CLOCK_SKEW_MS) {
+          reject(
+            new Error(
+              `the certificate of ${url} lives ${Math.round((validTo - validFrom) / 3_600_000)} hours, ` +
+                'more than the 24 of a sidecar certificate',
+            ),
+          );
+          return;
+        }
+        resolve({
+          subject: certificate.subject,
+          issuer: certificate.issuer,
+          validTo: new Date(validTo).toISOString(),
+          hoursLeft: Math.round(((validTo - now) / 3_600_000) * 10) / 10,
+        });
+      },
+    );
+    socket.setTimeout(10_000, () => {
+      socket.destroy(new Error(`no TLS handshake with ${url} within 10 s`));
+    });
+    socket.once('error', reject);
+  });
+}

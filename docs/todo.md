@@ -6,8 +6,8 @@ Last updated: 2026-10-20
 
 ## Current
 
-- **Worksets:** HealthyData authentication W1 `healthydata-client-credentials` (done), W2 `healthydata-auth-stacks` (done) and W3 `healthydata-auth-test-scripts` ([healthydata-authentication-plan.md](healthydata-authentication-plan.md)), started on 2026-10-20 on the user's request; they must be on `main` before HealthyData merges its phase 1
-- **Branch:** `feat/healthydata-auth-clients`, from `main` at `d63cdb5` (the merge of pull request #23, W0); one commit per workset, pull request at the end
+- **Worksets:** HealthyData authentication W1 `healthydata-client-credentials` (done), W2 `healthydata-auth-stacks` (done) and W3 `healthydata-auth-test-scripts` (done) ([healthydata-authentication-plan.md](healthydata-authentication-plan.md)), started on 2026-10-20 on the user's request; they must be on `main` before HealthyData merges its phase 1
+- **Branch:** `feat/healthydata-auth-clients`, from `main` at `d63cdb5` (the merge of pull request #23, W0); one commit per workset; pull request open, not merged
 - **Iteration:** 17, exchange (phase D, milestone M3), started on 2026-10-17 ([development-plan.md](development-plan.md), the refinement of iteration 17)
 - **Branch of iteration 17:** `iteration17`, from `main` at `8dccc59` (2026-10-17), merged through pull request [#21](https://github.com/SynArch-NL/WebArchi/pull/21)
 - **HealthyData:** `main` `988a33b` (2026-10-20, the merge of HealthyData pull request #32, its phase 0: the PKI pattern and its own stack; no change of its API). Its phase 1 (TLS, client credentials, scopes) is being built on its branch `feat/auth-phase-1`, not yet pushed. The preview runs `c4ecffd` with W0 (since 2026-10-19)
@@ -67,7 +67,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Exchanging m
 
 ## Next step
 
-W3 (`healthydata-auth-test-scripts`): the test scripts trust the stack's root and send the `webarchi-smoke` credential, and the smoke suite checks what HealthyData enforces once `/health` reports it; then the full smoke and GUI suites on a clean smoke stack, and the pull request with its review. The preview's rollout of W2 waits for the user's approval (the steps are in `commit-summaries/commit-summary-healthydata-auth-w2.md`). The refinement of iteration 18 (visualiser, navigator, and sharing) waits for a branch that the user asks for.
+The review of the pull request of W1 to W3 (`feat/healthydata-auth-clients`) as `AGENTS.md` describes it, its merge by the user once CI is green, and the preview rollout of W2 after the user's approval (`commit-summaries/commit-summary-healthydata-auth-w2.md`). Then, once HealthyData pushes its phase 1 branch (`feat/auth-phase-1`): W4 prepared against it (the contract snapshot, `https` URLs and health checks), the readiness run of the smoke and GUI suites against that branch (`WEBARCHI_HEALTHYDATA_REF`), and the confirmation in HealthyData's pull request, which needs the user's approval. The refinement of iteration 18 (visualiser, navigator, and sharing) waits for a branch that the user asks for.
 
 ## Decisions taken
 

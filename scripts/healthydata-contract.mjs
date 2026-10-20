@@ -13,6 +13,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { healthyDataAccess, trustStackRoot } from './lib/healthydata-access.mjs';
 import { checkStack } from './lib/healthydata.mjs';
 import {
   OPENAPI_SNAPSHOT_PATH,
@@ -23,7 +24,8 @@ import {
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const [action, ...flags] = process.argv.slice(2);
 const urlFlag = flags.indexOf('--url');
-const baseUrl = urlFlag >= 0 ? flags[urlFlag + 1] : 'http://localhost:3011';
+const smoke = healthyDataAccess('test');
+const baseUrl = urlFlag >= 0 ? flags[urlFlag + 1] : smoke.url;
 
 if ((action !== 'check' && action !== 'update') || baseUrl === undefined) {
   console.error('Usage: node scripts/healthydata-contract.mjs <check|update> [--url <URL>]');
@@ -39,6 +41,8 @@ try {
   } else {
     console.log(`The revision of ${baseUrl} is not checked; it should run HealthyData main.`);
   }
+  // The OpenAPI document is public; over https it is verified against the smoke stack's root.
+  trustStackRoot({ url: baseUrl, caFile: smoke.caFile });
   const response = await fetch(new URL('docs/openapi.json', `${baseUrl.replace(/\/$/, '')}/`), {
     signal: AbortSignal.timeout(10_000),
   });

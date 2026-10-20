@@ -1,0 +1,354 @@
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import https from 'node:https';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import {
+  FORBIDDEN_SHAPE,
+  bearer,
+  checkAppApiScopes,
+  checkCredentialsEnforced,
+  checkServerCertificate,
+  healthyDataAccess,
+  healthyDataEnforcement,
+  trustStackRoot,
+} from './healthydata-access.mjs';
+import {
+  APP_API_CLIENT_ID,
+  SCRIPTS_CLIENT_ID,
+  SMOKE_CLIENT_SECRETS,
+  previewClientSecrets,
+} from './healthydata-clients.mjs';
+
+const SCRIPTS = bearer(SCRIPTS_CLIENT_ID, SMOKE_CLIENT_SECRETS[SCRIPTS_CLIENT_ID]);
+const APP_API = bearer(APP_API_CLIENT_ID, SMOKE_CLIENT_SECRETS[APP_API_CLIENT_ID]);
+
+let dir;
+
+/** A CA and certificates for localhost, made with openssl as the CI runner and machines have it. */
+function openssl(...args) {
+  execFileSync('openssl', args, { cwd: dir, stdio: 'ignore' });
+}
+
+function issue(name, days, ca = 'ca') {
+  openssl(
+    'req',
+    '-new',
+    '-newkey',
+    'ec',
+    '-pkeyopt',
+    'ec_paramgen_curve:P-256',
+    '-nodes',
+    '-keyout',
+    `${name}.key`,
+    '-out',
+    `${name}.csr`,
+    '-subj',
+    '/CN=localhost',
+  );
+  writeFileSync(
+    join(dir, `${name}.ext`),
+    'subjectAltName=DNS:localhost\nbasicConstraints=CA:FALSE\n',
+  );
+  openssl(
+    'x509',
+    '-req',
+    '-in',
+    `${name}.csr`,
+    '-CA',
+    `${ca}.crt`,
+    '-CAkey',
+    `${ca}.key`,
+    '-CAcreateserial',
+    '-out',
+    `${name}.crt`,
+    '-days',
+    String(days),
+    '-extfile',
+    `${name}.ext`,
+  );
+}
+
+function makeCa(name) {
+  openssl(
+    'req',
+    '-x509',
+    '-newkey',
+    'ec',
+    '-pkeyopt',
+    'ec_paramgen_curve:P-256',
+    '-nodes',
+    '-keyout',
+    `${name}.key`,
+    '-out',
+    `${name}.crt`,
+    '-days',
+    '2',
+    '-subj',
+    `/CN=${name}`,
+    '-addext',
+    'basicConstraints=critical,CA:TRUE',
+    '-addext',
+    'keyUsage=critical,keyCertSign',
+  );
+}
+
+/** An HTTPS server with the given certificate, answering `{ "status": "ok" }`. */
+async function serve(name) {
+  const server = https.createServer(
+    { key: readFileSync(join(dir, `${name}.key`)), cert: readFileSync(join(dir, `${name}.crt`)) },
+    (_request, response) => {
+      response.setHeader('content-type', 'application/json');
+      response.end('{"status":"ok"}');
+    },
+  );
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(undefined)));
+  const address = server.address();
+  const port = typeof address === 'object' && address !== null ? address.port : 0;
+  return { server, url: `https://localhost:${port}` };
+}
+
+beforeAll(() => {
+  dir = mkdtempSync(join(tmpdir(), 'webarchi-access-'));
+  makeCa('ca');
+  makeCa('other');
+  issue('day', 1);
+  issue('long', 2);
+  issue('foreign', 1, 'other');
+});
+
+afterAll(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe('the access of the scripts to a stack', () => {
+  it("is the smoke stack's by default: its port, its exported root, and the scripts' client", () => {
+    const cacheDir = join(dir, 'cache');
+    const access = healthyDataAccess('test', {}, cacheDir);
+    expect(access).toMatchObject({
+      url: 'http://localhost:3011',
+      caFile: join(cacheDir, 'pki', 'smoke', 'root_ca.crt'),
+    });
+    expect(access.credential?.clientId).toBe('webarchi-smoke');
+    expect(access.authorization()).toBe(SCRIPTS);
+    expect(JSON.stringify(access)).not.toContain(SMOKE_CLIENT_SECRETS[SCRIPTS_CLIENT_ID]);
+  });
+
+  it('follows the WEBARCHI_SMOKE_ variables', () => {
+    const access = healthyDataAccess(
+      'test',
+      {
+        WEBARCHI_SMOKE_HEALTHYDATA_URL: 'https://localhost:3011/',
+        WEBARCHI_SMOKE_CA_FILE: '/tmp/root.crt',
+        WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID: 'other-client',
+        WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_SECRET: 'other-secret',
+      },
+      dir,
+    );
+    expect(access).toMatchObject({ url: 'https://localhost:3011', caFile: '/tmp/root.crt' });
+    expect(access.authorization()).toBe('Bearer other-client.other-secret');
+    expect(() =>
+      healthyDataAccess('test', { WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID: 'other-client' }, dir),
+    ).toThrow(/WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_SECRET must be set for client other-client/);
+  });
+
+  it("reads the preview's secret of the scripts, and sends none before the preview made it", () => {
+    const cacheDir = join(dir, 'preview-cache');
+    mkdirSync(cacheDir, { recursive: true });
+    const before = healthyDataAccess('preview', {}, cacheDir);
+    expect(before).toMatchObject({
+      url: 'http://localhost:3010',
+      caFile: join(cacheDir, 'pki', 'preview', 'root_ca.crt'),
+      credential: undefined,
+    });
+    expect(before.authorization()).toBeUndefined();
+    // Reading made up no secret.
+    expect(previewClientSecrets(cacheDir)).toBeUndefined();
+    const secrets = previewClientSecrets(cacheDir, { create: true });
+    expect(healthyDataAccess('preview', {}, cacheDir).authorization()).toBe(
+      bearer('webarchi-smoke', secrets[SCRIPTS_CLIENT_ID]?.[0] ?? ''),
+    );
+  });
+});
+
+describe("the trust in a stack's root", () => {
+  it('is required over https and optional over http', () => {
+    const missing = join(dir, 'missing.crt');
+    expect(trustStackRoot({ url: 'http://localhost:3011', caFile: missing })).toBe(false);
+    expect(() => trustStackRoot({ url: 'https://localhost:3011', caFile: missing })).toThrow(
+      /pnpm stack:test:up exports it/,
+    );
+    writeFileSync(join(dir, 'empty.crt'), 'no certificate\n');
+    expect(() =>
+      trustStackRoot({ url: 'https://localhost:3011', caFile: join(dir, 'empty.crt') }),
+    ).toThrow(/holds no certificate/);
+  });
+
+  it("lets fetch verify a server of the stack's CA", async () => {
+    const { server, url } = await serve('day');
+    try {
+      await expect(fetch(`${url}/health`)).rejects.toThrow();
+      expect(trustStackRoot({ url, caFile: join(dir, 'ca.crt') })).toBe(true);
+      const response = await fetch(`${url}/health`);
+      expect(await response.json()).toEqual({ status: 'ok' });
+    } finally {
+      server.close();
+    }
+  });
+});
+
+describe("the check of HealthyData's certificate", () => {
+  it('passes a certificate of 24 hours from the root, for the host', async () => {
+    const { server, url } = await serve('day');
+    try {
+      const result = await checkServerCertificate({ url, caFile: join(dir, 'ca.crt') });
+      expect(result.subject).toBe('CN=localhost');
+      expect(result.issuer).toBe('CN=ca');
+      expect(result.hoursLeft).toBeGreaterThan(23);
+      expect(result.hoursLeft).toBeLessThanOrEqual(24);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('refuses a certificate that lives longer than a sidecar issues one', async () => {
+    const { server, url } = await serve('long');
+    try {
+      await expect(checkServerCertificate({ url, caFile: join(dir, 'ca.crt') })).rejects.toThrow(
+        /lives 48 hours/,
+      );
+    } finally {
+      server.close();
+    }
+  });
+
+  it('refuses a certificate of another CA, and a name it does not carry', async () => {
+    const { server, url } = await serve('foreign');
+    try {
+      await expect(checkServerCertificate({ url, caFile: join(dir, 'ca.crt') })).rejects.toThrow(
+        /not trusted/,
+      );
+    } finally {
+      server.close();
+    }
+    const day = await serve('day');
+    try {
+      await expect(
+        checkServerCertificate({
+          url: day.url.replace('localhost', '127.0.0.1'),
+          caFile: join(dir, 'ca.crt'),
+        }),
+      ).rejects.toThrow(/not trusted/);
+    } finally {
+      day.server.close();
+    }
+  });
+});
+
+/**
+ * A HealthyData in a few lines, as its phase 1 answers the calls of the checks; `enforced: false`
+ * answers as HealthyData main does today, without authentication.
+ */
+function fakeHealthyData({ enforced = true, writesShapes = false } = {}) {
+  const shapes = [];
+  const json = (status, body, headers = {}) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { 'content-type': 'application/json', ...headers },
+    });
+  const unauthorized = () =>
+    json(
+      401,
+      { statusCode: 401, message: 'Unauthorized', timestamp: new Date().toISOString() },
+      { 'www-authenticate': 'Bearer' },
+    );
+  return async (input, init = {}) => {
+    const url = new URL(String(input));
+    const auth = new Headers(init.headers).get('authorization');
+    const route = `${init.method ?? 'GET'} ${url.pathname}`;
+    if (route === 'GET /health') {
+      return json(200, {
+        status: 'ok',
+        ...(enforced
+          ? {
+              authentication: { mode: 'enforced' },
+              tls: { mode: 'required', clientCertificates: 'off' },
+            }
+          : {}),
+      });
+    }
+    const client = auth === SCRIPTS ? 'scripts' : auth === APP_API ? 'app-api' : undefined;
+    if (enforced && client === undefined) {
+      return unauthorized();
+    }
+    if (route === 'POST /triples/batch') {
+      if (enforced && client === 'app-api' && !writesShapes) {
+        return json(403, { statusCode: 403, message: 'shapes:write scope required' });
+      }
+      shapes.push(FORBIDDEN_SHAPE);
+      return json(200, { succeeded: 1 });
+    }
+    if (route === 'POST /validation/dataset') {
+      return enforced && client === 'app-api'
+        ? json(403, { statusCode: 403, message: 'validation:audit scope required' })
+        : json(200, { valid: true });
+    }
+    if (route === 'GET /triples') {
+      const subject = url.searchParams.get('subjectValue');
+      return json(200, { items: shapes.filter((stored) => stored === subject) });
+    }
+    return json(200, {});
+  };
+}
+
+describe('the checks of what HealthyData enforces', () => {
+  it('read the modes from /health, and none from a HealthyData before its phase 1', async () => {
+    await expect(
+      healthyDataEnforcement('http://hd.test', { fetch: fakeHealthyData() }),
+    ).resolves.toMatchObject({ authentication: 'enforced', tls: 'required' });
+    await expect(
+      healthyDataEnforcement('http://hd.test', { fetch: fakeHealthyData({ enforced: false }) }),
+    ).resolves.toEqual({
+      authentication: undefined,
+      tls: undefined,
+      clientCertificates: undefined,
+      notAfter: undefined,
+    });
+  });
+
+  it('pass against a HealthyData that enforces credentials and scopes', async () => {
+    const fetch = fakeHealthyData();
+    await expect(
+      checkCredentialsEnforced({ url: 'http://hd.test', authorization: SCRIPTS, fetch }),
+    ).resolves.toMatch(/401 without a credential/);
+    await expect(
+      checkAppApiScopes({
+        url: 'http://hd.test',
+        appApiAuthorization: APP_API,
+        authorization: SCRIPTS,
+        fetch,
+      }),
+    ).resolves.toMatch(/403 shapes:write/);
+  });
+
+  it('fail against a HealthyData that lets anyone in, or lets the app-api write shapes', async () => {
+    await expect(
+      checkCredentialsEnforced({
+        url: 'http://hd.test',
+        authorization: SCRIPTS,
+        fetch: fakeHealthyData({ enforced: false }),
+      }),
+    ).rejects.toThrow('GET /triples without a credential answered HTTP 200, expected 401');
+    await expect(
+      checkAppApiScopes({
+        url: 'http://hd.test',
+        appApiAuthorization: APP_API,
+        authorization: SCRIPTS,
+        fetch: fakeHealthyData({ writesShapes: true }),
+      }),
+    ).rejects.toThrow(/a shape insert as webarchi-app-api answered HTTP 200, expected 403/);
+  });
+});

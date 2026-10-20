@@ -252,7 +252,10 @@ Its results say nothing about WebArchi's `main`, and commit summaries do not cou
 | Step | Check |
 | --- | --- |
 | HealthyData runs origin/main | revision label of the running container = `origin/main` |
-| HealthyData is healthy | `GET /health` |
+| HealthyData is healthy | `GET /health`, reporting what HealthyData says it enforces (`authentication.mode`, `tls.mode`; from its phase 1) |
+| credentials enforced | once `/health` reports `authentication.mode = enforced`: `GET /triples` answers `401` with `WWW-Authenticate: Bearer` without a credential and with a wrong secret (the same answer), and `200` with the scripts' client; skipped before (ADR-0015) |
+| the app-api's scopes | once enforced: the `webarchi-app-api` client gets `403` naming `shapes:write` on a shape insert, which writes nothing, and `403` naming `validation:audit` on `POST /validation/dataset`, and `200` on the capabilities; skipped before |
+| HealthyData's certificate | once `/health` reports `tls.mode = required`: the certificate that HealthyData serves chains to the stack's exported root, names the host, and lives at most 24 hours, as the sidecar issues it; skipped before |
 | SHACL Core 1.0 | `GET /validation/capabilities` reports the profile `SHACL Core 1.0` |
 | HealthyData contract | the OpenAPI document of the running HealthyData, without its prose, equals the snapshot that `packages/healthydata-client` is generated from |
 | semantic assets | the viewpoints, a relationship rule, the `mdl:` vocabulary, and the model shapes are installed |
@@ -288,6 +291,8 @@ Its results say nothing about WebArchi's `main`, and commit summaries do not cou
 
 The smoke stack installs the profile `demo` (`WEBARCHI_INSTALL_PROFILE` in `infra/docker/docker-compose.test.yml`); the preview installs the variant chosen for it (see "Install variants"). The model steps write, and the last steps delete every model that the suite stored, so a run leaves the stack with the demo model only. A run that stops halfway leaves its models; the suite also passes on a stack that has them (`AGENTS.md`). A run before a merge starts from a clean stack (`pnpm stack:test:down` and `pnpm stack:test:up`). An import has 30 seconds, including HealthyData's validation of the dataset; every read request has a hard limit of 10 seconds. The result is written to `test-results/smoke/stack-smoke.json`. Set other base URLs with `WEBARCHI_SMOKE_WEB_URL`, `WEBARCHI_SMOKE_APP_API_URL`, and `WEBARCHI_SMOKE_HEALTHYDATA_URL`.
 
+The suite reaches HealthyData as the test scripts' client `webarchi-smoke` (`scripts/lib/healthydata-access.mjs`): every direct call and the installer's client it reads with carry its credential, except `/health` and `/docs/openapi.json`, which are public. It trusts the stack's root, `.cache/pki/smoke/root_ca.crt` as `pnpm stack:test:up` exports it, for every `fetch` (`tls.setDefaultCACertificates`, as `NODE_EXTRA_CA_CERTS` would at start); over `https` the root is required. Other values: `WEBARCHI_SMOKE_CA_FILE`, and `WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID` with `WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_SECRET`. The checks of what HealthyData enforces use the app-api's fixed smoke credential too, only to show its limits. `read-smoke.mjs` (the dataset fingerprint) and `measure-storage.mjs` use the same access, and `pnpm healthydata:contract` trusts the root as well.
+
 ## Storage measurements
 
 `tests/integration/measure-storage.mjs` (`pnpm measure:storage fill` or `large`) measures the storage of models on the smoke stack. It is not part of the smoke suite or CI: the scenario `fill` fills the dataset up to HealthyData's triple limit. Each scenario requires a clean smoke stack (the profile `demo` and no other model) and leaves it full, so rebuild the stack before and after:
@@ -296,7 +301,7 @@ The smoke stack installs the profile `demo` (`WEBARCHI_INSTALL_PROFILE` in `infr
 pnpm stack:test:down && pnpm stack:test:up && pnpm measure:storage fill
 ```
 
-- `fill`: at the installed profile and at about 50,000, 150,000, and 250,000 triples, the import of Archisurance, a rename of that model through `POST /triples/transaction` (a dry run and a commit, with the smoke stack's fixed test token from its compose definition), its export, the list of models, and the dataset audit. Generated models of about 20,000 triples (`buildLargeModel` of `packages/core/testing`) fill the dataset between the levels, and every import is measured. At the limit it records how the next import is refused.
+- `fill`: at the installed profile and at about 50,000, 150,000, and 250,000 triples, the import of Archisurance, a rename of that model through `POST /triples/transaction` (a dry run and a commit, with the smoke stack's fixed test token from its compose definition and the scripts' client credential), its export, the list of models, and the dataset audit. Generated models of about 20,000 triples (`buildLargeModel` of `packages/core/testing`) fill the dataset between the levels, and every import is measured. At the limit it records how the next import is refused.
 - `large`: one large generated model, tried from about 197,000 triples (the most that fits next to the profile) down to about 69,000 until one imports; that model is exported, renamed, listed, and audited. Then the large model of iteration 3 (about 593,000 triples) is refused. A refused import writes nothing, so each attempt starts from the same dataset.
 
 The results are written to `test-results/measurements/storage-<scenario>.json`. The report of iteration 4 is [measurements/iteration04-storage.md](measurements/iteration04-storage.md).
