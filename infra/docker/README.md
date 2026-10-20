@@ -1,6 +1,6 @@
 # Docker stacks
 
-The two local stacks, `webarchi-preview` (`docker-compose.preview.yml`) and `webarchi-smoke` (`docker-compose.test.yml`), are started, updated and stopped only through `pnpm stack:*` (`scripts/stack.mjs`; `AGENTS.md`, development agreements §10). Ports, services and the smoke suite are described in [docs/testing.md](../../docs/testing.md); this file describes how the stacks are built and their PKI.
+The two local stacks, `webarchi-preview` (`docker-compose.preview.yml`) and `webarchi-smoke` (`docker-compose.test.yml`), are started, updated and stopped only through `pnpm stack:*` (`scripts/stack.mjs`; `AGENTS.md`, development agreements §10). Ports, services and the smoke suite are described in [docs/testing.md](../../docs/testing.md); this file describes how the stacks are built, their PKI, and HealthyData's clients.
 
 | File | Role |
 | --- | --- |
@@ -118,3 +118,31 @@ openssl verify -CAfile .cache/pki/smoke/root_ca.crt -untrusted /tmp/healthydata.
 ### Testing renewal (smoke stack only)
 
 `WEBARCHI_CERT_DURATION=10m pnpm stack:test:up` gives the smoke stack's sidecars certificates of ten minutes. After about six and a half minutes each sidecar logs `renewed certificate`, and PostgreSQL logs `received SIGHUP, reloading configuration files`; new connections get the new certificate while existing ones continue. Run `pnpm stack:test:up` without the variable to return to 24 hours. The preview has no such variable.
+
+## HealthyData's clients
+
+HealthyData's phase 1 authenticates every caller by a client credential and refuses to start without clients; WebArchi's HealthyData image runs with `NODE_ENV=production`, so its development switch `AUTH_DISABLED` is not available ([ADR-0015](../../docs/adr/0015-access-to-healthydata.md), plan W2). Both stacks therefore configure the clients now; a HealthyData before its phase 1 ignores the variables.
+
+| Client | Caller | Scopes | Variables of the caller |
+| --- | --- | --- | --- |
+| `webarchi-app-api` | `app-api` | `triples:read`, `triples:write`, `triples:transaction`, `validation:read` | `HEALTHYDATA_CLIENT_ID`, `HEALTHYDATA_CLIENT_SECRET` |
+| `webarchi-installer` | `semantic-install` | all six | `HEALTHYDATA_INSTALL_CLIENT_ID`, `HEALTHYDATA_INSTALL_CLIENT_SECRET` |
+| `webarchi-smoke` | the test scripts on the host | all six | `WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID`, `WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_SECRET` (default: the smoke stack's) |
+
+HealthyData gets `AUTH_CLIENTS`, a JSON array of `{ "id", "scopes", "secretHashes" }` with the lowercase hex SHA-256 of each secret (`scripts/lib/healthydata-clients.mjs`), and `TLS_MODE: required` next to `TLS_CERT_FILE` and `TLS_KEY_FILE`; `required` is HealthyData's default, and `off` is refused under `NODE_ENV=production`.
+
+| | Smoke | Preview |
+| --- | --- | --- |
+| Secrets | fixed and not secret, like the mutation token: `SMOKE_CLIENT_SECRETS` in `scripts/lib/healthydata-clients.mjs`, listed in `docs/testing.md` | generated once (32 random bytes, base64url) into `.cache/preview-healthydata-clients.json`, mode `0600` |
+| `AUTH_CLIENTS` | in the compose file, with the hashes | `WEBARCHI_AUTH_CLIENTS`, set by `scripts/stack.mjs` |
+| The callers' secrets | in the compose file (app-api and installer) | `WEBARCHI_APP_API_CLIENT_SECRET` and `WEBARCHI_INSTALLER_CLIENT_SECRET`, set by `scripts/stack.mjs` |
+
+A unit test (`scripts/lib/healthydata-clients.test.mjs`) keeps the smoke compose file, the fixed secrets and their hashes in step. Keep `.cache/preview-healthydata-clients.json` with the preview's volumes, outside Git; it holds secrets, not hashes. A damaged file stops the update with a message that does not show its content; removing it makes the next update generate new secrets for every client and hand them on.
+
+**Rotation (preview):** `pnpm stack:preview:rotate-client <client-id>` adds a new secret next to the old one, runs the usual update (HealthyData accepts both hashes, the caller gets the new secret), then removes the old secret and recreates HealthyData alone with the new hash. For `webarchi-smoke`, the scripts read the new secret from the file. HealthyData takes at most four hashes per client; an interrupted rotation leaves two, and the next rotation finishes with one.
+
+To see what HealthyData was given (hashes only, no secrets):
+
+```bash
+docker exec webarchi-smoke-healthydata-api-1 printenv AUTH_CLIENTS TLS_MODE
+```

@@ -38,6 +38,7 @@
     "stack:preview:down": "node scripts/stack.mjs preview down",
     "stack:preview:destroy": "node scripts/stack.mjs preview destroy",
     "stack:preview:reset": "node scripts/stack.mjs preview reset",
+    "stack:preview:rotate-client": "node scripts/stack.mjs preview rotate-client",
     "stack:test:up": "node scripts/stack.mjs test up",
     "stack:test:down": "node scripts/stack.mjs test down",
     "smoke:integration": "node tests/integration/smoke-suite.mjs",

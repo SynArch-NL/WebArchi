@@ -171,6 +171,15 @@ WebArchi's own deviations: the existing service names stay (`healthydata-postgre
 - **Deprecation:** `TRIPLE_MUTATION_TOKEN` and `HEALTHYDATA_MUTATION_TOKEN` stay until HD removes them.
 - **Documentation:** `docs/testing.md`, `infra/docker/README.md`.
 
+**Built** on branch `feat/healthydata-auth-clients` (2026-10-20, `commit-summary-healthydata-auth-w2.md`), as above, with these choices:
+
+- `scripts/lib/healthydata-clients.mjs` holds the client IDs with their scopes, the fixed smoke secrets, `AUTH_CLIENTS` (the SHA-256 of each secret), and the preview's secrets. The preview's file `.cache/preview-healthydata-clients.json` (mode `0600`) holds the secrets, newest last; the hashes are computed on every update. A damaged file stops the update without showing its content.
+- Both stacks also set `TLS_MODE: required` next to `TLS_CERT_FILE` and `TLS_KEY_FILE`: HD's default, written down because `off` would be refused under `NODE_ENV=production` anyway.
+- The preview gets the third client, `webarchi-smoke`, as well: the operator's scripts on the host (the dataset fingerprint of a preview update) need a credential once HD enforces them.
+- `rotate-client` is one command (`pnpm stack:preview:rotate-client <id>`) that takes both steps: a new secret next to the old one and the usual update (HD accepts both, the caller gets the new one), then the old one removed and HD alone recreated (`--no-deps --no-build`). HD accepts at most four hashes; a rotation that is interrupted leaves two.
+- CI needs no change: the smoke stack's values are literals of its compose file, so the log step needs no new variable.
+- `AGENTS.md` and development agreements §2 name the client secrets next to the mutation token: server configuration only, with the smoke stack's fixed values as the exception.
+
 ### W3 `healthydata-auth-test-scripts` (smoke suite, read smoke, storage measurement)
 
 - `smoke-suite.mjs`, `read-smoke.mjs` and `measure-storage.mjs` read `WEBARCHI_SMOKE_CA_FILE` (set by `scripts/stack.mjs`, default `.cache/pki/smoke/root_ca.crt`) and pass it as `ca` (or set `NODE_EXTRA_CA_CERTS` before `fetch`), and send the `webarchi-smoke` header on their direct HD calls and through the installer's `HealthyDataClient`. `measure-storage.mjs` reads the credential where it now reads the token. `/health` and `/docs/openapi.json` stay without a header but are fetched over TLS with verification.

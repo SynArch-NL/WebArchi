@@ -6,7 +6,7 @@ Last updated: 2026-10-20
 
 ## Current
 
-- **Worksets:** HealthyData authentication W1 `healthydata-client-credentials` (done), W2 `healthydata-auth-stacks` and W3 `healthydata-auth-test-scripts` ([healthydata-authentication-plan.md](healthydata-authentication-plan.md)), started on 2026-10-20 on the user's request; they must be on `main` before HealthyData merges its phase 1
+- **Worksets:** HealthyData authentication W1 `healthydata-client-credentials` (done), W2 `healthydata-auth-stacks` (done) and W3 `healthydata-auth-test-scripts` ([healthydata-authentication-plan.md](healthydata-authentication-plan.md)), started on 2026-10-20 on the user's request; they must be on `main` before HealthyData merges its phase 1
 - **Branch:** `feat/healthydata-auth-clients`, from `main` at `d63cdb5` (the merge of pull request #23, W0); one commit per workset, pull request at the end
 - **Iteration:** 17, exchange (phase D, milestone M3), started on 2026-10-17 ([development-plan.md](development-plan.md), the refinement of iteration 17)
 - **Branch of iteration 17:** `iteration17`, from `main` at `8dccc59` (2026-10-17), merged through pull request [#21](https://github.com/SynArch-NL/WebArchi/pull/21)
@@ -51,6 +51,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Exchanging m
 
 ## Waiting for the user
 
+- **The preview rollout of W2** (`healthydata-auth-stacks`, branch `feat/healthydata-auth-clients`): the preview was not touched. The conservative steps, with the dataset fingerprint before and after, are in `commit-summaries/commit-summary-healthydata-auth-w2.md` and the pull request; they run after the user's approval, best after the merge.
 - **Reference exports from Archi 5.5's command line** (workset 13 of iteration 17): the exchange format and CSV of Archisurance (`packages/semantic-install/assets/generated/Archisurance.archimate`) and the kitchen sink (`packages/archimate-io/test/fixtures/kitchen-sink/kitchen-sink.saved.archimate`), made as the Archi 5.5 fixtures of iteration 3 were, to be stored under `packages/archimate-io/test/fixtures/archi-5.5/exchange/` and `csv/` with a README:
 
   ```bash
@@ -66,7 +67,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Exchanging m
 
 ## Next step
 
-W2 (`healthydata-auth-stacks`): the three clients in both stacks (`AUTH_CLIENTS`, `TLS_MODE`), the fixed smoke secrets, the preview's generated secrets with `rotate-client`; then W3 (the test scripts), the full smoke and GUI suites on a clean smoke stack, and the pull request with its review. The refinement of iteration 18 (visualiser, navigator, and sharing) waits for a branch that the user asks for.
+W3 (`healthydata-auth-test-scripts`): the test scripts trust the stack's root and send the `webarchi-smoke` credential, and the smoke suite checks what HealthyData enforces once `/health` reports it; then the full smoke and GUI suites on a clean smoke stack, and the pull request with its review. The preview's rollout of W2 waits for the user's approval (the steps are in `commit-summaries/commit-summary-healthydata-auth-w2.md`). The refinement of iteration 18 (visualiser, navigator, and sharing) waits for a branch that the user asks for.
 
 ## Decisions taken
 
