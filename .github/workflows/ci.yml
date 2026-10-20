@@ -22,7 +22,8 @@ jobs:
   checks:
     name: Typecheck, lint, format, architecture, unit tests and build
     if: github.event_name != 'schedule'
-    runs-on: ubuntu-latest
+    # The repository's self-hosted runner on the development server (docs/testing.md, "CI").
+    runs-on: [self-hosted, Linux, X64]
     steps:
       # The Archi reference source: unit tests and the generator check read it.
       - uses: actions/checkout@v7
@@ -55,7 +56,8 @@ jobs:
       always() &&
       (github.event_name == 'schedule' || needs.checks.result == 'success') &&
       github.event.pull_request.draft != true
-    runs-on: ubuntu-latest
+    # The same runner; it uses the smoke stack of a local run (docs/testing.md, "CI").
+    runs-on: [self-hosted, Linux, X64]
     env:
       HEALTHYDATA_REPO_TOKEN: ${{ secrets.HEALTHYDATA_REPO_TOKEN }}
     steps:
@@ -96,9 +98,10 @@ jobs:
       - name: Run smoke suite
         run: node tests/integration/smoke-suite.mjs
 
-      # The GUI tests run against the same smoke stack, with Playwright's own Chromium.
+      # The GUI tests run against the same smoke stack, with Playwright's own Chromium. Without
+      # --with-deps: the runner has no sudo, and the server already has Chromium's libraries.
       - name: Install the browser of the GUI tests
-        run: pnpm --filter @webarchi/gui-tests exec playwright install --with-deps chromium
+        run: pnpm --filter @webarchi/gui-tests exec playwright install chromium
 
       - name: Run GUI tests
         run: pnpm test:gui
