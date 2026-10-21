@@ -38,6 +38,19 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+
+      # The unit tests are as heavy as a smoke run; under the same lock (see integration-smoke),
+      # so that they neither slow down another repository's smoke run nor time out themselves.
+      - name: Wait for the machine-wide smoke lock
+        run: |
+          mkdir -p "$HOME/.ci-locks"
+          exec 9>"$HOME/.ci-locks/smoke.lock"
+          echo "Waiting for the smoke lock since $(date -u +%H:%M:%S)"
+          flock 9
+          echo "Smoke lock acquired at $(date -u +%H:%M:%S)"
+          nohup sleep infinity 9>&9 >/dev/null 2>&1 &
+          echo $! > "$RUNNER_TEMP/smoke-lock.pid"
+
       - run: pnpm generate:check
       - run: pnpm typecheck
       - run: pnpm lint
@@ -46,6 +59,11 @@ jobs:
       - run: pnpm test
       - run: pnpm test:performance
       - run: pnpm build
+
+      - name: Release the machine-wide smoke lock
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/smoke-lock.pid" ]; then kill "$(cat "$RUNNER_TEMP/smoke-lock.pid")" 2>/dev/null || true; fi
 
   integration-smoke:
     name: Docker smoke suite against HealthyData main

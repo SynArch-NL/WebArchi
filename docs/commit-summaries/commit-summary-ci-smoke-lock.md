@@ -7,6 +7,7 @@ The self-hosted runners of WebArchi, OneDB-Scheduler and HealthyData share one d
 ## Changes
 
 - `.github/workflows/ci.yml`, job `integration-smoke`: before "Start smoke stack", a step waits for the machine-wide lock `$HOME/.ci-locks/smoke.lock` (`flock`) and hands it to a background process; after "Stop smoke stack", an `always()` step ends that process. The runner ends orphan processes at the end of a job, so a cancelled or failed job does not keep the lock. The same lock is in OneDB-Scheduler's smoke job; the dependency installation before it still runs in parallel.
+- `.github/workflows/ci.yml`, job `checks`: the same lock around the generator check, typecheck, lint, formatting, architecture rules, unit tests and build. The first run of this pull request held the lock on the smoke jobs only: WebArchi's unit tests (about 18 minutes on a loaded machine) ran beside OneDB-Scheduler's smoke job, a read of that job timed out after its 10 s budget, and one WebArchi unit test exceeded its 5 s timeout. The heavy work of both repositories now runs one at a time.
 - `docs/testing.md` ("CI"): the lock, why, and how a local run can take it.
 
 ## Validation
