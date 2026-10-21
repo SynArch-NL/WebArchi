@@ -92,6 +92,20 @@ jobs:
       # The suite compares exported models with archimate-io and core.
       - run: pnpm install --frozen-lockfile
 
+      # One smoke stack at a time on this machine, across repositories: the self-hosted runners
+      # share four cores, and the read budgets of the suites assume a quiet machine. A background
+      # process holds the lock; the release step ends it, and the runner's clean-up of orphan
+      # processes at the end of the job does so at the latest.
+      - name: Wait for the machine-wide smoke lock
+        run: |
+          mkdir -p "$HOME/.ci-locks"
+          exec 9>"$HOME/.ci-locks/smoke.lock"
+          echo "Waiting for the smoke lock since $(date -u +%H:%M:%S)"
+          flock 9
+          echo "Smoke lock acquired at $(date -u +%H:%M:%S)"
+          nohup sleep infinity 9>&9 >/dev/null 2>&1 &
+          echo $! > "$RUNNER_TEMP/smoke-lock.pid"
+
       - name: Start smoke stack
         run: node scripts/stack.mjs test up
 
@@ -129,3 +143,8 @@ jobs:
       - name: Stop smoke stack
         if: always()
         run: node scripts/stack.mjs test down
+
+      - name: Release the machine-wide smoke lock
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/smoke-lock.pid" ]; then kill "$(cat "$RUNNER_TEMP/smoke-lock.pid")" 2>/dev/null || true; fi
