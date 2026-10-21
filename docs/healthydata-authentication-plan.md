@@ -212,6 +212,7 @@ WebArchi's own deviations: the existing service names stay (`healthydata-postgre
 - **The defaults of the scripts and of the app-api** move to `https://localhost:3011` (and `3010` for the preview's scripts), so the smoke suite's certificate step is required by the default URL, and `pnpm dev` needs the smoke root in `NODE_EXTRA_CA_CERTS` (`docs/testing.md`).
 - **The casts of the token header** in the app-api's and the installer's transaction go: the regenerated client lists the header as optional and deprecated.
 - **Not mergeable before HD's phase 1:** against HD `main` (`988a33b`) HD's health check and every caller would speak `https` to a plain HTTP listener, so neither stack would come up. The pull request stays a draft until HD #34 merges.
+- **Readiness run** (2026-10-21, `commit-summary-healthydata-auth-w4-readiness.md`): on `a605148` against HD `06a295b`, a clean smoke stack with `/health` reporting `authentication.mode: enforced` and `tls.mode: required`, the smoke suite 101/101 with the enforcement steps required and none skipped, the GUI suite 103/103, and HD's audit log showing every app-api write on its bearer credential, without the token and with no `403` but the smoke suite's deliberate one. Confirmed in HD's pull request #34, with two remarks that do not block it (three operations without a success response in HD's OpenAPI document; a deprecation warning of node-postgres in HD's log).
 
 ### W5 `healthydata-mtls` (both stacks, client package, app-api, installer, test scripts): HD phase 1b
 
