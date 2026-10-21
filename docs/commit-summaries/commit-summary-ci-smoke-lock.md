@@ -20,3 +20,8 @@ The self-hosted runners of WebArchi, OneDB-Scheduler and HealthyData share one d
 
 - A local smoke run does not take the lock unless it is started with `flock`; local runs and CI can still overlap, as before.
 - HealthyData's short TLS smoke job does not take the lock.
+
+## Codex review fixes
+
+- `Stop smoke stack` runs only when this job acquired the lock (`steps.smoke-lock.outcome == 'success'`): a job that failed before the lock step (checkout, installation) would otherwise run `stack.mjs test down` and remove the `webarchi-smoke` stack of a local session holding the lock. A failure after the lock was acquired, including during `Start smoke stack`, still takes the stack down.
+- `docs/testing.md`: the local example holds the lock for the whole session (start, suites, teardown on exit); the earlier example released it as soon as `pnpm stack:test:up` returned.

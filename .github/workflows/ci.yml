@@ -115,6 +115,7 @@ jobs:
       # process holds the lock; the release step ends it, and the runner's clean-up of orphan
       # processes at the end of the job does so at the latest.
       - name: Wait for the machine-wide smoke lock
+        id: smoke-lock
         run: |
           mkdir -p "$HOME/.ci-locks"
           exec 9>"$HOME/.ci-locks/smoke.lock"
@@ -158,8 +159,10 @@ jobs:
           path: test-results/
           if-no-files-found: ignore
 
+      # Only a job that holds the lock may take the stack down: a job that failed before it got the
+      # lock would otherwise remove a stack that a local session holding the lock is using.
       - name: Stop smoke stack
-        if: always()
+        if: always() && steps.smoke-lock.outcome == 'success'
         run: node scripts/stack.mjs test down
 
       - name: Release the machine-wide smoke lock
