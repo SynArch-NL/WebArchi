@@ -20,7 +20,7 @@ The detailed agreements are in `docs/development-agreements.md`, and the rationa
 - `apps/web` holds no truth of its own about relationship rules, validation, or deletion impact, and never writes triples directly.
 - GET routes have no side effects and do no heavy computation. Opening and navigating a model or view produces GET requests only.
 - HealthyData's client secrets (ADR-0015) live only in server-side configuration, never in web code or in Git: one client per caller with the least scopes, the preview's secrets generated into `.cache/`. Exception: the fixed, non-secret secrets of the smoke stack in its compose definition, `scripts/lib/healthydata-clients.mjs` and `docs/testing.md`, which the test scripts (the storage measurements included) use against the smoke stack.
-- HealthyData's deprecated `TRIPLE_MUTATION_TOKEN` is configured in no stack since HealthyData's phase 1 (W4): HealthyData adds `shapes:write` to any request that carries it, and every caller writes with its client credential. Do not configure it again; its variables and header go when HealthyData removes the token.
+- HealthyData's deprecated `TRIPLE_MUTATION_TOKEN` is configured in no stack since HealthyData's phase 1 (W4): HealthyData adds `shapes:write` to any transaction (`POST /triples/transaction`) that carries it, and every caller writes with its client credential. Do not configure it again; its variables and header go when HealthyData removes the token.
 - Work data-first: semantic assets and contracts → app-api contracts and process actions → tests → GUI slice.
 
 ## Archi reference source

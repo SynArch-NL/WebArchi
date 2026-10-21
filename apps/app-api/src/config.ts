@@ -24,7 +24,7 @@ export interface AppConfig {
   /**
    * HealthyData's deprecated mutation token (`TRIPLE_MUTATION_TOKEN`; ADR-0014), sent on
    * `POST /triples/transaction` while it is configured. Neither stack configures it any more:
-   * HealthyData adds `shapes:write` to a request that carries it, beyond the app-api's client
+   * HealthyData adds `shapes:write` to a transaction that carries it, beyond the app-api's client
    * (ADR-0015), and the credential authorises edits by itself. Server configuration only, never in
    * web code or in Git (`AGENTS.md`). Without it and without a credential, operations answer
    * `WritesDisabled`.

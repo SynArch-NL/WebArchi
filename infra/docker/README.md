@@ -121,7 +121,7 @@ openssl verify -CAfile .cache/pki/smoke/root_ca.crt -untrusted /tmp/healthydata.
 
 ## HealthyData's clients
 
-HealthyData (from its phase 1) authenticates every caller by a client credential and refuses to start without clients; WebArchi's HealthyData image runs with `NODE_ENV=production`, so its development switch `AUTH_DISABLED` is not available ([ADR-0015](../../docs/adr/0015-access-to-healthydata.md), plan W2). Both stacks therefore configure the clients. Neither configures HealthyData's deprecated `TRIPLE_MUTATION_TOKEN` any more (W4): HealthyData adds `triples:transaction` and `shapes:write` to any request that carries it, which would undo the app-api's least scopes; the installer's credential holds both scopes anyway.
+HealthyData (from its phase 1) authenticates every caller by a client credential and refuses to start without clients; WebArchi's HealthyData image runs with `NODE_ENV=production`, so its development switch `AUTH_DISABLED` is not available ([ADR-0015](../../docs/adr/0015-access-to-healthydata.md), plan W2). Both stacks therefore configure the clients. Neither configures HealthyData's deprecated `TRIPLE_MUTATION_TOKEN` any more (W4): HealthyData adds `triples:transaction` and `shapes:write` to any transaction (`POST /triples/transaction`) that carries it, which would undo the app-api's least scopes; the installer's credential holds both scopes anyway.
 
 | Client | Caller | Scopes | Variables of the caller |
 | --- | --- | --- | --- |

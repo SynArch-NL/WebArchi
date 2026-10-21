@@ -142,7 +142,7 @@ The stacks are laid out as if on separate hosts, with one network per hop (`net-
 
 ### HealthyData's clients
 
-HealthyData (from its phase 1) listens on HTTPS only and answers every call but `/health` and its OpenAPI documents only with a client credential (`Authorization: Bearer <id>.<secret>`); it does not start without clients ([ADR-0015](adr/0015-access-to-healthydata.md)). Both stacks configure them (`AUTH_CLIENTS`, with `TLS_MODE: required`), and every caller reaches HealthyData at `https://` and trusts the stack's root. Neither stack configures HealthyData's deprecated mutation token any more (W4): HealthyData adds `shapes:write` to any request that carries it, so the app-api and the installer write with their credentials alone.
+HealthyData (from its phase 1) listens on HTTPS only and answers every call but `/health` and its OpenAPI documents only with a client credential (`Authorization: Bearer <id>.<secret>`); it does not start without clients ([ADR-0015](adr/0015-access-to-healthydata.md)). Both stacks configure them (`AUTH_CLIENTS`, with `TLS_MODE: required`), and every caller reaches HealthyData at `https://` and trusts the stack's root. Neither stack configures HealthyData's deprecated mutation token any more (W4): HealthyData adds `shapes:write` to any transaction that carries it, so the app-api and the installer write with their credentials alone.
 
 | Client | Caller | Scopes | Smoke secret (fixed, not secret) |
 | --- | --- | --- | --- |
