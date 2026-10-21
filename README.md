@@ -87,10 +87,12 @@ pnpm check
 
 | Stack | Purpose | Web | App-api | HealthyData | Start |
 | --- | --- | --- | --- | --- | --- |
-| `webarchi-preview` | manual review and demos; data is kept | [5273](http://localhost:5273) | [3200](http://localhost:3200/api/health) | [3010](http://localhost:3010/docs) | `pnpm stack:preview:update` |
-| `webarchi-smoke` | smoke tests; data may be discarded | [5274](http://localhost:5274) | [3201](http://localhost:3201/api/health) | [3011](http://localhost:3011/docs) | `pnpm stack:test:up` |
+| `webarchi-preview` | manual review and demos; data is kept | [5273](http://localhost:5273) | [3200](http://localhost:3200/api/health) | [3010](https://localhost:3010/docs) | `pnpm stack:preview:update` |
+| `webarchi-smoke` | smoke tests; data may be discarded | [5274](http://localhost:5274) | [3201](http://localhost:3201/api/health) | [3011](https://localhost:3011/docs) | `pnpm stack:test:up` |
 
 The preview web is also reachable on the local network, at `http://<machine-ip>:5273`; every other port listens on `127.0.0.1` only.
+
+HealthyData listens on HTTPS with a certificate of the stack's own CA: a browser trusts it once `.cache/pki/<preview|smoke>/root_ca.crt` is imported, and every call but `/health` and the OpenAPI documents needs a client credential ([ADR-0015](docs/adr/0015-access-to-healthydata.md)).
 
 Each stack has its own HealthyData and PostgreSQL. Before every start, the stack script moves HealthyData to the **current `main`** of the online repository, applies the (idempotent) OneDB schema, and then verifies that the running version equals `origin/main`.
 

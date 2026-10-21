@@ -26,7 +26,7 @@ import { CACHE_DIR } from './healthydata.mjs';
 import { pkiDir } from './pki.mjs';
 
 /** The published HealthyData port of each stack (docs/testing.md). */
-const DEFAULT_URLS = { test: 'http://localhost:3011', preview: 'http://localhost:3010' };
+const DEFAULT_URLS = { test: 'https://localhost:3011', preview: 'https://localhost:3010' };
 
 /** A certificate of a stack lives 24 hours (W0); a few minutes more for the CA's backdating. */
 export const CERTIFICATE_LIFETIME_MS = 24 * 60 * 60 * 1000;

@@ -9,7 +9,7 @@ describe('loadConfig', () => {
     expect(config.host).toBe('127.0.0.1');
     expect(config.port).toBe(3202);
     expect(config.logLevel).toBe('info');
-    expect(config.healthyDataBaseUrl.href).toBe('http://localhost:3011/');
+    expect(config.healthyDataBaseUrl.href).toBe('https://localhost:3011/');
     expect(config.healthyDataTimeoutMs).toBe(5000);
     expect(config.healthyDataWriteTimeoutMs).toBe(120_000);
     expect(config.healthyDataBodyLimitBytes).toBe(8 * 1024 * 1024);

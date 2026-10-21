@@ -22,16 +22,19 @@ export interface AppConfig {
   /** The request body limit of HealthyData (its `HTTP_BODY_LIMIT_BYTES`). */
   readonly healthyDataBodyLimitBytes: number;
   /**
-   * HealthyData's mutation token (`TRIPLE_MUTATION_TOKEN`), which edits need to change and delete
-   * triples (ADR-0014). Server configuration only, never in web code or in Git (`AGENTS.md`).
-   * Without it, reads work and operations answer `WritesDisabled`.
+   * HealthyData's deprecated mutation token (`TRIPLE_MUTATION_TOKEN`; ADR-0014), sent on
+   * `POST /triples/transaction` while it is configured. Neither stack configures it any more:
+   * HealthyData adds `shapes:write` to a request that carries it, beyond the app-api's client
+   * (ADR-0015), and the credential authorises edits by itself. Server configuration only, never in
+   * web code or in Git (`AGENTS.md`). Without it and without a credential, operations answer
+   * `WritesDisabled`.
    */
   readonly healthyDataMutationToken: string | undefined;
   /**
    * The app-api's client credential of HealthyData (`HEALTHYDATA_CLIENT_ID`,
    * `HEALTHYDATA_CLIENT_SECRET`; ADR-0015), sent with every call. Server configuration only, like
-   * the mutation token. Optional until HealthyData enforces credentials (its phase 1): without it,
-   * no `Authorization` header is sent, and such a HealthyData answers 401.
+   * the mutation token. Without it, no `Authorization` header is sent, and HealthyData answers 401
+   * (its phase 1).
    */
   readonly healthyDataCredential: ClientCredential | undefined;
   /**
@@ -56,14 +59,15 @@ export type Environment = Readonly<Record<string, string | undefined>>;
  * deliberately ignored: dev runners and tools set them for other processes (e.g. PORT for the
  * Vite server), and `pnpm --parallel` passes them on to every app.
  *
- * Defaults target a local development server: HealthyData of the smoke stack (3011),
- * never the preview stack, because development may write test data.
+ * Defaults target a local development server: HealthyData of the smoke stack (3011, over HTTPS
+ * with the smoke stack's root in `NODE_EXTRA_CA_CERTS`), never the preview stack, because
+ * development may write test data.
  */
 const DEFAULTS = {
   host: '127.0.0.1',
   port: 3202,
   logLevel: 'info',
-  healthyDataBaseUrl: 'http://localhost:3011',
+  healthyDataBaseUrl: 'https://localhost:3011',
   healthyDataTimeoutMs: 5000,
   healthyDataWriteTimeoutMs: 120_000,
   /** HealthyData's default; the WebArchi stacks raise both to 64 MiB. */

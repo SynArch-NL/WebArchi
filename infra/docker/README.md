@@ -13,7 +13,7 @@ The two local stacks, `webarchi-preview` (`docker-compose.preview.yml`) and `web
 
 ## PKI
 
-HealthyData's authentication plan (ADR 0001, phase 0) requires a certificate authority in every environment that runs HealthyData. The stacks follow HealthyData's pattern, documented in HealthyData's `docs/operations/pki.md`, and WebArchi's plan ([docs/healthydata-authentication-plan.md](../../docs/healthydata-authentication-plan.md), workset W0). HealthyData itself still listens on plain HTTP; it serves its certificate from its phase 1 (W4 switches the URLs to `https://`).
+HealthyData's authentication plan (ADR 0001, phase 0) requires a certificate authority in every environment that runs HealthyData. The stacks follow HealthyData's pattern, documented in HealthyData's `docs/operations/pki.md`, and WebArchi's plan ([docs/healthydata-authentication-plan.md](../../docs/healthydata-authentication-plan.md), workset W0). HealthyData serves its certificate from its phase 1: since W4 every caller reaches it at `https://` and verifies it against the stack's root, its health check included.
 
 ### The scripts, copied from HealthyData
 
@@ -35,7 +35,7 @@ Each stack is laid out as if its processes ran on separate hosts. A host group i
 | `ca` (+ the one-shot `ca-fingerprint`) | none | | the stack's step-ca |
 | `healthydata-postgres` | `healthydata-postgres-cert` | `postgres.webarchi-<stack>.test`; that name and `healthydata-postgres` | PostgreSQL's server certificate (`ssl=on`) |
 | `healthydata-schema` | `healthydata-schema-cert` | `onedb_owner`; `onedb-owner.webarchi-<stack>.test` | the root, for `PGSSLMODE=verify-full`; the certificate is the owner role's client certificate from W6 |
-| `healthydata-api` | `healthydata-api-cert` | `healthydata.webarchi-<stack>.test`; that name, `healthydata-api`, `localhost` | nothing yet: the certificate and key are HealthyData's from its phase 1 (`TLS_CERT_FILE`, `TLS_KEY_FILE`), the root from its phase 1b (`DB_SSL_MODE=verify-full`); until then it encrypts without verifying (`DB_SSL=true`) |
+| `healthydata-api` | `healthydata-api-cert` | `healthydata.webarchi-<stack>.test`; that name, `healthydata-api`, `localhost` | the certificate and key of HealthyData's HTTPS listener (`TLS_CERT_FILE`, `TLS_KEY_FILE`, since W4), and the root for its health check; the root for PostgreSQL from its phase 1b (`DB_SSL_MODE=verify-full`), until then it encrypts without verifying (`DB_SSL=true`) |
 | `semantic-install` | `semantic-install-cert` | `webarchi-installer` | the root (`NODE_EXTRA_CA_CERTS`); the client certificate from W5 |
 | `app-api` | `app-api-cert` | `webarchi-app-api` | the root (`NODE_EXTRA_CA_CERTS`); the client certificate from W5 |
 | `web` | none | | |
@@ -121,7 +121,7 @@ openssl verify -CAfile .cache/pki/smoke/root_ca.crt -untrusted /tmp/healthydata.
 
 ## HealthyData's clients
 
-HealthyData's phase 1 authenticates every caller by a client credential and refuses to start without clients; WebArchi's HealthyData image runs with `NODE_ENV=production`, so its development switch `AUTH_DISABLED` is not available ([ADR-0015](../../docs/adr/0015-access-to-healthydata.md), plan W2). Both stacks therefore configure the clients now; a HealthyData before its phase 1 ignores the variables.
+HealthyData (from its phase 1) authenticates every caller by a client credential and refuses to start without clients; WebArchi's HealthyData image runs with `NODE_ENV=production`, so its development switch `AUTH_DISABLED` is not available ([ADR-0015](../../docs/adr/0015-access-to-healthydata.md), plan W2). Both stacks therefore configure the clients. Neither configures HealthyData's deprecated `TRIPLE_MUTATION_TOKEN` any more (W4): HealthyData adds `triples:transaction` and `shapes:write` to any request that carries it, which would undo the app-api's least scopes; the installer's credential holds both scopes anyway.
 
 | Client | Caller | Scopes | Variables of the caller |
 | --- | --- | --- | --- |
@@ -133,7 +133,7 @@ HealthyData gets `AUTH_CLIENTS`, a JSON array of `{ "id", "scopes", "secretHashe
 
 | | Smoke | Preview |
 | --- | --- | --- |
-| Secrets | fixed and not secret, like the mutation token: `SMOKE_CLIENT_SECRETS` in `scripts/lib/healthydata-clients.mjs`, listed in `docs/testing.md` | generated once (32 random bytes, base64url) into `.cache/preview-healthydata-clients.json`, mode `0600` |
+| Secrets | fixed and not secret: `SMOKE_CLIENT_SECRETS` in `scripts/lib/healthydata-clients.mjs`, listed in `docs/testing.md` | generated once (32 random bytes, base64url) into `.cache/preview-healthydata-clients.json`, mode `0600` |
 | `AUTH_CLIENTS` | in the compose file, with the hashes | `WEBARCHI_AUTH_CLIENTS`, set by `scripts/stack.mjs` |
 | The callers' secrets | in the compose file (app-api and installer) | `WEBARCHI_APP_API_CLIENT_SECRET` and `WEBARCHI_INSTALLER_CLIENT_SECRET`, set by `scripts/stack.mjs` |
 
@@ -145,4 +145,10 @@ To see what HealthyData was given (hashes only, no secrets):
 
 ```bash
 docker exec webarchi-smoke-healthydata-api-1 printenv AUTH_CLIENTS TLS_MODE
+```
+
+What HealthyData reports that it enforces, verified against the exported root (`/health` is public):
+
+```bash
+curl --cacert .cache/pki/smoke/root_ca.crt https://localhost:3011/health
 ```

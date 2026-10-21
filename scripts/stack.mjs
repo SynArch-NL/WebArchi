@@ -19,9 +19,7 @@
 // updated and the caller gets the new one, and then HealthyData is recreated without the old one.
 
 import { spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { relative } from 'node:path';
 
 import { waitForMetamodel } from './lib/app-api-readiness.mjs';
 import { chooseProfile, keepProfile } from './lib/install-profile.mjs';
@@ -84,15 +82,6 @@ function webarchiRevision() {
   return dirty ? `${revision}-dirty` : revision;
 }
 
-function previewMutationToken() {
-  const file = join(CACHE_DIR, 'preview-mutation-token');
-  if (!existsSync(file)) {
-    mkdirSync(CACHE_DIR, { recursive: true });
-    writeFileSync(file, `${randomBytes(32).toString('hex')}\n`);
-  }
-  return readFileSync(file, 'utf8').trim();
-}
-
 /**
  * The preview's HealthyData clients for Compose: `AUTH_CLIENTS` with the hashes of every secret,
  * and the newest secret of the app-api and of the installer. Generated at the first call.
@@ -118,9 +107,7 @@ function composeEnv(state, profile) {
     // against the one ca-fingerprint hands on; the smoke stack pins none.
     WEBARCHI_CA_FINGERPRINT:
       stackName === 'preview' ? (readPinnedFingerprint(CACHE_DIR) ?? '') : '',
-    ...(stackName === 'preview'
-      ? { WEBARCHI_MUTATION_TOKEN: previewMutationToken(), ...previewClientEnv() }
-      : {}),
+    ...(stackName === 'preview' ? previewClientEnv() : {}),
   };
 }
 

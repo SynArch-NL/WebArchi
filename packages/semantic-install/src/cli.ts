@@ -4,15 +4,18 @@
 //   node packages/semantic-install/src/cli.ts check [--profile empty|demo]
 //
 // Environment:
-//   HEALTHYDATA_API_BASE_URL     HealthyData API, for example http://healthydata-api:3000 (required);
-//                                over https, trust the stack's root with NODE_EXTRA_CA_CERTS
+//   HEALTHYDATA_API_BASE_URL     HealthyData API, for example
+//                                https://healthydata.webarchi-smoke.test:3000 (required); trust the
+//                                stack's root with NODE_EXTRA_CA_CERTS
 //   HEALTHYDATA_INSTALL_CLIENT_ID, HEALTHYDATA_INSTALL_CLIENT_SECRET
 //                                the installer's client credential (ADR-0015), sent as
-//                                `Authorization: Bearer <id>.<secret>`; both or neither, needed once
-//                                HealthyData enforces client credentials
-//   HEALTHYDATA_MUTATION_TOKEN   needed only to replace or remove stale triples: of older assets,
-//                                of an older demo model, or of a demo model that the profile
-//                                does not have (empty)
+//                                `Authorization: Bearer <id>.<secret>`; both or neither. HealthyData
+//                                answers 401 without it; replacing or removing stale triples (of
+//                                older assets, of an older demo model, or of a demo model that the
+//                                profile does not have) needs its triples:transaction and
+//                                shapes:write
+//   HEALTHYDATA_MUTATION_TOKEN   deprecated, unused by the stacks: HealthyData's mutation token,
+//                                sent with a replacement while it is configured
 //   WEBARCHI_INSTALL_PROFILE     default profile when --profile is not given (default: empty)
 //   WEBARCHI_SEMANTIC_BASE_IRI   base of instance IRIs, as for the app-api (default: https://synarch.nl/id/)
 

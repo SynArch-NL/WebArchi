@@ -128,7 +128,8 @@ export interface HealthyDataClientOptions {
   readonly fetch?: typeof fetch;
   /**
    * The deprecated mutation token, sent with `replace` (which deletes triples through
-   * `POST /triples/transaction`) while it is configured; HealthyData before its phase 1 needs it.
+   * `POST /triples/transaction`) while it is configured; the stacks configure none, as the
+   * installer's credential holds the scopes.
    */
   readonly mutationToken?: string | undefined;
   /**
@@ -266,12 +267,10 @@ export class HealthyDataClient {
         'Replacing triples needs the HealthyData mutation token or the installer client credential',
       );
     }
-    // The deprecated token goes along while it is configured; the contract snapshot lists its
-    // header as required until HealthyData removes it.
+    // The deprecated token goes along while it is configured (the stacks configure none).
     const token = this.#mutationToken;
-    const header = (this.#hasToken ? { 'x-triple-mutation-token': token } : {}) as {
-      'x-triple-mutation-token': string;
-    };
+    const header =
+      this.#hasToken && token !== undefined ? { 'x-triple-mutation-token': token } : {};
     const transaction = (dryRun: boolean, expectedStateHash?: string) =>
       send<TransactionResult>(
         'POST /triples/transaction',
