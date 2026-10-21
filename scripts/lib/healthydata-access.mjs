@@ -47,21 +47,15 @@ export function bearer(clientId, secret) {
  *   authorization: () => string | undefined }}
  */
 export function healthyDataAccess(stackName = 'test', env = process.env, cacheDir = CACHE_DIR) {
-  const caDefault = join(pkiDir(cacheDir, stackName), 'root_ca.crt');
-  let url;
-  let caFile;
+  const { url, caFile } = healthyDataEndpoint(stackName, env, cacheDir);
   let credential;
   if (stackName === 'preview') {
     const secrets = previewClientSecrets(cacheDir)?.[SCRIPTS_CLIENT_ID];
-    url = DEFAULT_URLS.preview;
-    caFile = caDefault;
     credential =
       secrets === undefined
         ? undefined
         : new ClientCredential(SCRIPTS_CLIENT_ID, currentSecret(secrets));
   } else {
-    url = (env.WEBARCHI_SMOKE_HEALTHYDATA_URL?.trim() || DEFAULT_URLS.test).replace(/\/+$/, '');
-    caFile = env.WEBARCHI_SMOKE_CA_FILE?.trim() || caDefault;
     const clientId = env.WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID?.trim() || SCRIPTS_CLIENT_ID;
     const secret =
       env.WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_SECRET?.trim() || SMOKE_CLIENT_SECRETS[clientId];
@@ -73,6 +67,22 @@ export function healthyDataAccess(stackName = 'test', env = process.env, cacheDi
     credential = new ClientCredential(clientId, secret);
   }
   return { url, caFile, credential, authorization: () => credential?.authorization() };
+}
+
+/**
+ * Where a stack's HealthyData is and the root it is verified against, without a credential: for
+ * what is public, such as the OpenAPI document. The variables as for {@link healthyDataAccess}.
+ * @returns {{ url: string, caFile: string }}
+ */
+export function healthyDataEndpoint(stackName = 'test', env = process.env, cacheDir = CACHE_DIR) {
+  const caDefault = join(pkiDir(cacheDir, stackName), 'root_ca.crt');
+  if (stackName === 'preview') {
+    return { url: DEFAULT_URLS.preview, caFile: caDefault };
+  }
+  return {
+    url: (env.WEBARCHI_SMOKE_HEALTHYDATA_URL?.trim() || DEFAULT_URLS.test).replace(/\/+$/, ''),
+    caFile: env.WEBARCHI_SMOKE_CA_FILE?.trim() || caDefault,
+  };
 }
 
 /** The certificates of a PEM file, or none. */
@@ -101,6 +111,20 @@ export function trustStackRoot({ url, caFile }) {
   if (roots.length === 0) {
     throw new Error(`${caFile} holds no certificate`);
   }
+  // Node 24.5 and 22.19 on; an older Node can still reach a stack over http.
+  if (typeof tls.setDefaultCACertificates !== 'function') {
+    if (required) {
+      throw new Error(
+        `Node ${process.version} cannot trust ${caFile} at run time (tls.setDefaultCACertificates ` +
+          `needs Node 24.5 or later); update Node, or start with NODE_EXTRA_CA_CERTS=${caFile}`,
+      );
+    }
+    console.warn(
+      `Node ${process.version} lacks tls.setDefaultCACertificates (Node 24.5 on); ` +
+        `${caFile} is not trusted, which ${url} does not need`,
+    );
+    return false;
+  }
   tls.setDefaultCACertificates([...tls.getCACertificates('default'), ...roots]);
   return true;
 }
@@ -124,6 +148,45 @@ export async function healthyDataEnforcement(url, { fetch: doFetch = fetch } = {
     clientCertificates: health?.tls?.clientCertificates,
     notAfter: health?.tls?.notAfter,
   };
+}
+
+/**
+ * What a HealthyData must enforce, by what WebArchi already relies on: client credentials once the
+ * contract snapshot of the generated client has a bearer security scheme (W4 regenerates it from
+ * HealthyData's phase 1), and TLS once the URL is `https`. Before, the checks have nothing to check;
+ * after, a `/health` that does not report the mode is a failure, not a reason to skip.
+ * @param {{ snapshot: { components?: { securitySchemes?: Record<string, unknown> } }, url: string }} options
+ */
+export function expectedEnforcement({ snapshot, url }) {
+  const schemes = Object.values(snapshot?.components?.securitySchemes ?? {});
+  return {
+    credentials: schemes.some(
+      (scheme) =>
+        typeof scheme === 'object' &&
+        scheme !== null &&
+        String(scheme.type).toLowerCase() === 'http' &&
+        String(scheme.scheme).toLowerCase() === 'bearer',
+    ),
+    tls: new URL(url).protocol === 'https:',
+  };
+}
+
+/**
+ * Whether a check applies: `true` when HealthyData reports the mode it checks, a reason to skip
+ * when it reports nothing and nothing is expected yet; a failure when it is expected and not
+ * reported, or reported otherwise.
+ * @returns {true | string} `true`, or the reason to skip
+ */
+export function checkApplies({ reported, enforcedValue, expected, what }) {
+  if (reported === enforcedValue) {
+    return true;
+  }
+  if (expected) {
+    throw new Error(
+      `HealthyData must enforce ${what} here, but its /health reports ${reported === undefined ? 'no mode' : `"${reported}"`}`,
+    );
+  }
+  return `${what}: ${reported === undefined ? 'not reported' : `"${reported}"`} by HealthyData, not expected yet`;
 }
 
 async function call(doFetch, url, { method = 'GET', authorization, body } = {}) {

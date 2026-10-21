@@ -23,7 +23,10 @@ export const ON_BEHALF_OF_MAX_LENGTH = 256;
  */
 export function credentialProblem(clientId: string, secret: string): string | undefined {
   if (!CLIENT_ID_PATTERN.test(clientId)) {
-    return `the client ID "${clientId}" does not match ${String(CLIENT_ID_PATTERN)}`;
+    // An ID that fails the rule is not shown: it may be the whole `<id>.<secret>` of the header.
+    return clientId.includes('.')
+      ? `the client ID contains a ".", which separates the ID from the secret in the header; give the ID alone (it is not shown)`
+      : `the client ID does not match ${String(CLIENT_ID_PATTERN)} (${String(clientId.length)} characters; it is not shown)`;
   }
   if (secret.length === 0) {
     return `the secret of client ${clientId} is empty`;

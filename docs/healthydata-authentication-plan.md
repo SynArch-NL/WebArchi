@@ -162,6 +162,7 @@ WebArchi's own deviations: the existing service names stay (`healthydata-postgre
 - The error mapping: a `401` or `403` on a write is `503 WritesDisabled` (with HD's message: the scope, or "the client credential is missing or not accepted"); on a read it is `503 StorageUnavailable`, which no longer says `WritesDisabled` for a refused read.
 - The in-memory HD of the app-api's tests (`memory-healthydata.ts`) enforces phase 1 when given `clients`: `401`, the scope of every route, and `shapes:write` for a write or transaction that inserts or deletes a shape triple. Stricter than HD, the mutation token grants no scope there. Every operations test (`operations-app.ts`) runs with the `webarchi-app-api` client of decision 6.1, so each operation already shows in memory that the app-api needs neither `shapes:write` nor `validation:audit`.
 - ADR-0015 records the decisions of section 6; ADR-0014 names it as its extension.
+- After the review (`commit-summary-healthydata-auth-review-fixes.md`): with a credential, the app-api and the installer run a transaction without the deprecated token (sent while configured); an ID that fails HD's rule is never echoed; the probe's two calls share one deadline; an actor IRI beyond ASCII goes in its URI form.
 
 ### W2 `healthydata-auth-stacks` (compose, `scripts/stack.mjs`, CI)
 
@@ -199,6 +200,8 @@ WebArchi's own deviations: the existing service names stay (`healthydata-postgre
 
 - `pnpm healthydata:contract:update` and `pnpm generate:healthydata-client` against HD's phase 1 branch, prepared in advance; merged the day HD merges (decision 6.4). The check is whole-text (`scripts/lib/healthydata-openapi.mjs:109`), so `securitySchemes`, `security` and `deprecated` all fail it; the generated client's required header parameter disappears when HD removes it.
 - Update the documentation listed in section 2 that names the token; switch `HEALTHYDATA_URL` in both stacks to `https://healthydata:3000`.
+- **Remove `HEALTHYDATA_MUTATION_TOKEN` from the app-api in both stacks** (proposal of the review of W1 to W3, for the user to confirm), already for the readiness run: HD's phase 1 adds `triples:transaction` and `shapes:write` to a caller that sends a valid token, so only without it do the smoke and GUI suites prove decision 6.1 on the transaction path. Since W1 (review fixes), the app-api runs a transaction on its credential alone. The installer may keep the token until HD removes it; it holds `shapes:write` anyway.
+- The smoke suite's enforcement steps become required by themselves: the credential steps once the snapshot has the bearer scheme, the certificate step once the URL is `https` (`expectedEnforcement` of `scripts/lib/healthydata-access.mjs`); a `/health` without the modes then fails.
 - Preview: `pnpm stack:preview:update`; dataset fingerprint equal before and after.
 - Repeat for HD phase 1b (the `mutualTLS` security scheme) and for the removal of the deprecated header.
 
@@ -288,7 +291,7 @@ Coordination: HD's plan commits to merging a phase only after every known consum
 ## 8. Risks
 
 - **Order:** if HD phase 1 merges before W1 to W3, the next stack start and the daily CI fail, and the preview cannot be updated. See section 5.
-- **Shape detection:** HD treats a triple on an existing shape subject as a shape change. If the app-api ever writes one, it gets `403`. W3 proves with the full suites that it does not.
+- **Shape detection:** HD treats a triple on an existing shape subject as a shape change. If the app-api ever writes one, it gets `403`. The full suites prove that it does not, against HD's phase 1 and **with the app-api's mutation token removed**: while the token goes along, HD's phase 1 adds `shapes:write` to the caller on `POST /triples/transaction` (found in the review of W1 to W3), so the proof then covers the batch path only. W4 removes the token from the app-api.
 - **Contract:** the generated client follows HD's OpenAPI. The bearer scheme and the deprecation change the snapshot, and the removal of the header later changes the generated types. Both are handled in W4.
 - **Secrets:** the preview gets three more secrets in `.cache/`, plus the CA provisioner password and the CA fingerprint. They stay ignored and never appear in commits, messages or logs.
 - **Clock and renewal:** 24-hour certificates renew at 16 hours. A stack that is stopped for more than a day starts with expired certificates; the sidecars request new ones at start (`step ca certificate`, not `renew`), which W0's entrypoint handles. The development machine needs NTP.

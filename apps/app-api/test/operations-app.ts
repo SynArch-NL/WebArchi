@@ -58,6 +58,8 @@ export async function operationsApp(
   options: {
     /** The app-api's mutation token; HealthyData's by default, none with `null`. */
     readonly token?: string | null;
+    /** The app-api's client credential: {@link APP_API_CLIENT}'s by default, none with `null`. */
+    readonly credential?: null;
     readonly now?: () => Date;
     /** The installed relationship rules; core's generated matrix by default. */
     readonly rules?: () => Promise<RelationshipsMatrix>;
@@ -65,7 +67,14 @@ export async function operationsApp(
     readonly images?: Readonly<Record<string, ReadonlyMap<string, Uint8Array>>>;
   } & Omit<MemoryHealthyDataOptions, 'mutationToken'> = {},
 ): Promise<OperationsApp> {
-  const { token: tokenOption, now, rules, images, ...memoryOptions } = options;
+  const {
+    token: tokenOption,
+    credential: credentialOption,
+    now,
+    rules,
+    images,
+    ...memoryOptions
+  } = options;
   const healthyData = memoryHealthyData(
     models.flatMap(([modelId, model]) => {
       const modelImages = images?.[modelId];
@@ -83,7 +92,9 @@ export async function operationsApp(
     timeoutMs: 1000,
     fetch: healthyData.fetch,
     ...(token === null ? {} : { mutationToken: token }),
-    credential: new ClientCredential(APP_API_CLIENT.id, APP_API_CLIENT.secret),
+    ...(credentialOption === null
+      ? {}
+      : { credential: new ClientCredential(APP_API_CLIENT.id, APP_API_CLIENT.secret) }),
     onBehalfOf: `${BASE_IRI}actor/local`,
   });
   const store = createModelStore(client, {

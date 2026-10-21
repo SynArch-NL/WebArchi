@@ -28,8 +28,10 @@ import { waitForMetamodel } from '../../scripts/lib/app-api-readiness.mjs';
 import {
   bearer,
   checkAppApiScopes,
+  checkApplies,
   checkCredentialsEnforced,
   checkServerCertificate,
+  expectedEnforcement,
   healthyDataAccess,
   healthyDataEnforcement,
   trustStackRoot,
@@ -60,11 +62,22 @@ const READ_BUDGET_MS = 10_000;
 
 const results = [];
 
+/** What a step returns when it has nothing to check yet: it passes, and is reported as skipped. */
+function skip(reason) {
+  return { skipped: reason };
+}
+
 async function step(name, run) {
   const started = performance.now();
   try {
     const detail = await run();
-    results.push({ name, ok: true, durationMs: Math.round(performance.now() - started), detail });
+    const durationMs = Math.round(performance.now() - started);
+    if (typeof detail === 'object' && detail !== null && 'skipped' in detail) {
+      results.push({ name, ok: true, skipped: true, durationMs, detail: detail.skipped });
+      console.log(`SKIP ${name} - ${detail.skipped}`);
+      return;
+    }
+    results.push({ name, ok: true, durationMs, detail });
     console.log(`PASS ${name}${detail ? ` - ${detail}` : ''}`);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -119,6 +132,14 @@ await step('HealthyData runs origin/main', () => {
 
 /** What HealthyData reports that it enforces (its phase 1); nothing before it. */
 let enforcement = {};
+/**
+ * What it must enforce, by what WebArchi relies on: credentials once the contract snapshot has the
+ * bearer scheme, TLS once the URL is https (W4). Then a missing mode fails instead of skipping.
+ */
+const EXPECTED = expectedEnforcement({
+  snapshot: JSON.parse(readFileSync(join(REPO_ROOT, OPENAPI_SNAPSHOT_PATH), 'utf8')),
+  url: HEALTHYDATA_URL,
+});
 
 await step('HealthyData is healthy', async () => {
   enforcement = await healthyDataEnforcement(HEALTHYDATA_URL);
@@ -129,18 +150,29 @@ await step('HealthyData is healthy', async () => {
   );
 });
 
-// HealthyData's phase 1 (ADR-0015): the checks run once /health reports what HealthyData enforces;
-// before that they have nothing to check and say so.
+// HealthyData's phase 1 (ADR-0015): the checks run once /health reports what HealthyData enforces.
+// Before that, and while WebArchi does not rely on it yet (EXPECTED), they are skipped and say so.
+function credentialsApply() {
+  return checkApplies({
+    reported: enforcement.authentication,
+    enforcedValue: 'enforced',
+    expected: EXPECTED.credentials,
+    what: 'client credentials',
+  });
+}
+
 await step('HealthyData refuses calls without a client credential', async () => {
-  if (enforcement.authentication !== 'enforced') {
-    return `skipped: authentication ${enforcement.authentication ?? 'not reported'} by HealthyData`;
+  const applies = credentialsApply();
+  if (applies !== true) {
+    return skip(applies);
   }
   return checkCredentialsEnforced({ url: HEALTHYDATA_URL, authorization: SCRIPTS_AUTHORIZATION });
 });
 
 await step("the app-api's client can change no shapes and audit nothing", async () => {
-  if (enforcement.authentication !== 'enforced') {
-    return `skipped: authentication ${enforcement.authentication ?? 'not reported'} by HealthyData`;
+  const applies = credentialsApply();
+  if (applies !== true) {
+    return skip(applies);
   }
   return checkAppApiScopes({
     url: HEALTHYDATA_URL,
@@ -150,8 +182,14 @@ await step("the app-api's client can change no shapes and audit nothing", async 
 });
 
 await step("HealthyData's certificate is the sidecar's, from the stack's CA", async () => {
-  if (enforcement.tls !== 'required') {
-    return `skipped: TLS ${enforcement.tls ?? 'not reported'} by HealthyData`;
+  const applies = checkApplies({
+    reported: enforcement.tls,
+    enforcedValue: 'required',
+    expected: EXPECTED.tls,
+    what: 'TLS',
+  });
+  if (applies !== true) {
+    return skip(applies);
   }
   const certificate = await checkServerCertificate(HEALTHYDATA);
   return `${certificate.subject} from ${certificate.issuer}, ${certificate.hoursLeft} hours left`;
@@ -950,5 +988,9 @@ writeFileSync(
 );
 
 const failed = results.filter((result) => !result.ok);
-console.log(`\n${results.length - failed.length}/${results.length} smoke steps passed`);
+const skipped = results.filter((result) => result.skipped === true);
+console.log(
+  `\n${results.length - failed.length}/${results.length} smoke steps passed` +
+    (skipped.length > 0 ? `, ${skipped.length} of them skipped` : ''),
+);
 process.exitCode = failed.length > 0 ? 1 : 0;

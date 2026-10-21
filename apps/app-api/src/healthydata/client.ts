@@ -157,13 +157,14 @@ export interface HealthyDataClient {
   insertAll(items: readonly TripleInput[], options?: InsertOptions): Promise<number>;
   /**
    * Validates a change without writing it (`POST /triples/transaction` with `dryRun`), and
-   * answers the hash of the subject graphs it touches. Needs the mutation token.
+   * answers the hash of the subject graphs it touches. Needs the mutation token or, from
+   * HealthyData's phase 1, the credential.
    */
   dryRun(change: TripleChange): Promise<DryRun>;
   /**
    * Writes a change in one transaction, if the subject graphs it touches still have the hash of
    * its dry run; otherwise HealthyData answers 409, as it does for a triple to delete that is gone.
-   * Needs the mutation token.
+   * Needs the mutation token or, from HealthyData's phase 1, the credential.
    */
   commit(change: TripleChange, stateHash: string): Promise<Commit>;
 }
@@ -187,8 +188,11 @@ export interface HealthyDataClientOptions {
   /** Time allowed for a dry run or a commit, which validate with SHACL. */
   readonly writeTimeoutMs?: number;
   /**
-   * HealthyData's `TRIPLE_MUTATION_TOKEN`, from the server configuration only (`AGENTS.md`).
-   * Without it, dry runs and commits fail with {@link MUTATION_TOKEN_MISSING}.
+   * HealthyData's deprecated `TRIPLE_MUTATION_TOKEN`, from the server configuration only
+   * (`AGENTS.md`), sent with dry runs and commits while it is configured. Without it and without a
+   * credential, they fail with {@link MUTATION_TOKEN_MISSING}; with a credential alone, HealthyData's
+   * phase 1 authorises them by the scope `triples:transaction`, and HealthyData before it refuses
+   * them (403).
    */
   readonly mutationToken?: string;
   /** The app-api's client credential (ADR-0015); without it, no `Authorization` header is sent. */
@@ -241,19 +245,26 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
 
   function transaction(change: TripleChange, dryRun: boolean, stateHash?: string) {
     const token = options.mutationToken;
-    if (token === undefined || token === '') {
+    const hasToken = token !== undefined && token !== '';
+    // HealthyData's phase 1 authorises a transaction by the credential's `triples:transaction`; the
+    // deprecated token is sent while it is configured. Without either, nothing can authorise it.
+    if (!hasToken && options.credential === undefined) {
       return Promise.reject(
         new HealthyDataError(
-          'HealthyData POST /triples/transaction: the app-api has no mutation token',
+          'HealthyData POST /triples/transaction: the app-api has neither a mutation token nor a client credential',
           { code: MUTATION_TOKEN_MISSING },
         ),
       );
     }
+    // The contract snapshot lists the deprecated header as required until HealthyData removes it.
+    const header = (hasToken ? { 'x-triple-mutation-token': token } : {}) as {
+      'x-triple-mutation-token': string;
+    };
     return send<TransactionResult>(
       'POST /triples/transaction',
       (signal) =>
         api.POST('/triples/transaction', {
-          params: { header: { 'x-triple-mutation-token': token } },
+          params: { header },
           body: {
             deleteTripleIds: [...change.deleteTripleIds],
             insert: [...change.insert],
@@ -328,11 +339,12 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
         return { status: 'down', durationMs: elapsed(), detail: describeError(error) };
       }
       // `/health` is public; a call that needs the credential shows whether HealthyData takes it.
+      // Both calls share one deadline, so the probe stays within the time of one call.
       try {
         await send(
           'GET /validation/capabilities',
           (signal) => api.GET('/validation/capabilities', { signal }),
-          options.timeoutMs,
+          Math.max(1, Math.floor(options.timeoutMs - (now() - started))),
         );
         return { status: 'up', durationMs: elapsed() };
       } catch (error: unknown) {

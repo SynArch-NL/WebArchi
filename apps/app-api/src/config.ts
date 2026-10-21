@@ -36,7 +36,7 @@ export interface AppConfig {
   readonly healthyDataCredential: ClientCredential | undefined;
   /**
    * The actor sent as `x-on-behalf-of` with every call to HealthyData: the IRI that the provenance
-   * of a change names (decision H, ADR-0015).
+   * of a change names (decision H, ADR-0015), in its URI form when it has characters beyond ASCII.
    */
   readonly healthyDataOnBehalfOf: string;
   /** The base of instance IRIs (`SEMANTIC_BASE_IRI`, ADR-0005), ending with a slash. */
@@ -167,14 +167,24 @@ function parseCredential(
   return new ClientCredential(clientId, secret);
 }
 
+/**
+ * The actor as `x-on-behalf-of` takes it: the URI form of its IRI (RFC 3987 §3.1), with every
+ * character beyond printable ASCII percent-encoded as UTF-8, as a header of `fetch` is a byte
+ * string. An ASCII IRI, such as the default, is sent as it is.
+ */
 function parseOnBehalfOf(actor: string): string {
-  if (!isOnBehalfOf(actor)) {
+  const uri = actor.replace(/[^\x21-\x7e]/gu, (character) =>
+    [...Buffer.from(character, 'utf8')]
+      .map((byte) => `%${byte.toString(16).toUpperCase().padStart(2, '0')}`)
+      .join(''),
+  );
+  if (!isOnBehalfOf(uri)) {
     throw new ConfigError(
-      `WEBARCHI_SEMANTIC_BASE_IRI gives the actor IRI "${actor}", which HealthyData's ` +
-        `x-on-behalf-of does not take: at most ${String(ON_BEHALF_OF_MAX_LENGTH)} printable ASCII characters`,
+      `WEBARCHI_SEMANTIC_BASE_IRI gives an actor IRI of ${String(uri.length)} characters, more than ` +
+        `the ${String(ON_BEHALF_OF_MAX_LENGTH)} of HealthyData's x-on-behalf-of`,
     );
   }
-  return actor;
+  return uri;
 }
 
 function nonEmpty(value: string | undefined): string | undefined {

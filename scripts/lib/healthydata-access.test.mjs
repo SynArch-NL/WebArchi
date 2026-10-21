@@ -6,13 +6,18 @@ import { join } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import tls from 'node:tls';
+
 import {
   FORBIDDEN_SHAPE,
   bearer,
   checkAppApiScopes,
+  checkApplies,
   checkCredentialsEnforced,
   checkServerCertificate,
+  expectedEnforcement,
   healthyDataAccess,
+  healthyDataEndpoint,
   healthyDataEnforcement,
   trustStackRoot,
 } from './healthydata-access.mjs';
@@ -174,6 +179,21 @@ describe('the access of the scripts to a stack', () => {
   });
 });
 
+describe('the endpoint of a stack, for what is public', () => {
+  it('has the URL and the root, and no credential, which it does not build', () => {
+    expect(
+      healthyDataEndpoint('test', { WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID: 'unknown' }, dir),
+    ).toEqual({
+      url: 'http://localhost:3011',
+      caFile: join(dir, 'pki', 'smoke', 'root_ca.crt'),
+    });
+    expect(healthyDataEndpoint('preview', {}, dir)).toEqual({
+      url: 'http://localhost:3010',
+      caFile: join(dir, 'pki', 'preview', 'root_ca.crt'),
+    });
+  });
+});
+
 describe("the trust in a stack's root", () => {
   it('is required over https and optional over http', () => {
     const missing = join(dir, 'missing.crt');
@@ -185,6 +205,21 @@ describe("the trust in a stack's root", () => {
     expect(() =>
       trustStackRoot({ url: 'https://localhost:3011', caFile: join(dir, 'empty.crt') }),
     ).toThrow(/holds no certificate/);
+  });
+
+  it('says which Node it needs when this one cannot trust a root at run time', () => {
+    const original = tls.setDefaultCACertificates;
+    // @ts-expect-error -- Node before 24.5 has no such function.
+    tls.setDefaultCACertificates = undefined;
+    try {
+      const caFile = join(dir, 'ca.crt');
+      expect(() => trustStackRoot({ url: 'https://localhost:3011', caFile })).toThrow(
+        /needs Node 24\.5 or later.*NODE_EXTRA_CA_CERTS/,
+      );
+      expect(trustStackRoot({ url: 'http://localhost:3011', caFile })).toBe(false);
+    } finally {
+      tls.setDefaultCACertificates = original;
+    }
   });
 
   it("lets fetch verify a server of the stack's CA", async () => {
@@ -303,6 +338,45 @@ function fakeHealthyData({ enforced = true, writesShapes = false } = {}) {
     return json(200, {});
   };
 }
+
+describe('what HealthyData must enforce', () => {
+  const bearerScheme = {
+    components: { securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } } },
+  };
+
+  it('is credentials once the contract snapshot has a bearer scheme, TLS once the URL is https', () => {
+    expect(
+      expectedEnforcement({ snapshot: { components: {} }, url: 'http://localhost:3011' }),
+    ).toEqual({
+      credentials: false,
+      tls: false,
+    });
+    expect(expectedEnforcement({ snapshot: bearerScheme, url: 'https://localhost:3011' })).toEqual({
+      credentials: true,
+      tls: true,
+    });
+    expect(
+      expectedEnforcement({
+        snapshot: { components: { securitySchemes: { key: { type: 'apiKey', in: 'header' } } } },
+        url: 'http://localhost:3011',
+      }).credentials,
+    ).toBe(false);
+  });
+
+  it('skips a check before it applies, and fails one that is expected but not reported', () => {
+    const check = { enforcedValue: 'enforced', what: 'client credentials' };
+    expect(checkApplies({ ...check, reported: 'enforced', expected: true })).toBe(true);
+    expect(checkApplies({ ...check, reported: undefined, expected: false })).toBe(
+      'client credentials: not reported by HealthyData, not expected yet',
+    );
+    expect(() => checkApplies({ ...check, reported: undefined, expected: true })).toThrow(
+      'HealthyData must enforce client credentials here, but its /health reports no mode',
+    );
+    expect(() => checkApplies({ ...check, reported: 'disabled', expected: true })).toThrow(
+      'its /health reports "disabled"',
+    );
+  });
+});
 
 describe('the checks of what HealthyData enforces', () => {
   it('read the modes from /health, and none from a HealthyData before its phase 1', async () => {

@@ -126,7 +126,10 @@ function toStoredTriple(triple: TripleResponse, objectKind?: ObjectKind): Stored
 
 export interface HealthyDataClientOptions {
   readonly fetch?: typeof fetch;
-  /** Needed for `replace`, which deletes triples through `POST /triples/transaction`. */
+  /**
+   * The deprecated mutation token, sent with `replace` (which deletes triples through
+   * `POST /triples/transaction`) while it is configured; HealthyData before its phase 1 needs it.
+   */
   readonly mutationToken?: string | undefined;
   /**
    * The client credential sent with every call (ADR-0015): the installer's, or the test scripts'
@@ -139,6 +142,7 @@ export interface HealthyDataClientOptions {
 export class HealthyDataClient {
   readonly #api: HealthyDataApi;
   readonly #mutationToken: string | undefined;
+  readonly #credential: ClientCredential | undefined;
   readonly #timeoutMs: number;
 
   constructor(baseUrl: string, options: HealthyDataClientOptions = {}) {
@@ -148,10 +152,19 @@ export class HealthyDataClient {
       ...(options.credential === undefined ? {} : { credential: options.credential }),
     });
     this.#mutationToken = options.mutationToken;
+    this.#credential = options.credential;
     this.#timeoutMs = options.timeoutMs ?? 120_000;
   }
 
+  /**
+   * Whether `replace` can be authorised: by the deprecated mutation token, or, from HealthyData's
+   * phase 1, by the credential's `triples:transaction` (and `shapes:write` for shape triples).
+   */
   get canReplace(): boolean {
+    return this.#hasToken || this.#credential !== undefined;
+  }
+
+  get #hasToken(): boolean {
     return this.#mutationToken !== undefined && this.#mutationToken !== '';
   }
 
@@ -248,16 +261,23 @@ export class HealthyDataClient {
    * commit with that hash.
    */
   async replace(deleteTripleIds: readonly string[], insert: readonly TripleInput[]): Promise<void> {
-    const token = this.#mutationToken;
-    if (token === undefined || token === '') {
-      throw new Error('Replacing triples needs the HealthyData mutation token');
+    if (!this.canReplace) {
+      throw new Error(
+        'Replacing triples needs the HealthyData mutation token or the installer client credential',
+      );
     }
+    // The deprecated token goes along while it is configured; the contract snapshot lists its
+    // header as required until HealthyData removes it.
+    const token = this.#mutationToken;
+    const header = (this.#hasToken ? { 'x-triple-mutation-token': token } : {}) as {
+      'x-triple-mutation-token': string;
+    };
     const transaction = (dryRun: boolean, expectedStateHash?: string) =>
       send<TransactionResult>(
         'POST /triples/transaction',
         (signal) =>
           this.#api.POST('/triples/transaction', {
-            params: { header: { 'x-triple-mutation-token': token } },
+            params: { header },
             body: {
               deleteTripleIds: [...deleteTripleIds],
               insert: [...insert],

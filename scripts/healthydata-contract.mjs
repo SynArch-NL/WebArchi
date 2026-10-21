@@ -1,8 +1,8 @@
 // Compares HealthyData's contract with the snapshot that packages/healthydata-client is generated
 // from, or updates the snapshot (docs/development-agreements.md §9, HealthyData contract).
 //
-//   node scripts/healthydata-contract.mjs check  [--url <HealthyData URL>]
-//   node scripts/healthydata-contract.mjs update [--url <HealthyData URL>]
+//   node scripts/healthydata-contract.mjs check  [--url <HealthyData URL>] [--ca <root certificate>]
+//   node scripts/healthydata-contract.mjs update [--url <HealthyData URL>] [--ca <root certificate>]
 //
 // The URL defaults to the HealthyData of the smoke stack, which must run HealthyData `main`
 // (pnpm healthydata:check); the script refuses otherwise, so that the snapshot never follows an
@@ -13,7 +13,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { healthyDataAccess, trustStackRoot } from './lib/healthydata-access.mjs';
+import { healthyDataEndpoint, trustStackRoot } from './lib/healthydata-access.mjs';
 import { checkStack } from './lib/healthydata.mjs';
 import {
   OPENAPI_SNAPSHOT_PATH,
@@ -24,11 +24,16 @@ import {
 const REPO_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const [action, ...flags] = process.argv.slice(2);
 const urlFlag = flags.indexOf('--url');
-const smoke = healthyDataAccess('test');
+const caFlag = flags.indexOf('--ca');
+// The OpenAPI document is public: no credential, only the root of the stack's CA over https.
+const smoke = healthyDataEndpoint('test');
 const baseUrl = urlFlag >= 0 ? flags[urlFlag + 1] : smoke.url;
+const caFile = caFlag >= 0 ? flags[caFlag + 1] : smoke.caFile;
 
-if ((action !== 'check' && action !== 'update') || baseUrl === undefined) {
-  console.error('Usage: node scripts/healthydata-contract.mjs <check|update> [--url <URL>]');
+if ((action !== 'check' && action !== 'update') || baseUrl === undefined || caFile === undefined) {
+  console.error(
+    'Usage: node scripts/healthydata-contract.mjs <check|update> [--url <URL>] [--ca <file>]',
+  );
   process.exit(2);
 }
 
@@ -41,8 +46,8 @@ try {
   } else {
     console.log(`The revision of ${baseUrl} is not checked; it should run HealthyData main.`);
   }
-  // The OpenAPI document is public; over https it is verified against the smoke stack's root.
-  trustStackRoot({ url: baseUrl, caFile: smoke.caFile });
+  // Over https the document is verified against the root: the smoke stack's, or --ca.
+  trustStackRoot({ url: baseUrl, caFile });
   const response = await fetch(new URL('docs/openapi.json', `${baseUrl.replace(/\/$/, '')}/`), {
     signal: AbortSignal.timeout(10_000),
   });

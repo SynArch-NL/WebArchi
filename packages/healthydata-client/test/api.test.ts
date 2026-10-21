@@ -196,6 +196,14 @@ describe('the client credential', () => {
     for (const clientId of ['', 'WebArchi', 'webarchi.app-api', '-webarchi', 'a'.repeat(65)]) {
       expect(() => new ClientCredential(clientId, SECRET)).toThrow(/client ID/);
     }
+    // The whole header value given as the ID: the secret after the dot is not shown.
+    const problem = credentialProblem(`webarchi-app-api.${SECRET}`, SECRET) ?? '';
+    expect(problem).toMatch(/contains a "\."/);
+    expect(problem).not.toContain(SECRET);
+    expect(problem).not.toContain('webarchi-app-api');
+    expect(credentialProblem('WebArchi', SECRET)).toMatch(
+      /does not match .* \(8 characters; it is not shown\)/,
+    );
     for (const secret of ['', 'with space', 'line\nbreak', 'tab\t', 'é', 'a=b', 'x'.repeat(513)]) {
       let message = '';
       try {

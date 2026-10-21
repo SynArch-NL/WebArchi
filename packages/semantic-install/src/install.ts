@@ -341,7 +341,8 @@ export async function installProfile(
     if (!client.canReplace) {
       throw new Error(
         `${stale.length} installed triples are stale; replacing them needs the ` +
-          'HealthyData mutation token (HEALTHYDATA_MUTATION_TOKEN)',
+          'HealthyData mutation token (HEALTHYDATA_MUTATION_TOKEN) or the installer client ' +
+          'credential (HEALTHYDATA_INSTALL_CLIENT_ID, HEALTHYDATA_INSTALL_CLIENT_SECRET)',
       );
     }
     await client.replace(

@@ -20,7 +20,7 @@ The detailed agreements are in `docs/development-agreements.md`, and the rationa
 - `apps/web` holds no truth of its own about relationship rules, validation, or deletion impact, and never writes triples directly.
 - GET routes have no side effects and do no heavy computation. Opening and navigating a model or view produces GET requests only.
 - The `TRIPLE_MUTATION_TOKEN` lives only in server-side configuration (HealthyData, the app-api, and the one-shot semantic installation of the stacks), never in web code or in Git. Exception: a fixed test token in the compose definition of the smoke stack. The storage measurements (`tests/integration/measure-storage.mjs`) may use that test token against the smoke stack, reading it from the compose definition (approved by the user for now, 2026-10-09).
-- The same holds for HealthyData's client secrets (ADR-0015): one client per caller with the least scopes, secrets only in server-side configuration, the preview's generated into `.cache/`. Exception: the fixed, non-secret secrets of the smoke stack in its compose definition and `scripts/lib/healthydata-clients.mjs`, which the test scripts use against the smoke stack.
+- The same holds for HealthyData's client secrets (ADR-0015): one client per caller with the least scopes, secrets only in server-side configuration, the preview's generated into `.cache/`. Exception: the fixed, non-secret secrets of the smoke stack in its compose definition, `scripts/lib/healthydata-clients.mjs` and `docs/testing.md`, which the test scripts use against the smoke stack.
 - Work data-first: semantic assets and contracts → app-api contracts and process actions → tests → GUI slice.
 
 ## Archi reference source

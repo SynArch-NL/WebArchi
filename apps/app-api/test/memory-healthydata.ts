@@ -198,10 +198,13 @@ export interface MemoryHealthyDataOptions {
    * The clients of HealthyData's phase 1. With them, every call but `/health` needs
    * `Authorization: Bearer <id>.<secret>` of one of them (else 401 with `WWW-Authenticate: Bearer`)
    * and the scope of its route (else 403 naming the scope); a write or transaction that inserts or
-   * deletes a shape triple needs `shapes:write` too. Stricter than HealthyData, the mutation token
-   * grants no scope here: a transaction needs the scope and, as before, the token.
+   * deletes a shape triple needs `shapes:write` too. A transaction then needs no mutation token.
+   * Stricter than HealthyData, where a valid token adds `triples:transaction` and `shapes:write`
+   * to the client, the token grants nothing here, so a test shows what the client's own scopes
+   * allow. The shape rule approximates HealthyData's: SHACL terms, and subjects typed with a SHACL
+   * class; HealthyData also knows the nodes of its cached shape model.
    */
-  readonly clients?: readonly MemoryClient[];
+  readonly clients?: readonly MemoryClient[] | undefined;
 }
 
 export function memoryHealthyData(
@@ -379,9 +382,11 @@ export function memoryHealthyData(
   }
 
   function transaction(request: Request, body: unknown): Response {
+    // HealthyData main needs the token; with clients (its phase 1) the scope has authorised it.
     if (
-      options.mutationToken === undefined ||
-      request.headers.get('x-triple-mutation-token') !== options.mutationToken
+      options.clients === undefined &&
+      (options.mutationToken === undefined ||
+        request.headers.get('x-triple-mutation-token') !== options.mutationToken)
     ) {
       return json({ statusCode: 403, message: 'Invalid triple mutation token' }, 403);
     }

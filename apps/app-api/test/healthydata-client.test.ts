@@ -71,6 +71,35 @@ describe('createHealthyDataClient', () => {
     });
   });
 
+  it('gives both calls of the probe one deadline, so it stays within the time of one call', async () => {
+    const client = createHealthyDataClient({
+      baseUrl: new URL('http://healthydata.test:3000'),
+      timeoutMs: 1000,
+      fetch: (request) => {
+        const { signal, url } = request as Request;
+        if (url.endsWith('/health')) {
+          return Promise.resolve(new Response('{}', { status: 200 }));
+        }
+        // The credentialed call answers only when its signal ends it.
+        return new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => {
+            reject(signal.reason as Error);
+          });
+        });
+      },
+      // /health took the whole second: the second call has no time left.
+      now: fakeClock(0, 1000, 1000),
+    });
+
+    const started = performance.now();
+    await expect(client.probeHealth()).resolves.toEqual({
+      status: 'down',
+      durationMs: 1000,
+      detail: 'HealthyData GET /validation/capabilities: timeout',
+    });
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
   it('reports a timeout distinctly', async () => {
     const client = createHealthyDataClient({
       baseUrl: new URL('http://healthydata.test:3000'),
@@ -583,6 +612,55 @@ describe('the client credential (ADR-0015)', () => {
       ['GET /triples', 200, 'webarchi-app-api'],
       ['POST /triples/batch', 403, 'webarchi-app-api'],
     ]);
+  });
+
+  it('runs a transaction on the credential alone, without the deprecated token', async () => {
+    const memory = memoryHealthyData([], { clients: [APP_API] });
+    const client = createHealthyDataClient({
+      baseUrl: new URL('http://healthydata.test'),
+      timeoutMs: 1000,
+      fetch: memory.fetch,
+      credential: new ClientCredential(APP_API.id, APP_API.secret),
+    });
+    const tokens: (string | null)[] = [];
+    const seen = createHealthyDataClient({
+      baseUrl: new URL('http://healthydata.test'),
+      timeoutMs: 1000,
+      fetch: (request) => {
+        tokens.push((request as Request).headers.get('x-triple-mutation-token'));
+        return memory.fetch(request);
+      },
+      credential: new ClientCredential(APP_API.id, APP_API.secret),
+    });
+    const change = {
+      deleteTripleIds: [],
+      insert: [
+        {
+          subject: { termType: 'iri', value: 'https://example.org/a' },
+          predicate: { termType: 'iri', value: 'http://www.w3.org/2000/01/rdf-schema#label' },
+          object: { termType: 'literal', value: 'a', datatype: 'xsd:string' },
+        } as TripleInput,
+      ],
+    };
+    const dryRun = await seen.dryRun(change);
+    await expect(client.commit(change, dryRun.stateHash)).resolves.toEqual({
+      deletedCount: 0,
+      insertedCount: 1,
+    });
+    expect(tokens).toEqual([null]);
+  });
+
+  it('is refused by a HealthyData before its phase 1 without the token, as WritesDisabled maps it', async () => {
+    const memory = memoryHealthyData([], { mutationToken: 'token' });
+    const client = createHealthyDataClient({
+      baseUrl: new URL('http://healthydata.test'),
+      timeoutMs: 1000,
+      fetch: memory.fetch,
+      credential: new ClientCredential(APP_API.id, APP_API.secret),
+    });
+    await expect(client.dryRun({ deleteTripleIds: [], insert: [] })).rejects.toMatchObject({
+      status: 403,
+    });
   });
 
   it('answers 401 for a read without a credential', async () => {

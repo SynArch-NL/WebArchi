@@ -85,11 +85,14 @@ describe('loadConfig', () => {
     [{ HEALTHYDATA_CLIENT_ID: 'webarchi-app-api' }, /must be set together/],
     [{ HEALTHYDATA_CLIENT_SECRET: 'a-secret' }, /must be set together/],
     [
-      { HEALTHYDATA_CLIENT_ID: 'WebArchi.App', HEALTHYDATA_CLIENT_SECRET: 'a-secret' },
+      { HEALTHYDATA_CLIENT_ID: 'WebArchi', HEALTHYDATA_CLIENT_SECRET: 'a-secret' },
       /HEALTHYDATA_CLIENT_ID.*does not match/,
     ],
+    [
+      { HEALTHYDATA_CLIENT_ID: 'webarchi-app-api.a-secret', HEALTHYDATA_CLIENT_SECRET: 'a-secret' },
+      /HEALTHYDATA_CLIENT_ID.*contains a "\."/,
+    ],
     [{ WEBARCHI_SEMANTIC_BASE_IRI: `https://example.org/${'x'.repeat(240)}/` }, /x-on-behalf-of/],
-    [{ WEBARCHI_SEMANTIC_BASE_IRI: 'https://example.org/dätä/' }, /x-on-behalf-of/],
   ])('rejects invalid configuration %j', (env, message) => {
     expect(() => loadConfig(env)).toThrow(ConfigError);
     expect(() => loadConfig(env)).toThrow(message);
@@ -109,6 +112,13 @@ describe('loadConfig', () => {
       expect(config.healthyDataOnBehalfOf).toBe('https://example.org/data/actor/local');
     });
 
+    it('sends an actor IRI beyond ASCII in its URI form', () => {
+      expect(
+        loadConfig({ WEBARCHI_SEMANTIC_BASE_IRI: 'https://example.org/dätä/' })
+          .healthyDataOnBehalfOf,
+      ).toBe('https://example.org/d%C3%A4t%C3%A4/actor/local');
+    });
+
     it('never shows the secret: not in an error, not in the configuration as JSON', () => {
       const secret = 'a secret with spaces';
       let message = '';
@@ -122,6 +132,19 @@ describe('loadConfig', () => {
       }
       expect(message).toMatch(/HEALTHYDATA_CLIENT_SECRET/);
       expect(message).not.toContain(secret);
+
+      // The whole header value given as the ID shows neither.
+      let idMessage = '';
+      try {
+        loadConfig({
+          HEALTHYDATA_CLIENT_ID: 'webarchi-app-api.s3cret-value',
+          HEALTHYDATA_CLIENT_SECRET: 's3cret-value',
+        });
+      } catch (error: unknown) {
+        idMessage = (error as Error).message;
+      }
+      expect(idMessage).toMatch(/HEALTHYDATA_CLIENT_ID/);
+      expect(idMessage).not.toContain('s3cret-value');
 
       const config = loadConfig({
         HEALTHYDATA_CLIENT_ID: 'webarchi-app-api',

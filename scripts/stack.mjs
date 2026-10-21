@@ -233,7 +233,10 @@ function requireConfirmation() {
  * both, the caller gets the new one), then HealthyData alone recreated with the new hash only.
  */
 async function rotateClient() {
-  const clientId = flags.find((flag) => !flag.startsWith('--'));
+  // The client ID is the argument that is neither a flag nor the value of --profile.
+  const clientId = flags.find(
+    (flag, index) => !flag.startsWith('--') && flags[index - 1] !== '--profile',
+  );
   if (clientId === undefined || !CLIENT_IDS.includes(clientId)) {
     throw new Error(`rotate-client needs one of ${CLIENT_IDS.join(', ')}, got "${clientId ?? ''}"`);
   }
