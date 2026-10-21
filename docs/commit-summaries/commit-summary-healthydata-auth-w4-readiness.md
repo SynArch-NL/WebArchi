@@ -30,6 +30,6 @@ The whole session ran under the machine's smoke lock (`flock ~/.ci-locks/smoke.l
 ## Known limitations and follow-up
 
 - **Remarks for HealthyData, not blockers**, reported in its pull request #34:
-  - three operations lost the success response in HealthyData's OpenAPI document (`POST /triples/transaction`, `GET /validation/capabilities`, `POST /validation/dataset`): the scope decorator's `401`/`403` responses replace Nest's default `200`; WebArchi reads those bodies with its own types, so nothing breaks here;
+  - three operations lost the success response in HealthyData's OpenAPI document (`POST /triples/transaction`, `GET /validation/capabilities`, `POST /validation/dataset`; restored by HealthyData in `a610277`, and WebArchi's snapshot regenerated from it, `commit-summary-healthydata-auth-w4-contract-update.md`): the scope decorator's `401`/`403` responses replace Nest's default `200`; WebArchi reads those bodies with its own types, so nothing breaks here;
   - HealthyData logged once `DeprecationWarning: Calling client.query() when the client is already executing a query is deprecated and will be removed in pg@9.0`, right after the installer's two batch writes; whether HealthyData `main` logs it too was not checked.
 - The merge order of `commit-summary-healthydata-auth-w4.md` holds: #25 first, this branch rebased onto `main`, kept a draft until HealthyData #34 merges, then merged the same day, and the preview updated with the dataset fingerprint before and after.

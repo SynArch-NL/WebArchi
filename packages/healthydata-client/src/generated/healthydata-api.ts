@@ -882,6 +882,12 @@ export interface operations {
       };
     };
     responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       401: {
         headers: {
           [name: string]: unknown;
@@ -907,6 +913,12 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       401: {
         headers: {
           [name: string]: unknown;
@@ -932,6 +944,12 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       401: {
         headers: {
           [name: string]: unknown;
