@@ -63,7 +63,7 @@ archi-master/     Archi source code as a git submodule (read-only reference)
 
 ### Requirements
 
-- Node.js 24 or later (see `.nvmrc`), with pnpm through corepack: run `corepack enable pnpm` once
+- Node.js 24.5 or later (see `engines` in `package.json` and `.nvmrc`), with pnpm through corepack: run `corepack enable pnpm` once
 - Docker Desktop (or a compatible runtime) with Docker Compose
 - Git with SSH access to `SynArch-NL/HealthyData` (the stacks fetch its current `main`)
 

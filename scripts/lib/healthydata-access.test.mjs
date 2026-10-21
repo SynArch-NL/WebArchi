@@ -25,7 +25,9 @@ import {
   APP_API_CLIENT_ID,
   SCRIPTS_CLIENT_ID,
   SMOKE_CLIENT_SECRETS,
+  addPreviewSecret,
   previewClientSecrets,
+  retireOldPreviewSecrets,
 } from './healthydata-clients.mjs';
 
 const SCRIPTS = bearer(SCRIPTS_CLIENT_ID, SMOKE_CLIENT_SECRETS[SCRIPTS_CLIENT_ID]);
@@ -160,6 +162,31 @@ describe('the access of the scripts to a stack', () => {
     ).toThrow(/WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_SECRET must be set for client other-client/);
   });
 
+  it('never shows a client ID that holds the whole credential, with or without a secret', () => {
+    const whole = 'webarchi-smoke.s3cret-of-the-scripts-not-to-be-shown';
+    for (const env of [
+      { WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID: whole },
+      {
+        WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID: whole,
+        WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_SECRET: 'another-secret',
+      },
+    ]) {
+      let message = '';
+      try {
+        healthyDataAccess('test', env, dir);
+      } catch (error) {
+        message = error instanceof Error ? error.message : String(error);
+      }
+      expect(message).toMatch(/WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID is unusable.*contains a "\."/);
+      expect(message).not.toContain('s3cret');
+      expect(message).not.toContain('webarchi-smoke.');
+    }
+    // A name of Object's prototype is no client with a smoke secret.
+    expect(() =>
+      healthyDataAccess('test', { WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID: 'constructor' }, dir),
+    ).toThrow(/must be set for client constructor/);
+  });
+
   it("reads the preview's secret of the scripts, and sends none before the preview made it", () => {
     const cacheDir = join(dir, 'preview-cache');
     mkdirSync(cacheDir, { recursive: true });
@@ -175,6 +202,23 @@ describe('the access of the scripts to a stack', () => {
     const secrets = previewClientSecrets(cacheDir, { create: true });
     expect(healthyDataAccess('preview', {}, cacheDir).authorization()).toBe(
       bearer('webarchi-smoke', secrets[SCRIPTS_CLIENT_ID]?.[0] ?? ''),
+    );
+  });
+
+  it('keeps sending the secret HealthyData accepts while a rotation of the scripts is pending', () => {
+    const cacheDir = join(dir, 'rotation-cache');
+    const old = previewClientSecrets(cacheDir, { create: true })[SCRIPTS_CLIENT_ID]?.[0] ?? '';
+    // The first step of rotate-client; the update that would give HealthyData the new hash fails.
+    addPreviewSecret(cacheDir, SCRIPTS_CLIENT_ID);
+    const pending = previewClientSecrets(cacheDir)?.[SCRIPTS_CLIENT_ID]?.[1] ?? '';
+    expect(pending).not.toBe(old);
+    expect(healthyDataAccess('preview', {}, cacheDir).authorization()).toBe(
+      bearer('webarchi-smoke', old),
+    );
+    // The last step, after HealthyData accepted both: the new one from then on.
+    retireOldPreviewSecrets(cacheDir, SCRIPTS_CLIENT_ID);
+    expect(healthyDataAccess('preview', {}, cacheDir).authorization()).toBe(
+      bearer('webarchi-smoke', pending),
     );
   });
 });
@@ -207,15 +251,21 @@ describe("the trust in a stack's root", () => {
     ).toThrow(/holds no certificate/);
   });
 
-  it('says which Node it needs when this one cannot trust a root at run time', () => {
+  it('says that WebArchi needs Node 24.5 when this one cannot trust a root at run time', () => {
     const original = tls.setDefaultCACertificates;
     // @ts-expect-error -- Node before 24.5 has no such function.
     tls.setDefaultCACertificates = undefined;
     try {
       const caFile = join(dir, 'ca.crt');
-      expect(() => trustStackRoot({ url: 'https://localhost:3011', caFile })).toThrow(
-        /needs Node 24\.5 or later.*NODE_EXTRA_CA_CERTS/,
-      );
+      let message = '';
+      try {
+        trustStackRoot({ url: 'https://localhost:3011', caFile });
+      } catch (error) {
+        message = error instanceof Error ? error.message : String(error);
+      }
+      expect(message).toMatch(/needs Node 24\.5 or later, which WebArchi requires/);
+      // Starting with NODE_EXTRA_CA_CERTS does not get past this check, so it is not offered.
+      expect(message).not.toMatch(/NODE_EXTRA_CA_CERTS/);
       expect(trustStackRoot({ url: 'http://localhost:3011', caFile })).toBe(false);
     } finally {
       tls.setDefaultCACertificates = original;

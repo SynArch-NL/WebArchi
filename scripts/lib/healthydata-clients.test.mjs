@@ -16,6 +16,7 @@ import {
   SMOKE_CLIENT_SECRETS,
   addPreviewSecret,
   authClients,
+  acceptedSecret,
   currentSecret,
   generateSecret,
   hashSecret,
@@ -126,6 +127,8 @@ describe('secrets and their hashes', () => {
     ]);
     expect(JSON.stringify(clients)).not.toMatch(/"(old|new|installer|scripts)"/);
     expect(currentSecret(['old', 'new'])).toBe('new');
+    expect(acceptedSecret(['old', 'new'])).toBe('old');
+    expect(() => acceptedSecret([])).toThrow(/no secret/);
   });
 
   it('refuse a client without a secret or with more than HealthyData takes', () => {

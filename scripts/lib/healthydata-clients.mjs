@@ -72,9 +72,26 @@ export function generateSecret() {
   return randomBytes(32).toString('base64url');
 }
 
-/** The secret a caller sends: the newest of its client's secrets. */
+/**
+ * The secret a service of the stack gets: the newest of its client's secrets. The stack hands it
+ * on in the same update that gives HealthyData its hash, so the two never disagree.
+ */
 export function currentSecret(secrets) {
   const secret = secrets.at(-1);
+  if (secret === undefined) {
+    throw new Error('A client has no secret');
+  }
+  return secret;
+}
+
+/**
+ * The secret the scripts on the host send to the preview: the oldest of the client's secrets.
+ * During a rotation the newest is still pending, as HealthyData accepts its hash only once the
+ * update has recreated it, which may fail; the oldest it accepts at every step, since a secret is
+ * removed from the file only after HealthyData was given the newest one (`rotate-client`).
+ */
+export function acceptedSecret(secrets) {
+  const secret = secrets[0];
   if (secret === undefined) {
     throw new Error('A client has no secret');
   }

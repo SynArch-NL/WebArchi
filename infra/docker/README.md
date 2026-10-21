@@ -139,7 +139,7 @@ HealthyData gets `AUTH_CLIENTS`, a JSON array of `{ "id", "scopes", "secretHashe
 
 A unit test (`scripts/lib/healthydata-clients.test.mjs`) keeps the smoke compose file, the fixed secrets and their hashes in step. Keep `.cache/preview-healthydata-clients.json` with the preview's volumes, outside Git; it holds secrets, not hashes. A damaged file stops the update with a message that does not show its content; removing it makes the next update generate new secrets for every client and hand them on.
 
-**Rotation (preview):** `pnpm stack:preview:rotate-client <client-id>` adds a new secret next to the old one, runs the usual update (HealthyData accepts both hashes, the caller gets the new secret), then removes the old secret and recreates HealthyData alone with the new hash. For `webarchi-smoke`, the scripts read the new secret from the file. HealthyData takes at most four hashes per client; an interrupted rotation leaves two, and the next rotation finishes with one.
+**Rotation (preview):** `pnpm stack:preview:rotate-client <client-id>` adds a new secret next to the old one, runs the usual update (HealthyData accepts both hashes, the caller gets the new secret), then removes the old secret and recreates HealthyData alone with the new hash. The scripts on the host (`webarchi-smoke`) keep sending the oldest secret of the file, which HealthyData accepts at every step, and send the new one only once the rotation has retired the old: if the update fails before HealthyData is recreated, they are not refused. HealthyData takes at most four hashes per client; an interrupted rotation leaves two, and the next rotation finishes with one.
 
 To see what HealthyData was given (hashes only, no secrets):
 

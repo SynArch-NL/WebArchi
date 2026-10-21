@@ -10,12 +10,16 @@ import { isIP } from 'node:net';
 import { join } from 'node:path';
 import tls from 'node:tls';
 
-import { ClientCredential } from '../../packages/healthydata-client/src/index.ts';
+import {
+  CLIENT_ID_PATTERN,
+  ClientCredential,
+  credentialProblem,
+} from '../../packages/healthydata-client/src/index.ts';
 import {
   APP_API_CLIENT_ID,
   SCRIPTS_CLIENT_ID,
   SMOKE_CLIENT_SECRETS,
-  currentSecret,
+  acceptedSecret,
   previewClientSecrets,
 } from './healthydata-clients.mjs';
 import { CACHE_DIR } from './healthydata.mjs';
@@ -40,8 +44,9 @@ export function bearer(clientId, secret) {
  * `WEBARCHI_SMOKE_HEALTHYDATA_URL`, the root from `WEBARCHI_SMOKE_CA_FILE`, and the credential
  * from `WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID` and `WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_SECRET`, by
  * default the stack's own and the fixed secret of `webarchi-smoke`. The preview: port 3010, its
- * exported root, and the secret of `webarchi-smoke` from .cache/preview-healthydata-clients.json;
- * none before the preview generated it, which a HealthyData without its phase 1 does not need.
+ * exported root, and the secret of `webarchi-smoke` from .cache/preview-healthydata-clients.json
+ * that HealthyData accepts during a rotation too (`acceptedSecret`); none before the preview
+ * generated it, which a HealthyData without its phase 1 does not need.
  * The credential's secret never shows in a log of the result (`ClientCredential`).
  * @returns {{ url: string, caFile: string, credential: ClientCredential | undefined,
  *   authorization: () => string | undefined }}
@@ -54,11 +59,19 @@ export function healthyDataAccess(stackName = 'test', env = process.env, cacheDi
     credential =
       secrets === undefined
         ? undefined
-        : new ClientCredential(SCRIPTS_CLIENT_ID, currentSecret(secrets));
+        : new ClientCredential(SCRIPTS_CLIENT_ID, acceptedSecret(secrets));
   } else {
     const clientId = env.WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID?.trim() || SCRIPTS_CLIENT_ID;
+    // An ID that fails HealthyData's rule may be the whole `<id>.<secret>` of the header: refuse it
+    // before anything else, without showing it.
+    if (!CLIENT_ID_PATTERN.test(clientId)) {
+      throw new Error(
+        `WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID is unusable: ${credentialProblem(clientId, '')}`,
+      );
+    }
     const secret =
-      env.WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_SECRET?.trim() || SMOKE_CLIENT_SECRETS[clientId];
+      env.WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_SECRET?.trim() ||
+      (Object.hasOwn(SMOKE_CLIENT_SECRETS, clientId) ? SMOKE_CLIENT_SECRETS[clientId] : undefined);
     if (secret === undefined) {
       throw new Error(
         `WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_SECRET must be set for client ${clientId}, which has no smoke secret`,
@@ -111,12 +124,13 @@ export function trustStackRoot({ url, caFile }) {
   if (roots.length === 0) {
     throw new Error(`${caFile} holds no certificate`);
   }
-  // Node 24.5 and 22.19 on; an older Node can still reach a stack over http.
+  // Node 24.5 on, which WebArchi requires (package.json `engines`, .nvmrc); an older Node can
+  // still reach a stack over http, where the root is optional.
   if (typeof tls.setDefaultCACertificates !== 'function') {
     if (required) {
       throw new Error(
-        `Node ${process.version} cannot trust ${caFile} at run time (tls.setDefaultCACertificates ` +
-          `needs Node 24.5 or later); update Node, or start with NODE_EXTRA_CA_CERTS=${caFile}`,
+        `Node ${process.version} cannot trust ${caFile} at run time: tls.setDefaultCACertificates ` +
+          'needs Node 24.5 or later, which WebArchi requires (package.json engines, .nvmrc); update Node',
       );
     }
     console.warn(
