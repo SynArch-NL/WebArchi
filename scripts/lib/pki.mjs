@@ -12,7 +12,7 @@ export const CA_ROOT_PATH = '/home/step/certs/root_ca.crt';
 
 /**
  * The provisioner password of the smoke stack's CA: fixed and not secret, like the smoke stack's
- * mutation token. The smoke CA is disposable and issues for that stack only.
+ * client secrets. The smoke CA is disposable and issues for that stack only.
  */
 export const SMOKE_CA_PROVISIONER_PASSWORD = 'webarchi-smoke-ca-password-not-secret';
 

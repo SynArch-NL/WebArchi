@@ -2,16 +2,16 @@
 
 The single source for the current state of work. Updated at the start and end of every workset (see `AGENTS.md`). To resume after an interruption: read this file, check `git status`, and continue with the next step.
 
-Last updated: 2026-10-21
+Last updated: 2026-10-22
 
 ## Current
 
-- **Worksets:** HealthyData authentication W4 `healthydata-auth-contract` ([healthydata-authentication-plan.md](healthydata-authentication-plan.md)), started on 2026-10-21 on the user's request: prepared against HealthyData's phase 1 branch, readiness run green and confirmed in HealthyData's pull request #34; merged the day HealthyData merges it. Before it, W1 `healthydata-client-credentials`, W2 `healthydata-auth-stacks` and W3 `healthydata-auth-test-scripts`, done with the review fixes and the fixes of Codex's review of 2026-10-21 (`commit-summary-healthydata-auth-w1-w3-codex-fixes.md`; pull request #25); they must be on `main` before HealthyData merges its phase 1
-- **Branch:** `feat/healthydata-auth-contract`, from `feat/healthydata-auth-clients` at `c5e14bd` (pull request #25, open, not merged; rebased onto it on 2026-10-22 after Codex's review); rebased onto `main` once #25 merges; draft pull request, not mergeable before HealthyData #34
-- **Branch of W1 to W3:** `feat/healthydata-auth-clients`, from `main` at `d63cdb5` (the merge of pull request #23, W0); one commit per workset; pull request #25 open, not merged
+- **Workset:** the removal of HealthyData's mutation token ([healthydata-authentication-plan.md](healthydata-authentication-plan.md), "The removal of the token"), started on 2026-10-22 on the user's request: prepared against HealthyData's pull request #35 (`chore/remove-mutation-token` at `9cf9e21`), merged the same day as it. Before it, W1 to W3 (pull request #25) and W4 (pull request #27) are merged
+- **Branch:** `chore/healthydata-token-removed`, from `main` at `27e5341` (the merge of pull request #27); draft pull request, not mergeable before HealthyData #35
+- **Branches of W1 to W4:** `feat/healthydata-auth-clients` (#25) and `feat/healthydata-auth-contract` (#27), merged
 - **Iteration:** 17, exchange (phase D, milestone M3), started on 2026-10-17 ([development-plan.md](development-plan.md), the refinement of iteration 17)
 - **Branch of iteration 17:** `iteration17`, from `main` at `8dccc59` (2026-10-17), merged through pull request [#21](https://github.com/SynArch-NL/WebArchi/pull/21)
-- **HealthyData:** `main` `988a33b` (2026-10-20, the merge of HealthyData pull request #32, its phase 0: the PKI pattern and its own stack; no change of its API). Its phase 1 (TLS, client credentials, scopes) is in its draft pull request #34, branch `feat/auth-phase-1` at `a610277` (2026-10-21), not merged; W4 is prepared against it (readiness run on `06a295b`; `a610277` changes only HD's OpenAPI document, from which W4's contract snapshot is regenerated). The preview runs `c4ecffd` with W0 (since 2026-10-19)
+- **HealthyData:** `main` `88cecff` (the merge of HealthyData pull request #34, its phase 1: TLS, client credentials, scopes); its pull request #35 (`chore/remove-mutation-token`, `9cf9e21`) removes the deprecated mutation token, not merged
 - **Preview:** install profile `demo` (Archisurance), kept in `.cache/preview-install-profile` since 2026-10-19; its web is reachable on the local network at `http://<machine-ip>:5273` since 2026-10-15, at the user's request (`commit-summary-preview-on-lan.md`)
 
 Iteration 16 is merged through pull request [#20](https://github.com/SynArch-NL/WebArchi/pull/20) (`8dccc59`), with green CI, by the user. Its worksets are described in the development plan and in `commit-summaries/commit-summary-iteration16-*.md`.
@@ -68,7 +68,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Exchanging m
 
 ## Next step
 
-W4 (`feat/healthydata-auth-contract`, draft pull request) is prepared against HealthyData's `feat/auth-phase-1` (readiness run on `06a295b`, contract snapshot from `a610277`): the contract snapshot, `https` URLs and health checks, and the mutation token configured nowhere (for the app-api the user's decision of 2026-10-21; for the installer and HealthyData the agent's choice that follows from it). The readiness run against that branch is green (smoke 101/101 with the enforcement steps, GUI 103/103; `commit-summary-healthydata-auth-w4-readiness.md`) and confirmed in HealthyData's pull request #34. Next: the merge of #25 by the user; this branch rebased onto `main` and kept a draft until HealthyData #34 merges, then made ready, CI green against HealthyData `main`, and merged the same day; the preview rollout of W2 and W4 after the user's approval, with the dataset fingerprint before and after, by the steps of `commit-summaries/commit-summary-healthydata-auth-w4-review-fixes.md` (W2's steps no longer work after W4). The refinement of iteration 18 (visualiser, navigator, and sharing) waits for a branch that the user asks for.
+The removal of the token (`chore/healthydata-token-removed`, draft pull request) is prepared against HealthyData's `chore/remove-mutation-token` (`9cf9e21`): the contract snapshot without the header, the token's support removed from the app-api and the installer, and a smoke and GUI run against that branch (`commit-summary-healthydata-token-removed-run.md`). Next: the merge the same day as HealthyData #35, after its review and green CI against HealthyData `main`; then a plain `pnpm stack:preview:update` with the dataset fingerprint before and after, after the user's approval. The refinement of iteration 18 (visualiser, navigator, and sharing) waits for a branch that the user asks for.
 
 ## Decisions taken
 

@@ -33,7 +33,6 @@ import {
 } from './memory-healthydata.ts';
 
 export const BASE_IRI = 'https://synarch.nl/id/';
-export const TOKEN = 'token';
 /**
  * The app-api's client with the scopes of decision 6.1 (ADR-0015): no `shapes:write` and no
  * `validation:audit`. Every test of the operations runs with it, so each operation shows that the
@@ -56,8 +55,6 @@ let created = 0;
 export async function operationsApp(
   models: readonly (readonly [string, ArchimateModel])[],
   options: {
-    /** The app-api's mutation token; HealthyData's by default, none with `null`. */
-    readonly token?: string | null;
     /** The app-api's client credential: {@link APP_API_CLIENT}'s by default, none with `null`. */
     readonly credential?: null;
     readonly now?: () => Date;
@@ -65,16 +62,9 @@ export async function operationsApp(
     readonly rules?: () => Promise<RelationshipsMatrix>;
     /** The images of the models, by model ID and then by their path in the archive. */
     readonly images?: Readonly<Record<string, ReadonlyMap<string, Uint8Array>>>;
-  } & Omit<MemoryHealthyDataOptions, 'mutationToken'> = {},
+  } & MemoryHealthyDataOptions = {},
 ): Promise<OperationsApp> {
-  const {
-    token: tokenOption,
-    credential: credentialOption,
-    now,
-    rules,
-    images,
-    ...memoryOptions
-  } = options;
+  const { credential: credentialOption, now, rules, images, ...memoryOptions } = options;
   const healthyData = memoryHealthyData(
     models.flatMap(([modelId, model]) => {
       const modelImages = images?.[modelId];
@@ -84,14 +74,12 @@ export async function operationsApp(
         ...(modelImages === undefined ? {} : { images: modelImages }),
       });
     }),
-    { clients: [APP_API_CLIENT], ...memoryOptions, mutationToken: TOKEN },
+    { clients: [APP_API_CLIENT], ...memoryOptions },
   );
-  const token = tokenOption === undefined ? TOKEN : tokenOption;
   const client = createHealthyDataClient({
     baseUrl: new URL('http://healthydata.test'),
     timeoutMs: 1000,
     fetch: healthyData.fetch,
-    ...(token === null ? {} : { mutationToken: token }),
     ...(credentialOption === null
       ? {}
       : { credential: new ClientCredential(APP_API_CLIENT.id, APP_API_CLIENT.secret) }),

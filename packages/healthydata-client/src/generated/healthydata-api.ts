@@ -870,8 +870,6 @@ export interface operations {
       query?: never;
       header?: {
         'x-on-behalf-of'?: string;
-        /** @deprecated */
-        'x-triple-mutation-token'?: string;
       };
       path?: never;
       cookie?: never;

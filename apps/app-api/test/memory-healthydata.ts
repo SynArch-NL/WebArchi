@@ -1,9 +1,10 @@
 // HealthyData in memory at the level of HTTP, for tests that count calls or write: `GET /triples`
 // with its filters and `POST /triples/subjects/search` with every pattern, both paged with a cursor
-// as HealthyData pages them, and `POST /triples/transaction` with its dry run, mutation token, and
-// hash of the touched subject graphs. It answers raw values without metadata, as the app-api reads
-// them. It does not validate with SHACL: a test that needs a refusal passes `validate`. With
-// `clients`, it authenticates and authorises every call as HealthyData's phase 1 does (ADR-0015).
+// as HealthyData pages them, and `POST /triples/transaction` with its dry run and the hash of the
+// touched subject graphs. It answers raw values without metadata, as the app-api reads them. It
+// does not validate with SHACL: a test that needs a refusal passes `validate`. With `clients`, it
+// authenticates and authorises every call as HealthyData does since its phase 1 (ADR-0015);
+// without them it leaves authentication out, as a test of something else needs.
 
 import { createHash } from 'node:crypto';
 
@@ -181,8 +182,6 @@ export interface MemoryHealthyData {
 export interface MemoryHealthyDataOptions {
   /** The time that every call takes, so that parallel calls overlap. */
   readonly latencyMs?: number;
-  /** HealthyData's `TRIPLE_MUTATION_TOKEN`; without it, every transaction answers 403. */
-  readonly mutationToken?: string;
   /** The SHACL violations of the dataset after a change; none by default. */
   readonly validate?: (triples: readonly RdfTriple[]) => readonly MemoryViolation[];
   /** Runs between a dry run and the next call, such as a write of another client. */
@@ -195,14 +194,12 @@ export interface MemoryHealthyDataOptions {
    */
   readonly beforeCall?: (request: Request) => Promise<void>;
   /**
-   * The clients of HealthyData's phase 1. With them, every call but `/health` needs
+   * HealthyData's clients. With them, every call but `/health` needs
    * `Authorization: Bearer <id>.<secret>` of one of them (else 401 with `WWW-Authenticate: Bearer`)
    * and the scope of its route (else 403 naming the scope); a write or transaction that inserts or
-   * deletes a shape triple needs `shapes:write` too. A transaction then needs no mutation token.
-   * Stricter than HealthyData, where a valid token adds `triples:transaction` and `shapes:write`
-   * to the client, the token grants nothing here, so a test shows what the client's own scopes
-   * allow. The shape rule approximates HealthyData's: SHACL terms, and subjects typed with a SHACL
-   * class; HealthyData also knows the nodes of its cached shape model.
+   * deletes a shape triple needs `shapes:write` too. The shape rule approximates HealthyData's:
+   * SHACL terms, and subjects typed with a SHACL class; HealthyData also knows the nodes of its
+   * cached shape model.
    */
   readonly clients?: readonly MemoryClient[] | undefined;
 }
@@ -382,14 +379,6 @@ export function memoryHealthyData(
   }
 
   function transaction(request: Request, body: unknown): Response {
-    // HealthyData main needs the token; with clients (its phase 1) the scope has authorised it.
-    if (
-      options.clients === undefined &&
-      (options.mutationToken === undefined ||
-        request.headers.get('x-triple-mutation-token') !== options.mutationToken)
-    ) {
-      return json({ statusCode: 403, message: 'Invalid triple mutation token' }, 403);
-    }
     const { deleteTripleIds, insert, dryRun, expectedStateHash } = body as {
       deleteTripleIds: string[];
       insert: TripleInput[];

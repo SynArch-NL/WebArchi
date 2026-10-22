@@ -43,7 +43,6 @@ const BASE_IRI = 'https://synarch.nl/id/';
 const MODEL = modelIri(BASE_IRI, 'm1');
 const ARCHI_ID = (RDF_FEATURES['Identifier.id'] as { readonly predicate: string }).predicate;
 const NOW = new Date('2026-10-11T12:00:00.000Z');
-const TOKEN = 'token';
 const ARCHISURANCE = new URL(
   '../../../archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
   import.meta.url,
@@ -81,22 +80,19 @@ interface Setup {
 
 async function setUp(
   options: {
-    readonly token?: string | null;
     /** The app-api's client credential (ADR-0015); none by default. */
     readonly credential?: ClientCredential;
-  } & Omit<MemoryHealthyDataOptions, 'mutationToken'> = {},
+  } & MemoryHealthyDataOptions = {},
 ): Promise<Setup> {
   const { credential, ...memoryOptions } = options;
   const healthyData = memoryHealthyData(
     modelToTriples(archisurance, { baseIri: BASE_IRI, modelId: 'm1' }),
-    { ...memoryOptions, mutationToken: TOKEN },
+    memoryOptions,
   );
-  const token = options.token === undefined ? TOKEN : options.token;
   const client = createHealthyDataClient({
     baseUrl: new URL('http://healthydata.test'),
     timeoutMs: 1000,
     fetch: healthyData.fetch,
-    ...(token === null ? {} : { mutationToken: token }),
     ...(credential === undefined ? {} : { credential }),
   });
   const store = createModelStore(client, {
@@ -424,18 +420,6 @@ describe('the operations route', { timeout: 20_000 }, () => {
       payload: { operation: { type: 'explode', target: actorTarget } },
     });
     expect(response.statusCode).toBe(400);
-  });
-
-  it('answers 503 WritesDisabled without a mutation token', async () => {
-    const { app } = await setUp({ token: null });
-    const response = await operate(app, {
-      type: 'rename',
-      target: actorTarget,
-      name: 'X',
-      expected: await versionOf(app, actorTarget),
-    });
-    expect(response.statusCode).toBe(503);
-    expect(response.json<OperationErrorResponse>().code).toBe('WritesDisabled');
   });
 
   it('answers 503 WritesDisabled naming the scope when the credential may only read', async () => {

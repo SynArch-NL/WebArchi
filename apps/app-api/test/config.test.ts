@@ -17,7 +17,6 @@ describe('loadConfig', () => {
     expect(config.importMaxBytes).toBe(32 * 1024 * 1024);
     expect(config.datasetTripleBudget).toBe(200_000);
     expect(config.revision).toBe('dev');
-    expect(config.healthyDataMutationToken).toBeUndefined();
     expect(config.healthyDataCredential).toBeUndefined();
     expect(config.healthyDataOnBehalfOf).toBe('https://synarch.nl/id/actor/local');
   });
@@ -35,6 +34,7 @@ describe('loadConfig', () => {
       WEBARCHI_IMPORT_MAX_BYTES: '1048576',
       WEBARCHI_DATASET_TRIPLE_BUDGET: '150000',
       WEBARCHI_REVISION: 'abc1234',
+      // HealthyData removed its mutation token; a leftover variable reaches nothing.
       HEALTHYDATA_MUTATION_TOKEN: 'a-token',
     });
 
@@ -49,8 +49,8 @@ describe('loadConfig', () => {
       importMaxBytes: 1_048_576,
       datasetTripleBudget: 150_000,
       revision: 'abc1234',
-      healthyDataMutationToken: 'a-token',
     });
+    expect(JSON.stringify(config)).not.toContain('a-token');
     expect(config.healthyDataBaseUrl.href).toBe('http://healthydata-api:3000/');
   });
 

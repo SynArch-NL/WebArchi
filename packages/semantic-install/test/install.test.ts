@@ -18,7 +18,6 @@ import {
 } from '../src/index.ts';
 import { FakeHealthyData } from './fake-healthydata.ts';
 
-const TOKEN = 'test-token';
 const EXPECTED = profileTriples('empty');
 const DEMO = uniqueQuads(toQuads(demoModelTriples(DEFAULT_SEMANTIC_BASE_IRI)));
 const DEMO_MODEL = modelIri(DEFAULT_SEMANTIC_BASE_IRI, DEMO_MODEL_ID);
@@ -34,18 +33,15 @@ const INSTALLER = new ClientCredential('webarchi-installer', 'installer-test-sec
 
 function setup(
   options: ConstructorParameters<typeof FakeHealthyData>[0] = {},
-  token?: string,
-  /** The installer's credential; `null` for a client with neither credential nor token. */
+  /** The installer's credential; `null` for a client without one. */
   credential: ClientCredential | null = INSTALLER,
 ) {
   const healthyData = new FakeHealthyData({
-    mutationToken: TOKEN,
     credential: 'webarchi-installer.installer-test-secret',
     ...options,
   });
   const client = new HealthyDataClient('http://healthydata.test/', {
     fetch: healthyData.fetch,
-    mutationToken: token,
     ...(credential === null ? {} : { credential }),
   });
   return { healthyData, client };
@@ -60,12 +56,10 @@ function writes(healthyData: FakeHealthyData): string[] {
 describe('installProfile', { timeout: 30_000 }, () => {
   it('fails without writing when HealthyData requires a client credential it was not given', async () => {
     const healthyData = new FakeHealthyData({
-      mutationToken: TOKEN,
       credential: 'webarchi-installer.installer-test-secret',
     });
     const client = new HealthyDataClient('http://healthydata.test/', {
       fetch: healthyData.fetch,
-      mutationToken: TOKEN,
     });
     await expect(installProfile(client, 'empty')).rejects.toMatchObject({ status: 401 });
     expect(healthyData.triples.size).toBe(0);
@@ -98,7 +92,7 @@ describe('installProfile', { timeout: 30_000 }, () => {
     expect(writes(healthyData)).toEqual([]);
   });
 
-  it('adds missing triples without the mutation token', async () => {
+  it('adds missing triples in one batch', async () => {
     const { healthyData, client } = setup();
     healthyData.add(EXPECTED.slice(0, 100).map(toTripleInput));
 
@@ -107,8 +101,8 @@ describe('installProfile', { timeout: 30_000 }, () => {
     expect(healthyData.triples.size).toBe(EXPECTED.length);
   });
 
-  it('needs the mutation token or a client credential to replace stale triples of older assets', async () => {
-    const { healthyData, client } = setup({ credential: undefined }, undefined, null);
+  it('needs the client credential to replace stale triples of older assets', async () => {
+    const { healthyData, client } = setup({ credential: undefined }, null);
     healthyData.add(EXPECTED.map(toTripleInput));
     healthyData.add([RETIRED_VIEWPOINT]);
 
@@ -116,8 +110,8 @@ describe('installProfile', { timeout: 30_000 }, () => {
     expect(writes(healthyData)).toEqual([]);
   });
 
-  it('replaces stale triples with the credential alone once HealthyData authorises by it (its phase 1)', async () => {
-    const { healthyData, client } = setup({ transactionsByCredential: true });
+  it('replaces stale triples with the credential, without a token header', async () => {
+    const { healthyData, client } = setup();
     healthyData.add(EXPECTED.map(toTripleInput));
     healthyData.add([RETIRED_VIEWPOINT]);
 
@@ -128,7 +122,7 @@ describe('installProfile', { timeout: 30_000 }, () => {
   });
 
   it('replaces stale triples and adds missing ones in one transaction', async () => {
-    const { healthyData, client } = setup({}, TOKEN);
+    const { healthyData, client } = setup();
     // Leave out a label: its subject keeps its type, so the triple is found missing.
     const label = EXPECTED.find((quad) => quad.predicate.value.endsWith('rdf-schema#label'));
     healthyData.add(EXPECTED.filter((quad) => quad !== label).map(toTripleInput));
@@ -195,7 +189,7 @@ describe('installProfile with the demo model', { timeout: 60_000 }, () => {
     expect(healthyData.triples.size).toBe(EXPECTED.length + DEMO.length);
   });
 
-  it('adds the demo model to installed assets without the mutation token', async () => {
+  it('adds the demo model to installed assets in one batch', async () => {
     const { healthyData, client } = setup();
     await installProfile(client, 'empty');
     healthyData.requests.length = 0;
@@ -233,14 +227,14 @@ describe('installProfile with the demo model', { timeout: 60_000 }, () => {
       ]);
     };
 
-    const withoutToken = setup({ credential: undefined }, undefined, null);
-    older(withoutToken.healthyData);
-    await expect(installProfile(withoutToken.client, 'demo')).rejects.toThrow(
+    const withoutCredential = setup({ credential: undefined }, null);
+    older(withoutCredential.healthyData);
+    await expect(installProfile(withoutCredential.client, 'demo')).rejects.toThrow(
       '1 installed triples are stale',
     );
-    expect(writes(withoutToken.healthyData)).toEqual([]);
+    expect(writes(withoutCredential.healthyData)).toEqual([]);
 
-    const { healthyData, client } = setup({}, TOKEN);
+    const { healthyData, client } = setup();
     older(healthyData);
     const state = await readInstallationState(client, 'demo');
     expect(state.assets).toMatchObject({ missing: [], stale: [expect.anything()] });
@@ -260,7 +254,7 @@ describe('installProfile with the demo model', { timeout: 60_000 }, () => {
   });
 
   it('keeps an edit of the demo model through a repeated installation', async () => {
-    const { healthyData, client } = setup({}, TOKEN);
+    const { healthyData, client } = setup();
     await installProfile(client, 'demo');
     const label = [...healthyData.triples.entries()].find(
       ([, triple]) =>
@@ -291,7 +285,7 @@ describe('installProfile with the demo model', { timeout: 60_000 }, () => {
   it('installs the demo model when only remnants of it are stored', async () => {
     // Resources of the demo model without its model resource: no demo model, so the file's is
     // installed and the remnants are replaced.
-    const { healthyData, client } = setup({}, TOKEN);
+    const { healthyData, client } = setup();
     healthyData.add(EXPECTED.map(toTripleInput));
     healthyData.add(
       DEMO.filter((quad) => quad.subject.value !== DEMO_MODEL)
@@ -331,14 +325,14 @@ describe('installProfile with the demo model', { timeout: 60_000 }, () => {
     ).toBe(true);
   });
 
-  it('removes the demo model when installing the profile empty, and only with the token', async () => {
-    const withoutToken = setup({ credential: undefined }, undefined, null);
-    await installProfile(withoutToken.client, 'demo');
-    await expect(installProfile(withoutToken.client, 'empty')).rejects.toThrow(
+  it('removes the demo model when installing the profile empty, and only with the credential', async () => {
+    const withoutCredential = setup({ credential: undefined }, null);
+    await installProfile(withoutCredential.client, 'demo');
+    await expect(installProfile(withoutCredential.client, 'empty')).rejects.toThrow(
       `${DEMO.length} installed triples are stale`,
     );
 
-    const { healthyData, client } = setup({}, TOKEN);
+    const { healthyData, client } = setup();
     await installProfile(client, 'demo');
     healthyData.add([
       {

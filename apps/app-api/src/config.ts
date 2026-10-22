@@ -22,19 +22,12 @@ export interface AppConfig {
   /** The request body limit of HealthyData (its `HTTP_BODY_LIMIT_BYTES`). */
   readonly healthyDataBodyLimitBytes: number;
   /**
-   * HealthyData's deprecated mutation token (`TRIPLE_MUTATION_TOKEN`; ADR-0014), sent on
-   * `POST /triples/transaction` while it is configured. Neither stack configures it any more:
-   * HealthyData adds `shapes:write` to a transaction that carries it, beyond the app-api's client
-   * (ADR-0015), and the credential authorises edits by itself. Server configuration only, never in
-   * web code or in Git (`AGENTS.md`). Without it and without a credential, operations answer
-   * `WritesDisabled`.
-   */
-  readonly healthyDataMutationToken: string | undefined;
-  /**
    * The app-api's client credential of HealthyData (`HEALTHYDATA_CLIENT_ID`,
-   * `HEALTHYDATA_CLIENT_SECRET`; ADR-0015), sent with every call. Server configuration only, like
-   * the mutation token. Without it, no `Authorization` header is sent, and HealthyData answers 401
-   * (its phase 1).
+   * `HEALTHYDATA_CLIENT_SECRET`; ADR-0015), sent with every call; it authorises reads, writes, and
+   * transactions alike, as HealthyData has no other credential since it removed its mutation token.
+   * Server configuration only, never in web code or in Git (`AGENTS.md`). Without it, no
+   * `Authorization` header is sent, and HealthyData answers 401: reads answer `StorageUnavailable`,
+   * writes `WritesDisabled`, and `GET /api/health` reports HealthyData down.
    */
   readonly healthyDataCredential: ClientCredential | undefined;
   /**
@@ -136,10 +129,7 @@ export function loadConfig(env: Environment = process.env): AppConfig {
       10_000_000,
     ),
     revision: nonEmpty(env.WEBARCHI_REVISION) ?? DEFAULTS.revision,
-    // The same name as the installer's; no default, so that development writes only when a token
-    // is given on purpose.
-    healthyDataMutationToken: nonEmpty(env.HEALTHYDATA_MUTATION_TOKEN),
-    // The same rule: no default, so that a credential is only ever sent when given on purpose.
+    // No default, so that a credential is only ever sent when given on purpose.
     healthyDataCredential: parseCredential(
       nonEmpty(env.HEALTHYDATA_CLIENT_ID),
       nonEmpty(env.HEALTHYDATA_CLIENT_SECRET),

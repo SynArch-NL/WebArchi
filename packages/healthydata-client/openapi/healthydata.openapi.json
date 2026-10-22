@@ -812,13 +812,6 @@
         "operationId": "TripleTransactionController_execute",
         "parameters": [
           {
-            "deprecated": true,
-            "in": "header",
-            "name": "x-triple-mutation-token",
-            "required": false,
-            "schema": { "type": "string" }
-          },
-          {
             "in": "header",
             "name": "x-on-behalf-of",
             "required": false,

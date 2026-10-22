@@ -246,13 +246,12 @@ describe('changing a model (ADR-0014)', () => {
     predicate: NAME,
     object: { termType: 'literal', value, datatype: XSD_STRING },
   });
-  const storeOver = (memory: MemoryHealthyData, mutationToken: string | null = 'token') =>
+  const storeOver = (memory: MemoryHealthyData) =>
     createModelStore(
       createHealthyDataClient({
         baseUrl: new URL('http://healthydata.test:3000'),
         timeoutMs: 1000,
         fetch: memory.fetch,
-        ...(mutationToken === null ? {} : { mutationToken }),
       }),
       OPTIONS,
     );
@@ -267,7 +266,7 @@ describe('changing a model (ADR-0014)', () => {
     });
 
   it('writes a change after its dry run', async () => {
-    const memory = memoryHealthyData([named('old')], { mutationToken: 'token' });
+    const memory = memoryHealthyData([named('old')]);
     expect(await storeOver(memory).change(rename(memory, 'new'))).toEqual({
       deletedCount: 1,
       insertedCount: 1,
@@ -278,7 +277,6 @@ describe('changing a model (ADR-0014)', () => {
   it('builds a change again and retries it when another write touched it in between', async () => {
     let collisions = 1;
     const memory: MemoryHealthyData = memoryHealthyData([named('old')], {
-      mutationToken: 'token',
       afterDryRun: () => {
         if (collisions-- > 0) {
           memory.insert([named('concurrent')]);
@@ -298,7 +296,6 @@ describe('changing a model (ADR-0014)', () => {
   it(`gives up with ConflictingChange after ${String(CHANGE_ATTEMPTS)} collisions`, async () => {
     let writes = 0;
     const memory: MemoryHealthyData = memoryHealthyData([named('old')], {
-      mutationToken: 'token',
       afterDryRun: () => {
         memory.insert([named(`concurrent ${String(++writes)}`)]);
       },
@@ -314,7 +311,6 @@ describe('changing a model (ADR-0014)', () => {
   it('refuses a change that breaks the shapes, with the violations, without writing', async () => {
     const violation = { message: 'Less than 1 values', focusNode: S };
     const memory = memoryHealthyData([named('old')], {
-      mutationToken: 'token',
       validate: () => [violation],
     });
     await expect(storeOver(memory).change(rename(memory, 'new'))).rejects.toMatchObject({
@@ -326,7 +322,6 @@ describe('changing a model (ADR-0014)', () => {
 
   it('checks a change without writing it', async () => {
     const memory = memoryHealthyData([named('old')], {
-      mutationToken: 'token',
       validate: (triples) => (triples.length === 0 ? [{ message: 'empty' }] : []),
     });
     const store = storeOver(memory);
@@ -341,16 +336,6 @@ describe('changing a model (ADR-0014)', () => {
     expect(memory.stored().map((item) => item.triple)).toEqual([named('old')]);
   });
 
-  it.each([
-    ['without a mutation token', null],
-    ['with a token that HealthyData refuses', 'other'],
-  ])('answers WritesDisabled %s', async (_case, token) => {
-    const memory = memoryHealthyData([named('old')], { mutationToken: 'token' });
-    await expect(storeOver(memory, token).change(rename(memory, 'new'))).rejects.toMatchObject({
-      code: 'WritesDisabled',
-    });
-  });
-
   describe('with client credentials (ADR-0015)', () => {
     const WRITER: MemoryClient = {
       id: 'writer',
@@ -363,7 +348,6 @@ describe('changing a model (ADR-0014)', () => {
           baseUrl: new URL('http://healthydata.test:3000'),
           timeoutMs: 1000,
           fetch: memory.fetch,
-          mutationToken: 'token',
           ...(credential === undefined ? {} : { credential }),
         }),
         OPTIONS,
@@ -371,7 +355,6 @@ describe('changing a model (ADR-0014)', () => {
 
     it('answers WritesDisabled for a change without the credential, and writes nothing', async () => {
       const memory = memoryHealthyData([named('old')], {
-        mutationToken: 'token',
         clients: [WRITER],
       });
       const failure = await storeWith(memory)
@@ -384,7 +367,6 @@ describe('changing a model (ADR-0014)', () => {
 
     it('answers WritesDisabled naming the scope that the credential lacks', async () => {
       const memory = memoryHealthyData([named('old')], {
-        mutationToken: 'token',
         clients: [WRITER],
       });
       const store = storeWith(memory, new ClientCredential(WRITER.id, WRITER.secret));

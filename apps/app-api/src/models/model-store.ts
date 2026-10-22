@@ -11,7 +11,6 @@ import { storedObject, type RdfObject, type RdfTriple } from '@webarchi/model-rd
 import {
   FORBIDDEN,
   HealthyDataError,
-  MUTATION_TOKEN_MISSING,
   UNAUTHORIZED,
   type HealthyDataClient,
   type HealthyDataViolation,
@@ -43,8 +42,8 @@ export type ModelStoreErrorCode =
    */
   | 'ConflictingChange'
   /**
-   * The app-api has no mutation token, or HealthyData refused the write: the token, the client
-   * credential (401), or a scope the credential lacks (403, naming the scope) (ADR-0014, ADR-0015).
+   * HealthyData refused the write: the client credential is missing or not accepted (401), or it
+   * lacks a scope (403, naming the scope) (ADR-0014, ADR-0015).
    */
   | 'WritesDisabled'
   /** HealthyData could not be reached, or failed otherwise. */
@@ -166,11 +165,7 @@ function storeError(error: unknown, access: 'read' | 'write'): ModelStoreError {
   if (error.status === 409) {
     return new ModelStoreError('ConflictingChange', error.message);
   }
-  if (
-    error.status === UNAUTHORIZED ||
-    error.status === FORBIDDEN ||
-    error.code === MUTATION_TOKEN_MISSING
-  ) {
+  if (error.status === UNAUTHORIZED || error.status === FORBIDDEN) {
     return new ModelStoreError(
       access === 'write' ? 'WritesDisabled' : 'StorageUnavailable',
       error.message,

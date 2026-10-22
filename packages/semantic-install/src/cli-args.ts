@@ -9,11 +9,10 @@ export interface CliArguments {
   readonly command: 'install' | 'check';
   readonly profile: InstallProfile;
   readonly baseUrl: string;
-  readonly mutationToken: string | undefined;
   /**
    * The installer's client credential of HealthyData (`HEALTHYDATA_INSTALL_CLIENT_ID`,
    * `HEALTHYDATA_INSTALL_CLIENT_SECRET`; ADR-0015), with every scope, as it writes and deletes
-   * shapes. Optional until HealthyData enforces credentials.
+   * shapes. HealthyData answers every call but `/health` without it with 401.
    */
   readonly credential: ClientCredential | undefined;
   /** The base of instance IRIs, under which the profile `demo` stores its demo model. */
@@ -23,7 +22,7 @@ export interface CliArguments {
 export const USAGE =
   'Usage: node packages/semantic-install/src/cli.ts <install|check> [--profile empty|demo]\n' +
   'Environment: HEALTHYDATA_API_BASE_URL (required), HEALTHYDATA_INSTALL_CLIENT_ID and ' +
-  'HEALTHYDATA_INSTALL_CLIENT_SECRET, HEALTHYDATA_MUTATION_TOKEN, WEBARCHI_INSTALL_PROFILE, ' +
+  'HEALTHYDATA_INSTALL_CLIENT_SECRET, WEBARCHI_INSTALL_PROFILE, ' +
   'WEBARCHI_SEMANTIC_BASE_IRI';
 
 /** The arguments, or the reason they are not usable. */
@@ -63,7 +62,6 @@ export function parseCliArguments(
       error: `WEBARCHI_SEMANTIC_BASE_IRI must be an absolute IRI that ends with a slash, got "${semanticBaseIri}"`,
     };
   }
-  const token = env.HEALTHYDATA_MUTATION_TOKEN?.trim();
   const clientId = env.HEALTHYDATA_INSTALL_CLIENT_ID?.trim() ?? '';
   const secret = env.HEALTHYDATA_INSTALL_CLIENT_SECRET?.trim() ?? '';
   if ((clientId === '') !== (secret === '')) {
@@ -81,7 +79,6 @@ export function parseCliArguments(
     command,
     profile,
     baseUrl,
-    mutationToken: token === '' ? undefined : token,
     credential: clientId === '' ? undefined : new ClientCredential(clientId, secret),
     semanticBaseIri,
   };

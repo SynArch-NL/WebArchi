@@ -236,7 +236,6 @@ describe('the headers of every call', () => {
     await api.GET('/triples', { params: { query: { limit: 1 } } });
     await api.POST('/triples/subjects/search', { body: { patterns: [] } as never });
     await api.POST('/triples/transaction', {
-      params: { header: { 'x-triple-mutation-token': 'token' } },
       body: { deleteTripleIds: [], insert: [], dryRun: true },
     });
     return seen.map((request) => ({
@@ -259,8 +258,8 @@ describe('the headers of every call', () => {
       expect(call.authorization).toBe('Bearer webarchi-smoke.not-secret-smoke-value');
       expect(call.onBehalfOf).toBe('https://synarch.nl/id/actor/local');
     }
-    // The deprecated mutation token is still sent while HealthyData accepts it.
-    expect(calls.at(-1)?.token).toBe('token');
+    // HealthyData removed the mutation token: the bearer credential authorises the transaction.
+    expect(calls.at(-1)?.token).toBeNull();
   });
 
   it('carry neither header without a credential or an actor', async () => {
