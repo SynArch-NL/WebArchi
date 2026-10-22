@@ -15,7 +15,7 @@
 #   web                                                 nginx (net-web)
 #
 # The CA is a new one after every `pnpm stack:test:down`, which removes the volumes. Its
-# provisioner password is fixed and not secret (scripts/lib/pki.mjs), like the mutation token.
+# provisioner password is fixed and not secret (scripts/lib/pki.mjs), like the clients' secrets.
 name: webarchi-smoke
 
 x-healthydata-db-env: &healthydata-db-env
@@ -245,7 +245,6 @@ services:
       <<: *healthydata-db-env
       HOST: 0.0.0.0
       PORT: 3000
-      TRIPLE_MUTATION_TOKEN: webarchi-smoke-mutation-token-not-secret
       # The largest request body HealthyData allows, so that one model is one write (ADR-0007).
       HTTP_BODY_LIMIT_BYTES: 67108864
       # Validate a write against what it can affect, not the whole dataset (HealthyData
@@ -256,14 +255,14 @@ services:
       SHACL_WORKER_MAX_OLD_GENERATION_MB: 2048
       # HealthyData's clients of its phase 1 (ADR-0015, decision 6.1), with the SHA-256 hashes of the
       # smoke stack's fixed secrets, which are not secret (scripts/lib/healthydata-clients.mjs,
-      # docs/testing.md). HealthyData's phase 1 refuses to start without clients; the current image
-      # ignores the variable.
+      # docs/testing.md). HealthyData refuses to start without clients.
       AUTH_CLIENTS: >-
         [{"id":"webarchi-app-api","scopes":["triples:read","triples:write","triples:transaction","validation:read"],"secretHashes":["03171d4035d3092f59ca13a3018a7900753e78d0e0b4ce25aa13e586953e828e"]},
         {"id":"webarchi-installer","scopes":["triples:read","triples:write","triples:transaction","shapes:write","validation:read","validation:audit"],"secretHashes":["dbf3e3388c16bafdd36ef35c3767128fa3cbaa3f559fa899212489821f139581"]},
         {"id":"webarchi-smoke","scopes":["triples:read","triples:write","triples:transaction","shapes:write","validation:read","validation:audit"],"secretHashes":["634d311a8cf4b4ab48e1976c79c461dd51c6ed2d56d5fa3feba380c7ba762c80"]}]
-      # The HTTPS listener of HealthyData's phase 1; the current image ignores them. `required` is its
-      # default, and `off` is refused under NODE_ENV=production, which WebArchi's image sets.
+      # HealthyData's HTTPS listener, with the certificate of its sidecar, which it reloads on renewal.
+      # `required` is its default, and `off` is refused under NODE_ENV=production, which WebArchi's
+      # image sets.
       TLS_MODE: required
       TLS_CERT_FILE: /certs/tls.crt
       TLS_KEY_FILE: /certs/tls.key
@@ -275,13 +274,15 @@ services:
         aliases: [healthydata.webarchi-smoke.test]
     ports:
       - '127.0.0.1:3011:3000'
+    # Over HTTPS, verified against the root its sidecar bootstrapped and by the certificate's name;
+    # never without verification.
     healthcheck:
       test:
         [
           'CMD',
           'node',
           '-e',
-          "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+          "require('https').get({host:'127.0.0.1',servername:'healthydata.webarchi-smoke.test',port:3000,path:'/health',ca:require('fs').readFileSync('/certs/root_ca.crt')},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))",
         ]
       interval: 5s
       timeout: 5s
@@ -313,11 +314,11 @@ services:
       semantic-install-cert:
         condition: service_healthy
     environment:
-      HEALTHYDATA_API_BASE_URL: http://healthydata.webarchi-smoke.test:3000
-      # The installer's client, with every scope: it writes and deletes the shapes (ADR-0015).
+      HEALTHYDATA_API_BASE_URL: https://healthydata.webarchi-smoke.test:3000
+      # The installer's client, with every scope: it writes and deletes the shapes (ADR-0015). It
+      # needs no mutation token: its credential holds triples:transaction and shapes:write.
       HEALTHYDATA_INSTALL_CLIENT_ID: webarchi-installer
       HEALTHYDATA_INSTALL_CLIENT_SECRET: webarchi-smoke-installer-secret-not-secret
-      HEALTHYDATA_MUTATION_TOKEN: webarchi-smoke-mutation-token-not-secret
       WEBARCHI_INSTALL_PROFILE: demo
       # The root its own sidecar bootstrapped; Node's fetch honours it.
       NODE_EXTRA_CA_CERTS: /certs/root_ca.crt
@@ -354,11 +355,11 @@ services:
     environment:
       WEBARCHI_APP_API_HOST: 0.0.0.0
       WEBARCHI_APP_API_PORT: 3200
-      HEALTHYDATA_API_BASE_URL: http://healthydata.webarchi-smoke.test:3000
+      HEALTHYDATA_API_BASE_URL: https://healthydata.webarchi-smoke.test:3000
       HEALTHYDATA_BODY_LIMIT_BYTES: 67108864
-      # Edits change and delete triples through HealthyData's transaction (ADR-0014).
-      HEALTHYDATA_MUTATION_TOKEN: webarchi-smoke-mutation-token-not-secret
-      # The app-api's client, without shapes:write and validation:audit (ADR-0015).
+      # The app-api's client, without shapes:write and validation:audit (ADR-0015). Edits change
+      # and delete triples through HealthyData's transaction on its triples:transaction (ADR-0014);
+      # no mutation token, which HealthyData would let add shapes:write to that request.
       HEALTHYDATA_CLIENT_ID: webarchi-app-api
       HEALTHYDATA_CLIENT_SECRET: webarchi-smoke-app-api-secret-not-secret
       WEBARCHI_REVISION: ${WEBARCHI_REVISION:-unknown}

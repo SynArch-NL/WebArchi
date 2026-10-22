@@ -19,8 +19,8 @@ The detailed agreements are in `docs/development-agreements.md`, and the rationa
 - `apps/app-api` talks to storage exclusively through the HealthyData API: no database connection, no SQL, no knowledge of OneDB tables. The app-api does not expose a public copy of the generic `/triples` or `/validation` routes.
 - `apps/web` holds no truth of its own about relationship rules, validation, or deletion impact, and never writes triples directly.
 - GET routes have no side effects and do no heavy computation. Opening and navigating a model or view produces GET requests only.
-- The `TRIPLE_MUTATION_TOKEN` lives only in server-side configuration (HealthyData, the app-api, and the one-shot semantic installation of the stacks), never in web code or in Git. Exception: a fixed test token in the compose definition of the smoke stack. The storage measurements (`tests/integration/measure-storage.mjs`) may use that test token against the smoke stack, reading it from the compose definition (approved by the user for now, 2026-10-09).
-- The same holds for HealthyData's client secrets (ADR-0015): one client per caller with the least scopes, secrets only in server-side configuration, the preview's generated into `.cache/`. Exception: the fixed, non-secret secrets of the smoke stack in its compose definition, `scripts/lib/healthydata-clients.mjs` and `docs/testing.md`, which the test scripts use against the smoke stack.
+- HealthyData's client secrets (ADR-0015) live only in server-side configuration, never in web code or in Git: one client per caller with the least scopes, the preview's secrets generated into `.cache/`. Exception: the fixed, non-secret secrets of the smoke stack in its compose definition, `scripts/lib/healthydata-clients.mjs` and `docs/testing.md`, which the test scripts (the storage measurements included) use against the smoke stack.
+- HealthyData's deprecated `TRIPLE_MUTATION_TOKEN` is configured in no stack since HealthyData's phase 1 (W4): HealthyData adds `shapes:write` to any transaction (`POST /triples/transaction`) that carries it, and every caller writes with its client credential. Do not configure it again; its variables and header go when HealthyData removes the token.
 - Work data-first: semantic assets and contracts → app-api contracts and process actions → tests → GUI slice.
 
 ## Archi reference source
@@ -40,7 +40,7 @@ This repository has two local Docker environments, each with its own HealthyData
 1. `webarchi-preview`
    - Web: `http://localhost:5273`, and on the local network at `http://<machine-ip>:5273` (decided by the user on 2026-10-15; the other preview ports stay on `127.0.0.1`)
    - App-api: `http://localhost:3200`
-   - HealthyData: `http://localhost:3010`
+   - HealthyData: `https://localhost:3010` (TLS with the preview CA's root, `.cache/pki/preview/root_ca.crt`; every call but `/health` and the OpenAPI documents needs a client credential)
    - PostgreSQL: not published (since HealthyData authentication W0); `docker exec -it webarchi-preview-healthydata-postgres-1 psql -U onedb -d onedb`
    - Compose: `infra/docker/docker-compose.preview.yml`
    - Purpose: manual GUI review, demos, and functional preview.
@@ -49,7 +49,7 @@ This repository has two local Docker environments, each with its own HealthyData
 2. `webarchi-smoke`
    - Web: `http://localhost:5274`
    - App-api: `http://localhost:3201`
-   - HealthyData: `http://localhost:3011`
+   - HealthyData: `https://localhost:3011` (TLS with the smoke CA's root, `.cache/pki/smoke/root_ca.crt`; every call but `/health` and the OpenAPI documents needs a client credential)
    - PostgreSQL: not published (since HealthyData authentication W0); `docker exec -it webarchi-smoke-healthydata-postgres-1 psql -U onedb -d onedb`
    - Compose: `infra/docker/docker-compose.test.yml`
    - Purpose: smoke tests and test data.

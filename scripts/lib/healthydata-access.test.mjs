@@ -136,7 +136,7 @@ describe('the access of the scripts to a stack', () => {
     const cacheDir = join(dir, 'cache');
     const access = healthyDataAccess('test', {}, cacheDir);
     expect(access).toMatchObject({
-      url: 'http://localhost:3011',
+      url: 'https://localhost:3011',
       caFile: join(cacheDir, 'pki', 'smoke', 'root_ca.crt'),
     });
     expect(access.credential?.clientId).toBe('webarchi-smoke');
@@ -148,14 +148,14 @@ describe('the access of the scripts to a stack', () => {
     const access = healthyDataAccess(
       'test',
       {
-        WEBARCHI_SMOKE_HEALTHYDATA_URL: 'https://localhost:3011/',
+        WEBARCHI_SMOKE_HEALTHYDATA_URL: 'https://127.0.0.1:3011/',
         WEBARCHI_SMOKE_CA_FILE: '/tmp/root.crt',
         WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID: 'other-client',
         WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_SECRET: 'other-secret',
       },
       dir,
     );
-    expect(access).toMatchObject({ url: 'https://localhost:3011', caFile: '/tmp/root.crt' });
+    expect(access).toMatchObject({ url: 'https://127.0.0.1:3011', caFile: '/tmp/root.crt' });
     expect(access.authorization()).toBe('Bearer other-client.other-secret');
     expect(() =>
       healthyDataAccess('test', { WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID: 'other-client' }, dir),
@@ -192,7 +192,7 @@ describe('the access of the scripts to a stack', () => {
     mkdirSync(cacheDir, { recursive: true });
     const before = healthyDataAccess('preview', {}, cacheDir);
     expect(before).toMatchObject({
-      url: 'http://localhost:3010',
+      url: 'https://localhost:3010',
       caFile: join(cacheDir, 'pki', 'preview', 'root_ca.crt'),
       credential: undefined,
     });
@@ -228,11 +228,11 @@ describe('the endpoint of a stack, for what is public', () => {
     expect(
       healthyDataEndpoint('test', { WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID: 'unknown' }, dir),
     ).toEqual({
-      url: 'http://localhost:3011',
+      url: 'https://localhost:3011',
       caFile: join(dir, 'pki', 'smoke', 'root_ca.crt'),
     });
     expect(healthyDataEndpoint('preview', {}, dir)).toEqual({
-      url: 'http://localhost:3010',
+      url: 'https://localhost:3010',
       caFile: join(dir, 'pki', 'preview', 'root_ca.crt'),
     });
   });

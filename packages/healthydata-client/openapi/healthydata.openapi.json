@@ -457,6 +457,9 @@
         "required": ["code", "shapeId", "subject", "message"],
         "type": "object"
       }
+    },
+    "securitySchemes": {
+      "bearer": { "bearerFormat": "<clientId>.<secret>", "scheme": "bearer", "type": "http" }
     }
   },
   "info": { "contact": {}, "title": "HealthyData OneDB Core API", "version": "0.1.0" },
@@ -593,6 +596,12 @@
             "name": "includeMetadata",
             "required": false,
             "schema": { "default": true, "type": "boolean" }
+          },
+          {
+            "in": "header",
+            "name": "x-on-behalf-of",
+            "required": false,
+            "schema": { "type": "string" }
           }
         ],
         "responses": {
@@ -603,13 +612,24 @@
               }
             }
           },
-          "400": {}
+          "400": {},
+          "401": {},
+          "403": {}
         },
-        "tags": ["triples"]
+        "security": [{ "bearer": [] }],
+        "tags": ["triples"],
+        "x-required-scopes": ["triples:read"]
       },
       "post": {
         "operationId": "TriplesController_createTriple",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-on-behalf-of",
+            "required": false,
+            "schema": { "type": "string" }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": { "schema": { "$ref": "#/components/schemas/CreateTripleDto" } }
@@ -622,15 +642,26 @@
               "application/json": { "schema": { "$ref": "#/components/schemas/TripleResponseDto" } }
             }
           },
-          "400": {}
+          "400": {},
+          "401": {},
+          "403": {}
         },
-        "tags": ["triples"]
+        "security": [{ "bearer": [] }],
+        "tags": ["triples"],
+        "x-required-scopes": ["triples:write"]
       }
     },
     "/triples/batch": {
       "post": {
         "operationId": "TriplesController_createTripleBatch",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-on-behalf-of",
+            "required": false,
+            "schema": { "type": "string" }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -647,15 +678,26 @@
               }
             }
           },
-          "400": {}
+          "400": {},
+          "401": {},
+          "403": {}
         },
-        "tags": ["triples"]
+        "security": [{ "bearer": [] }],
+        "tags": ["triples"],
+        "x-required-scopes": ["triples:write"]
       }
     },
     "/triples/subjects/search": {
       "post": {
         "operationId": "TriplesController_findSubjectGraphs",
-        "parameters": [],
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-on-behalf-of",
+            "required": false,
+            "schema": { "type": "string" }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -672,9 +714,13 @@
               }
             }
           },
-          "400": {}
+          "400": {},
+          "401": {},
+          "403": {}
         },
-        "tags": ["triples"]
+        "security": [{ "bearer": [] }],
+        "tags": ["triples"],
+        "x-required-scopes": ["triples:read"]
       }
     },
     "/triples/subjects/{subjectValueListId}": {
@@ -692,6 +738,12 @@
             "name": "includeMetadata",
             "required": false,
             "schema": { "default": true, "type": "boolean" }
+          },
+          {
+            "in": "header",
+            "name": "x-on-behalf-of",
+            "required": false,
+            "schema": { "type": "string" }
           }
         ],
         "responses": {
@@ -701,9 +753,13 @@
                 "schema": { "$ref": "#/components/schemas/TripleCollectionResponseDto" }
               }
             }
-          }
+          },
+          "401": {},
+          "403": {}
         },
-        "tags": ["triples"]
+        "security": [{ "bearer": [] }],
+        "tags": ["triples"],
+        "x-required-scopes": ["triples:read"]
       }
     },
     "/triples/subjects/{subjectValueListId}/predicates/{predicateValueListId}": {
@@ -727,6 +783,12 @@
             "name": "includeMetadata",
             "required": false,
             "schema": { "default": true, "type": "boolean" }
+          },
+          {
+            "in": "header",
+            "name": "x-on-behalf-of",
+            "required": false,
+            "schema": { "type": "string" }
           }
         ],
         "responses": {
@@ -736,9 +798,13 @@
                 "schema": { "$ref": "#/components/schemas/TripleCollectionResponseDto" }
               }
             }
-          }
+          },
+          "401": {},
+          "403": {}
         },
-        "tags": ["triples"]
+        "security": [{ "bearer": [] }],
+        "tags": ["triples"],
+        "x-required-scopes": ["triples:read"]
       }
     },
     "/triples/transaction": {
@@ -746,9 +812,16 @@
         "operationId": "TripleTransactionController_execute",
         "parameters": [
           {
+            "deprecated": true,
             "in": "header",
             "name": "x-triple-mutation-token",
-            "required": true,
+            "required": false,
+            "schema": { "type": "string" }
+          },
+          {
+            "in": "header",
+            "name": "x-on-behalf-of",
+            "required": false,
             "schema": { "type": "string" }
           }
         ],
@@ -760,15 +833,23 @@
           },
           "required": true
         },
-        "responses": { "200": {} },
-        "tags": ["triples"]
+        "responses": { "200": {}, "401": {}, "403": {} },
+        "security": [{ "bearer": [] }],
+        "tags": ["triples"],
+        "x-required-scopes": ["triples:transaction"]
       }
     },
     "/triples/{tripleId}": {
       "get": {
         "operationId": "TriplesController_getTripleById",
         "parameters": [
-          { "in": "path", "name": "tripleId", "required": true, "schema": { "type": "string" } }
+          { "in": "path", "name": "tripleId", "required": true, "schema": { "type": "string" } },
+          {
+            "in": "header",
+            "name": "x-on-behalf-of",
+            "required": false,
+            "schema": { "type": "string" }
+          }
         ],
         "responses": {
           "200": {
@@ -776,25 +857,47 @@
               "application/json": { "schema": { "$ref": "#/components/schemas/TripleResponseDto" } }
             }
           },
+          "401": {},
+          "403": {},
           "404": {}
         },
-        "tags": ["triples"]
+        "security": [{ "bearer": [] }],
+        "tags": ["triples"],
+        "x-required-scopes": ["triples:read"]
       }
     },
     "/validation/capabilities": {
       "get": {
         "operationId": "ValidationController_capabilities",
-        "parameters": [],
-        "responses": { "200": {} },
-        "tags": ["validation"]
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-on-behalf-of",
+            "required": false,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": { "200": {}, "401": {}, "403": {} },
+        "security": [{ "bearer": [] }],
+        "tags": ["validation"],
+        "x-required-scopes": ["validation:read"]
       }
     },
     "/validation/dataset": {
       "post": {
         "operationId": "ValidationController_audit",
-        "parameters": [],
-        "responses": { "200": {} },
-        "tags": ["validation"]
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-on-behalf-of",
+            "required": false,
+            "schema": { "type": "string" }
+          }
+        ],
+        "responses": { "200": {}, "401": {}, "403": {} },
+        "security": [{ "bearer": [] }],
+        "tags": ["validation"],
+        "x-required-scopes": ["validation:audit"]
       }
     },
     "/validation/subjects/{subjectValueListId}": {
@@ -805,6 +908,12 @@
             "in": "path",
             "name": "subjectValueListId",
             "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "in": "header",
+            "name": "x-on-behalf-of",
+            "required": false,
             "schema": { "type": "string" }
           }
         ],
@@ -824,9 +933,13 @@
               }
             }
           },
-          "400": {}
+          "400": {},
+          "401": {},
+          "403": {}
         },
-        "tags": ["validation"]
+        "security": [{ "bearer": [] }],
+        "tags": ["validation"],
+        "x-required-scopes": ["validation:audit"]
       }
     },
     "/validation/subjects/{subjectValueListId}/resolved": {
@@ -838,6 +951,12 @@
             "name": "subjectValueListId",
             "required": true,
             "schema": { "type": "string" }
+          },
+          {
+            "in": "header",
+            "name": "x-on-behalf-of",
+            "required": false,
+            "schema": { "type": "string" }
           }
         ],
         "responses": {
@@ -847,9 +966,13 @@
                 "schema": { "$ref": "#/components/schemas/ShapeValidationResponseDto" }
               }
             }
-          }
+          },
+          "401": {},
+          "403": {}
         },
-        "tags": ["validation"]
+        "security": [{ "bearer": [] }],
+        "tags": ["validation"],
+        "x-required-scopes": ["validation:audit"]
       }
     },
     "/validation/subjects/{subjectValueListId}/shapes": {
@@ -867,6 +990,12 @@
             "name": "includeGraph",
             "required": false,
             "schema": { "default": false, "type": "boolean" }
+          },
+          {
+            "in": "header",
+            "name": "x-on-behalf-of",
+            "required": false,
+            "schema": { "type": "string" }
           }
         ],
         "responses": {
@@ -876,9 +1005,13 @@
                 "schema": { "$ref": "#/components/schemas/ResolvedShapeCollectionResponseDto" }
               }
             }
-          }
+          },
+          "401": {},
+          "403": {}
         },
-        "tags": ["validation"]
+        "security": [{ "bearer": [] }],
+        "tags": ["validation"],
+        "x-required-scopes": ["validation:read"]
       }
     }
   },

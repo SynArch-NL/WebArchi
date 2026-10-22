@@ -256,10 +256,7 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
         ),
       );
     }
-    // The contract snapshot lists the deprecated header as required until HealthyData removes it.
-    const header = (hasToken ? { 'x-triple-mutation-token': token } : {}) as {
-      'x-triple-mutation-token': string;
-    };
+    const header = hasToken ? { 'x-triple-mutation-token': token } : {};
     return send<TransactionResult>(
       'POST /triples/transaction',
       (signal) =>

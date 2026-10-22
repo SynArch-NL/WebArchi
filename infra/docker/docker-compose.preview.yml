@@ -252,7 +252,6 @@ services:
       <<: *healthydata-db-env
       HOST: 0.0.0.0
       PORT: 3000
-      TRIPLE_MUTATION_TOKEN: ${WEBARCHI_MUTATION_TOKEN:?start via pnpm stack:preview:update}
       # The largest request body HealthyData allows, so that one model is one write (ADR-0007).
       HTTP_BODY_LIMIT_BYTES: 67108864
       # Validate a write against what it can affect, not the whole dataset (HealthyData
@@ -263,11 +262,11 @@ services:
       SHACL_WORKER_MAX_OLD_GENERATION_MB: 2048
       # HealthyData's clients of its phase 1 (ADR-0015, decision 6.1), with the SHA-256 hashes of the
       # secrets that scripts/stack.mjs generates into .cache/preview-healthydata-clients.json (two
-      # for a client during its rotation). HealthyData's phase 1 refuses to start without clients;
-      # the current image ignores the variable.
+      # for a client during its rotation). HealthyData refuses to start without clients.
       AUTH_CLIENTS: ${WEBARCHI_AUTH_CLIENTS:?start via pnpm stack:preview:update}
-      # The HTTPS listener of HealthyData's phase 1; the current image ignores them. `required` is its
-      # default, and `off` is refused under NODE_ENV=production, which WebArchi's image sets.
+      # HealthyData's HTTPS listener, with the certificate of its sidecar, which it reloads on renewal.
+      # `required` is its default, and `off` is refused under NODE_ENV=production, which WebArchi's
+      # image sets.
       TLS_MODE: required
       TLS_CERT_FILE: /certs/tls.crt
       TLS_KEY_FILE: /certs/tls.key
@@ -280,13 +279,15 @@ services:
     ports:
       - '127.0.0.1:3010:3000'
     restart: unless-stopped
+    # Over HTTPS, verified against the root its sidecar bootstrapped and by the certificate's name;
+    # never without verification.
     healthcheck:
       test:
         [
           'CMD',
           'node',
           '-e',
-          "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+          "require('https').get({host:'127.0.0.1',servername:'healthydata.webarchi-preview.test',port:3000,path:'/health',ca:require('fs').readFileSync('/certs/root_ca.crt')},r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))",
         ]
       interval: 5s
       timeout: 5s
@@ -316,11 +317,11 @@ services:
       semantic-install-cert:
         condition: service_healthy
     environment:
-      HEALTHYDATA_API_BASE_URL: http://healthydata.webarchi-preview.test:3000
-      # The installer's client, with every scope: it writes and deletes the shapes (ADR-0015).
+      HEALTHYDATA_API_BASE_URL: https://healthydata.webarchi-preview.test:3000
+      # The installer's client, with every scope: it writes and deletes the shapes (ADR-0015). It
+      # needs no mutation token: its credential holds triples:transaction and shapes:write.
       HEALTHYDATA_INSTALL_CLIENT_ID: webarchi-installer
       HEALTHYDATA_INSTALL_CLIENT_SECRET: ${WEBARCHI_INSTALLER_CLIENT_SECRET:?start via pnpm stack:preview:update}
-      HEALTHYDATA_MUTATION_TOKEN: ${WEBARCHI_MUTATION_TOKEN:?start via pnpm stack:preview:update}
       # The install variant: `empty` (the assets) or `demo` (also Archisurance). scripts/stack.mjs
       # passes the profile chosen with --profile, which the preview keeps for later updates.
       WEBARCHI_INSTALL_PROFILE: ${WEBARCHI_INSTALL_PROFILE:-empty}
@@ -359,11 +360,11 @@ services:
     environment:
       WEBARCHI_APP_API_HOST: 0.0.0.0
       WEBARCHI_APP_API_PORT: 3200
-      HEALTHYDATA_API_BASE_URL: http://healthydata.webarchi-preview.test:3000
+      HEALTHYDATA_API_BASE_URL: https://healthydata.webarchi-preview.test:3000
       HEALTHYDATA_BODY_LIMIT_BYTES: 67108864
-      # Edits change and delete triples through HealthyData's transaction (ADR-0014).
-      HEALTHYDATA_MUTATION_TOKEN: ${WEBARCHI_MUTATION_TOKEN:?start via pnpm stack:preview:update}
-      # The app-api's client, without shapes:write and validation:audit (ADR-0015).
+      # The app-api's client, without shapes:write and validation:audit (ADR-0015). Edits change
+      # and delete triples through HealthyData's transaction on its triples:transaction (ADR-0014);
+      # no mutation token, which HealthyData would let add shapes:write to that request.
       HEALTHYDATA_CLIENT_ID: webarchi-app-api
       HEALTHYDATA_CLIENT_SECRET: ${WEBARCHI_APP_API_CLIENT_SECRET:?start via pnpm stack:preview:update}
       WEBARCHI_REVISION: ${WEBARCHI_REVISION:-unknown}

@@ -77,24 +77,6 @@ const ARCHISURANCE = readFileSync(
   ),
 );
 
-/**
- * The fixed, non-secret mutation token of the smoke stack (AGENTS.md), read from its compose
- * definition so that it is written down in one place only. HealthyData still requires it on the
- * transaction until it removes the token; the scripts' client credential goes with it.
- */
-function smokeMutationToken() {
-  const compose = readFileSync(join(REPO_ROOT, 'infra/docker/docker-compose.test.yml'), 'utf8');
-  const line = compose
-    .split('\n')
-    .map((candidate) => candidate.trim())
-    .find((candidate) => candidate.startsWith('HEALTHYDATA_MUTATION_TOKEN:'));
-  const token = line?.slice('HEALTHYDATA_MUTATION_TOKEN:'.length).trim();
-  if (!token) {
-    throw new Error('The smoke compose definition has no HEALTHYDATA_MUTATION_TOKEN');
-  }
-  return token;
-}
-
 async function request(method, url, { body, headers = {} } = {}) {
   const started = performance.now();
   // The scripts' credential goes to HealthyData only, never to the app-api.
@@ -139,8 +121,11 @@ async function importModel(bytes, fileName) {
   };
 }
 
-/** Renames a model: one triple deleted and one inserted, as a small edit would. */
-async function renameModel(id, token) {
+/**
+ * Renames a model: one triple deleted and one inserted, as a small edit would. The transaction is
+ * authorised by the scripts' client credential, which `request` adds; no mutation token.
+ */
+async function renameModel(id) {
   const subject = modelIri(DEFAULT_SEMANTIC_BASE_IRI, id);
   const query = new URLSearchParams({
     subjectType: 'uri',
@@ -167,7 +152,7 @@ async function renameModel(id, token) {
       },
     ],
   };
-  const headers = { 'content-type': 'application/json', 'x-triple-mutation-token': token };
+  const headers = { 'content-type': 'application/json' };
   const url = `${HEALTHYDATA_URL}/triples/transaction`;
   const dryRun = await request('POST', url, {
     body: JSON.stringify({ ...change, dryRun: true }),
@@ -237,7 +222,7 @@ function log(message) {
   console.log(`${new Date().toISOString().slice(11, 19)} ${message}`);
 }
 
-async function fillScenario(context, token) {
+async function fillScenario(context) {
   const limit = context.capabilities.limits.maxDataTriples;
   let datasetTriples = context.profileTriples;
   const imports = [];
@@ -271,7 +256,7 @@ async function fillScenario(context, token) {
       label,
       datasetTriples: before,
       import: imported,
-      change: await renameModel(imported.id, token),
+      change: await renameModel(imported.id),
       export: await exportModel(imported.id),
       list: await listModels(),
       audit: await auditDataset(),
@@ -318,7 +303,7 @@ async function fillScenario(context, token) {
   return finish(await record(ARCHISURANCE, 'Archisurance.archimate', 'refusal at the limit'));
 }
 
-async function largeScenario(context, token) {
+async function largeScenario(context) {
   const attempts = [];
   let imported;
   for (const fraction of LARGE_FRACTIONS) {
@@ -335,7 +320,7 @@ async function largeScenario(context, token) {
   if (imported?.status === 201) {
     result.export = await exportModel(imported.id);
     log(`export ${JSON.stringify(result.export)}`);
-    result.change = await renameModel(imported.id, token);
+    result.change = await renameModel(imported.id);
     result.list = await listModels();
     result.audit = await auditDataset();
     log(`change ${JSON.stringify(result.change)}, audit ${JSON.stringify(result.audit)}`);
@@ -357,9 +342,7 @@ if (scenario !== 'fill' && scenario !== 'large') {
 
 const context = await preconditions();
 log(`${context.revision}; ${context.profileTriples} triples installed`);
-const token = smokeMutationToken();
-const results =
-  scenario === 'fill' ? await fillScenario(context, token) : await largeScenario(context, token);
+const results = scenario === 'fill' ? await fillScenario(context) : await largeScenario(context);
 
 const outputDir = join(REPO_ROOT, 'test-results', 'measurements');
 mkdirSync(outputDir, { recursive: true });

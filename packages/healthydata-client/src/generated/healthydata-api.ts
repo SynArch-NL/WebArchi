@@ -584,7 +584,9 @@ export interface operations {
         subjectValue?: string;
         tripleId?: string;
       };
-      header?: never;
+      header?: {
+        'x-on-behalf-of'?: string;
+      };
       path?: never;
       cookie?: never;
     };
@@ -604,12 +606,26 @@ export interface operations {
         };
         content?: never;
       };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   TriplesController_createTriple: {
     parameters: {
       query?: never;
-      header?: never;
+      header?: {
+        'x-on-behalf-of'?: string;
+      };
       path?: never;
       cookie?: never;
     };
@@ -633,12 +649,26 @@ export interface operations {
         };
         content?: never;
       };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   TriplesController_getTripleById: {
     parameters: {
       query?: never;
-      header?: never;
+      header?: {
+        'x-on-behalf-of'?: string;
+      };
       path: {
         tripleId: string;
       };
@@ -654,6 +684,18 @@ export interface operations {
           'application/json': components['schemas']['TripleResponseDto'];
         };
       };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
       404: {
         headers: {
           [name: string]: unknown;
@@ -665,7 +707,9 @@ export interface operations {
   TriplesController_createTripleBatch: {
     parameters: {
       query?: never;
-      header?: never;
+      header?: {
+        'x-on-behalf-of'?: string;
+      };
       path?: never;
       cookie?: never;
     };
@@ -689,6 +733,18 @@ export interface operations {
         };
         content?: never;
       };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   TriplesController_getTriplesBySubject: {
@@ -696,7 +752,9 @@ export interface operations {
       query?: {
         includeMetadata?: boolean;
       };
-      header?: never;
+      header?: {
+        'x-on-behalf-of'?: string;
+      };
       path: {
         subjectValueListId: string;
       };
@@ -712,6 +770,18 @@ export interface operations {
           'application/json': components['schemas']['TripleCollectionResponseDto'];
         };
       };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   TriplesController_getTriplesBySubjectAndPredicate: {
@@ -719,7 +789,9 @@ export interface operations {
       query?: {
         includeMetadata?: boolean;
       };
-      header?: never;
+      header?: {
+        'x-on-behalf-of'?: string;
+      };
       path: {
         predicateValueListId: string;
         subjectValueListId: string;
@@ -736,12 +808,26 @@ export interface operations {
           'application/json': components['schemas']['TripleCollectionResponseDto'];
         };
       };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   TriplesController_findSubjectGraphs: {
     parameters: {
       query?: never;
-      header?: never;
+      header?: {
+        'x-on-behalf-of'?: string;
+      };
       path?: never;
       cookie?: never;
     };
@@ -765,13 +851,27 @@ export interface operations {
         };
         content?: never;
       };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   TripleTransactionController_execute: {
     parameters: {
       query?: never;
-      header: {
-        'x-triple-mutation-token': string;
+      header?: {
+        'x-on-behalf-of'?: string;
+        /** @deprecated */
+        'x-triple-mutation-token'?: string;
       };
       path?: never;
       cookie?: never;
@@ -788,18 +888,44 @@ export interface operations {
         };
         content?: never;
       };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   ValidationController_capabilities: {
     parameters: {
       query?: never;
-      header?: never;
+      header?: {
+        'x-on-behalf-of'?: string;
+      };
       path?: never;
       cookie?: never;
     };
     requestBody?: never;
     responses: {
       200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      403: {
         headers: {
           [name: string]: unknown;
         };
@@ -810,7 +936,9 @@ export interface operations {
   ValidationController_audit: {
     parameters: {
       query?: never;
-      header?: never;
+      header?: {
+        'x-on-behalf-of'?: string;
+      };
       path?: never;
       cookie?: never;
     };
@@ -822,12 +950,26 @@ export interface operations {
         };
         content?: never;
       };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   ValidationController_validateSubjectAgainstShape: {
     parameters: {
       query?: never;
-      header?: never;
+      header?: {
+        'x-on-behalf-of'?: string;
+      };
       path: {
         subjectValueListId: string;
       };
@@ -853,12 +995,26 @@ export interface operations {
         };
         content?: never;
       };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   ValidationController_validateSubjectAgainstResolvedShapes: {
     parameters: {
       query?: never;
-      header?: never;
+      header?: {
+        'x-on-behalf-of'?: string;
+      };
       path: {
         subjectValueListId: string;
       };
@@ -874,6 +1030,18 @@ export interface operations {
           'application/json': components['schemas']['ShapeValidationResponseDto'];
         };
       };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
     };
   };
   ValidationController_getResolvedShapesForSubject: {
@@ -881,7 +1049,9 @@ export interface operations {
       query?: {
         includeGraph?: boolean;
       };
-      header?: never;
+      header?: {
+        'x-on-behalf-of'?: string;
+      };
       path: {
         subjectValueListId: string;
       };
@@ -896,6 +1066,18 @@ export interface operations {
         content: {
           'application/json': components['schemas']['ResolvedShapeCollectionResponseDto'];
         };
+      };
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
       };
     };
   };
