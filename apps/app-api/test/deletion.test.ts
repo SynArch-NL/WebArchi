@@ -35,7 +35,6 @@ import { memoryHealthyData, type MemoryHealthyData } from './memory-healthydata.
 import { UNUSED_IMPORTER, UNUSED_TEMPLATES } from './unused-editor.ts';
 
 const BASE_IRI = 'https://synarch.nl/id/';
-const TOKEN = 'token';
 const M1 = modelIri(BASE_IRI, 'm1');
 const DELETE_HANDLER = new URL(
   '../../../archi-master/tests/com.archimatetool.editor.tests/testdata/models/testDeleteHandler.archimate',
@@ -89,18 +88,14 @@ interface Setup {
 }
 
 async function setUp(): Promise<Setup> {
-  const healthyData = memoryHealthyData(
-    [
-      ...modelToTriples(model, { baseIri: BASE_IRI, modelId: 'm1' }),
-      ...modelToTriples(model, { baseIri: BASE_IRI, modelId: 'm2' }),
-    ],
-    { mutationToken: TOKEN },
-  );
+  const healthyData = memoryHealthyData([
+    ...modelToTriples(model, { baseIri: BASE_IRI, modelId: 'm1' }),
+    ...modelToTriples(model, { baseIri: BASE_IRI, modelId: 'm2' }),
+  ]);
   const client = createHealthyDataClient({
     baseUrl: new URL('http://healthydata.test'),
     timeoutMs: 1000,
     fetch: healthyData.fetch,
-    mutationToken: TOKEN,
   });
   const store = createModelStore(client, {
     writeTimeoutMs: 1000,

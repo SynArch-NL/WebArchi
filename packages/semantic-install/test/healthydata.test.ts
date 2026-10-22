@@ -50,7 +50,7 @@ describe('HealthyDataClient of the installation', () => {
   it('reports the violations of a replacement that the shapes refuse', async () => {
     const violation = { message: 'Less than 1 values', focusNode: 'https://example.org/s' };
     const client = new HealthyDataClient('http://healthydata.test', {
-      mutationToken: 'token',
+      credential: new ClientCredential('webarchi-installer', 'installer-secret'),
       fetch: () =>
         Promise.resolve(
           new Response(
@@ -164,13 +164,13 @@ describe('parseCliArguments', () => {
     expect(
       parseCliArguments(['install', '--profile', 'demo'], {
         ...env,
+        // HealthyData removed its mutation token; a leftover variable is ignored.
         HEALTHYDATA_MUTATION_TOKEN: 'secret',
       }),
     ).toEqual({
       command: 'install',
       profile: 'demo',
       baseUrl: 'http://healthydata-api:3000',
-      mutationToken: 'secret',
       credential: undefined,
       semanticBaseIri: 'https://synarch.nl/id/',
     });
@@ -179,7 +179,6 @@ describe('parseCliArguments', () => {
     ).toMatchObject({
       command: 'check',
       profile: 'demo',
-      mutationToken: undefined,
     });
   });
 

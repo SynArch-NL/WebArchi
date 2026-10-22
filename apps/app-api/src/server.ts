@@ -17,9 +17,6 @@ const healthyData = createHealthyDataClient({
   baseUrl: config.healthyDataBaseUrl,
   timeoutMs: config.healthyDataTimeoutMs,
   writeTimeoutMs: config.healthyDataWriteTimeoutMs,
-  ...(config.healthyDataMutationToken === undefined
-    ? {}
-    : { mutationToken: config.healthyDataMutationToken }),
   ...(config.healthyDataCredential === undefined
     ? {}
     : { credential: config.healthyDataCredential }),

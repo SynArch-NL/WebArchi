@@ -116,9 +116,6 @@ export interface Commit {
   readonly insertedCount: number;
 }
 
-/** The reason code of the error for a write without the mutation token. */
-export const MUTATION_TOKEN_MISSING = 'MutationTokenMissing';
-
 export interface InsertOptions {
   /** Time allowed for the write, which includes the SHACL validation of the whole dataset. */
   readonly timeoutMs?: number;
@@ -157,14 +154,14 @@ export interface HealthyDataClient {
   insertAll(items: readonly TripleInput[], options?: InsertOptions): Promise<number>;
   /**
    * Validates a change without writing it (`POST /triples/transaction` with `dryRun`), and
-   * answers the hash of the subject graphs it touches. Needs the mutation token or, from
-   * HealthyData's phase 1, the credential.
+   * answers the hash of the subject graphs it touches. Needs the credential's
+   * `triples:transaction`.
    */
   dryRun(change: TripleChange): Promise<DryRun>;
   /**
    * Writes a change in one transaction, if the subject graphs it touches still have the hash of
    * its dry run; otherwise HealthyData answers 409, as it does for a triple to delete that is gone.
-   * Needs the mutation token or, from HealthyData's phase 1, the credential.
+   * Needs the credential's `triples:transaction`.
    */
   commit(change: TripleChange, stateHash: string): Promise<Commit>;
 }
@@ -188,14 +185,9 @@ export interface HealthyDataClientOptions {
   /** Time allowed for a dry run or a commit, which validate with SHACL. */
   readonly writeTimeoutMs?: number;
   /**
-   * HealthyData's deprecated `TRIPLE_MUTATION_TOKEN`, from the server configuration only
-   * (`AGENTS.md`), sent with dry runs and commits while it is configured. Without it and without a
-   * credential, they fail with {@link MUTATION_TOKEN_MISSING}; with a credential alone, HealthyData's
-   * phase 1 authorises them by the scope `triples:transaction`, and HealthyData before it refuses
-   * them (403).
+   * The app-api's client credential (ADR-0015), which authorises every call; without it, no
+   * `Authorization` header is sent, and HealthyData answers 401.
    */
-  readonly mutationToken?: string;
-  /** The app-api's client credential (ADR-0015); without it, no `Authorization` header is sent. */
   readonly credential?: ClientCredential;
   /** The actor sent as `x-on-behalf-of` with every call. */
   readonly onBehalfOf?: string;
@@ -244,24 +236,12 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
   }
 
   function transaction(change: TripleChange, dryRun: boolean, stateHash?: string) {
-    const token = options.mutationToken;
-    const hasToken = token !== undefined && token !== '';
-    // HealthyData's phase 1 authorises a transaction by the credential's `triples:transaction`; the
-    // deprecated token is sent while it is configured. Without either, nothing can authorise it.
-    if (!hasToken && options.credential === undefined) {
-      return Promise.reject(
-        new HealthyDataError(
-          'HealthyData POST /triples/transaction: the app-api has neither a mutation token nor a client credential',
-          { code: MUTATION_TOKEN_MISSING },
-        ),
-      );
-    }
-    const header = hasToken ? { 'x-triple-mutation-token': token } : {};
+    // HealthyData authorises a transaction by the credential's `triples:transaction` alone; without
+    // a credential it answers 401, which the model store reports as `WritesDisabled`.
     return send<TransactionResult>(
       'POST /triples/transaction',
       (signal) =>
         api.POST('/triples/transaction', {
-          params: { header },
           body: {
             deleteTripleIds: [...change.deleteTripleIds],
             insert: [...change.insert],

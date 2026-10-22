@@ -143,30 +143,20 @@ describe('deleting a model', { timeout: 20_000 }, () => {
     expect((await app.inject({ method: 'DELETE', url: '/api/models/m1' })).statusCode).toBe(404);
   });
 
-  it('answers 503 WritesDisabled without a mutation token or a client credential', async () => {
-    // HealthyData before its phase 1, which serves the reads without a credential.
-    const { app } = await operationsApp([['m1', archisurance]], {
-      token: null,
-      credential: null,
-      clients: undefined,
-    });
+  it('answers 503 without a client credential: HealthyData refuses the read before the delete', async () => {
+    const { app, healthyData } = await operationsApp([['m1', archisurance]], { credential: null });
     const response = await app.inject({ method: 'DELETE', url: '/api/models/m1' });
     expect(response.statusCode).toBe(503);
-    expect(response.json<OperationErrorResponse>().code).toBe('WritesDisabled');
+    expect(response.json<OperationErrorResponse>().code).toBe('StorageUnavailable');
+    // HealthyData's 401 on the read is what the app-api reports, not something before the call.
+    const audit = healthyData.audit();
+    expect(audit.length).toBeGreaterThan(0);
+    expect(audit[0]?.route).toMatch(/^(GET \/triples|POST \/triples\/subjects\/search)/);
+    expect(audit.every((line) => line.status === 401)).toBe(true);
   });
 
-  it('answers 503 WritesDisabled without the token that HealthyData before its phase 1 needs', async () => {
-    const { app } = await operationsApp([['m1', archisurance]], {
-      token: null,
-      clients: undefined,
-    });
-    const response = await app.inject({ method: 'DELETE', url: '/api/models/m1' });
-    expect(response.statusCode).toBe(503);
-    expect(response.json<OperationErrorResponse>().code).toBe('WritesDisabled');
-  });
-
-  it('deletes with the client credential alone once HealthyData authorises by it (its phase 1)', async () => {
-    const { app } = await operationsApp([['m1', archisurance]], { token: null });
+  it('deletes with the client credential alone', async () => {
+    const { app } = await operationsApp([['m1', archisurance]]);
     expect((await app.inject({ method: 'DELETE', url: '/api/models/m1' })).statusCode).toBe(204);
   });
 });

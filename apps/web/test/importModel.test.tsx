@@ -128,7 +128,12 @@ describe('the import of another model into the open model', () => {
     choose(dialog);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Import' }));
     expect(await screen.findByText('Nothing updated.')).toBeTruthy();
-    expect(screen.getByRole('checkbox', { name: 'Information' })).toHaveProperty('disabled', true);
+    // findByText also finds text that is not accessible yet; on a busy machine the checkbox was
+    // not accessible right after the text had appeared, so the test waits for it too.
+    expect(await screen.findByRole('checkbox', { name: 'Information' })).toHaveProperty(
+      'disabled',
+      true,
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     cleanup();
 

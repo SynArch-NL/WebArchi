@@ -46,9 +46,9 @@ export const CLIENTS = Object.freeze([
 export const CLIENT_IDS = Object.freeze(CLIENTS.map((client) => client.id));
 
 /**
- * The secrets of the smoke stack: fixed and not secret, like its mutation token, documented in
- * docs/testing.md. The compose file holds their hashes in `AUTH_CLIENTS` and the secrets of the
- * app-api and the installer; a unit test keeps the three in step.
+ * The secrets of the smoke stack: fixed and not secret, documented in docs/testing.md. The
+ * compose file holds their hashes in `AUTH_CLIENTS` and the secrets of the app-api and the
+ * installer; a unit test keeps the three in step.
  */
 export const SMOKE_CLIENT_SECRETS = Object.freeze({
   [APP_API_CLIENT_ID]: 'webarchi-smoke-app-api-secret-not-secret',

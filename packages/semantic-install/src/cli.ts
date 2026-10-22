@@ -14,8 +14,6 @@
 //                                older assets, of an older demo model, or of a demo model that the
 //                                profile does not have) needs its triples:transaction and
 //                                shapes:write
-//   HEALTHYDATA_MUTATION_TOKEN   deprecated, unused by the stacks: HealthyData's mutation token,
-//                                sent with a replacement while it is configured
 //   WEBARCHI_INSTALL_PROFILE     default profile when --profile is not given (default: empty)
 //   WEBARCHI_SEMANTIC_BASE_IRI   base of instance IRIs, as for the app-api (default: https://synarch.nl/id/)
 
@@ -36,9 +34,8 @@ if ('error' in parsed) {
   console.error(USAGE);
   process.exit(2);
 }
-const { command, profile, baseUrl, mutationToken, credential, semanticBaseIri } = parsed;
+const { command, profile, baseUrl, credential, semanticBaseIri } = parsed;
 const client = new HealthyDataClient(baseUrl, {
-  mutationToken,
   ...(credential === undefined ? {} : { credential }),
 });
 

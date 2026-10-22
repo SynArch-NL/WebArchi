@@ -318,8 +318,7 @@ services:
         condition: service_healthy
     environment:
       HEALTHYDATA_API_BASE_URL: https://healthydata.webarchi-preview.test:3000
-      # The installer's client, with every scope: it writes and deletes the shapes (ADR-0015). It
-      # needs no mutation token: its credential holds triples:transaction and shapes:write.
+      # The installer's client, with every scope: it writes and deletes the shapes (ADR-0015).
       HEALTHYDATA_INSTALL_CLIENT_ID: webarchi-installer
       HEALTHYDATA_INSTALL_CLIENT_SECRET: ${WEBARCHI_INSTALLER_CLIENT_SECRET:?start via pnpm stack:preview:update}
       # The install variant: `empty` (the assets) or `demo` (also Archisurance). scripts/stack.mjs
@@ -363,8 +362,7 @@ services:
       HEALTHYDATA_API_BASE_URL: https://healthydata.webarchi-preview.test:3000
       HEALTHYDATA_BODY_LIMIT_BYTES: 67108864
       # The app-api's client, without shapes:write and validation:audit (ADR-0015). Edits change
-      # and delete triples through HealthyData's transaction on its triples:transaction (ADR-0014);
-      # no mutation token, which HealthyData would let add shapes:write to that request.
+      # and delete triples through HealthyData's transaction on its triples:transaction (ADR-0014).
       HEALTHYDATA_CLIENT_ID: webarchi-app-api
       HEALTHYDATA_CLIENT_SECRET: ${WEBARCHI_APP_API_CLIENT_SECRET:?start via pnpm stack:preview:update}
       WEBARCHI_REVISION: ${WEBARCHI_REVISION:-unknown}

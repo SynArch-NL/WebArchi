@@ -214,6 +214,13 @@ WebArchi's own deviations: the existing service names stay (`healthydata-postgre
 - **Not mergeable before HD's phase 1:** against HD `main` (`988a33b`) HD's health check and every caller would speak `https` to a plain HTTP listener, so neither stack would come up. The pull request stays a draft until HD #34 merges.
 - **Readiness run** (2026-10-21, `commit-summary-healthydata-auth-w4-readiness.md`): on `a605148` against HD `06a295b`, a clean smoke stack with `/health` reporting `authentication.mode: enforced` and `tls.mode: required`, the smoke suite 101/101 with the enforcement steps required and none skipped, the GUI suite 103/103, and HD's audit log showing every app-api write on its bearer credential, without the token and with no `403` but the smoke suite's deliberate one. Confirmed in HD's pull request #34, with two remarks that do not block it (three operations without a success response in HD's OpenAPI document, which HD restored in `a610277`; a deprecation warning of node-postgres in HD's log).
 
+**The removal of the token** (2026-10-22, branch `chore/healthydata-token-removed`, `commit-summary-healthydata-token-removed.md`), prepared against HD's pull request #35 (`chore/remove-mutation-token` at `9cf9e21`), which removes `TRIPLE_MUTATION_TOKEN` and the header and refuses to start when the variable is set; merged the same day as it:
+
+- The contract snapshot and the generated client regenerated from `9cf9e21`: `POST /triples/transaction` has no `x-triple-mutation-token` parameter any more.
+- The app-api and the installer no longer read `HEALTHYDATA_MUTATION_TOKEN` or send the header. The app-api's local refusal of a transaction without token and credential (`MutationTokenMissing`) goes: without a credential, HD answers `401` to every call but `/health`, which is `WritesDisabled` on a write, `StorageUnavailable` on a read, and HD down in `GET /api/health`, as ADR-0015 maps it. The installer still refuses a replacement without its credential before calling HD.
+- The tests' fakes of HD lose the token; documentation (`AGENTS.md`, development agreements §2, ADR-0014, ADR-0015, `docs/testing.md`, `infra/docker/README.md`) says that HD has no token any more.
+- The preview is updated with a plain `pnpm stack:preview:update` on the merge day, with the dataset fingerprint before and after; it set no token since W4.
+
 ### W5 `healthydata-mtls` (both stacks, client package, app-api, installer, test scripts): HD phase 1b
 
 Two halves, in HD's order.
@@ -253,7 +260,7 @@ WebArchi has no production deployment yet; the stacks are built so that the same
 | Now | Pull request #31 (ADR and plan) open | This note; the decisions of section 6 |
 | Before HD phase 0 and 1 merge | Phase 0 and 1 in pull requests | W0, W1, W2 and W3 on `main`: the CA runs, the root is trusted, the header is sent and ignored. W4 prepared against the phase 1 branch. Readiness confirmed in HD's pull request after a smoke and GUI run against that branch (`WEBARCHI_HEALTHYDATA_REF`). |
 | HD phase 1 merges | `main` enforces TLS and credentials | W4 merged the same day; stacks and CI stay green; the preview is updated with its data kept |
-| HD removes the deprecated token | separate pull request, after confirmation | The token variables and the header parameter go |
+| HD removes the deprecated token | separate pull request (#35), after confirmation | The token variables and the header parameter go, merged the same day (`chore/healthydata-token-removed`) |
 | HD phase 1b | `verify-full` and `cert` towards PostgreSQL; `TLS_CLIENT_CERT` `optional` → `required` | W5, in the same two halves; readiness confirmed again; W4 repeated for the `mutualTLS` scheme |
 | HD phase 2 | roles without passwords, secrets | W6 |
 | Iteration 20 | none | W7 |

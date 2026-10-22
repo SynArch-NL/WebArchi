@@ -142,7 +142,7 @@ The stacks are laid out as if on separate hosts, with one network per hop (`net-
 
 ### HealthyData's clients
 
-HealthyData (from its phase 1) listens on HTTPS only and answers every call but `/health` and its OpenAPI documents only with a client credential (`Authorization: Bearer <id>.<secret>`); it does not start without clients ([ADR-0015](adr/0015-access-to-healthydata.md)). Both stacks configure them (`AUTH_CLIENTS`, with `TLS_MODE: required`), and every caller reaches HealthyData at `https://` and trusts the stack's root. Neither stack configures HealthyData's deprecated mutation token any more (W4): HealthyData adds `shapes:write` to any transaction that carries it, so the app-api and the installer write with their credentials alone.
+HealthyData (from its phase 1) listens on HTTPS only and answers every call but `/health` and its OpenAPI documents only with a client credential (`Authorization: Bearer <id>.<secret>`); it does not start without clients ([ADR-0015](adr/0015-access-to-healthydata.md)). Both stacks configure them (`AUTH_CLIENTS`, with `TLS_MODE: required`), and every caller reaches HealthyData at `https://` and trusts the stack's root. HealthyData has no mutation token any more (its pull request #35; it refuses to start when `TRIPLE_MUTATION_TOKEN` is set), and neither stack configures one since W4: the app-api and the installer write with their credentials alone.
 
 | Client | Caller | Scopes | Smoke secret (fixed, not secret) |
 | --- | --- | --- | --- |
@@ -301,7 +301,7 @@ The suite reaches HealthyData as the test scripts' client `webarchi-smoke` (`scr
 pnpm stack:test:down && pnpm stack:test:up && pnpm measure:storage fill
 ```
 
-- `fill`: at the installed profile and at about 50,000, 150,000, and 250,000 triples, the import of Archisurance, a rename of that model through `POST /triples/transaction` (a dry run and a commit, authorised by the scripts' client credential alone, `webarchi-smoke` with `triples:transaction`; since W4 no mutation token), its export, the list of models, and the dataset audit. Generated models of about 20,000 triples (`buildLargeModel` of `packages/core/testing`) fill the dataset between the levels, and every import is measured. At the limit it records how the next import is refused.
+- `fill`: at the installed profile and at about 50,000, 150,000, and 250,000 triples, the import of Archisurance, a rename of that model through `POST /triples/transaction` (a dry run and a commit, authorised by the scripts' client credential, `webarchi-smoke` with `triples:transaction`), its export, the list of models, and the dataset audit. Generated models of about 20,000 triples (`buildLargeModel` of `packages/core/testing`) fill the dataset between the levels, and every import is measured. At the limit it records how the next import is refused.
 - `large`: one large generated model, tried from about 197,000 triples (the most that fits next to the profile) down to about 69,000 until one imports; that model is exported, renamed, listed, and audited. Then the large model of iteration 3 (about 593,000 triples) is refused. A refused import writes nothing, so each attempt starts from the same dataset.
 
 The results are written to `test-results/measurements/storage-<scenario>.json`. The report of iteration 4 is [measurements/iteration04-storage.md](measurements/iteration04-storage.md).
@@ -390,7 +390,6 @@ The app-api only reads variables with their own names:
 - `WEBARCHI_APP_API_HOST`, `WEBARCHI_APP_API_PORT`, and `WEBARCHI_APP_API_LOG_LEVEL`;
 - `HEALTHYDATA_API_BASE_URL` and `HEALTHYDATA_TIMEOUT_MS` (a read, 5 s by default);
 - `HEALTHYDATA_WRITE_TIMEOUT_MS` (an import or a change, with its validation; 120 s by default) and `HEALTHYDATA_BODY_LIMIT_BYTES`;
-- `HEALTHYDATA_MUTATION_TOKEN`, HealthyData's deprecated mutation token (ADR-0014), sent on a transaction while it is set. No stack sets it since W4, and `pnpm dev` does not need it: HealthyData would add `shapes:write` to every transaction that carries it, and the client credential authorises edits by itself;
 - `HEALTHYDATA_CLIENT_ID` and `HEALTHYDATA_CLIENT_SECRET`, the app-api's client credential of HealthyData (ADR-0015), both or neither, without a default. The app-api sends it as `Authorization: Bearer <id>.<secret>` with every call, and its actor (`<WEBARCHI_SEMANTIC_BASE_IRI>actor/local`) as `x-on-behalf-of`. HealthyData answers `401` without it, which `GET /api/health` reports as HealthyData `down` with the reason, and edits as `WritesDisabled`. For `pnpm dev`, give the smoke stack's app-api credential (above);
 - `WEBARCHI_SEMANTIC_BASE_IRI`, `WEBARCHI_IMPORT_MAX_BYTES`, and `WEBARCHI_DATASET_TRIPLE_BUDGET`;
 - `WEBARCHI_REVISION`.
