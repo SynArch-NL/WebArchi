@@ -80,11 +80,21 @@ describe('createHealthyDataClient', () => {
         if (url.endsWith('/health')) {
           return Promise.resolve(new Response('{}', { status: 200 }));
         }
-        // The credentialed call answers only when its signal ends it.
+        // The credentialed call answers only when its signal ends it. As a real fetch does, it
+        // also refuses a signal that has ended already: with 1 ms left, the deadline can pass
+        // before the call starts, and then no abort event comes any more.
         return new Promise((_resolve, reject) => {
-          signal.addEventListener('abort', () => {
+          if (signal.aborted) {
             reject(signal.reason as Error);
-          });
+            return;
+          }
+          signal.addEventListener(
+            'abort',
+            () => {
+              reject(signal.reason as Error);
+            },
+            { once: true },
+          );
         });
       },
       // /health took the whole second: the second call has no time left.
