@@ -148,7 +148,11 @@ describe('deleting a model', { timeout: 20_000 }, () => {
     const response = await app.inject({ method: 'DELETE', url: '/api/models/m1' });
     expect(response.statusCode).toBe(503);
     expect(response.json<OperationErrorResponse>().code).toBe('StorageUnavailable');
-    expect(healthyData.audit().every((line) => line.status === 401)).toBe(true);
+    // HealthyData's 401 on the read is what the app-api reports, not something before the call.
+    const audit = healthyData.audit();
+    expect(audit.length).toBeGreaterThan(0);
+    expect(audit[0]?.route).toMatch(/^(GET \/triples|POST \/triples\/subjects\/search)/);
+    expect(audit.every((line) => line.status === 401)).toBe(true);
   });
 
   it('deletes with the client credential alone', async () => {
