@@ -38,6 +38,19 @@ jobs:
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile
+
+      # The unit tests are as heavy as a smoke run; under the same lock (see integration-smoke),
+      # so that they neither slow down another repository's smoke run nor time out themselves.
+      - name: Wait for the machine-wide smoke lock
+        run: |
+          mkdir -p "$HOME/.ci-locks"
+          exec 9>"$HOME/.ci-locks/smoke.lock"
+          echo "Waiting for the smoke lock since $(date -u +%H:%M:%S)"
+          flock 9
+          echo "Smoke lock acquired at $(date -u +%H:%M:%S)"
+          nohup sleep infinity 9>&9 >/dev/null 2>&1 &
+          echo $! > "$RUNNER_TEMP/smoke-lock.pid"
+
       - run: pnpm generate:check
       - run: pnpm typecheck
       - run: pnpm lint
@@ -46,6 +59,11 @@ jobs:
       - run: pnpm test
       - run: pnpm test:performance
       - run: pnpm build
+
+      - name: Release the machine-wide smoke lock
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/smoke-lock.pid" ]; then kill "$(cat "$RUNNER_TEMP/smoke-lock.pid")" 2>/dev/null || true; fi
 
   integration-smoke:
     name: Docker smoke suite against HealthyData main
@@ -92,6 +110,21 @@ jobs:
       # The suite compares exported models with archimate-io and core.
       - run: pnpm install --frozen-lockfile
 
+      # One smoke stack at a time on this machine, across repositories: the self-hosted runners
+      # share four cores, and the read budgets of the suites assume a quiet machine. A background
+      # process holds the lock; the release step ends it, and the runner's clean-up of orphan
+      # processes at the end of the job does so at the latest.
+      - name: Wait for the machine-wide smoke lock
+        id: smoke-lock
+        run: |
+          mkdir -p "$HOME/.ci-locks"
+          exec 9>"$HOME/.ci-locks/smoke.lock"
+          echo "Waiting for the smoke lock since $(date -u +%H:%M:%S)"
+          flock 9
+          echo "Smoke lock acquired at $(date -u +%H:%M:%S)"
+          nohup sleep infinity 9>&9 >/dev/null 2>&1 &
+          echo $! > "$RUNNER_TEMP/smoke-lock.pid"
+
       - name: Start smoke stack
         run: node scripts/stack.mjs test up
 
@@ -126,6 +159,13 @@ jobs:
           path: test-results/
           if-no-files-found: ignore
 
+      # Only a job that holds the lock may take the stack down: a job that failed before it got the
+      # lock would otherwise remove a stack that a local session holding the lock is using.
       - name: Stop smoke stack
-        if: always()
+        if: always() && steps.smoke-lock.outcome == 'success'
         run: node scripts/stack.mjs test down
+
+      - name: Release the machine-wide smoke lock
+        if: always()
+        run: |
+          if [ -f "$RUNNER_TEMP/smoke-lock.pid" ]; then kill "$(cat "$RUNNER_TEMP/smoke-lock.pid")" 2>/dev/null || true; fi
