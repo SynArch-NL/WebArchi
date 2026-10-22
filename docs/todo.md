@@ -7,7 +7,7 @@ Last updated: 2026-10-21
 ## Current
 
 - **Worksets:** HealthyData authentication W4 `healthydata-auth-contract` ([healthydata-authentication-plan.md](healthydata-authentication-plan.md)), started on 2026-10-21 on the user's request: prepared against HealthyData's phase 1 branch, readiness run green and confirmed in HealthyData's pull request #34; merged the day HealthyData merges it. Before it, W1 `healthydata-client-credentials`, W2 `healthydata-auth-stacks` and W3 `healthydata-auth-test-scripts`, done with the review fixes and the fixes of Codex's review of 2026-10-21 (`commit-summary-healthydata-auth-w1-w3-codex-fixes.md`; pull request #25); they must be on `main` before HealthyData merges its phase 1
-- **Branch:** `feat/healthydata-auth-contract`, from `feat/healthydata-auth-clients` at `8ed6fca` (pull request #25, open, not merged; rebased onto it on 2026-10-21 after Codex's review); rebased onto `main` once #25 merges; draft pull request, not mergeable before HealthyData #34
+- **Branch:** `feat/healthydata-auth-contract`, from `feat/healthydata-auth-clients` at `c5e14bd` (pull request #25, open, not merged; rebased onto it on 2026-10-22 after Codex's review); rebased onto `main` once #25 merges; draft pull request, not mergeable before HealthyData #34
 - **Branch of W1 to W3:** `feat/healthydata-auth-clients`, from `main` at `d63cdb5` (the merge of pull request #23, W0); one commit per workset; pull request #25 open, not merged
 - **Iteration:** 17, exchange (phase D, milestone M3), started on 2026-10-17 ([development-plan.md](development-plan.md), the refinement of iteration 17)
 - **Branch of iteration 17:** `iteration17`, from `main` at `8dccc59` (2026-10-17), merged through pull request [#21](https://github.com/SynArch-NL/WebArchi/pull/21)
