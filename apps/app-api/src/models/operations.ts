@@ -116,6 +116,7 @@ import type {
   SubjectGraph,
   TripleChange,
 } from '../healthydata/client.ts';
+import { localActorIri } from './actor.ts';
 import {
   classOf,
   gatherDeletion,
@@ -672,7 +673,7 @@ interface Built {
 export function createModelEditor(options: ModelEditorOptions): ModelEditor {
   const { store } = options;
   const now = options.now ?? (() => new Date());
-  const actor = `${options.baseIri}actor/local`;
+  const actor = localActorIri(options.baseIri);
 
   /** The builders of the operations over a client: HealthyData, or the overlay of a compound. */
   function builderFor(client: HealthyDataClient) {

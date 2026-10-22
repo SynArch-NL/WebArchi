@@ -1,6 +1,6 @@
 # HealthyData authentication: impact and implementation plan for WebArchi
 
-Status: note and plan, written on 2026-10-18 and reworked on 2026-10-19 on branch `docs/healthydata-auth-impact` (from `main` at `8dccc59`). No code changes. Source: HealthyData pull request #31 (branch `docs/auth-adr-and-implementation-plan`, `6098e25`), with `docs/architecture/adr-0001-authentication-and-authorization.md` and `docs/architecture/authentication-implementation-plan.md`. That ADR is still `proposed`; on 2026-10-19 it took the decisions on transport security: TLS mandatory and terminated by HD, mutual TLS as the service identity from HD phase 1b, one step-ca per environment with 24-hour certificates. This plan follows HealthyData's phases and is updated when the ADR or its phasing changes. When the worksets are scheduled, they move into [development-plan.md](development-plan.md) and an ADR records the decisions of section 6. **W0 is implemented** on branch `feat/healthydata-pki` (2026-10-19), after HD's phase 0 (pull request #32, branch `feat/pki-phase-0`); building that phase corrected parts of the W0 plan, listed under "Corrections from HD's phase 0" in section 4.
+Status: note and plan, written on 2026-10-18 and reworked on 2026-10-19 on branch `docs/healthydata-auth-impact` (from `main` at `8dccc59`). No code changes. Source: HealthyData pull request #31 (branch `docs/auth-adr-and-implementation-plan`, `6098e25`), with `docs/architecture/adr-0001-authentication-and-authorization.md` and `docs/architecture/authentication-implementation-plan.md`. That ADR is still `proposed`; on 2026-10-19 it took the decisions on transport security: TLS mandatory and terminated by HD, mutual TLS as the service identity from HD phase 1b, one step-ca per environment with 24-hour certificates. This plan follows HealthyData's phases and is updated when the ADR or its phasing changes. When the worksets are scheduled, they move into [development-plan.md](development-plan.md) and an ADR records the decisions of section 6. **W0 is implemented** on branch `feat/healthydata-pki` (2026-10-19, merged through pull request #23), after HD's phase 0 (pull request #32, branch `feat/pki-phase-0`); building that phase corrected parts of the W0 plan, listed under "Corrections from HD's phase 0" in section 4. **W1 to W3 are implemented** on branch `feat/healthydata-auth-clients` (2026-10-20); each section ends with what was built.
 
 ## 0. Impact at a glance
 
@@ -155,6 +155,15 @@ WebArchi's own deviations: the existing service names stay (`healthydata-postgre
 - **ADR-0015 "Access to HealthyData":** the clients and their scopes, the certificates of W5, the end-user boundary (the app-api authorises, HD is never exposed), and the decisions of section 6.
 - **Tests:** header present or absent; secrets absent from errors and logs; the right client per caller; the error mapping; the readiness call.
 
+**Built** on branch `feat/healthydata-auth-clients` (2026-10-20, `commit-summary-healthydata-auth-w1.md`), as above, with these choices where the plan left room:
+
+- `ClientCredential` (`packages/healthydata-client/src/credential.ts`) holds the secret in a private field, so that `JSON.stringify`, `util.inspect` and structured logs show the client ID only; it refuses an ID that HD refuses and a secret that is no bearer token (`b64token` of RFC 6750), with a message that never contains the secret.
+- `x-on-behalf-of` goes with every call of the app-api, reads included. A base IRI whose actor IRI is longer than 256 characters or not printable ASCII (a `fetch` header is a byte string) is a `ConfigError` at start. The installer sends none.
+- The error mapping: a `401` or `403` on a write is `503 WritesDisabled` (with HD's message: the scope, or "the client credential is missing or not accepted"); on a read it is `503 StorageUnavailable`, which no longer says `WritesDisabled` for a refused read.
+- The in-memory HD of the app-api's tests (`memory-healthydata.ts`) enforces phase 1 when given `clients`: `401`, the scope of every route, and `shapes:write` for a write or transaction that inserts or deletes a shape triple. Stricter than HD, the mutation token grants no scope there. Every operations test (`operations-app.ts`) runs with the `webarchi-app-api` client of decision 6.1, so each operation already shows in memory that the app-api needs neither `shapes:write` nor `validation:audit`.
+- ADR-0015 records the decisions of section 6; ADR-0014 names it as its extension.
+- After the review (`commit-summary-healthydata-auth-review-fixes.md`): with a credential, the app-api and the installer run a transaction without the deprecated token (sent while configured); an ID that fails HD's rule is never echoed; the probe's two calls share one deadline; an actor IRI beyond ASCII goes in its URI form.
+
 ### W2 `healthydata-auth-stacks` (compose, `scripts/stack.mjs`, CI)
 
 - **Smoke stack:** `AUTH_CLIENTS` with three clients: `webarchi-app-api` (`triples:read`, `triples:write`, `triples:transaction`, `validation:read`), `webarchi-installer` (all scopes), `webarchi-smoke` (all scopes, test scripts only). Secrets are fixed values that are not secret, documented in `docs/testing.md`; the hashes stand in the compose file.
@@ -163,16 +172,36 @@ WebArchi's own deviations: the existing service names stay (`healthydata-postgre
 - **Deprecation:** `TRIPLE_MUTATION_TOKEN` and `HEALTHYDATA_MUTATION_TOKEN` stay until HD removes them.
 - **Documentation:** `docs/testing.md`, `infra/docker/README.md`.
 
+**Built** on branch `feat/healthydata-auth-clients` (2026-10-20, `commit-summary-healthydata-auth-w2.md`), as above, with these choices:
+
+- `scripts/lib/healthydata-clients.mjs` holds the client IDs with their scopes, the fixed smoke secrets, `AUTH_CLIENTS` (the SHA-256 of each secret), and the preview's secrets. The preview's file `.cache/preview-healthydata-clients.json` (mode `0600`) holds the secrets, newest last; the hashes are computed on every update. A damaged file stops the update without showing its content.
+- Both stacks also set `TLS_MODE: required` next to `TLS_CERT_FILE` and `TLS_KEY_FILE`: HD's default, written down because `off` would be refused under `NODE_ENV=production` anyway.
+- The preview gets the third client, `webarchi-smoke`, as well: the operator's scripts on the host (the dataset fingerprint of a preview update) need a credential once HD enforces them.
+- `rotate-client` is one command (`pnpm stack:preview:rotate-client <id>`) that takes both steps: a new secret next to the old one and the usual update (HD accepts both, the caller gets the new one), then the old one removed and HD alone recreated (`--no-deps --no-build`). HD accepts at most four hashes; a rotation that is interrupted leaves two.
+- CI needs no change: the smoke stack's values are literals of its compose file, so the log step needs no new variable.
+- `AGENTS.md` and development agreements §2 name the client secrets next to the mutation token: server configuration only, with the smoke stack's fixed values as the exception.
+
 ### W3 `healthydata-auth-test-scripts` (smoke suite, read smoke, storage measurement)
 
 - `smoke-suite.mjs`, `read-smoke.mjs` and `measure-storage.mjs` read `WEBARCHI_SMOKE_CA_FILE` (set by `scripts/stack.mjs`, default `.cache/pki/smoke/root_ca.crt`) and pass it as `ca` (or set `NODE_EXTRA_CA_CERTS` before `fetch`), and send the `webarchi-smoke` header on their direct HD calls and through the installer's `HealthyDataClient`. `measure-storage.mjs` reads the credential where it now reads the token. `/health` and `/docs/openapi.json` stay without a header but are fetched over TLS with verification.
 - New smoke steps, active when `/health` reports `authentication.mode = enforced`: `GET /triples` without a header answers `401`; the `webarchi-app-api` client gets `403` on a shape insert and on `POST /validation/dataset`, and nothing is written. When `/health` reports `tls.mode = required`: the certificate chains to the stack's root and expires within 24 hours (proof that the sidecar, not a hand-made certificate, issued it).
 - The full smoke and GUI suites run green with an app-api client without `shapes:write`. The installer, by contrast, also deletes stale shape triples through the transaction (`install.ts:35`, `:49-50`); HD applies `shapes:write` to deletions as well, so the installer client keeps that scope.
 
+**Built** on branch `feat/healthydata-auth-clients` (2026-10-20, `commit-summary-healthydata-auth-w3.md`), as above, with these choices:
+
+- `scripts/lib/healthydata-access.mjs` holds the access of the scripts to a stack (`healthyDataAccess('test' | 'preview')`: the URL, the root, the `webarchi-smoke` credential, the preview's from its `.cache` file), the trust in the root, and the checks of the new steps, which have unit tests against a fake HD and a test CA made with `openssl`.
+- The root is trusted with `tls.setDefaultCACertificates` (Node 22.19 and 24.5 on), which `fetch` honours: `NODE_EXTRA_CA_CERTS` is read only when a process starts, and Node's `fetch` takes no `ca` without an undici dispatcher, which is no dependency of WebArchi.
+- The certificate step checks the chain against the exported root only (not the system's), the host name, and a lifetime of at most 24 hours (five minutes for the CA's backdating), rather than "expires within 24 hours", which a long-lived certificate would also meet near its end.
+- The `401` step also checks that a wrong secret gets the same answer as no credential (status, code and message; the error shape's timestamp may differ).
+- `pnpm healthydata:contract` trusts the smoke stack's root too, so that W4 can update the snapshot over `https`.
+- The new steps pass as "skipped" until `/health` reports what HD enforces, so the suite stays green against HD `main`; they were not run against HD's phase 1 (its branch is not pushed yet).
+
 ### W4 `healthydata-auth-contract` (the day HD phase 1 merges)
 
 - `pnpm healthydata:contract:update` and `pnpm generate:healthydata-client` against HD's phase 1 branch, prepared in advance; merged the day HD merges (decision 6.4). The check is whole-text (`scripts/lib/healthydata-openapi.mjs:109`), so `securitySchemes`, `security` and `deprecated` all fail it; the generated client's required header parameter disappears when HD removes it.
 - Update the documentation listed in section 2 that names the token; switch `HEALTHYDATA_URL` in both stacks to `https://healthydata:3000`.
+- **Remove `HEALTHYDATA_MUTATION_TOKEN` from the app-api in both stacks** (proposal of the review of W1 to W3, for the user to confirm), already for the readiness run: HD's phase 1 adds `triples:transaction` and `shapes:write` to a caller that sends a valid token, so only without it do the smoke and GUI suites prove decision 6.1 on the transaction path. Since W1 (review fixes), the app-api runs a transaction on its credential alone. The installer may keep the token until HD removes it; it holds `shapes:write` anyway.
+- The smoke suite's enforcement steps become required by themselves: the credential steps once the snapshot has the bearer scheme, the certificate step once the URL is `https` (`expectedEnforcement` of `scripts/lib/healthydata-access.mjs`); a `/health` without the modes then fails.
 - Preview: `pnpm stack:preview:update`; dataset fingerprint equal before and after.
 - Repeat for HD phase 1b (the `mutualTLS` security scheme) and for the removal of the deprecated header.
 
@@ -262,7 +291,7 @@ Coordination: HD's plan commits to merging a phase only after every known consum
 ## 8. Risks
 
 - **Order:** if HD phase 1 merges before W1 to W3, the next stack start and the daily CI fail, and the preview cannot be updated. See section 5.
-- **Shape detection:** HD treats a triple on an existing shape subject as a shape change. If the app-api ever writes one, it gets `403`. W3 proves with the full suites that it does not.
+- **Shape detection:** HD treats a triple on an existing shape subject as a shape change. If the app-api ever writes one, it gets `403`. The full suites prove that it does not, against HD's phase 1 and **with the app-api's mutation token removed**: while the token goes along, HD's phase 1 adds `shapes:write` to the caller on `POST /triples/transaction` (found in the review of W1 to W3), so the proof then covers the batch path only. W4 removes the token from the app-api.
 - **Contract:** the generated client follows HD's OpenAPI. The bearer scheme and the deprecation change the snapshot, and the removal of the header later changes the generated types. Both are handled in W4.
 - **Secrets:** the preview gets three more secrets in `.cache/`, plus the CA provisioner password and the CA fingerprint. They stay ignored and never appear in commits, messages or logs.
 - **Clock and renewal:** 24-hour certificates renew at 16 hours. A stack that is stopped for more than a day starts with expired certificates; the sidecars request new ones at start (`step ca certificate`, not `renew`), which W0's entrypoint handles. The development machine needs NTP.

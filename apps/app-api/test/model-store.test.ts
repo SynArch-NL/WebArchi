@@ -12,6 +12,7 @@ import {
   triplesToModel,
   type RdfTriple,
 } from '@webarchi/model-rdf';
+import { ClientCredential } from '@webarchi/healthydata-client';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -28,7 +29,11 @@ import {
   type ModelStoreErrorCode,
 } from '../src/models/model-store.ts';
 import { FAKE_CAPABILITIES, fakeHealthyData } from './fake-healthydata.ts';
-import { memoryHealthyData, type MemoryHealthyData } from './memory-healthydata.ts';
+import {
+  memoryHealthyData,
+  type MemoryClient,
+  type MemoryHealthyData,
+} from './memory-healthydata.ts';
 
 const BASE = 'https://synarch.nl/id/';
 const OPTIONS = { writeTimeoutMs: 1000, maxBodyBytes: 64 * 1024 * 1024, tripleBudget: 120_000 };
@@ -205,6 +210,9 @@ describe('the reasons why a model is not stored', () => {
       'StorageRejected',
     ],
     [new HealthyDataError('HealthyData triples/batch: timeout'), 'StorageUnavailable'],
+    // A refused credential or scope stops the write (ADR-0014, ADR-0015).
+    [new HealthyDataError('no credential', { status: 401 }), 'WritesDisabled'],
+    [new HealthyDataError('triples:write scope required', { status: 403 }), 'WritesDisabled'],
   ] as const)('maps %s to %s', async (error, code) => {
     const store = createModelStore(failingClient(error), OPTIONS);
     expect(await codeOf(() => store.write(triples))).toBe(code);
@@ -340,6 +348,63 @@ describe('changing a model (ADR-0014)', () => {
     const memory = memoryHealthyData([named('old')], { mutationToken: 'token' });
     await expect(storeOver(memory, token).change(rename(memory, 'new'))).rejects.toMatchObject({
       code: 'WritesDisabled',
+    });
+  });
+
+  describe('with client credentials (ADR-0015)', () => {
+    const WRITER: MemoryClient = {
+      id: 'writer',
+      secret: 'writer-secret',
+      scopes: ['triples:read', 'triples:write', 'validation:read'],
+    };
+    const storeWith = (memory: MemoryHealthyData, credential?: ClientCredential) =>
+      createModelStore(
+        createHealthyDataClient({
+          baseUrl: new URL('http://healthydata.test:3000'),
+          timeoutMs: 1000,
+          fetch: memory.fetch,
+          mutationToken: 'token',
+          ...(credential === undefined ? {} : { credential }),
+        }),
+        OPTIONS,
+      );
+
+    it('answers WritesDisabled for a change without the credential, and writes nothing', async () => {
+      const memory = memoryHealthyData([named('old')], {
+        mutationToken: 'token',
+        clients: [WRITER],
+      });
+      const failure = await storeWith(memory)
+        .change(rename(memory, 'new'))
+        .catch((error: unknown) => error);
+      expect(failure).toMatchObject({ code: 'WritesDisabled' });
+      expect((failure as Error).message).toContain('HTTP 401');
+      expect(memory.stored().map((item) => item.triple)).toEqual([named('old')]);
+    });
+
+    it('answers WritesDisabled naming the scope that the credential lacks', async () => {
+      const memory = memoryHealthyData([named('old')], {
+        mutationToken: 'token',
+        clients: [WRITER],
+      });
+      const store = storeWith(memory, new ClientCredential(WRITER.id, WRITER.secret));
+      await expect(store.change(rename(memory, 'new'))).rejects.toMatchObject({
+        code: 'WritesDisabled',
+        message:
+          'HealthyData POST /triples/transaction answered HTTP 403: triples:transaction scope required',
+      });
+      expect(memory.stored().map((item) => item.triple)).toEqual([named('old')]);
+    });
+
+    it('answers StorageUnavailable, not WritesDisabled, when a read is refused', async () => {
+      const memory = memoryHealthyData([named('old')], { clients: [WRITER] });
+      const failure = await storeWith(memory, new ClientCredential(WRITER.id, 'wrong'))
+        .read(S)
+        .catch((error: unknown) => error);
+      expect(failure).toMatchObject({ code: 'StorageUnavailable' });
+      expect((failure as Error).message).toBe(
+        'HealthyData GET /triples answered HTTP 401: Unauthorized (the client credential is missing or not accepted)',
+      );
     });
   });
 });

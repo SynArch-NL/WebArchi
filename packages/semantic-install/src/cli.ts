@@ -4,7 +4,12 @@
 //   node packages/semantic-install/src/cli.ts check [--profile empty|demo]
 //
 // Environment:
-//   HEALTHYDATA_API_BASE_URL     HealthyData API, for example http://healthydata-api:3000 (required)
+//   HEALTHYDATA_API_BASE_URL     HealthyData API, for example http://healthydata-api:3000 (required);
+//                                over https, trust the stack's root with NODE_EXTRA_CA_CERTS
+//   HEALTHYDATA_INSTALL_CLIENT_ID, HEALTHYDATA_INSTALL_CLIENT_SECRET
+//                                the installer's client credential (ADR-0015), sent as
+//                                `Authorization: Bearer <id>.<secret>`; both or neither, needed once
+//                                HealthyData enforces client credentials
 //   HEALTHYDATA_MUTATION_TOKEN   needed only to replace or remove stale triples: of older assets,
 //                                of an older demo model, or of a demo model that the profile
 //                                does not have (empty)
@@ -28,8 +33,11 @@ if ('error' in parsed) {
   console.error(USAGE);
   process.exit(2);
 }
-const { command, profile, baseUrl, mutationToken, semanticBaseIri } = parsed;
-const client = new HealthyDataClient(baseUrl, { mutationToken });
+const { command, profile, baseUrl, mutationToken, credential, semanticBaseIri } = parsed;
+const client = new HealthyDataClient(baseUrl, {
+  mutationToken,
+  ...(credential === undefined ? {} : { credential }),
+});
 
 try {
   if (command === 'install') {

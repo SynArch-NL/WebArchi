@@ -13,6 +13,7 @@ import {
   visitModel,
   type ModelObject,
 } from '@webarchi/core';
+import { ClientCredential } from '@webarchi/healthydata-client';
 import { modelIri, modelToTriples } from '@webarchi/model-rdf';
 import { describe, expect, it } from 'vitest';
 
@@ -79,14 +80,16 @@ interface Setup {
 }
 
 async function setUp(
-  options: { readonly token?: string | null } & Omit<
-    MemoryHealthyDataOptions,
-    'mutationToken'
-  > = {},
+  options: {
+    readonly token?: string | null;
+    /** The app-api's client credential (ADR-0015); none by default. */
+    readonly credential?: ClientCredential;
+  } & Omit<MemoryHealthyDataOptions, 'mutationToken'> = {},
 ): Promise<Setup> {
+  const { credential, ...memoryOptions } = options;
   const healthyData = memoryHealthyData(
     modelToTriples(archisurance, { baseIri: BASE_IRI, modelId: 'm1' }),
-    { ...options, mutationToken: TOKEN },
+    { ...memoryOptions, mutationToken: TOKEN },
   );
   const token = options.token === undefined ? TOKEN : options.token;
   const client = createHealthyDataClient({
@@ -94,6 +97,7 @@ async function setUp(
     timeoutMs: 1000,
     fetch: healthyData.fetch,
     ...(token === null ? {} : { mutationToken: token }),
+    ...(credential === undefined ? {} : { credential }),
   });
   const store = createModelStore(client, {
     writeTimeoutMs: 1000,
@@ -432,6 +436,39 @@ describe('the operations route', { timeout: 20_000 }, () => {
     });
     expect(response.statusCode).toBe(503);
     expect(response.json<OperationErrorResponse>().code).toBe('WritesDisabled');
+  });
+
+  it('answers 503 WritesDisabled naming the scope when the credential may only read', async () => {
+    const reader = { id: 'reader', secret: 'reader-secret' };
+    const { app, healthyData } = await setUp({
+      clients: [{ ...reader, scopes: ['triples:read', 'validation:read'] }],
+      credential: new ClientCredential(reader.id, reader.secret),
+    });
+    const before = healthyData.stored().length;
+    const response = await operate(app, {
+      type: 'rename',
+      target: actorTarget,
+      name: 'X',
+      expected: await versionOf(app, actorTarget),
+    });
+    expect(response.statusCode).toBe(503);
+    expect(response.json<OperationErrorResponse>()).toMatchObject({
+      code: 'WritesDisabled',
+      message: expect.stringContaining('triples:transaction scope required') as unknown,
+    });
+    expect(healthyData.stored()).toHaveLength(before);
+  });
+
+  it('answers 503 StorageUnavailable on reads when HealthyData refuses the credential, never showing the secret', async () => {
+    const { app } = await setUp({
+      clients: [{ id: 'webarchi-app-api', secret: 'right', scopes: ['triples:read'] }],
+      credential: new ClientCredential('webarchi-app-api', 'wrong-secret-value'),
+    });
+    const response = await app.inject({ url: `/api/models/m1/concepts/${idOf(actor)}` });
+    expect(response.statusCode).toBe(503);
+    expect(response.json<{ code: string }>().code).toBe('StorageUnavailable');
+    expect(response.body).toContain('HTTP 401');
+    expect(response.body).not.toContain('wrong-secret-value');
   });
 
   it('answers 400 ValidationFailed with the violations when the shapes refuse the result', async () => {

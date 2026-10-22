@@ -2,7 +2,8 @@
 // with its filters and `POST /triples/subjects/search` with every pattern, both paged with a cursor
 // as HealthyData pages them, and `POST /triples/transaction` with its dry run, mutation token, and
 // hash of the touched subject graphs. It answers raw values without metadata, as the app-api reads
-// them. It does not validate with SHACL: a test that needs a refusal passes `validate`.
+// them. It does not validate with SHACL: a test that needs a refusal passes `validate`. With
+// `clients`, it authenticates and authorises every call as HealthyData's phase 1 does (ADR-0015).
 
 import { createHash } from 'node:crypto';
 
@@ -36,6 +37,57 @@ interface TripleInput {
   readonly subject: TermInput;
   readonly predicate: TermInput;
   readonly object: TermInput;
+}
+
+/** HealthyData's scopes (its phase 1, ADR-0015). */
+export type MemoryScope =
+  | 'triples:read'
+  | 'triples:write'
+  | 'triples:transaction'
+  | 'shapes:write'
+  | 'validation:read'
+  | 'validation:audit';
+
+/** A client of HealthyData's `AUTH_CLIENTS`, with its secret instead of the secret's hash. */
+export interface MemoryClient {
+  readonly id: string;
+  readonly secret: string;
+  readonly scopes: readonly MemoryScope[];
+}
+
+/** One answered call, as HealthyData's audit line records it. */
+export interface MemoryAuditLine {
+  readonly route: string;
+  readonly status: number;
+  /** The client the call authenticated as; `undefined` without `clients`, or when refused. */
+  readonly client: string | undefined;
+  readonly onBehalfOf: string | null;
+}
+
+const SHACL = 'http://www.w3.org/ns/shacl#';
+const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
+
+/** The scope of a route, or `undefined` for a public one, as HealthyData decorates its routes. */
+function scopeOf(method: string, path: string): MemoryScope | undefined {
+  if (path === '/health' || path.startsWith('/docs')) {
+    return undefined;
+  }
+  if (method === 'GET' && path.startsWith('/triples')) {
+    return 'triples:read';
+  }
+  if (method === 'POST' && path === '/triples/subjects/search') {
+    return 'triples:read';
+  }
+  if (method === 'POST' && (path === '/triples' || path === '/triples/batch')) {
+    return 'triples:write';
+  }
+  if (method === 'POST' && path === '/triples/transaction') {
+    return 'triples:transaction';
+  }
+  if (method === 'GET' && path.startsWith('/validation/')) {
+    return 'validation:read';
+  }
+  return 'validation:audit';
 }
 
 /** A violation as HealthyData reports it in `errors`. */
@@ -122,6 +174,8 @@ export interface MemoryHealthyData {
   readonly insert: (triples: readonly RdfTriple[]) => void;
   /** Deletes the triples that match, as another client would. */
   readonly remove: (matching: (triple: RdfTriple) => boolean) => void;
+  /** Every answered call, in order. */
+  readonly audit: () => readonly MemoryAuditLine[];
 }
 
 export interface MemoryHealthyDataOptions {
@@ -140,6 +194,17 @@ export interface MemoryHealthyDataOptions {
    * the middle of the reads of an edit.
    */
   readonly beforeCall?: (request: Request) => Promise<void>;
+  /**
+   * The clients of HealthyData's phase 1. With them, every call but `/health` needs
+   * `Authorization: Bearer <id>.<secret>` of one of them (else 401 with `WWW-Authenticate: Bearer`)
+   * and the scope of its route (else 403 naming the scope); a write or transaction that inserts or
+   * deletes a shape triple needs `shapes:write` too. A transaction then needs no mutation token.
+   * Stricter than HealthyData, where a valid token adds `triples:transaction` and `shapes:write`
+   * to the client, the token grants nothing here, so a test shows what the client's own scopes
+   * allow. The shape rule approximates HealthyData's: SHACL terms, and subjects typed with a SHACL
+   * class; HealthyData also knows the nodes of its cached shape model.
+   */
+  readonly clients?: readonly MemoryClient[] | undefined;
 }
 
 export function memoryHealthyData(
@@ -169,6 +234,7 @@ export function memoryHealthyData(
   let calls = 0;
   let open = 0;
   let maxOpen = 0;
+  const audit: MemoryAuditLine[] = [];
 
   const page = <T>(items: readonly T[], limit: number, cursor: string | null) => {
     const offset = cursor === null ? 0 : Number(cursor);
@@ -181,6 +247,7 @@ export function memoryHealthyData(
     calls: () => calls,
     maxOpen: () => maxOpen,
     stored: () => stored,
+    audit: () => audit,
     insert(added) {
       added.forEach(add);
       reindex();
@@ -200,12 +267,107 @@ export function memoryHealthyData(
         if (options.beforeCall !== undefined) {
           await options.beforeCall(input instanceof Request ? input.clone() : new Request(input));
         }
-        return await answer(input);
+        const request = input instanceof Request ? input : new Request(input);
+        const url = new URL(request.url);
+        const access = await authorise(request.clone(), url.pathname);
+        const answered = access.refusal ?? (await answer(request));
+        audit.push({
+          route: `${request.method} ${url.pathname}`,
+          status: answered.status,
+          client: access.client,
+          onBehalfOf: request.headers.get('x-on-behalf-of'),
+        });
+        return answered;
       } finally {
         open--;
       }
     },
   };
+
+  /** Whether a triple is a shape triple: SHACL vocabulary, or a subject stored as a shape. */
+  function isShapeTriple(subject: string, predicate: string, object: string): boolean {
+    if ([subject, predicate, object].some((term) => term.startsWith(SHACL))) {
+      return true;
+    }
+    return (bySubject.get(subject) ?? []).some(
+      ({ triple }) =>
+        triple.predicate === RDF_TYPE &&
+        triple.object.termType === 'iri' &&
+        triple.object.value.startsWith(SHACL),
+    );
+  }
+
+  /** Whether a write or transaction inserts or deletes a shape triple. */
+  async function touchesShapes(request: Request, path: string): Promise<boolean> {
+    if (
+      request.method !== 'POST' ||
+      !['/triples', '/triples/batch', '/triples/transaction'].includes(path)
+    ) {
+      return false;
+    }
+    const body = (await request.json()) as {
+      items?: TripleInput[];
+      insert?: TripleInput[];
+      deleteTripleIds?: string[];
+    } & Partial<TripleInput>;
+    const inserted = [
+      ...(body.items ?? []),
+      ...(body.insert ?? []),
+      ...(body.subject === undefined ? [] : [body as TripleInput]),
+    ];
+    const deletedIds = new Set(body.deleteTripleIds ?? []);
+    return (
+      inserted.some((item) =>
+        isShapeTriple(item.subject.value, item.predicate.value, item.object.value),
+      ) ||
+      stored.some(
+        (item) =>
+          deletedIds.has(item.id) &&
+          isShapeTriple(item.triple.subject, item.triple.predicate, item.triple.object.value),
+      )
+    );
+  }
+
+  /** The client of a call, or the refusal that answers it (HealthyData's phase 1). */
+  async function authorise(
+    request: Request,
+    path: string,
+  ): Promise<{ readonly client?: string; readonly refusal?: Response }> {
+    const clients = options.clients;
+    const scope = scopeOf(request.method, path);
+    if (clients === undefined || scope === undefined) {
+      return {};
+    }
+    const header = request.headers.get('authorization') ?? '';
+    const credential = header.startsWith('Bearer ') ? header.slice('Bearer '.length) : '';
+    const dot = credential.indexOf('.');
+    const client = clients.find(
+      (candidate) =>
+        dot > 0 &&
+        candidate.id === credential.slice(0, dot) &&
+        candidate.secret === credential.slice(dot + 1),
+    );
+    if (client === undefined) {
+      const refusal = json({ statusCode: 401, message: 'Unauthorized' }, 401);
+      refusal.headers.set('www-authenticate', 'Bearer');
+      return { refusal };
+    }
+    const needed: MemoryScope[] = [scope];
+    if (await touchesShapes(request, path)) {
+      needed.push('shapes:write');
+    }
+    const missing = needed.find((candidate) => !client.scopes.includes(candidate));
+    if (missing !== undefined) {
+      return {
+        client: client.id,
+        refusal: json(
+          { statusCode: 403, message: `${missing} scope required`, error: 'Forbidden' },
+          403,
+        ),
+      };
+    }
+    return { client: client.id };
+  }
 
   /** HealthyData's hash: the touched subjects, and every stored triple of them, by ID. */
   function stateHash(subjects: ReadonlySet<string>): string {
@@ -220,9 +382,11 @@ export function memoryHealthyData(
   }
 
   function transaction(request: Request, body: unknown): Response {
+    // HealthyData main needs the token; with clients (its phase 1) the scope has authorised it.
     if (
-      options.mutationToken === undefined ||
-      request.headers.get('x-triple-mutation-token') !== options.mutationToken
+      options.clients === undefined &&
+      (options.mutationToken === undefined ||
+        request.headers.get('x-triple-mutation-token') !== options.mutationToken)
     ) {
       return json({ statusCode: 403, message: 'Invalid triple mutation token' }, 403);
     }
@@ -277,8 +441,7 @@ export function memoryHealthyData(
     return json({ dryRun: false, ...result });
   }
 
-  async function answer(input: Parameters<typeof globalThis.fetch>[0]): Promise<Response> {
-    const request = input instanceof Request ? input : new Request(input);
+  async function answer(request: Request): Promise<Response> {
     const url = new URL(request.url);
     if (request.method === 'GET' && url.pathname === '/triples') {
       const subject = url.searchParams.get('subjectValue');
@@ -344,6 +507,9 @@ export function memoryHealthyData(
       inserted.forEach(add);
       reindex();
       return json({ succeeded: inserted.length, failed: 0 });
+    }
+    if (request.method === 'GET' && url.pathname === '/health') {
+      return json({ status: 'ok' });
     }
     if (request.method === 'GET' && url.pathname === '/validation/capabilities') {
       return json({

@@ -12,6 +12,8 @@ import {
 } from '@webarchi/core';
 import { modelToTriples } from '@webarchi/model-rdf';
 
+import { ClientCredential } from '@webarchi/healthydata-client';
+
 import type { AppInstance } from '../src/app-instance.ts';
 import { buildApp } from '../src/app.ts';
 import { createHealthyDataClient } from '../src/healthydata/client.ts';
@@ -25,12 +27,23 @@ import { createModelReader } from '../src/models/reader.ts';
 import { createTemplateService } from '../src/models/templates.ts';
 import {
   memoryHealthyData,
+  type MemoryClient,
   type MemoryHealthyData,
   type MemoryHealthyDataOptions,
 } from './memory-healthydata.ts';
 
 export const BASE_IRI = 'https://synarch.nl/id/';
 export const TOKEN = 'token';
+/**
+ * The app-api's client with the scopes of decision 6.1 (ADR-0015): no `shapes:write` and no
+ * `validation:audit`. Every test of the operations runs with it, so each operation shows that the
+ * app-api sends its credential and needs no other scope.
+ */
+export const APP_API_CLIENT: MemoryClient = {
+  id: 'webarchi-app-api',
+  secret: 'app-api-test-secret',
+  scopes: ['triples:read', 'triples:write', 'triples:transaction', 'validation:read'],
+};
 
 export interface OperationsApp {
   readonly app: AppInstance;
@@ -45,6 +58,8 @@ export async function operationsApp(
   options: {
     /** The app-api's mutation token; HealthyData's by default, none with `null`. */
     readonly token?: string | null;
+    /** The app-api's client credential: {@link APP_API_CLIENT}'s by default, none with `null`. */
+    readonly credential?: null;
     readonly now?: () => Date;
     /** The installed relationship rules; core's generated matrix by default. */
     readonly rules?: () => Promise<RelationshipsMatrix>;
@@ -52,7 +67,14 @@ export async function operationsApp(
     readonly images?: Readonly<Record<string, ReadonlyMap<string, Uint8Array>>>;
   } & Omit<MemoryHealthyDataOptions, 'mutationToken'> = {},
 ): Promise<OperationsApp> {
-  const { token: tokenOption, now, rules, images, ...memoryOptions } = options;
+  const {
+    token: tokenOption,
+    credential: credentialOption,
+    now,
+    rules,
+    images,
+    ...memoryOptions
+  } = options;
   const healthyData = memoryHealthyData(
     models.flatMap(([modelId, model]) => {
       const modelImages = images?.[modelId];
@@ -62,7 +84,7 @@ export async function operationsApp(
         ...(modelImages === undefined ? {} : { images: modelImages }),
       });
     }),
-    { ...memoryOptions, mutationToken: TOKEN },
+    { clients: [APP_API_CLIENT], ...memoryOptions, mutationToken: TOKEN },
   );
   const token = tokenOption === undefined ? TOKEN : tokenOption;
   const client = createHealthyDataClient({
@@ -70,6 +92,10 @@ export async function operationsApp(
     timeoutMs: 1000,
     fetch: healthyData.fetch,
     ...(token === null ? {} : { mutationToken: token }),
+    ...(credentialOption === null
+      ? {}
+      : { credential: new ClientCredential(APP_API_CLIENT.id, APP_API_CLIENT.secret) }),
+    onBehalfOf: `${BASE_IRI}actor/local`,
   });
   const store = createModelStore(client, {
     writeTimeoutMs: 1000,

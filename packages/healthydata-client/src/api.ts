@@ -3,6 +3,7 @@
 
 import createClient, { type Client } from 'openapi-fetch';
 
+import { isOnBehalfOf, ON_BEHALF_OF_MAX_LENGTH, type ClientCredential } from './credential.ts';
 import type { paths } from './generated/healthydata-api.ts';
 
 export type HealthyDataApi = Client<paths>;
@@ -17,17 +18,50 @@ export type HealthyDataApi = Client<paths>;
 export const MAX_PAGE_SIZE = 1000;
 
 export interface HealthyDataApiOptions {
-  /** The base URL of HealthyData, also with a path, such as `http://healthydata-api:3000`. */
+  /**
+   * The base URL of HealthyData, also with a path, such as `https://healthydata-api:3000`. Over
+   * `https`, the caller trusts the root of the stack's CA (`NODE_EXTRA_CA_CERTS`).
+   */
   readonly baseUrl: URL | string;
   readonly fetch?: typeof globalThis.fetch;
+  /**
+   * The client credential, sent as `Authorization: Bearer <clientId>.<secret>` with every call, the
+   * public ones (`/health`, `/docs`) included (ADR-0015). Without it, no header is sent.
+   */
+  readonly credential?: ClientCredential;
+  /**
+   * The end user the calls are made for, sent as `x-on-behalf-of` with every call; HealthyData
+   * logs it and keeps it as a session setting of its transaction. At most 256 printable characters.
+   */
+  readonly onBehalfOf?: string;
 }
 
+/**
+ * The typed HealthyData API. Every call goes through one `fetch`, which adds the credential and
+ * `x-on-behalf-of`, so no route can be called without them.
+ * @throws Error when `onBehalfOf` does not fit HealthyData's limits.
+ */
 export function createHealthyDataApi(options: HealthyDataApiOptions): HealthyDataApi {
   const doFetch = options.fetch ?? globalThis.fetch;
+  const { credential, onBehalfOf } = options;
+  if (onBehalfOf !== undefined && !isOnBehalfOf(onBehalfOf)) {
+    throw new Error(
+      `x-on-behalf-of must be 1 to ${String(ON_BEHALF_OF_MAX_LENGTH)} printable ASCII characters, ` +
+        `got ${JSON.stringify(onBehalfOf.slice(0, 80))}${onBehalfOf.length > 80 ? '…' : ''}`,
+    );
+  }
   return createClient<paths>({
     baseUrl: String(options.baseUrl).replace(/\/+$/, ''),
     // Late binding, so that a test can replace globalThis.fetch after the client exists.
-    fetch: (request) => doFetch(request),
+    fetch: (request) => {
+      if (credential !== undefined) {
+        request.headers.set('authorization', credential.authorization());
+      }
+      if (onBehalfOf !== undefined) {
+        request.headers.set('x-on-behalf-of', onBehalfOf);
+      }
+      return doFetch(request);
+    },
   });
 }
 
@@ -70,6 +104,11 @@ export class HealthyDataError extends Error {
     this.body = details.body;
   }
 }
+
+/** HealthyData's answer to a call without an accepted client credential. */
+export const UNAUTHORIZED = 401;
+/** HealthyData's answer to a credential without the scope a call needs. */
+export const FORBIDDEN = 403;
 
 /** What an openapi-fetch call resolves to. */
 interface FetchResult {
@@ -114,8 +153,12 @@ export async function send<T>(
           ? payload.slice(0, 500)
           : undefined;
     const code = record !== undefined && 'code' in record ? record.code : undefined;
+    // HealthyData answers 401 with the same body for a missing, unknown, or wrong credential
+    // (ADR-0015); a 403 names the missing scope in its message.
+    const hint =
+      response.status === UNAUTHORIZED ? ' (the client credential is missing or not accepted)' : '';
     throw new HealthyDataError(
-      `HealthyData ${route} answered HTTP ${String(response.status)}${detail ? `: ${detail}` : ''}`,
+      `HealthyData ${route} answered HTTP ${String(response.status)}${detail ? `: ${detail}` : ''}${hint}`,
       {
         status: response.status,
         ...(detail === undefined ? {} : { detail }),

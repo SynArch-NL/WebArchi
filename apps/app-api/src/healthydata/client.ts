@@ -7,13 +7,16 @@
  */
 
 import {
+  FORBIDDEN,
   HealthyDataError,
   MAX_PAGE_SIZE,
+  UNAUTHORIZED,
   allPages,
   createHealthyDataApi,
   describeError,
   send,
   toViolations,
+  type ClientCredential,
   type HealthyDataViolation,
   type SubjectGraphResponse,
   type TransactionResult,
@@ -24,7 +27,9 @@ import {
 import { startCall } from './call-log.ts';
 
 export {
+  FORBIDDEN,
   HealthyDataError,
+  UNAUTHORIZED,
   type HealthyDataErrorDetails,
   type HealthyDataViolation,
 } from '@webarchi/healthydata-client';
@@ -122,6 +127,11 @@ export interface InsertOptions {
 }
 
 export interface HealthyDataClient {
+  /**
+   * Whether HealthyData answers, and accepts the app-api's credential: `GET /health`, then one
+   * credentialed call (`GET /validation/capabilities`), so that a missing or wrong credential, or
+   * one without `validation:read`, reports HealthyData as down instead of up (ADR-0015).
+   */
   probeHealth(): Promise<HealthyDataProbe>;
   capabilities(): Promise<HealthyDataCapabilities>;
   /** All triples with the given predicate (`GET /triples`, every page). */
@@ -147,13 +157,14 @@ export interface HealthyDataClient {
   insertAll(items: readonly TripleInput[], options?: InsertOptions): Promise<number>;
   /**
    * Validates a change without writing it (`POST /triples/transaction` with `dryRun`), and
-   * answers the hash of the subject graphs it touches. Needs the mutation token.
+   * answers the hash of the subject graphs it touches. Needs the mutation token or, from
+   * HealthyData's phase 1, the credential.
    */
   dryRun(change: TripleChange): Promise<DryRun>;
   /**
    * Writes a change in one transaction, if the subject graphs it touches still have the hash of
    * its dry run; otherwise HealthyData answers 409, as it does for a triple to delete that is gone.
-   * Needs the mutation token.
+   * Needs the mutation token or, from HealthyData's phase 1, the credential.
    */
   commit(change: TripleChange, stateHash: string): Promise<Commit>;
 }
@@ -177,10 +188,17 @@ export interface HealthyDataClientOptions {
   /** Time allowed for a dry run or a commit, which validate with SHACL. */
   readonly writeTimeoutMs?: number;
   /**
-   * HealthyData's `TRIPLE_MUTATION_TOKEN`, from the server configuration only (`AGENTS.md`).
-   * Without it, dry runs and commits fail with {@link MUTATION_TOKEN_MISSING}.
+   * HealthyData's deprecated `TRIPLE_MUTATION_TOKEN`, from the server configuration only
+   * (`AGENTS.md`), sent with dry runs and commits while it is configured. Without it and without a
+   * credential, they fail with {@link MUTATION_TOKEN_MISSING}; with a credential alone, HealthyData's
+   * phase 1 authorises them by the scope `triples:transaction`, and HealthyData before it refuses
+   * them (403).
    */
   readonly mutationToken?: string;
+  /** The app-api's client credential (ADR-0015); without it, no `Authorization` header is sent. */
+  readonly credential?: ClientCredential;
+  /** The actor sent as `x-on-behalf-of` with every call. */
+  readonly onBehalfOf?: string;
   readonly fetch?: typeof globalThis.fetch;
   readonly now?: () => number;
 }
@@ -191,6 +209,8 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
   // Every call counts in the call log of the request it runs for (`Server-Timing`).
   const api = createHealthyDataApi({
     baseUrl: options.baseUrl,
+    ...(options.credential === undefined ? {} : { credential: options.credential }),
+    ...(options.onBehalfOf === undefined ? {} : { onBehalfOf: options.onBehalfOf }),
     fetch: async (request) => {
       const ended = startCall(now);
       try {
@@ -225,19 +245,26 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
 
   function transaction(change: TripleChange, dryRun: boolean, stateHash?: string) {
     const token = options.mutationToken;
-    if (token === undefined || token === '') {
+    const hasToken = token !== undefined && token !== '';
+    // HealthyData's phase 1 authorises a transaction by the credential's `triples:transaction`; the
+    // deprecated token is sent while it is configured. Without either, nothing can authorise it.
+    if (!hasToken && options.credential === undefined) {
       return Promise.reject(
         new HealthyDataError(
-          'HealthyData POST /triples/transaction: the app-api has no mutation token',
+          'HealthyData POST /triples/transaction: the app-api has neither a mutation token nor a client credential',
           { code: MUTATION_TOKEN_MISSING },
         ),
       );
     }
+    // The contract snapshot lists the deprecated header as required until HealthyData removes it.
+    const header = (hasToken ? { 'x-triple-mutation-token': token } : {}) as {
+      'x-triple-mutation-token': string;
+    };
     return send<TransactionResult>(
       'POST /triples/transaction',
       (signal) =>
         api.POST('/triples/transaction', {
-          params: { header: { 'x-triple-mutation-token': token } },
+          params: { header },
           body: {
             deleteTripleIds: [...change.deleteTripleIds],
             insert: [...change.insert],
@@ -305,11 +332,27 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
         if (response.ok) {
           await response.body?.cancel();
         }
-        return response.ok
-          ? { status: 'up', durationMs: elapsed() }
-          : { status: 'down', durationMs: elapsed(), detail: `HTTP ${response.status}` };
+        if (!response.ok) {
+          return { status: 'down', durationMs: elapsed(), detail: `HTTP ${response.status}` };
+        }
       } catch (error: unknown) {
         return { status: 'down', durationMs: elapsed(), detail: describeError(error) };
+      }
+      // `/health` is public; a call that needs the credential shows whether HealthyData takes it.
+      // Both calls share one deadline, so the probe stays within the time of one call.
+      try {
+        await send(
+          'GET /validation/capabilities',
+          (signal) => api.GET('/validation/capabilities', { signal }),
+          Math.max(1, Math.floor(options.timeoutMs - (now() - started))),
+        );
+        return { status: 'up', durationMs: elapsed() };
+      } catch (error: unknown) {
+        return {
+          status: 'down',
+          durationMs: elapsed(),
+          detail: refusal(error, options.credential),
+        };
       }
     },
 
@@ -377,6 +420,26 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
       return { deletedCount: result.deletedCount, insertedCount: result.insertedCount };
     },
   };
+}
+
+/**
+ * The reason a credentialed call failed, for the health report: which credential HealthyData
+ * refused (its client ID, never the secret), or the scope it named.
+ */
+function refusal(error: unknown, credential: ClientCredential | undefined): string {
+  if (!(error instanceof HealthyDataError)) {
+    return describeError(error);
+  }
+  if (error.status === UNAUTHORIZED) {
+    return credential === undefined
+      ? 'HealthyData requires a client credential, and the app-api has none ' +
+          '(HEALTHYDATA_CLIENT_ID, HEALTHYDATA_CLIENT_SECRET)'
+      : `HealthyData does not accept the credential of client ${credential.clientId} (HTTP 401)`;
+  }
+  if (error.status === FORBIDDEN) {
+    return `HealthyData refused client ${credential?.clientId ?? '(none)'} (HTTP 403): ${error.detail ?? 'a scope is missing'}`;
+  }
+  return error.message;
 }
 
 function roundMs(value: number): number {

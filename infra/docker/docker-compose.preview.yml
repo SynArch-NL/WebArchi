@@ -261,7 +261,14 @@ services:
       # A full validation (the audit, the first write after a start, a change of the shapes) holds
       # the whole dataset in the worker; 512 MB ran out at about 160,000 triples.
       SHACL_WORKER_MAX_OLD_GENERATION_MB: 2048
-      # The HTTPS listener of HealthyData's phase 1; the current image ignores them.
+      # HealthyData's clients of its phase 1 (ADR-0015, decision 6.1), with the SHA-256 hashes of the
+      # secrets that scripts/stack.mjs generates into .cache/preview-healthydata-clients.json (two
+      # for a client during its rotation). HealthyData's phase 1 refuses to start without clients;
+      # the current image ignores the variable.
+      AUTH_CLIENTS: ${WEBARCHI_AUTH_CLIENTS:?start via pnpm stack:preview:update}
+      # The HTTPS listener of HealthyData's phase 1; the current image ignores them. `required` is its
+      # default, and `off` is refused under NODE_ENV=production, which WebArchi's image sets.
+      TLS_MODE: required
       TLS_CERT_FILE: /certs/tls.crt
       TLS_KEY_FILE: /certs/tls.key
     volumes:
@@ -310,6 +317,9 @@ services:
         condition: service_healthy
     environment:
       HEALTHYDATA_API_BASE_URL: http://healthydata.webarchi-preview.test:3000
+      # The installer's client, with every scope: it writes and deletes the shapes (ADR-0015).
+      HEALTHYDATA_INSTALL_CLIENT_ID: webarchi-installer
+      HEALTHYDATA_INSTALL_CLIENT_SECRET: ${WEBARCHI_INSTALLER_CLIENT_SECRET:?start via pnpm stack:preview:update}
       HEALTHYDATA_MUTATION_TOKEN: ${WEBARCHI_MUTATION_TOKEN:?start via pnpm stack:preview:update}
       # The install variant: `empty` (the assets) or `demo` (also Archisurance). scripts/stack.mjs
       # passes the profile chosen with --profile, which the preview keeps for later updates.
@@ -353,6 +363,9 @@ services:
       HEALTHYDATA_BODY_LIMIT_BYTES: 67108864
       # Edits change and delete triples through HealthyData's transaction (ADR-0014).
       HEALTHYDATA_MUTATION_TOKEN: ${WEBARCHI_MUTATION_TOKEN:?start via pnpm stack:preview:update}
+      # The app-api's client, without shapes:write and validation:audit (ADR-0015).
+      HEALTHYDATA_CLIENT_ID: webarchi-app-api
+      HEALTHYDATA_CLIENT_SECRET: ${WEBARCHI_APP_API_CLIENT_SECRET:?start via pnpm stack:preview:update}
       WEBARCHI_REVISION: ${WEBARCHI_REVISION:-unknown}
       # The root its own sidecar bootstrapped; Node's fetch honours it.
       NODE_EXTRA_CA_CERTS: /certs/root_ca.crt

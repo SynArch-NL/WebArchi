@@ -1,4 +1,12 @@
 import { DEFAULT_SEMANTIC_BASE_IRI, isSemanticBaseIri } from '@webarchi/core';
+import {
+  ClientCredential,
+  ON_BEHALF_OF_MAX_LENGTH,
+  credentialProblem,
+  isOnBehalfOf,
+} from '@webarchi/healthydata-client';
+
+import { localActorIri } from './models/actor.ts';
 
 export const LOG_LEVELS = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'] as const;
 export type LogLevel = (typeof LOG_LEVELS)[number];
@@ -19,6 +27,18 @@ export interface AppConfig {
    * Without it, reads work and operations answer `WritesDisabled`.
    */
   readonly healthyDataMutationToken: string | undefined;
+  /**
+   * The app-api's client credential of HealthyData (`HEALTHYDATA_CLIENT_ID`,
+   * `HEALTHYDATA_CLIENT_SECRET`; ADR-0015), sent with every call. Server configuration only, like
+   * the mutation token. Optional until HealthyData enforces credentials (its phase 1): without it,
+   * no `Authorization` header is sent, and such a HealthyData answers 401.
+   */
+  readonly healthyDataCredential: ClientCredential | undefined;
+  /**
+   * The actor sent as `x-on-behalf-of` with every call to HealthyData: the IRI that the provenance
+   * of a change names (decision H, ADR-0015), in its URI form when it has characters beyond ASCII.
+   */
+  readonly healthyDataOnBehalfOf: string;
   /** The base of instance IRIs (`SEMANTIC_BASE_IRI`, ADR-0005), ending with a slash. */
   readonly semanticBaseIri: string;
   /** The largest `.archimate` file that an import accepts, in bytes. */
@@ -63,6 +83,10 @@ export class ConfigError extends Error {
 }
 
 export function loadConfig(env: Environment = process.env): AppConfig {
+  const semanticBaseIri = parseBaseIri(
+    'WEBARCHI_SEMANTIC_BASE_IRI',
+    nonEmpty(env.WEBARCHI_SEMANTIC_BASE_IRI) ?? DEFAULTS.semanticBaseIri,
+  );
   return {
     host: nonEmpty(env.WEBARCHI_APP_API_HOST) ?? DEFAULTS.host,
     port: parseInteger('WEBARCHI_APP_API_PORT', env.WEBARCHI_APP_API_PORT, DEFAULTS.port, 1, 65535),
@@ -92,10 +116,7 @@ export function loadConfig(env: Environment = process.env): AppConfig {
       1024,
       64 * 1024 * 1024,
     ),
-    semanticBaseIri: parseBaseIri(
-      'WEBARCHI_SEMANTIC_BASE_IRI',
-      nonEmpty(env.WEBARCHI_SEMANTIC_BASE_IRI) ?? DEFAULTS.semanticBaseIri,
-    ),
+    semanticBaseIri,
     importMaxBytes: parseInteger(
       'WEBARCHI_IMPORT_MAX_BYTES',
       env.WEBARCHI_IMPORT_MAX_BYTES,
@@ -114,7 +135,56 @@ export function loadConfig(env: Environment = process.env): AppConfig {
     // The same name as the installer's; no default, so that development writes only when a token
     // is given on purpose.
     healthyDataMutationToken: nonEmpty(env.HEALTHYDATA_MUTATION_TOKEN),
+    // The same rule: no default, so that a credential is only ever sent when given on purpose.
+    healthyDataCredential: parseCredential(
+      nonEmpty(env.HEALTHYDATA_CLIENT_ID),
+      nonEmpty(env.HEALTHYDATA_CLIENT_SECRET),
+    ),
+    healthyDataOnBehalfOf: parseOnBehalfOf(localActorIri(semanticBaseIri)),
   };
+}
+
+/**
+ * The client credential from its two variables: both or neither. A message names the client ID,
+ * never the secret.
+ */
+function parseCredential(
+  clientId: string | undefined,
+  secret: string | undefined,
+): ClientCredential | undefined {
+  if (clientId === undefined && secret === undefined) {
+    return undefined;
+  }
+  if (clientId === undefined || secret === undefined) {
+    throw new ConfigError(
+      'HEALTHYDATA_CLIENT_ID and HEALTHYDATA_CLIENT_SECRET must be set together, or neither',
+    );
+  }
+  const problem = credentialProblem(clientId, secret);
+  if (problem !== undefined) {
+    throw new ConfigError(`HEALTHYDATA_CLIENT_ID/HEALTHYDATA_CLIENT_SECRET: ${problem}`);
+  }
+  return new ClientCredential(clientId, secret);
+}
+
+/**
+ * The actor as `x-on-behalf-of` takes it: the URI form of its IRI (RFC 3987 §3.1), with every
+ * character beyond printable ASCII percent-encoded as UTF-8, as a header of `fetch` is a byte
+ * string. An ASCII IRI, such as the default, is sent as it is.
+ */
+function parseOnBehalfOf(actor: string): string {
+  const uri = actor.replace(/[^\x21-\x7e]/gu, (character) =>
+    [...Buffer.from(character, 'utf8')]
+      .map((byte) => `%${byte.toString(16).toUpperCase().padStart(2, '0')}`)
+      .join(''),
+  );
+  if (!isOnBehalfOf(uri)) {
+    throw new ConfigError(
+      `WEBARCHI_SEMANTIC_BASE_IRI gives an actor IRI of ${String(uri.length)} characters, more than ` +
+        `the ${String(ON_BEHALF_OF_MAX_LENGTH)} of HealthyData's x-on-behalf-of`,
+    );
+  }
+  return uri;
 }
 
 function nonEmpty(value: string | undefined): string | undefined {

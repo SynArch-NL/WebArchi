@@ -9,8 +9,10 @@ import { RDF_TERMS } from '@webarchi/core';
 import { storedObject, type RdfObject, type RdfTriple } from '@webarchi/model-rdf';
 
 import {
+  FORBIDDEN,
   HealthyDataError,
   MUTATION_TOKEN_MISSING,
+  UNAUTHORIZED,
   type HealthyDataClient,
   type HealthyDataViolation,
   type StoredTriple,
@@ -40,7 +42,10 @@ export type ModelStoreErrorCode =
    * triple to delete is gone, also after the change was built again from a new read.
    */
   | 'ConflictingChange'
-  /** The app-api has no mutation token, or HealthyData refused it (ADR-0014). */
+  /**
+   * The app-api has no mutation token, or HealthyData refused the write: the token, the client
+   * credential (401), or a scope the credential lacks (403, naming the scope) (ADR-0014, ADR-0015).
+   */
   | 'WritesDisabled'
   /** HealthyData could not be reached, or failed otherwise. */
   | 'StorageUnavailable';
@@ -142,7 +147,13 @@ export function toTripleInput(triple: RdfTriple): TripleInput {
   };
 }
 
-function storeError(error: unknown): ModelStoreError {
+/**
+ * The store's error for a failure of HealthyData. A refusal of the app-api's access (401 for the
+ * credential, 403 for a scope or the token) stops a write as `WritesDisabled`; on a read it is
+ * `StorageUnavailable`, which says that the reads fail, not the writes. Its message names the
+ * client's scope or credential problem as HealthyData gave it, never the secret.
+ */
+function storeError(error: unknown, access: 'read' | 'write'): ModelStoreError {
   if (!(error instanceof HealthyDataError)) {
     return new ModelStoreError(
       'StorageUnavailable',
@@ -155,8 +166,15 @@ function storeError(error: unknown): ModelStoreError {
   if (error.status === 409) {
     return new ModelStoreError('ConflictingChange', error.message);
   }
-  if (error.status === 403 || error.code === MUTATION_TOKEN_MISSING) {
-    return new ModelStoreError('WritesDisabled', error.message);
+  if (
+    error.status === UNAUTHORIZED ||
+    error.status === FORBIDDEN ||
+    error.code === MUTATION_TOKEN_MISSING
+  ) {
+    return new ModelStoreError(
+      access === 'write' ? 'WritesDisabled' : 'StorageUnavailable',
+      error.message,
+    );
   }
   if (error.status === 400) {
     return error.violations.length > 0
@@ -188,7 +206,7 @@ export function createModelStore(
       try {
         capacity = Math.min(options.tripleBudget, (await client.capabilities()).maxDataTriples);
       } catch (error: unknown) {
-        throw storeError(error);
+        throw storeError(error, 'write');
       }
       if (triples.length > capacity) {
         throw new ModelStoreError(
@@ -202,7 +220,7 @@ export function createModelStore(
           maxBodyBytes: options.maxBodyBytes,
         });
       } catch (error: unknown) {
-        throw storeError(error);
+        throw storeError(error, 'write');
       }
     },
 
@@ -227,7 +245,7 @@ export function createModelStore(
           before = own;
         }
       } catch (error: unknown) {
-        throw storeError(error);
+        throw storeError(error, 'read');
       }
       const triples: RdfTriple[] = [];
       for (const { subject, predicate, object } of stored) {
@@ -256,7 +274,7 @@ export function createModelStore(
           }
           return await client.commit(change, dryRun.stateHash);
         } catch (error: unknown) {
-          const failure = error instanceof ModelStoreError ? error : storeError(error);
+          const failure = error instanceof ModelStoreError ? error : storeError(error, 'write');
           if (failure.code !== 'ConflictingChange' || attempt >= CHANGE_ATTEMPTS) {
             throw failure;
           }
@@ -269,7 +287,7 @@ export function createModelStore(
         const { valid, violations } = await client.dryRun(change);
         return { valid, violations };
       } catch (error: unknown) {
-        throw storeError(error);
+        throw storeError(error, 'write');
       }
     },
   };

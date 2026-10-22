@@ -8,7 +8,7 @@ All tests, fixtures, and scripts live in the repository. Local prerequisites (Do
 
 ## Requirements
 
-- Node.js 24 or later (`.nvmrc`), with pnpm through corepack: run `corepack enable pnpm` once.
+- Node.js 24.5 or later (`engines` in `package.json`; `.nvmrc` names the version CI uses), with pnpm through corepack: run `corepack enable pnpm` once. The test scripts trust a stack's root at run time with `tls.setDefaultCACertificates`, which Node 24.5 introduced.
 - Docker Desktop or a compatible runtime, with Docker Compose.
 - Git with read access to `git@github.com:SynArch-NL/HealthyData.git`. Set a different source with `HEALTHYDATA_REPO_URL`.
 - The Archi reference source: `git submodule update --init`. The unit tests of `packages/core` and the generator compare their output with the Archi source files, and those of `packages/archimate-io` read the test models of `archi-master/tests`, so `pnpm test` needs it.
@@ -140,6 +140,20 @@ The stacks are laid out as if on separate hosts, with one network per hop (`net-
 - Every certificate lives 24 hours and is renewed by its sidecar after 16; a stack that was stopped longer gets new certificates at its next start.
 - How to inspect a certificate, verify PostgreSQL by name, and test a renewal: [infra/docker/README.md](../infra/docker/README.md), "PKI".
 
+### HealthyData's clients
+
+From its phase 1 on, HealthyData answers every call but `/health` and its OpenAPI documents only with a client credential (`Authorization: Bearer <id>.<secret>`), and does not start without clients ([ADR-0015](adr/0015-access-to-healthydata.md)). Both stacks configure them now (`AUTH_CLIENTS`, with `TLS_MODE: required`); a HealthyData before its phase 1 ignores both, and the callers' headers.
+
+| Client | Caller | Scopes | Smoke secret (fixed, not secret) |
+| --- | --- | --- | --- |
+| `webarchi-app-api` | the app-api | `triples:read`, `triples:write`, `triples:transaction`, `validation:read` | `webarchi-smoke-app-api-secret-not-secret` |
+| `webarchi-installer` | `semantic-install` | all six | `webarchi-smoke-installer-secret-not-secret` |
+| `webarchi-smoke` | the test scripts on the host | all six | `webarchi-smoke-scripts-secret-not-secret` |
+
+- The smoke stack's secrets are in `scripts/lib/healthydata-clients.mjs`; its compose file holds their hashes in `AUTH_CLIENTS` and the secrets of the app-api and the installer. CI uses the same values and needs no repository secret.
+- The preview generates its secrets into `.cache/preview-healthydata-clients.json` at its first update with W2 (see "Preview stack"). `pnpm stack:preview:rotate-client <client-id>` rotates one: a new secret next to the old, an update, then HealthyData recreated with the new hash only.
+- How the stacks pass them on and how to inspect them: [infra/docker/README.md](../infra/docker/README.md), "HealthyData's clients".
+
 ### Semantic installation
 
 The one-off service `semantic-install` runs `node packages/semantic-install/src/cli.ts install`. It compares the asset triples in HealthyData with the assets of the profile:
@@ -157,10 +171,13 @@ The one-off service `semantic-install` runs `node packages/semantic-install/src/
 
 The demo model belongs to the installation (its fixed ID `demo-archisurance`), but its content is kept as stored: under `demo`, an installation adds it from its file only when it is missing, and keeps a stored one as it is, edits included (decided by the user on 2026-10-11, ADR-0014). Switching to `empty` removes it, and switching back to `demo` installs it again from its file. A stored demo model is therefore not migrated by an installation: when a new mapping needs other triples, it is migrated as an imported model would be, as an explicit step. Imported models are never part of a profile.
 
-The same command checks or installs against any HealthyData from the host. Pass the profile of that stack: under another profile, the check reports the demo model as stale, and an installation with the token removes it.
+The same command checks or installs against any HealthyData from the host. Pass the profile of that stack: under another profile, the check reports the demo model as stale, and an installation with the token removes it. Once HealthyData enforces client credentials, give the installer's (or, for a check, the scripts') credential; over `https`, trust the stack's root:
 
 ```bash
-HEALTHYDATA_API_BASE_URL=http://localhost:3011 node packages/semantic-install/src/cli.ts check --profile demo
+HEALTHYDATA_API_BASE_URL=http://localhost:3011 \
+HEALTHYDATA_INSTALL_CLIENT_ID=webarchi-smoke HEALTHYDATA_INSTALL_CLIENT_SECRET=webarchi-smoke-scripts-secret-not-secret \
+NODE_EXTRA_CA_CERTS=.cache/pki/smoke/root_ca.crt \
+node packages/semantic-install/src/cli.ts check --profile demo
 ```
 
 Asset triples are found by their `rdf:type` under `https://synarch.nl/ns/` (`VOCABULARY_BASE` of `@webarchi/core`), plus the skolemized list nodes under `https://synarch.nl/.well-known/genid/`. Model data lives under `SEMANTIC_BASE_IRI`. Imported models are never touched; the demo model (`demo-archisurance`) belongs to the installation, which installs, restores, or removes it according to the profile.
@@ -205,7 +222,7 @@ Further:
 
 - `pnpm stack:preview:stop` and `pnpm stack:preview:down` stop the stack without deleting data.
 - `pnpm stack:preview:destroy -- --confirm` and `pnpm stack:preview:reset -- --confirm` delete the preview data, and its CA with the pinned fingerprint. Only use them on explicit request; without `--confirm` the script refuses.
-- On its first start, the preview generates its own `TRIPLE_MUTATION_TOKEN` in `.cache/preview-mutation-token`, and its CA's provisioner password in `.cache/preview-ca-password`.
+- On its first start, the preview generates its own `TRIPLE_MUTATION_TOKEN` in `.cache/preview-mutation-token`, and its CA's provisioner password in `.cache/preview-ca-password`; at its first update with W2, the secrets of its three HealthyData clients in `.cache/preview-healthydata-clients.json`. Keep all of them with the preview's volumes, outside Git.
 
 ## HealthyData follows `main`
 
@@ -235,7 +252,10 @@ Its results say nothing about WebArchi's `main`, and commit summaries do not cou
 | Step | Check |
 | --- | --- |
 | HealthyData runs origin/main | revision label of the running container = `origin/main` |
-| HealthyData is healthy | `GET /health` |
+| HealthyData is healthy | `GET /health`, reporting what HealthyData says it enforces (`authentication.mode`, `tls.mode`; from its phase 1) |
+| credentials enforced | once `/health` reports `authentication.mode = enforced`: `GET /triples` answers `401` with `WWW-Authenticate: Bearer` without a credential and with a wrong secret (the same answer), and `200` with the scripts' client; skipped before, and required once the contract snapshot has a bearer security scheme (W4), after which a `/health` without the mode fails (ADR-0015) |
+| the app-api's scopes | once enforced: the `webarchi-app-api` client gets `403` naming `shapes:write` on a shape insert, which writes nothing, and `403` naming `validation:audit` on `POST /validation/dataset`, and `200` on the capabilities; skipped before |
+| HealthyData's certificate | once `/health` reports `tls.mode = required`: the certificate that HealthyData serves chains to the stack's exported root, names the host, and lives at most 24 hours, as the sidecar issues it; skipped before, and required once the HealthyData URL is `https` (W4) |
 | SHACL Core 1.0 | `GET /validation/capabilities` reports the profile `SHACL Core 1.0` |
 | HealthyData contract | the OpenAPI document of the running HealthyData, without its prose, equals the snapshot that `packages/healthydata-client` is generated from |
 | semantic assets | the viewpoints, a relationship rule, the `mdl:` vocabulary, and the model shapes are installed |
@@ -271,6 +291,8 @@ Its results say nothing about WebArchi's `main`, and commit summaries do not cou
 
 The smoke stack installs the profile `demo` (`WEBARCHI_INSTALL_PROFILE` in `infra/docker/docker-compose.test.yml`); the preview installs the variant chosen for it (see "Install variants"). The model steps write, and the last steps delete every model that the suite stored, so a run leaves the stack with the demo model only. A run that stops halfway leaves its models; the suite also passes on a stack that has them (`AGENTS.md`). A run before a merge starts from a clean stack (`pnpm stack:test:down` and `pnpm stack:test:up`). An import has 30 seconds, including HealthyData's validation of the dataset; every read request has a hard limit of 10 seconds. The result is written to `test-results/smoke/stack-smoke.json`. Set other base URLs with `WEBARCHI_SMOKE_WEB_URL`, `WEBARCHI_SMOKE_APP_API_URL`, and `WEBARCHI_SMOKE_HEALTHYDATA_URL`.
 
+The suite reaches HealthyData as the test scripts' client `webarchi-smoke` (`scripts/lib/healthydata-access.mjs`): every direct call and the installer's client it reads with carry its credential, except `/health` and `/docs/openapi.json`, which are public. It trusts the stack's root, `.cache/pki/smoke/root_ca.crt` as `pnpm stack:test:up` exports it, for every `fetch` (`tls.setDefaultCACertificates`, as `NODE_EXTRA_CA_CERTS` would at start); over `https` the root is required. Other values: `WEBARCHI_SMOKE_CA_FILE`, and `WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID` with `WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_SECRET`. The checks of what HealthyData enforces use the app-api's fixed smoke credential too, only to show its limits. A skipped step prints `SKIP` with its reason and counts as passed, with `skipped: true` in `stack-smoke.json`. `read-smoke.mjs` (the dataset fingerprint) and `measure-storage.mjs` use the same access, and `pnpm healthydata:contract` trusts the root as well (another stack's with `--url <url> --ca <root>`). WebArchi requires Node 24.5 or later (`engines` in `package.json`, `.nvmrc`): the scripts trust a root at run time with `tls.setDefaultCACertificates`, and over `https` they stop with that requirement on an older Node; over `http` an older Node still reaches a stack, and says so.
+
 ## Storage measurements
 
 `tests/integration/measure-storage.mjs` (`pnpm measure:storage fill` or `large`) measures the storage of models on the smoke stack. It is not part of the smoke suite or CI: the scenario `fill` fills the dataset up to HealthyData's triple limit. Each scenario requires a clean smoke stack (the profile `demo` and no other model) and leaves it full, so rebuild the stack before and after:
@@ -279,7 +301,7 @@ The smoke stack installs the profile `demo` (`WEBARCHI_INSTALL_PROFILE` in `infr
 pnpm stack:test:down && pnpm stack:test:up && pnpm measure:storage fill
 ```
 
-- `fill`: at the installed profile and at about 50,000, 150,000, and 250,000 triples, the import of Archisurance, a rename of that model through `POST /triples/transaction` (a dry run and a commit, with the smoke stack's fixed test token from its compose definition), its export, the list of models, and the dataset audit. Generated models of about 20,000 triples (`buildLargeModel` of `packages/core/testing`) fill the dataset between the levels, and every import is measured. At the limit it records how the next import is refused.
+- `fill`: at the installed profile and at about 50,000, 150,000, and 250,000 triples, the import of Archisurance, a rename of that model through `POST /triples/transaction` (a dry run and a commit, with the smoke stack's fixed test token from its compose definition and the scripts' client credential), its export, the list of models, and the dataset audit. Generated models of about 20,000 triples (`buildLargeModel` of `packages/core/testing`) fill the dataset between the levels, and every import is measured. At the limit it records how the next import is refused.
 - `large`: one large generated model, tried from about 197,000 triples (the most that fits next to the profile) down to about 69,000 until one imports; that model is exported, renamed, listed, and audited. Then the large model of iteration 3 (about 593,000 triples) is refused. A refused import writes nothing, so each attempt starts from the same dataset.
 
 The results are written to `test-results/measurements/storage-<scenario>.json`. The report of iteration 4 is [measurements/iteration04-storage.md](measurements/iteration04-storage.md).
@@ -363,6 +385,7 @@ The app-api only reads variables with their own names:
 - `HEALTHYDATA_API_BASE_URL` and `HEALTHYDATA_TIMEOUT_MS` (a read, 5 s by default);
 - `HEALTHYDATA_WRITE_TIMEOUT_MS` (an import or a change, with its validation; 120 s by default) and `HEALTHYDATA_BODY_LIMIT_BYTES`;
 - `HEALTHYDATA_MUTATION_TOKEN`, HealthyData's mutation token, which edits need (ADR-0014). It has no default: without it, reads work and operations answer `WritesDisabled`. The stacks set it for their app-api. For `pnpm dev`, give it in the environment when the development app-api should write to the smoke stack;
+- `HEALTHYDATA_CLIENT_ID` and `HEALTHYDATA_CLIENT_SECRET`, the app-api's client credential of HealthyData (ADR-0015), both or neither, without a default. The app-api sends it as `Authorization: Bearer <id>.<secret>` with every call, and its actor (`<WEBARCHI_SEMANTIC_BASE_IRI>actor/local`) as `x-on-behalf-of`. A HealthyData before its phase 1 ignores both; one that enforces credentials answers `401` without it, which `GET /api/health` reports as HealthyData `down` with the reason, and edits as `WritesDisabled`. For `pnpm dev` against a smoke stack that enforces them, give the smoke stack's app-api credential;
 - `WEBARCHI_SEMANTIC_BASE_IRI`, `WEBARCHI_IMPORT_MAX_BYTES`, and `WEBARCHI_DATASET_TRIPLE_BUDGET`;
 - `WEBARCHI_REVISION`.
 
@@ -450,7 +473,7 @@ It runs in a real browser on the development machine, not in CI. Keep the result
 - **`checks`:** install, typecheck, lint, formatting, architecture rules, unit tests, and build. Not in the daily run: its code ran at the last pull request, and only HealthyData is new then.
 - **`integration-smoke`,** after green checks on a pull request that is ready for review (a draft pull request gets the checks only), and daily on its own:
   1. checks WebArchi out with the Archi submodule (the suite imports Archisurance from it), installs the dependencies (the suite compares models with `archimate-io` and `core`), and checks HealthyData `main` out into `.cache/healthydata`;
-  2. starts the smoke stack, with a new CA of its own and nothing secret (W0), and runs the smoke suite;
+  2. starts the smoke stack, with a new CA of its own and HealthyData's clients with their fixed smoke secrets, nothing secret (W0, W2), and runs the smoke suite;
   3. installs Playwright's Chromium and runs the GUI tests against the same stack, without retries;
   4. keeps `test-results/` (with the GUI report, and container logs on failure) as an artifact.
 

@@ -46,6 +46,7 @@ import {
   validateExchangeXml,
 } from '@webarchi/exchange';
 import type { HealthyDataViolation } from '../healthydata/client.ts';
+import { localActorIri } from './actor.ts';
 import { ModelStoreError, type ModelStore, type ModelStoreErrorCode } from './model-store.ts';
 import { firstNonXmlCharacter } from './xml-text.ts';
 
@@ -184,10 +185,7 @@ export interface ModelImporterOptions {
   readonly now?: () => Date;
 }
 
-/** The single actor of WebArchi until users are worked out (decision H). */
-export function localActorIri(baseIri: string): string {
-  return `${baseIri}actor/local`;
-}
+export { localActorIri };
 
 function toIssue(issue: ArchimateIssue | ModelCheckIssue): ImportIssue {
   return {

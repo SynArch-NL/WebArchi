@@ -39,11 +39,24 @@ export interface FakeHealthyDataOptions {
   readonly profile?: string;
   readonly maxDataTriples?: number;
   readonly mutationToken?: string;
+  /**
+   * The bearer credential `<clientId>.<secret>` that HealthyData's phase 1 requires (ADR-0015):
+   * with it, every call without exactly this credential answers 401; `undefined` for a
+   * HealthyData that requires none.
+   */
+  readonly credential?: string | undefined;
+  /**
+   * HealthyData's phase 1: a transaction is authorised by the credential, and the mutation token
+   * is not needed. Without it, the transaction needs the token, as HealthyData `main` does.
+   */
+  readonly transactionsByCredential?: boolean;
 }
 
 export class FakeHealthyData {
   readonly triples = new Map<string, StoredTriple>();
   readonly requests: string[] = [];
+  /** The `x-triple-mutation-token` of every transaction, `null` when none was sent. */
+  readonly transactionTokens: (string | null)[] = [];
   readonly #keys = new Map<string, string>();
   readonly #bySubject = new Map<string, Map<string, StoredTriple>>();
   #nextId = 1;
@@ -105,6 +118,14 @@ export class FakeHealthyData {
     const url = new URL(request.url);
     const method = request.method;
     this.requests.push(`${method} ${url.pathname}`);
+    if (
+      this.#options.credential !== undefined &&
+      request.headers.get('authorization') !== `Bearer ${this.#options.credential}`
+    ) {
+      const refusal = json(401, { statusCode: 401, message: 'Unauthorized' });
+      refusal.headers.set('www-authenticate', 'Bearer');
+      return refusal;
+    }
     const text = await request.text();
     const body: unknown = text === '' ? undefined : JSON.parse(text);
     await Promise.resolve();
@@ -166,9 +187,11 @@ export class FakeHealthyData {
     }
     if (method === 'POST' && url.pathname === '/triples/transaction') {
       const headers = request.headers;
+      this.transactionTokens.push(headers.get('x-triple-mutation-token'));
       if (
-        !this.#options.mutationToken ||
-        headers.get('x-triple-mutation-token') !== this.#options.mutationToken
+        this.#options.transactionsByCredential !== true &&
+        (!this.#options.mutationToken ||
+          headers.get('x-triple-mutation-token') !== this.#options.mutationToken)
       ) {
         return json(403, {
           statusCode: 403,

@@ -1,6 +1,7 @@
 // Manages the two local Docker stacks (docs/development-agreements.md §10).
 //
 //   node scripts/stack.mjs preview <up|update|stop|down|destroy|reset> [--profile empty|demo] [--confirm]
+//   node scripts/stack.mjs preview rotate-client <client-id>
 //   node scripts/stack.mjs test    <up|down>
 //
 // `up` and `update` first move HealthyData to origin/main and verify it afterwards.
@@ -11,6 +12,11 @@
 // (scripts/lib/pki.mjs), and exports the root to .cache/pki/<preview|smoke>/root_ca.crt.
 // WEBARCHI_HEALTHYDATA_REF=<branch> lets the smoke stack follow a HealthyData branch other than
 // main, for a readiness run (scripts/lib/healthydata.mjs); the preview refuses it.
+// HealthyData's clients (ADR-0015, scripts/lib/healthydata-clients.mjs): the smoke stack's fixed
+// secrets stand in its compose file; the preview's are generated into
+// .cache/preview-healthydata-clients.json and passed on here. `rotate-client <id>` gives a client
+// of the preview a new secret: HealthyData accepts the old and the new one while the stack is
+// updated and the caller gets the new one, and then HealthyData is recreated without the old one.
 
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -33,6 +39,16 @@ import {
   syncHealthyData,
 } from './lib/healthydata.mjs';
 import {
+  APP_API_CLIENT_ID,
+  CLIENT_IDS,
+  INSTALLER_CLIENT_ID,
+  addPreviewSecret,
+  authClients,
+  currentSecret,
+  previewClientSecrets,
+  retireOldPreviewSecrets,
+} from './lib/healthydata-clients.mjs';
+import {
   CA_ROOT_PATH,
   caProvisionerPassword,
   compareFingerprints,
@@ -44,7 +60,7 @@ import {
 } from './lib/pki.mjs';
 
 const ACTIONS = {
-  preview: ['up', 'update', 'stop', 'down', 'destroy', 'reset'],
+  preview: ['up', 'update', 'stop', 'down', 'destroy', 'reset', 'rotate-client'],
   test: ['up', 'down'],
 };
 
@@ -54,6 +70,7 @@ if (!stackName || !(stackName in ACTIONS) || !ACTIONS[stackName].includes(action
     'Usage: node scripts/stack.mjs preview <up|update|stop|down|destroy|reset> ' +
       '[--profile empty|demo] [--confirm]',
   );
+  console.error(`       node scripts/stack.mjs preview rotate-client <${CLIENT_IDS.join('|')}>`);
   console.error('       node scripts/stack.mjs test <up|down>');
   process.exit(2);
 }
@@ -76,6 +93,19 @@ function previewMutationToken() {
   return readFileSync(file, 'utf8').trim();
 }
 
+/**
+ * The preview's HealthyData clients for Compose: `AUTH_CLIENTS` with the hashes of every secret,
+ * and the newest secret of the app-api and of the installer. Generated at the first call.
+ */
+function previewClientEnv() {
+  const secrets = previewClientSecrets(CACHE_DIR, { create: true });
+  return {
+    WEBARCHI_AUTH_CLIENTS: authClients(secrets),
+    WEBARCHI_APP_API_CLIENT_SECRET: currentSecret(secrets[APP_API_CLIENT_ID]),
+    WEBARCHI_INSTALLER_CLIENT_SECRET: currentSecret(secrets[INSTALLER_CLIENT_ID]),
+  };
+}
+
 function composeEnv(state, profile) {
   return {
     ...process.env,
@@ -88,7 +118,9 @@ function composeEnv(state, profile) {
     // against the one ca-fingerprint hands on; the smoke stack pins none.
     WEBARCHI_CA_FINGERPRINT:
       stackName === 'preview' ? (readPinnedFingerprint(CACHE_DIR) ?? '') : '',
-    ...(stackName === 'preview' ? { WEBARCHI_MUTATION_TOKEN: previewMutationToken() } : {}),
+    ...(stackName === 'preview'
+      ? { WEBARCHI_MUTATION_TOKEN: previewMutationToken(), ...previewClientEnv() }
+      : {}),
   };
 }
 
@@ -195,6 +227,33 @@ function requireConfirmation() {
   }
 }
 
+/**
+ * Rotates the secret of one of the preview's clients without a moment in which HealthyData and
+ * its caller disagree: a new secret next to the old one, the usual update (HealthyData accepts
+ * both, the caller gets the new one), then HealthyData alone recreated with the new hash only.
+ */
+async function rotateClient() {
+  // The client ID is the argument that is neither a flag nor the value of --profile.
+  const clientId = flags.find(
+    (flag, index) => !flag.startsWith('--') && flags[index - 1] !== '--profile',
+  );
+  if (clientId === undefined || !CLIENT_IDS.includes(clientId)) {
+    throw new Error(`rotate-client needs one of ${CLIENT_IDS.join(', ')}, got "${clientId ?? ''}"`);
+  }
+  addPreviewSecret(CACHE_DIR, clientId);
+  console.log(
+    `${stackName}: client ${clientId} has a new secret; updating with the old and new one`,
+  );
+  await up();
+  retireOldPreviewSecrets(CACHE_DIR, clientId);
+  console.log(`${stackName}: retiring the old secret of ${clientId}; recreating HealthyData`);
+  compose(
+    ['up', '--detach', '--wait', '--no-build', '--no-deps', 'healthydata-api'],
+    composeEnv(readSyncState()),
+  );
+  console.log(`${stackName}: client ${clientId} rotated`);
+}
+
 /** Removes the stack with its volumes, the CA's included, and forgets that CA. */
 function downWithVolumes() {
   compose(['down', '--volumes', '--remove-orphans'], composeEnv(readSyncState()));
@@ -205,7 +264,7 @@ try {
   // The preview always follows main; refuse before anything changes.
   if (
     stackName === 'preview' &&
-    ['up', 'update', 'reset'].includes(action) &&
+    ['up', 'update', 'reset', 'rotate-client'].includes(action) &&
     requestedHealthyDataBranch() !== HEALTHYDATA_BRANCH
   ) {
     throw new Error(
@@ -236,6 +295,9 @@ try {
       requireConfirmation();
       downWithVolumes();
       await up();
+      break;
+    case 'rotate-client':
+      await rotateClient();
       break;
   }
 } catch (error) {

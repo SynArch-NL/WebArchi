@@ -20,6 +20,10 @@ const healthyData = createHealthyDataClient({
   ...(config.healthyDataMutationToken === undefined
     ? {}
     : { mutationToken: config.healthyDataMutationToken }),
+  ...(config.healthyDataCredential === undefined
+    ? {}
+    : { credential: config.healthyDataCredential }),
+  onBehalfOf: config.healthyDataOnBehalfOf,
 });
 const metamodel = createMetamodelService(() => loadInstalledMetamodel(healthyData), {
   onLoaded: (installed, durationMs) => {
@@ -86,7 +90,14 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
 }
 
 await app.listen({ host: config.host, port: config.port });
-app.log.info({ healthyData: config.healthyDataBaseUrl.href }, 'webarchi app-api ready');
+app.log.info(
+  {
+    healthyData: config.healthyDataBaseUrl.href,
+    // The client ID only; the credential never logs its secret (ADR-0015).
+    healthyDataClient: config.healthyDataCredential?.clientId ?? null,
+  },
+  'webarchi app-api ready',
+);
 
 // Load the metamodel in the background and keep retrying until it is loaded; the health
 // endpoint reports `degraded` until then, so the stack waits for it.

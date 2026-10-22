@@ -39,9 +39,11 @@ export function reportedCalls(response) {
 /**
  * A fingerprint of the whole dataset: the number of triples, the highest triple ID, and a SHA-256
  * of all triple IDs, paged by offset through `GET /triples`. Stored triples are never changed in
- * place and new ones get higher IDs, so any write changes it.
+ * place and new ones get higher IDs, so any write changes it. `authorization` is the scripts'
+ * credential (`healthyDataAccess` of scripts/lib/healthydata-access.mjs), which HealthyData needs
+ * from its phase 1 on (ADR-0015).
  */
-export async function datasetFingerprint(healthyDataUrl) {
+export async function datasetFingerprint(healthyDataUrl, { authorization } = {}) {
   const PAGE = 100;
   const PARALLEL = 16;
   const ids = [];
@@ -49,7 +51,10 @@ export async function datasetFingerprint(healthyDataUrl) {
     const pages = await Promise.all(
       Array.from({ length: PARALLEL }, async (_, index) => {
         const url = `${healthyDataUrl}/triples?limit=${PAGE}&offset=${offset + index * PAGE}&includeMetadata=false`;
-        const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
+        const response = await fetch(url, {
+          headers: authorization === undefined ? {} : { authorization },
+          signal: AbortSignal.timeout(10_000),
+        });
         if (!response.ok) {
           throw new Error(`GET /triples answered HTTP ${response.status}`);
         }
@@ -323,7 +328,16 @@ function specializationImageOf(concept, model) {
  * Registers the steps of the read smoke. `models` holds, per model, its ID in the app-api, the
  * in-memory model of the file it came from, and the images of that file.
  */
-export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readBudgetMs, models }) {
+export async function readSmoke({
+  step,
+  assert,
+  appApiUrl,
+  healthyDataUrl,
+  healthyDataAuthorization,
+  readBudgetMs,
+  models,
+}) {
+  const access = { authorization: healthyDataAuthorization };
   async function read(path) {
     const started = performance.now();
     const response = await fetch(`${appApiUrl}${path}`, {
@@ -339,7 +353,7 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
 
   let before;
   await step('dataset fingerprint before reading', async () => {
-    before = await datasetFingerprint(healthyDataUrl);
+    before = await datasetFingerprint(healthyDataUrl, access);
     return `${before.count} triples, highest ID ${before.highest}`;
   });
 
@@ -900,7 +914,7 @@ export async function readSmoke({ step, assert, appApiUrl, healthyDataUrl, readB
   }
 
   await step('reading wrote nothing: the fingerprint is unchanged', async () => {
-    const after = await datasetFingerprint(healthyDataUrl);
+    const after = await datasetFingerprint(healthyDataUrl, access);
     assert(
       same(after, before),
       `the dataset changed: ${JSON.stringify(before)} became ${JSON.stringify(after)}`,

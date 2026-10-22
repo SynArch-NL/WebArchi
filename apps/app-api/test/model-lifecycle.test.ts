@@ -143,10 +143,30 @@ describe('deleting a model', { timeout: 20_000 }, () => {
     expect((await app.inject({ method: 'DELETE', url: '/api/models/m1' })).statusCode).toBe(404);
   });
 
-  it('answers 503 WritesDisabled without a mutation token', async () => {
-    const { app } = await operationsApp([['m1', archisurance]], { token: null });
+  it('answers 503 WritesDisabled without a mutation token or a client credential', async () => {
+    // HealthyData before its phase 1, which serves the reads without a credential.
+    const { app } = await operationsApp([['m1', archisurance]], {
+      token: null,
+      credential: null,
+      clients: undefined,
+    });
     const response = await app.inject({ method: 'DELETE', url: '/api/models/m1' });
     expect(response.statusCode).toBe(503);
     expect(response.json<OperationErrorResponse>().code).toBe('WritesDisabled');
+  });
+
+  it('answers 503 WritesDisabled without the token that HealthyData before its phase 1 needs', async () => {
+    const { app } = await operationsApp([['m1', archisurance]], {
+      token: null,
+      clients: undefined,
+    });
+    const response = await app.inject({ method: 'DELETE', url: '/api/models/m1' });
+    expect(response.statusCode).toBe(503);
+    expect(response.json<OperationErrorResponse>().code).toBe('WritesDisabled');
+  });
+
+  it('deletes with the client credential alone once HealthyData authorises by it (its phase 1)', async () => {
+    const { app } = await operationsApp([['m1', archisurance]], { token: null });
+    expect((await app.inject({ method: 'DELETE', url: '/api/models/m1' })).statusCode).toBe(204);
   });
 });
