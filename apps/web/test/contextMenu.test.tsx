@@ -128,6 +128,34 @@ describe('the context menu', () => {
     expect(elsewhere.onClose).toHaveBeenCalledTimes(1);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('keeps the entries it opened with, with its open submenu and the item in focus', () => {
+    // The model tree computes its entries again once it has read the model's folders, and then
+    // offers Expand above the rest: an open menu shows none of that, so nothing moves under the
+    // pointer, and the open submenu stays the one that was opened.
+    const onChoose = vi.fn();
+    const menu = (entries: readonly MenuEntry[]) => (
+      <ContextMenu
+        label="A menu"
+        entries={entries}
+        at={{ x: 10, y: 10 }}
+        onChoose={onChoose}
+        onClose={vi.fn()}
+      />
+    );
+    const { rerender } = render(menu(ENTRIES));
+    fireEvent.keyDown(screen.getByRole('menu', { name: 'A menu' }), { key: 'ArrowDown' });
+    fireEvent.keyDown(screen.getByRole('menu', { name: 'A menu' }), { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(item('Two'));
+
+    rerender(menu([{ kind: 'action', id: 'added', label: 'Added' }, ...ENTRIES]));
+    expect(screen.queryByRole('menuitem', { name: 'Added' })).toBeNull();
+    expect(item('More').getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('menu', { name: 'More' })).toBeTruthy();
+    expect(document.activeElement).toBe(item('Two'));
+    fireEvent.keyDown(screen.getByRole('menu', { name: 'More' }), { key: 'Enter' });
+    expect(onChoose).toHaveBeenCalledWith('two');
+  });
 });
 
 const element = (id: string): TreeItem => ({
