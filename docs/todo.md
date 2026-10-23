@@ -6,8 +6,8 @@ Last updated: 2026-10-23
 
 ## Current
 
-- **Workset:** HealthyData authentication W5a, the database client certificates before HealthyData's phase 1b.1 (`commit-summary-healthydata-auth-w5a.md`), started on 2026-10-23 on the user's request: HealthyData gets `DB_SSL_MODE=verify-full` with a client certificate (CN `onedb`) from a new sidecar `healthydata-db-cert`, the schema service presents one too, and `DB_SSL=true` and the passwords stay, so that the stacks run HealthyData `main` and its phase 1b.1 alike. W5b (the switch of `pg_hba.conf` to `cert`, without passwords) follows as a draft that merges after HealthyData's phase 1b.1. Before it, the context-menu fix is merged through pull request #29
-- **Branch:** `feat/healthydata-db-cert`, from `main` at `482e0e5` (the merge of pull request #29); pull request to `main`. W5b on `feat/healthydata-db-mtls`, from this branch
+- **Workset:** HealthyData authentication W5b, the switch of PostgreSQL to client certificates (`commit-summary-healthydata-auth-w5b.md`), started on 2026-10-23 on the user's request: `pg_hba.conf` from HealthyData's template takes TCP only over TLS with the client certificate of the role `onedb`, and HealthyData and the schema service lose their passwords. A draft pull request that merges after HealthyData's phase 1b.1 (HealthyData's branch `feat/db-mtls`) and after W5a (`feat/healthydata-db-cert`, `commit-summary-healthydata-auth-w5a.md`), which gives HealthyData `verify-full` and its client certificate while keeping the passwords
+- **Branch:** `feat/healthydata-db-mtls`, from `feat/healthydata-db-cert` (W5a, pull request to `main`); its pull request targets W5a's branch until W5a is merged
 - **Branches of W1 to W4:** `feat/healthydata-auth-clients` (#25) and `feat/healthydata-auth-contract` (#27), merged
 - **Iteration:** 17, exchange (phase D, milestone M3), started on 2026-10-17 ([development-plan.md](development-plan.md), the refinement of iteration 17)
 - **Branch of iteration 17:** `iteration17`, from `main` at `8dccc59` (2026-10-17), merged through pull request [#21](https://github.com/SynArch-NL/WebArchi/pull/21)
@@ -53,6 +53,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Exchanging m
 ## Waiting for the user
 
 - **The preview rollout of W5a** (`healthydata-db-cert`): the preview was not touched. The conservative steps, with the dataset fingerprint before and after, are in `commit-summaries/commit-summary-healthydata-auth-w5a.md`; they run after the user's approval, after the merge and before HealthyData merges its phase 1b.1 (or right after it, as W5a works with both).
+- **The preview rollout of W5b** (`healthydata-db-mtls`): after HealthyData merges its phase 1b.1 and after W5a's rollout, the one-time replacement of the preview's `pg_hba.conf` and then the update, with the dataset fingerprint before and after; the steps are in `commit-summaries/commit-summary-healthydata-auth-w5b.md` and need the user's approval.
 - **The preview rollout of W2** (`healthydata-auth-stacks`, branch `feat/healthydata-auth-clients`): the preview was not touched. The conservative steps, with the dataset fingerprint before and after, are in `commit-summaries/commit-summary-healthydata-auth-w2.md` and the pull request; they run after the user's approval, best after the merge.
 - **Reference exports from Archi 5.5's command line** (workset 13 of iteration 17): the exchange format and CSV of Archisurance (`packages/semantic-install/assets/generated/Archisurance.archimate`) and the kitchen sink (`packages/archimate-io/test/fixtures/kitchen-sink/kitchen-sink.saved.archimate`), made as the Archi 5.5 fixtures of iteration 3 were, to be stored under `packages/archimate-io/test/fixtures/archi-5.5/exchange/` and `csv/` with a README:
 
@@ -69,7 +70,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Exchanging m
 
 ## Next step
 
-The pull request of `feat/healthydata-db-cert` (W5a): its review, and the merge by the user after green CI, before HealthyData merges its phase 1b.1. Then the preview rollout of W5a after the user's approval (steps in its commit summary). W5b stays a draft until HealthyData's phase 1b.1 is on its `main`. The refinement of iteration 18 (visualiser, navigator, and sharing) waits for a branch that the user asks for.
+The pull request of `feat/healthydata-db-cert` (W5a): its review, and the merge by the user after green CI, before HealthyData merges its phase 1b.1; then the preview rollout of W5a after the user's approval (steps in its commit summary). The pull request of `feat/healthydata-db-mtls` (W5b) stays a draft until HealthyData's phase 1b.1 is on its `main`; then it merges the same day, after the one-time replacement of the preview's `pg_hba.conf` (W5b's commit summary). The refinement of iteration 18 (visualiser, navigator, and sharing) waits for a branch that the user asks for.
 
 ## Decisions taken
 

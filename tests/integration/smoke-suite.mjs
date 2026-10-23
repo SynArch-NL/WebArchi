@@ -39,9 +39,13 @@ import {
 import { APP_API_CLIENT_ID, SMOKE_CLIENT_SECRETS } from '../../scripts/lib/healthydata-clients.mjs';
 import {
   DATABASE_ROLE,
+  HBA_RULES_QUERY,
   checkDatabaseConnections,
   checkDatabaseTls,
+  checkHbaRules,
+  queryPostgres,
   readDatabaseConnections,
+  refusedTcpLogin,
 } from '../../scripts/lib/healthydata-database.mjs';
 import { operationsSmoke } from './operations-smoke.mjs';
 import { readSmoke } from './read-smoke.mjs';
@@ -202,11 +206,11 @@ await step("HealthyData's certificate is the sidecar's, from the stack's CA", as
 });
 
 /**
- * Whether HealthyData must present its client certificate to PostgreSQL in this stack. Not yet:
- * pg_hba.conf still takes the password, and HealthyData main presents no certificate. W5 switches
- * pg_hba.conf to the certificate once HealthyData merges its phase 1b.1; this becomes true then.
+ * Whether HealthyData must present its client certificate to PostgreSQL in this stack: yes since
+ * W5 switched pg_hba.conf to the certificate, which needs HealthyData's phase 1b.1; HealthyData has
+ * no database password any more.
  */
-const DATABASE_CERTIFICATE_EXPECTED = false;
+const DATABASE_CERTIFICATE_EXPECTED = true;
 
 // HealthyData's phase 1b.1 (W5): it verifies PostgreSQL's certificate and presents its own.
 await step('HealthyData verifies PostgreSQL and presents its client certificate', () => {
@@ -231,6 +235,13 @@ await step("PostgreSQL sees HealthyData's connections over TLS only", async () =
     clientCertificate: DATABASE_CERTIFICATE_EXPECTED || enforcement.database !== undefined,
     role: DATABASE_ROLE,
   });
+});
+
+await step('PostgreSQL takes TCP only over TLS with the client certificate', () => {
+  const rules = checkHbaRules({ rules: JSON.parse(queryPostgres('test', HBA_RULES_QUERY)) });
+  const plain = refusedTcpLogin('test', 'disable');
+  const passwordOnly = refusedTcpLogin('test', 'verify-full');
+  return `${rules}; without TLS: ${plain}; TLS with the password only: ${passwordOnly}`;
 });
 
 await step('HealthyData offers SHACL Core 1.0 validation', async () => {

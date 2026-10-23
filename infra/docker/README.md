@@ -7,9 +7,9 @@ The two local stacks, `webarchi-preview` (`docker-compose.preview.yml`) and `web
 | `docker-compose.preview.yml`, `docker-compose.test.yml` | The two stacks; they differ in names, ports, subnets, secrets and restart policies only |
 | `healthydata.Dockerfile` | HealthyData, built from `.cache/healthydata` (`origin/main`) |
 | `semantic-install.Dockerfile` | The one-shot installation of the semantic assets |
-| `postgres.Dockerfile` | `postgres:16-alpine` with `pki/wait-for-files.sh` |
+| `postgres.Dockerfile` | `postgres:16-alpine` with `pki/wait-for-files.sh`, `pki/pg-hba.sh` and the init script `pki/30-pg-hba.sh` |
 | `cert-sidecar.Dockerfile` | `smallstep/step-cli` with `pki/issue-and-renew.sh` |
-| `pki/issue-and-renew.sh`, `pki/wait-for-files.sh` | HealthyData's PKI scripts, copied unchanged (below) |
+| `pki/issue-and-renew.sh`, `pki/wait-for-files.sh`, `pki/pg-hba.sh`, `pki/30-pg-hba.sh` | HealthyData's PKI scripts, copied unchanged (below) |
 
 ## PKI
 
@@ -17,11 +17,13 @@ HealthyData's authentication plan (ADR 0001, phase 0) requires a certificate aut
 
 ### The scripts, copied from HealthyData
 
-`pki/issue-and-renew.sh` (the sidecar entrypoint) and `pki/wait-for-files.sh` (PostgreSQL's entrypoint wrapper) are HealthyData's `scripts/pki/` files, byte for byte. `wait-for-files.sh` is unchanged since HealthyData's phase 0 (`e4a964a`, pull request [SynArch-NL/HealthyData#32](https://github.com/SynArch-NL/HealthyData/pull/32)). `issue-and-renew.sh` is the version of HealthyData's phase 1b.1 (pull request #37, branch `feat/db-mtls`, commit `5435395`), copied in W5: a sidecar now removes only its own leftover staging folders (`/certs/.issue.<CERT_NAME>.*`) when it starts, because two sidecars share HealthyData's volume since W5 (`healthydata-api-cert` and `healthydata-db-cert`), and the earlier version removed the other's folder while it was issuing (`open /certs/.issue.XXXX/crt: no such file or directory`, then `dependency failed to start`). It works with HealthyData `main` alike, as the sidecars run it, not HealthyData; until #37 is merged, the comparison below with `origin/main` shows exactly that change. Do not edit the scripts here: when HealthyData changes them, copy them again and compare:
+`pki/issue-and-renew.sh` (the sidecar entrypoint) and `pki/wait-for-files.sh` (PostgreSQL's entrypoint wrapper) are HealthyData's `scripts/pki/` files, byte for byte. `wait-for-files.sh` is unchanged since HealthyData's phase 0 (`e4a964a`, pull request [SynArch-NL/HealthyData#32](https://github.com/SynArch-NL/HealthyData/pull/32)). `issue-and-renew.sh` is the version of HealthyData's phase 1b.1 (pull request #37, branch `feat/db-mtls`, commit `5435395`), copied in W5: a sidecar now removes only its own leftover staging folders (`/certs/.issue.<CERT_NAME>.*`) when it starts, because two sidecars share HealthyData's volume since W5 (`healthydata-api-cert` and `healthydata-db-cert`), and the earlier version removed the other's folder while it was issuing (`open /certs/.issue.XXXX/crt: no such file or directory`, then `dependency failed to start`). It works with HealthyData `main` alike, as the sidecars run it, not HealthyData; until #37 is merged, the comparison below with `origin/main` shows exactly that change. `pki/pg-hba.sh` (the `pg_hba.conf` template) and `pki/30-pg-hba.sh` (the init script that writes it, HealthyData's `docker/postgres/initdb/30-pg-hba.sh`) are copied the same way since W5, unchanged since `e4a964a` (HealthyData `main` at `b23f8a2` and `feat/db-mtls` at `5435395` have the same files). Do not edit the scripts here: when HealthyData changes them, copy them again and compare:
 
 ```bash
 git -C .cache/healthydata show origin/main:scripts/pki/issue-and-renew.sh | diff - infra/docker/pki/issue-and-renew.sh
 git -C .cache/healthydata show origin/main:scripts/pki/wait-for-files.sh | diff - infra/docker/pki/wait-for-files.sh
+git -C .cache/healthydata show origin/main:scripts/pki/pg-hba.sh | diff - infra/docker/pki/pg-hba.sh
+git -C .cache/healthydata show origin/main:docker/postgres/initdb/30-pg-hba.sh | diff - infra/docker/pki/30-pg-hba.sh
 ```
 
 The scripts are baked into two small images instead of being bind-mounted as in HealthyData's own stack: a sidecar runs its script again on every restart, and a running stack must not depend on the branch that the working copy happens to have checked out. `.gitattributes` keeps them on LF line endings on Windows as well.
@@ -96,9 +98,43 @@ A client certificate towards PostgreSQL carries the role it logs in as as its CN
 - The sidecar joins PostgreSQL's PID namespace (`pid: "service:healthydata-postgres"`) to reload it with SIGHUP (`RELOAD_PROCESS: postgres`) after each renewal. Compose therefore starts PostgreSQL before its sidecar, so PostgreSQL waits for the files with `wait-for-files.sh` instead of `depends_on`.
 - `init: true`: Docker's init is PID 1 of the shared namespace and reaps the processes the sidecar leaves behind. Without it, PostgreSQL as PID 1 would take their death on a sidecar stop for a crashed backend and restart every connection.
 - In the preview, `restart: unless-stopped`, like every other long-running service there: after a crash or a restart of Docker, PostgreSQL comes back, and its sidecar, which dies with the PID namespace, restarts and joins the new one. Checked by killing the postmaster in a stack with the same layout: both containers came back, the sidecar issued a certificate and reloaded PostgreSQL. The smoke stack keeps no restart policy on PostgreSQL.
-- `pg_hba.conf` is still the image's default: a password, with or without TLS, from any address. Only HealthyData and the schema service reach PostgreSQL (`net-db`), both over TLS. The second step of W5 writes a `pg_hba.conf` that refuses connections without TLS and asks for the client certificate, once HealthyData has merged its phase 1b.1.
-- HealthyData gets `DB_SSL_MODE=verify-full` with `DB_SSL_CA`, `DB_SSL_CERT` and `DB_SSL_KEY` (W5): from its phase 1b.1 it verifies PostgreSQL's certificate against its host group's root and by `DB_HOST` (node-postgres verifies against `DB_HOST`, which is why `DB_HOST` is the certificate's name; `DB_SSL_SERVERNAME` is for an IP address only), presents its client certificate, and moves its connections to a renewed one; its `/health` reports `database.ssl`. `DB_SSL_MODE` takes precedence over `DB_SSL`. HealthyData `main` before 1b.1 ignores the `DB_SSL_*` variables and connects with `DB_SSL=true` (encrypted, not verified) and the password, so both stay until `pg_hba.conf` asks for the certificate. Under `NODE_ENV=production`, which WebArchi's image sets, HealthyData 1b.1 refuses `disable` and `require`, `DB_SSL=true` alone included.
-- The schema service verifies (`PGSSLMODE=verify-full`) and presents the client certificate of its own sidecar (`PGSSLCERT`, `PGSSLKEY`), with the CN `onedb`, the role it logs in as. It uses the role of HealthyData until HealthyData's phase 2: both connect from `net-db` as `onedb`, so once `pg_hba.conf` asks for a certificate from that subnet, both need one; the schema service's own sidecar issues it, so that no key leaves a host group. W6 changes its CN to `onedb_owner`.
+- `pg_hba.conf` (W5) is HealthyData's template `pki/pg-hba.sh`, written by the init script `30-pg-hba.sh` from the variables of the compose file: `API_HOST_CIDR` is the `net-db` subnet, `PG_HBA_API_USER: onedb`, `PG_HBA_API_METHOD: cert`, `PG_HBA_LOCAL_METHOD: trust`. The file then reads:
+
+  ```text
+  local     all             all                                     trust
+  hostssl   onedb           onedb           10.231.11.0/24          cert
+  hostnossl all             all             0.0.0.0/0               reject
+  hostnossl all             all             ::/0                    reject
+  ```
+
+  Over TCP, PostgreSQL takes only the role `onedb` from `net-db`, only over TLS, and only with a client certificate that chains to `ssl_ca_file` and whose CN is `onedb`; it refuses a connection without TLS even when the client would accept one, and it never asks for a password. Inside the container, the local socket trusts, for `docker exec … psql` (the equivalent of a shell on the database host; nobody else reaches the socket). `POSTGRES_PASSWORD` stays for the image's initialisation; no TCP connection uses it.
+- **An existing volume keeps its `pg_hba.conf`**: the image runs its init scripts only on an empty data directory. The smoke stack starts empty after every `pnpm stack:test:down` (CI always does); a smoke stack that was not taken down since before W5 needs `pnpm stack:test:down` first. The preview got the file once, by the conservative replacement below ("Replacing `pg_hba.conf` on an existing volume").
+- HealthyData gets `DB_SSL_MODE=verify-full` with `DB_SSL_CA`, `DB_SSL_CERT` and `DB_SSL_KEY`, and no password (W5, HealthyData's phase 1b.1): it verifies PostgreSQL's certificate against its host group's root and by `DB_HOST` (node-postgres verifies against `DB_HOST`, which is why `DB_HOST` is the certificate's name; `DB_SSL_SERVERNAME` is for an IP address only), logs in with its client certificate, and moves its connections to a renewed one; its `/health` reports `database.ssl`. Under `NODE_ENV=production`, which WebArchi's image sets, HealthyData refuses `disable` and `require`, `DB_SSL=true` alone included; the stacks set neither `DB_SSL` nor `DB_PASSWORD` since W5b.
+- The schema service verifies (`PGSSLMODE=verify-full`) and logs in with the client certificate of its own sidecar (`PGSSLCERT`, `PGSSLKEY`), with the CN `onedb`, the role it logs in as, and no password. It uses the role of HealthyData until HealthyData's phase 2: both connect from `net-db` as `onedb`, and the one `cert` line of `pg_hba.conf` applies to both; the schema service's own sidecar issues its certificate, so that no key leaves a host group. W6 changes its CN to `onedb_owner`, with an owner line in `pg_hba.conf` (`ADMIN_HOST_CIDR`, `PG_HBA_OWNER_USER`).
+
+#### Replacing `pg_hba.conf` on an existing volume
+
+For a volume that was initialised before W5 (the preview). It changes no data and can be undone; every step but the first two only reads until `pg_reload_conf()`, and a connection already open is not affected by the reload (PostgreSQL applies `pg_hba.conf` when a connection starts). It needs a HealthyData that already presents its client certificate (`/health` reports `database.ssl.mode = verify-full`, and `pg_stat_ssl` shows `CN=onedb` for each of its connections), that is HealthyData's phase 1b.1 with the variables of W5a, *before* the stack is updated to W5b, which removes the passwords. For the preview, replace `smoke` by `preview` and the subnet by `10.231.12.0/24`; the commit summary of W5b has the rollout with the dataset fingerprint.
+
+```bash
+PG=webarchi-smoke-healthydata-postgres-1
+# 1. Keep the current file, next to it in the data directory.
+docker exec "$PG" sh -c 'cp -p "$PGDATA/pg_hba.conf" "$PGDATA/pg_hba.conf.before-w5"'
+# 2. Write the new one from the template of this checkout, with the stack's values.
+API_HOST_CIDR=10.231.11.0/24 PG_HBA_API_USER=onedb PG_HBA_API_METHOD=cert PG_HBA_LOCAL_METHOD=trust \
+  sh infra/docker/pki/pg-hba.sh \
+  | docker exec -i "$PG" sh -c 'cat > "$PGDATA/pg_hba.conf.new" && chown postgres:postgres "$PGDATA/pg_hba.conf.new" && chmod 0600 "$PGDATA/pg_hba.conf.new" && mv "$PGDATA/pg_hba.conf.new" "$PGDATA/pg_hba.conf"'
+# 3. Before the reload: PostgreSQL parses the file on disk; no line may have an error.
+docker exec "$PG" psql -U onedb -d onedb -c 'SELECT line_number, type, database, user_name, address, netmask, auth_method, error FROM pg_hba_file_rules'
+# 4. Activate it.
+docker exec "$PG" psql -U onedb -d onedb -c 'SELECT pg_reload_conf()'
+# 5. Check: a login without TLS and one with TLS and the password but no certificate are refused;
+#    HealthyData keeps working, and its new connections show CN=onedb in pg_stat_ssl.
+docker exec "$PG" sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql "host=postgres.webarchi-smoke.test dbname=onedb user=onedb sslmode=disable" -c "SELECT 1"'
+docker exec "$PG" sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql "host=postgres.webarchi-smoke.test dbname=onedb user=onedb sslmode=verify-full sslrootcert=/certs/root_ca.crt" -c "SELECT 1"'
+```
+
+If step 3 shows an error, put the old file back (`mv "$PGDATA/pg_hba.conf.before-w5" "$PGDATA/pg_hba.conf"`) before any reload; nothing has changed then. To undo after step 4: the same `mv`, then `SELECT pg_reload_conf()` again.
 
 ### Inspecting
 
@@ -112,7 +148,11 @@ docker exec webarchi-smoke-healthydata-db-cert-1 step certificate inspect /certs
 docker logs webarchi-smoke-healthydata-postgres-cert-1     # issue, renewal and reload lines
 docker exec webarchi-smoke-healthydata-postgres-1 psql -U onedb -d onedb \
   -c 'SELECT a.usename, a.client_addr, s.ssl, s.version, s.client_dn FROM pg_stat_activity a JOIN pg_stat_ssl s USING (pid) WHERE a.client_addr IS NOT NULL'
-# PostgreSQL's certificate verified by name, from inside the database host group:
+docker exec webarchi-smoke-healthydata-postgres-1 psql -U onedb -d onedb \
+  -c 'SELECT line_number, type, database, user_name, address, auth_method, error FROM pg_hba_file_rules'
+# PostgreSQL's certificate verified by name, from inside the database host group: psql verifies it
+# (verify-full), and PostgreSQL then refuses the login, "connection requires a valid client
+# certificate", as this host group has none (W5); a wrong name or root fails before that.
 docker exec webarchi-smoke-healthydata-postgres-1 sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql \
   "host=postgres.webarchi-smoke.test dbname=onedb user=onedb sslmode=verify-full sslrootcert=/certs/root_ca.crt" -c "SELECT 1"'
 # HealthyData's certificate against the exported root (leaf and intermediate in one file):
