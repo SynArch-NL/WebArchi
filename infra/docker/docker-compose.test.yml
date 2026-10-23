@@ -3,13 +3,14 @@
 # origin/main and provides the variables below.
 #
 # Laid out as if on separate hosts (infra/docker/README.md; HealthyData docs/operations/pki.md).
-# A host group is a process plus its certificate sidecar; its *_certs volume is mounted by nobody
+# A host group is a process plus its certificate sidecars; its *_certs volume is mounted by nobody
 # else, and it reaches another host group only over a network:
 #
 #   ca (+ ca-fingerprint)                               step-ca, the stack's CA (net-ca)
 #   healthydata-postgres + healthydata-postgres-cert    PostgreSQL with TLS (net-db)
 #   healthydata-schema + healthydata-schema-cert        the migration host (net-db)
-#   healthydata-api + healthydata-api-cert              HealthyData (net-db, net-api)
+#   healthydata-api + healthydata-api-cert              HealthyData (net-db, net-api); with
+#     + healthydata-db-cert                             its client certificate for PostgreSQL
 #   semantic-install + semantic-install-cert            the installer (net-api)
 #   app-api + app-api-cert                              the app-api (net-api, net-web)
 #   web                                                 nginx (net-web)
@@ -23,10 +24,18 @@ x-healthydata-db-env: &healthydata-db-env
   DB_PORT: 5432
   DB_NAME: onedb
   DB_USER: onedb
+  # HealthyData's phase 1b.1 verifies PostgreSQL's certificate by DB_HOST against the root of its
+  # host group and presents the client certificate of healthydata-db-cert (CN onedb, the role it
+  # logs in as). DB_SSL_MODE takes precedence over DB_SSL; HealthyData main ignores the DB_SSL_*
+  # variables and encrypts without verifying (DB_SSL=true) with the password. DB_SSL and
+  # DB_PASSWORD go once pg_hba.conf asks for the certificate, after HealthyData merges its phase
+  # 1b.1 (docs/healthydata-authentication-plan.md, W5).
   DB_PASSWORD: webarchi-smoke
-  # Encrypted but not verified, until HealthyData's phase 1b image verifies with DB_SSL_MODE
-  # (docs/healthydata-authentication-plan.md, W5).
   DB_SSL: 'true'
+  DB_SSL_MODE: verify-full
+  DB_SSL_CA: /certs/root_ca.crt
+  DB_SSL_CERT: /certs/db-client.crt
+  DB_SSL_KEY: /certs/db-client.key
 
 # A certificate sidecar (infra/docker/pki/issue-and-renew.sh): it bootstraps trust in the CA over
 # net-ca, issues a certificate on every start, renews it at two thirds of its lifetime, and exits
@@ -192,10 +201,14 @@ services:
     environment:
       PGHOST: postgres.webarchi-smoke.test
       PGUSER: onedb
+      # Until pg_hba.conf asks for the client certificate below (W5, after HealthyData's phase 1b.1).
       PGPASSWORD: webarchi-smoke
       PGDATABASE: onedb
       PGSSLMODE: verify-full
       PGSSLROOTCERT: /certs/root_ca.crt
+      # The client certificate of its sidecar, whose CN is PGUSER.
+      PGSSLCERT: /certs/tls.crt
+      PGSSLKEY: /certs/tls.key
     volumes:
       - ../../.cache/healthydata/sql:/healthydata-sql:ro
       - healthydata_schema_certs:/certs:ro
@@ -214,14 +227,17 @@ services:
       ]
     restart: 'no'
 
-  # Only the root of this host group is used until W6, which presents the certificate as the
-  # owner role's client certificate (docs/healthydata-authentication-plan.md).
+  # The migration host's client certificate towards PostgreSQL. Its CN is the role the schema
+  # service logs in as: onedb, the owner, which HealthyData uses as well until its phase 2; W6 makes
+  # it onedb_owner. Once pg_hba.conf asks for client certificates from net-db (W5), it replaces
+  # PGPASSWORD. The DNS SAN lets a certificate policy of the CA allow it, as HealthyData's
+  # (docs/healthydata-authentication-plan.md, W5).
   healthydata-schema-cert:
     <<: *cert-sidecar
     environment:
       <<: *cert-env
-      CERT_SUBJECT: onedb_owner
-      CERT_SANS: onedb-owner.webarchi-smoke.test
+      CERT_SUBJECT: onedb
+      CERT_SANS: onedb.webarchi-smoke.test
     volumes:
       - healthydata_schema_certs:/certs
       - ca_fingerprint:/run/ca-fingerprint:ro
@@ -240,6 +256,8 @@ services:
       healthydata-schema:
         condition: service_completed_successfully
       healthydata-api-cert:
+        condition: service_healthy
+      healthydata-db-cert:
         condition: service_healthy
     environment:
       <<: *healthydata-db-env
@@ -296,6 +314,26 @@ services:
       CERT_SUBJECT: healthydata.webarchi-smoke.test
       # localhost is the name the scripts on this machine use through the published port.
       CERT_SANS: healthydata.webarchi-smoke.test,healthydata-api,localhost
+    volumes:
+      - healthydata_api_certs:/certs
+      - ca_fingerprint:/run/ca-fingerprint:ro
+
+  # HealthyData's client certificate towards PostgreSQL, in HealthyData's host group: the same
+  # volume as its server certificate, as db-client.crt and db-client.key next to tls.crt. The CN
+  # is the role HealthyData logs in as (DB_USER): onedb until HealthyData's phase 2, onedb_api then
+  # (W6). A role name is no DNS name (onedb_api has an underscore), so the certificate carries an
+  # explicit DNS SAN that a certificate policy of the CA can allow. HealthyData watches the files
+  # and moves its connections to the renewed certificate (from its phase 1b.1).
+  healthydata-db-cert:
+    <<: *cert-sidecar
+    environment:
+      <<: *cert-env
+      CERT_SUBJECT: onedb
+      CERT_SANS: onedb.webarchi-smoke.test
+      CERT_NAME: db-client
+      # An optional shorter lifetime for this certificate alone, to watch HealthyData rotate its
+      # database connections on a renewal (infra/docker/README.md); else as the other sidecars.
+      CERT_DURATION: ${WEBARCHI_DB_CERT_DURATION:-${WEBARCHI_CERT_DURATION:-}}
     volumes:
       - healthydata_api_certs:/certs
       - ca_fingerprint:/run/ca-fingerprint:ro

@@ -37,6 +37,12 @@ import {
   trustStackRoot,
 } from '../../scripts/lib/healthydata-access.mjs';
 import { APP_API_CLIENT_ID, SMOKE_CLIENT_SECRETS } from '../../scripts/lib/healthydata-clients.mjs';
+import {
+  DATABASE_ROLE,
+  checkDatabaseConnections,
+  checkDatabaseTls,
+  readDatabaseConnections,
+} from '../../scripts/lib/healthydata-database.mjs';
 import { operationsSmoke } from './operations-smoke.mjs';
 import { readSmoke } from './read-smoke.mjs';
 import { REPO_ROOT, checkStack } from '../../scripts/lib/healthydata.mjs';
@@ -193,6 +199,38 @@ await step("HealthyData's certificate is the sidecar's, from the stack's CA", as
   }
   const certificate = await checkServerCertificate(HEALTHYDATA);
   return `${certificate.subject} from ${certificate.issuer}, ${certificate.hoursLeft} hours left`;
+});
+
+/**
+ * Whether HealthyData must present its client certificate to PostgreSQL in this stack. Not yet:
+ * pg_hba.conf still takes the password, and HealthyData main presents no certificate. W5 switches
+ * pg_hba.conf to the certificate once HealthyData merges its phase 1b.1; this becomes true then.
+ */
+const DATABASE_CERTIFICATE_EXPECTED = false;
+
+// HealthyData's phase 1b.1 (W5): it verifies PostgreSQL's certificate and presents its own.
+await step('HealthyData verifies PostgreSQL and presents its client certificate', () => {
+  const applies = checkApplies({
+    reported: enforcement.database === undefined ? undefined : 'reported',
+    enforcedValue: 'reported',
+    expected: DATABASE_CERTIFICATE_EXPECTED,
+    what: 'database TLS',
+  });
+  if (applies !== true) {
+    return skip(applies);
+  }
+  return checkDatabaseTls({ ssl: enforcement.database });
+});
+
+await step("PostgreSQL sees HealthyData's connections over TLS only", async () => {
+  // A read that needs the database, so that HealthyData's pool holds a connection (it closes idle
+  // ones after ten seconds).
+  await getHealthyData('/triples?limit=1');
+  return checkDatabaseConnections({
+    connections: readDatabaseConnections('test'),
+    clientCertificate: DATABASE_CERTIFICATE_EXPECTED || enforcement.database !== undefined,
+    role: DATABASE_ROLE,
+  });
 });
 
 await step('HealthyData offers SHACL Core 1.0 validation', async () => {

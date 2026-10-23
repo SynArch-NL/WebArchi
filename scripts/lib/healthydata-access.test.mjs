@@ -440,6 +440,7 @@ describe('the checks of what HealthyData enforces', () => {
       tls: undefined,
       clientCertificates: undefined,
       notAfter: undefined,
+      database: undefined,
     });
   });
 

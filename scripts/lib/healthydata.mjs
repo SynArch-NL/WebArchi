@@ -172,8 +172,8 @@ export function remoteRevision({
   return parseLsRemote(output, ref);
 }
 
-/** Revision label of the running HealthyData container of a stack, or null. */
-export function runningRevision(stackName) {
+/** The ID of the running container of a service of a stack, or null. */
+export function serviceContainer(stackName, service) {
   const stack = STACKS[stackName];
   const containerId = execFileSync(
     'docker',
@@ -183,12 +183,18 @@ export function runningRevision(stackName) {
       '--filter',
       `label=com.docker.compose.project=${stack.project}`,
       '--filter',
-      'label=com.docker.compose.service=healthydata-api',
+      `label=com.docker.compose.service=${service}`,
     ],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
   )
     .trim()
     .split(/\r?\n/)[0];
+  return containerId || null;
+}
+
+/** Revision label of the running HealthyData container of a stack, or null. */
+export function runningRevision(stackName) {
+  const containerId = serviceContainer(stackName, 'healthydata-api');
   if (!containerId) {
     return null;
   }
