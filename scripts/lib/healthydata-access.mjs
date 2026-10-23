@@ -145,7 +145,9 @@ export function trustStackRoot({ url, caFile }) {
 
 /**
  * What a HealthyData reports in its public `/health`: `authentication.mode` (`enforced` or
- * `disabled`) and `tls.mode` (`required` or `off`) from its phase 1 on, `undefined` before.
+ * `disabled`) and `tls.mode` (`required` or `off`) from its phase 1 on, and `database.ssl`
+ * (`{ mode, serverCertificateNotAfter, clientCertificateNotAfter }`) from its phase 1b.1;
+ * `undefined` before.
  */
 export async function healthyDataEnforcement(url, { fetch: doFetch = fetch } = {}) {
   const response = await doFetch(`${url}/health`, {
@@ -161,6 +163,8 @@ export async function healthyDataEnforcement(url, { fetch: doFetch = fetch } = {
     tls: health?.tls?.mode,
     clientCertificates: health?.tls?.clientCertificates,
     notAfter: health?.tls?.notAfter,
+    // How HealthyData reaches PostgreSQL, from its phase 1b.1 (scripts/lib/healthydata-database.mjs).
+    database: health?.database?.ssl,
   };
 }
 

@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { credentialProblem } from '../../packages/healthydata-client/src/index.ts';
+import { composeValue } from './compose-text.mjs';
 import {
   ALL_SCOPES,
   APP_API_CLIENT_ID,
@@ -35,29 +36,6 @@ beforeEach(() => {
 afterEach(() => {
   rmSync(cacheDir, { recursive: true, force: true });
 });
-
-/** The value of a scalar or folded (`>-`) variable of a compose file, as Compose reads it. */
-function composeValue(compose, name) {
-  const lines = compose.split('\n');
-  const index = lines.findIndex((line) => line.trimStart().startsWith(`${name}:`));
-  if (index < 0) {
-    return undefined;
-  }
-  const line = lines[index];
-  const value = line.slice(line.indexOf(':') + 1).trim();
-  if (value !== '>-') {
-    return value;
-  }
-  const indent = line.length - line.trimStart().length;
-  const folded = [];
-  for (const next of lines.slice(index + 1)) {
-    if (next.trim() === '' || next.length - next.trimStart().length <= indent) {
-      break;
-    }
-    folded.push(next.trim());
-  }
-  return folded.join(' ');
-}
 
 const smokeCompose = () =>
   readFileSync(join(REPO_ROOT, 'infra/docker/docker-compose.test.yml'), 'utf8');

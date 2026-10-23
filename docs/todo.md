@@ -2,16 +2,16 @@
 
 The single source for the current state of work. Updated at the start and end of every workset (see `AGENTS.md`). To resume after an interruption: read this file, check `git status`, and continue with the next step.
 
-Last updated: 2026-10-22
+Last updated: 2026-10-23
 
 ## Current
 
-- **Workset:** a context menu keeps the entries it opened with, the cause of the flaky GUI test `exchange.spec.ts:79` (`commit-summary-context-menu-entries.md`), started on 2026-10-22 on the user's request. Before it, the removal of HealthyData's mutation token is merged through pull request #28, the same day as HealthyData #35
-- **Branch:** `fix/context-menu-stable-entries`, from `main` at `ff73b1e` (the merge of pull request #28); pull request to `main`
+- **Workset:** HealthyData authentication W5a, the database client certificates before HealthyData's phase 1b.1 (`commit-summary-healthydata-auth-w5a.md`), started on 2026-10-23 on the user's request: HealthyData gets `DB_SSL_MODE=verify-full` with a client certificate (CN `onedb`) from a new sidecar `healthydata-db-cert`, the schema service presents one too, and `DB_SSL=true` and the passwords stay, so that the stacks run HealthyData `main` and its phase 1b.1 alike. W5b (the switch of `pg_hba.conf` to `cert`, without passwords) follows as a draft that merges after HealthyData's phase 1b.1. Before it, the context-menu fix is merged through pull request #29
+- **Branch:** `feat/healthydata-db-cert`, from `main` at `482e0e5` (the merge of pull request #29); pull request to `main`. W5b on `feat/healthydata-db-mtls`, from this branch
 - **Branches of W1 to W4:** `feat/healthydata-auth-clients` (#25) and `feat/healthydata-auth-contract` (#27), merged
 - **Iteration:** 17, exchange (phase D, milestone M3), started on 2026-10-17 ([development-plan.md](development-plan.md), the refinement of iteration 17)
 - **Branch of iteration 17:** `iteration17`, from `main` at `8dccc59` (2026-10-17), merged through pull request [#21](https://github.com/SynArch-NL/WebArchi/pull/21)
-- **HealthyData:** `main` `b23f8a2` (the merge of HealthyData pull request #35, which removed the mutation token)
+- **HealthyData:** `main` `b23f8a2` (the merge of HealthyData pull request #35, which removed the mutation token); its phase 1b.1 (HealthyData to PostgreSQL with `verify-full` and a client certificate) is built on its branch `feat/db-mtls`
 - **Preview:** install profile `demo` (Archisurance), kept in `.cache/preview-install-profile` since 2026-10-19; its web is reachable on the local network at `http://<machine-ip>:5273` since 2026-10-15, at the user's request (`commit-summary-preview-on-lan.md`)
 
 Iteration 16 is merged through pull request [#20](https://github.com/SynArch-NL/WebArchi/pull/20) (`8dccc59`), with green CI, by the user. Its worksets are described in the development plan and in `commit-summaries/commit-summary-iteration16-*.md`.
@@ -52,6 +52,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Exchanging m
 
 ## Waiting for the user
 
+- **The preview rollout of W5a** (`healthydata-db-cert`): the preview was not touched. The conservative steps, with the dataset fingerprint before and after, are in `commit-summaries/commit-summary-healthydata-auth-w5a.md`; they run after the user's approval, after the merge and before HealthyData merges its phase 1b.1 (or right after it, as W5a works with both).
 - **The preview rollout of W2** (`healthydata-auth-stacks`, branch `feat/healthydata-auth-clients`): the preview was not touched. The conservative steps, with the dataset fingerprint before and after, are in `commit-summaries/commit-summary-healthydata-auth-w2.md` and the pull request; they run after the user's approval, best after the merge.
 - **Reference exports from Archi 5.5's command line** (workset 13 of iteration 17): the exchange format and CSV of Archisurance (`packages/semantic-install/assets/generated/Archisurance.archimate`) and the kitchen sink (`packages/archimate-io/test/fixtures/kitchen-sink/kitchen-sink.saved.archimate`), made as the Archi 5.5 fixtures of iteration 3 were, to be stored under `packages/archimate-io/test/fixtures/archi-5.5/exchange/` and `csv/` with a README:
 
@@ -68,7 +69,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Exchanging m
 
 ## Next step
 
-The pull request of `fix/context-menu-stable-entries`: its review, and the merge by the user after green CI. The preview is not rolled out for it; that waits for the user. The refinement of iteration 18 (visualiser, navigator, and sharing) waits for a branch that the user asks for.
+The pull request of `feat/healthydata-db-cert` (W5a): its review, and the merge by the user after green CI, before HealthyData merges its phase 1b.1. Then the preview rollout of W5a after the user's approval (steps in its commit summary). W5b stays a draft until HealthyData's phase 1b.1 is on its `main`. The refinement of iteration 18 (visualiser, navigator, and sharing) waits for a branch that the user asks for.
 
 ## Decisions taken
 

@@ -124,8 +124,8 @@ Each stack runs seven services, and a certificate sidecar for each process that 
 
 - `ca`: the stack's certificate authority (step-ca), with the one-shot `ca-fingerprint`, which hands its root's fingerprint on to the sidecars;
 - `healthydata-postgres`: PostgreSQL 16 with TLS (`ssl=on`);
-- `healthydata-schema`: applies the OneDB schema of HealthyData `main` on every start, and then `ANALYZE`, so that the planner statistics are current (until HealthyData#30 the schema cleared those of the value columns); it connects with `sslmode=verify-full`;
-- `healthydata-api`, which connects to PostgreSQL with `DB_SSL=true` (encrypted, not yet verified);
+- `healthydata-schema`: applies the OneDB schema of HealthyData `main` on every start, and then `ANALYZE`, so that the planner statistics are current (until HealthyData#30 the schema cleared those of the value columns); it connects with `sslmode=verify-full` and presents its sidecar's client certificate (CN `onedb`);
+- `healthydata-api`, which connects to PostgreSQL with `DB_SSL_MODE=verify-full` and the client certificate of its second sidecar, `healthydata-db-cert` (CN `onedb`), from HealthyData's phase 1b.1; HealthyData `main` before it ignores those variables and connects with `DB_SSL=true` (encrypted, not verified) and the password;
 - `semantic-install`: installs the install variant of the stack on every start, before the app-api starts (see below): the profile `empty` (the semantic assets of `packages/semantic-install`) or `demo` (also the demo model Archisurance);
 - `app-api`: healthy as soon as it runs; it then loads the installed metamodel in the background (see "Readiness" below);
 - `web`: nginx with the production build and an `/api` proxy.
@@ -256,6 +256,8 @@ Its results say nothing about WebArchi's `main`, and commit summaries do not cou
 | credentials enforced | once `/health` reports `authentication.mode = enforced`: `GET /triples` answers `401` with `WWW-Authenticate: Bearer` without a credential and with a wrong secret (the same answer), and `200` with the scripts' client. Required since the contract snapshot has HealthyData's bearer security scheme (W4): a `/health` without the mode fails (ADR-0015) |
 | the app-api's scopes | once enforced: the `webarchi-app-api` client gets `403` naming `shapes:write` on a shape insert, which writes nothing, and `403` naming `validation:audit` on `POST /validation/dataset`, and `200` on the capabilities; required with the step above |
 | HealthyData's certificate | once `/health` reports `tls.mode = required`: the certificate that HealthyData serves chains to the stack's exported root, names the host, and lives at most 24 hours, as the sidecar issues it. Required since the HealthyData URL is `https` (W4) |
+| HealthyData's database TLS | once `/health` reports `database.ssl` (HealthyData's phase 1b.1): `mode = verify-full`, and the client certificate (and PostgreSQL's, once reported) valid and at most 24 hours long. Skipped before; required once `pg_hba.conf` asks for the client certificate (W5) |
+| PostgreSQL sees TLS | after a read of HealthyData, PostgreSQL's `pg_stat_ssl` (read with `docker exec … psql` over its local socket) shows at least one TCP connection, every one of the role `onedb` and over TLS; with a client certificate whose CN is `onedb` once HealthyData reports `database.ssl` |
 | SHACL Core 1.0 | `GET /validation/capabilities` reports the profile `SHACL Core 1.0` |
 | HealthyData contract | the OpenAPI document of the running HealthyData, without its prose, equals the snapshot that `packages/healthydata-client` is generated from |
 | semantic assets | the viewpoints, a relationship rule, the `mdl:` vocabulary, and the model shapes are installed |
