@@ -2,9 +2,11 @@
 // TLS that verifies PostgreSQL's certificate, with a client certificate whose CN is the role it
 // logs in as. The smoke suite checks it from both ends: what HealthyData reports in its `/health`
 // (`database.ssl`, from its phase 1b.1), and what PostgreSQL sees of HealthyData's connections
-// (`pg_stat_ssl`), read over PostgreSQL's local socket as on the database host.
+// (`pg_stat_ssl`), read over PostgreSQL's local socket as on the database host; and that
+// PostgreSQL's `pg_hba.conf` lets nothing else in over TCP (`pg_hba_file_rules`, and two logins
+// it must refuse).
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 
 import { CERTIFICATE_LIFETIME_MS } from './healthydata-access.mjs';
 import { STACKS, serviceContainer } from './healthydata.mjs';
@@ -161,4 +163,138 @@ export function checkDatabaseConnections({ connections, clientCertificate, role 
 /** What PostgreSQL of a stack sees of the TCP connections (CONNECTIONS_QUERY). */
 export function readDatabaseConnections(stackName) {
   return JSON.parse(queryPostgres(stackName, CONNECTIONS_QUERY));
+}
+
+/**
+ * The lines of PostgreSQL's `pg_hba.conf` as PostgreSQL parses the file on disk (which is also how
+ * a changed file is checked before `pg_reload_conf()`), as JSON.
+ */
+export const HBA_RULES_QUERY = `SELECT coalesce(json_agg(json_build_object(
+  'line', line_number, 'type', type, 'database', database, 'user', user_name,
+  'address', address, 'netmask', netmask, 'method', auth_method, 'error', error)
+  ORDER BY line_number), '[]')
+FROM pg_hba_file_rules`;
+
+/** A TCP line that lets the role in with its client certificate, over TLS only. */
+function isCertificateLine(rule, role) {
+  return (
+    rule.type === 'hostssl' &&
+    rule.method === 'cert' &&
+    Array.isArray(rule.user) &&
+    rule.user.length === 1 &&
+    rule.user[0] === role
+  );
+}
+
+/** A TCP line that refuses every connection without TLS. */
+function isPlainReject(rule) {
+  return rule.type === 'hostnossl' && rule.method === 'reject';
+}
+
+/**
+ * Checks `pg_hba.conf` as W5 writes it with HealthyData's `pg-hba.sh`: PostgreSQL reads every
+ * line; every TCP line either lets the role in over TLS with its client certificate (`hostssl …
+ * cert`) or refuses a connection without TLS (`hostnossl … reject`), for IPv4 and IPv6. No TCP
+ * line takes a password, and no other role gets in over TCP.
+ * @param {{ rules: Array<{ line: number, type: string, database: string[] | null,
+ *   user: string[] | null, address: string | null, netmask: string | null,
+ *   method: string | null, error: string | null }>, role?: string }} options
+ * @returns {string} a summary for the smoke report
+ */
+export function checkHbaRules({ rules, role = DATABASE_ROLE }) {
+  const unreadable = rules.find((rule) => rule.error);
+  if (unreadable !== undefined) {
+    throw new Error(
+      `PostgreSQL cannot read pg_hba.conf line ${unreadable.line}: ${unreadable.error}`,
+    );
+  }
+  const tcp = rules.filter((rule) => rule.type !== 'local');
+  for (const rule of tcp) {
+    if (!isCertificateLine(rule, role) && !isPlainReject(rule)) {
+      throw new Error(
+        `pg_hba.conf line ${rule.line} (${rule.type} ${rule.database?.join(',')} ` +
+          `${rule.user?.join(',')} ${rule.address ?? ''} ${rule.method}) lets a TCP connection in ` +
+          `other than ${role} over TLS with its client certificate`,
+      );
+    }
+  }
+  const certificate = tcp.filter((rule) => isCertificateLine(rule, role));
+  if (certificate.length === 0) {
+    throw new Error(`pg_hba.conf has no hostssl line for ${role} with cert`);
+  }
+  const rejected = new Set(tcp.filter(isPlainReject).map((rule) => rule.address));
+  for (const everywhere of ['0.0.0.0', '::']) {
+    if (!rejected.has(everywhere)) {
+      throw new Error(`pg_hba.conf does not refuse TCP without TLS from ${everywhere}`);
+    }
+  }
+  return (
+    certificate
+      .map(
+        (rule) =>
+          `hostssl ${rule.database?.join(',')} ${role} ${rule.address}/${rule.netmask} cert`,
+      )
+      .join(', ') + '; hostnossl reject for IPv4 and IPv6'
+  );
+}
+
+/** What PostgreSQL answers when it refuses a login as {@link refusedTcpLogin} tries it. */
+const REFUSALS = {
+  disable: /pg_hba\.conf rejects connection|no pg_hba\.conf entry/,
+  'verify-full': /requires a valid client certificate|certificate authentication failed/,
+};
+
+/**
+ * PostgreSQL's refusal in psql's error output for a login with `sslmode` and no client
+ * certificate, or undefined when the output is no such refusal (a DNS or network error, say).
+ */
+export function refusal(sslmode, stderr) {
+  const line = String(stderr)
+    .split('\n')
+    .find((text) => REFUSALS[sslmode]?.test(text));
+  return line?.replace(/^.*?FATAL:\s*/, '').trim();
+}
+
+/**
+ * Tries to log in as the role over TCP, from PostgreSQL's own container (an address of `net-db`,
+ * as HealthyData's) with the superuser's password but without a client certificate, with
+ * `sslmode` `disable` or `verify-full`. Returns PostgreSQL's refusal; throws when it lets the
+ * login in, or fails otherwise.
+ */
+export function refusedTcpLogin(stackName, sslmode) {
+  const container = serviceContainer(stackName, 'healthydata-postgres');
+  if (container === null) {
+    throw new Error(`${STACKS[stackName].project} runs no healthydata-postgres`);
+  }
+  const host = `postgres.${STACKS[stackName].project}.test`;
+  const conninfo =
+    `host=${host} dbname=onedb user=${DATABASE_ROLE} sslmode=${sslmode} ` +
+    'sslrootcert=/certs/root_ca.crt connect_timeout=5';
+  const result = spawnSync(
+    'docker',
+    [
+      'exec',
+      container,
+      'sh',
+      '-c',
+      'PGPASSWORD="$POSTGRES_PASSWORD" exec psql "$1" -X -A -t -c "SELECT 1"',
+      'psql',
+      conninfo,
+    ],
+    { encoding: 'utf8' },
+  );
+  if (result.status === 0) {
+    throw new Error(
+      `PostgreSQL let ${DATABASE_ROLE} in over TCP with sslmode=${sslmode} and the password, ` +
+        'without a client certificate',
+    );
+  }
+  const refused = refusal(sslmode, result.stderr);
+  if (refused === undefined) {
+    throw new Error(
+      `the login with sslmode=${sslmode} failed, but not by a refusal of PostgreSQL: ` +
+        String(result.stderr || result.error).trim(),
+    );
+  }
+  return refused;
 }
