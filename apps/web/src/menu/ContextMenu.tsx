@@ -2,7 +2,9 @@
 // it is for, its first enabled item takes the focus, the arrow keys move through the enabled items
 // (and open and close a submenu), Enter or Space chooses, and Escape, a press elsewhere, or
 // leaving the window closes it and gives the focus back. Each item may show its key, as Archi's
-// menus show their accelerators.
+// menus show their accelerators. It keeps the entries it opened with until it closes, as Archi
+// fills a menu when it shows (a MenuManager with `setRemoveAllWhenShown`, as in TreeModelView's
+// hookContextMenu), so nothing moves under the pointer while it is open.
 
 import {
   useCallback,
@@ -51,6 +53,7 @@ export type MenuEntry = MenuAction | MenuSubmenu | MenuSeparator;
 
 export interface ContextMenuProps {
   readonly label: string;
+  /** The entries as they are when the menu opens; it shows no later ones while it is open. */
   readonly entries: readonly MenuEntry[];
   /** Where it opens, in the coordinates of the window. */
   readonly at: { readonly x: number; readonly y: number };
@@ -66,6 +69,12 @@ const isChoosable = (entry: MenuEntry): entry is MenuAction | MenuSubmenu =>
 /** The menu at a place of the window, with its submenus, until it closes. */
 export function ContextMenu(props: ContextMenuProps) {
   const { onClose } = props;
+  // The entries of the opening. A caller may compute them again while the menu is open, from state
+  // that changes meanwhile: the model tree offers Expand once it has read the model's folders. An
+  // entry added or removed would move the items under the pointer, and the item in focus and the
+  // open submenu, which a list keeps by their place, would become others: Import ▸ open instead of
+  // the Export ▸ that was opened.
+  const [entries] = useState(props.entries);
   const opener = useRef<Element | null>(null);
   if (opener.current === null && typeof document !== 'undefined') {
     opener.current = document.activeElement;
@@ -106,6 +115,7 @@ export function ContextMenu(props: ContextMenuProps) {
     <div ref={root}>
       <MenuList
         {...props}
+        entries={entries}
         level={0}
         onCloseAll={close}
         onCloseLevel={() => {

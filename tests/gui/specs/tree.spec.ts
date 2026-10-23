@@ -1,9 +1,9 @@
-// The model tree and the hints: Archi's folders, order, icons, keyboard, and the hint of the
-// selection.
+// The model tree and the hints: Archi's folders, order, icons, keyboard, the menu while the tree
+// reads, and the hint of the selection.
 
 import { expect, test } from '@playwright/test';
 
-import { openFolders, openWorkbench, treeRow } from '../support.ts';
+import { DEMO_MODEL, openFolders, openWorkbench, treeRow } from '../support.ts';
 
 test.beforeEach(async ({ page }) => {
   await openWorkbench(page);
@@ -62,4 +62,52 @@ test('shows the hint of the selected concept type and viewpoint', async ({ page 
   await treeRow(page, 'Client', 4).click();
   await expect(hints.getByRole('heading', { name: 'Business Actor' })).toBeVisible();
   await expect(hints).toContainText('represents a business entity');
+});
+
+test('keeps the entries of its menu while the tree reads, so nothing moves under the pointer', async ({
+  page,
+}) => {
+  // The model's folders are held back until a submenu is open: once the tree has read them, the
+  // model can open further and its menu would offer Expand, one row above the rest. The menu
+  // keeps the entries it opened with, as Archi fills a menu when it shows; before, the rows moved
+  // down under the pointer and Import ▸ took the place of the open Export ▸
+  // (exchange.spec.ts failed on it twice in CI).
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(`**/api/models/${DEMO_MODEL}/tree`, async (route) => {
+    await held;
+    await route.continue();
+  });
+  try {
+    await page.reload();
+    const model = treeRow(page, 'Archisurance', 1);
+    await expect(model).toContainText('Reading…');
+    await model.click({ button: 'right' });
+    const menu = page.getByRole('menu', { name: 'Model tree menu' });
+    await expect(menu.getByRole('menuitem', { name: /^Export/ })).toBeVisible();
+    const opened = await menu.getByRole('menuitem').allTextContents();
+    // Without the folders, the open model offers Collapse and no Expand yet.
+    expect(opened).toContain('Collapse');
+    expect(opened).not.toContain('Expand');
+    await menu.getByRole('menuitem', { name: /^Export/ }).click();
+    await expect(page.getByRole('menu', { name: 'Export' })).toBeVisible();
+
+    release();
+    await expect(treeRow(page, 'Strategy', 2)).toBeVisible();
+    await expect(menu.getByRole('menuitem')).toHaveText(opened);
+    await expect(menu.getByRole('menuitem', { name: /^Export/ })).toHaveAttribute(
+      'aria-expanded',
+      'true',
+    );
+    await expect(
+      page
+        .getByRole('menu', { name: 'Export' })
+        .getByRole('menuitem', { name: 'Model To Open Exchange File...' }),
+    ).toBeFocused();
+    await expect(page.getByRole('menu', { name: 'Import' })).toHaveCount(0);
+  } finally {
+    release();
+  }
 });

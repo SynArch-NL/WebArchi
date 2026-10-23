@@ -413,7 +413,7 @@ Every change that affects visible UI is checked in the browser and recorded in t
 The GUI tests in `tests/gui` (the workspace package `@webarchi/gui-tests`) drive the web of the smoke stack (5274, or `WEBARCHI_SMOKE_WEB_URL`) with Playwright on desktop Chromium, one test at a time:
 
 - the library: open, export from its menu of formats (the download is an `.archimate` file), import of the kitchen sink, and a new empty model renamed in its workbench and deleted after the question;
-- the tree: Archi's folders and order, the icons, the keyboard, and the hints;
+- the tree: Archi's folders and order, the icons, the keyboard, its menu, which keeps the entries it opened with while the tree reads the model's folders, and the hints;
 - the selection: several objects with Ctrl and Shift, the context menu, and "(Multiple Selection)";
 - the search: text, a type filter, regular expressions and their refusal, and closing it;
 - the properties: the model's purpose, the tab kept across selections, the analysis, and a relation shown in the tree;

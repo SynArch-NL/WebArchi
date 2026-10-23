@@ -6,12 +6,12 @@ Last updated: 2026-10-22
 
 ## Current
 
-- **Workset:** the removal of HealthyData's mutation token ([healthydata-authentication-plan.md](healthydata-authentication-plan.md), "The removal of the token"), started on 2026-10-22 on the user's request: prepared against HealthyData's pull request #35 (`chore/remove-mutation-token` at `9cf9e21`), merged the same day as it. Before it, W1 to W3 (pull request #25) and W4 (pull request #27) are merged
-- **Branch:** `chore/healthydata-token-removed`, from `main` at `27e5341` (the merge of pull request #27); draft pull request, not mergeable before HealthyData #35
+- **Workset:** a context menu keeps the entries it opened with, the cause of the flaky GUI test `exchange.spec.ts:79` (`commit-summary-context-menu-entries.md`), started on 2026-10-22 on the user's request. Before it, the removal of HealthyData's mutation token is merged through pull request #28, the same day as HealthyData #35
+- **Branch:** `fix/context-menu-stable-entries`, from `main` at `ff73b1e` (the merge of pull request #28); pull request to `main`
 - **Branches of W1 to W4:** `feat/healthydata-auth-clients` (#25) and `feat/healthydata-auth-contract` (#27), merged
 - **Iteration:** 17, exchange (phase D, milestone M3), started on 2026-10-17 ([development-plan.md](development-plan.md), the refinement of iteration 17)
 - **Branch of iteration 17:** `iteration17`, from `main` at `8dccc59` (2026-10-17), merged through pull request [#21](https://github.com/SynArch-NL/WebArchi/pull/21)
-- **HealthyData:** `main` `88cecff` (the merge of HealthyData pull request #34, its phase 1: TLS, client credentials, scopes); its pull request #35 (`chore/remove-mutation-token`, `9cf9e21`) removes the deprecated mutation token, not merged
+- **HealthyData:** `main` `b23f8a2` (the merge of HealthyData pull request #35, which removed the mutation token)
 - **Preview:** install profile `demo` (Archisurance), kept in `.cache/preview-install-profile` since 2026-10-19; its web is reachable on the local network at `http://<machine-ip>:5273` since 2026-10-15, at the user's request (`commit-summary-preview-on-lan.md`)
 
 Iteration 16 is merged through pull request [#20](https://github.com/SynArch-NL/WebArchi/pull/20) (`8dccc59`), with green CI, by the user. Its worksets are described in the development plan and in `commit-summaries/commit-summary-iteration16-*.md`.
@@ -68,7 +68,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Exchanging m
 
 ## Next step
 
-The removal of the token (`chore/healthydata-token-removed`, draft pull request) is prepared against HealthyData's `chore/remove-mutation-token` (`9cf9e21`): the contract snapshot without the header, the token's support removed from the app-api and the installer, and a smoke and GUI run against that branch (`commit-summary-healthydata-token-removed-run.md`). Next: the merge the same day as HealthyData #35, after its review and green CI against HealthyData `main`; then a plain `pnpm stack:preview:update` with the dataset fingerprint before and after, after the user's approval. The refinement of iteration 18 (visualiser, navigator, and sharing) waits for a branch that the user asks for.
+The pull request of `fix/context-menu-stable-entries`: its review, and the merge by the user after green CI. The preview is not rolled out for it; that waits for the user. The refinement of iteration 18 (visualiser, navigator, and sharing) waits for a branch that the user asks for.
 
 ## Decisions taken
 
