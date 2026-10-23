@@ -365,7 +365,18 @@ describe("PostgreSQL's pg_hba.conf (W5)", () => {
       'no hostssl line for onedb with cert',
     );
     expect(() => checkHbaRules({ rules: written.filter((rule) => rule.line !== 7) })).toThrow(
-      'does not refuse TCP without TLS from ::',
+      'does not refuse TCP without TLS from ::/::',
+    );
+    // A refusal from part of the addresses only (a typo in the mask) is not one from everywhere.
+    const narrow = written.map((rule) =>
+      rule.line === 6
+        ? { ...rule, netmask: '255.0.0.0' }
+        : rule.line === 7
+          ? { ...rule, netmask: 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff' }
+          : rule,
+    );
+    expect(() => checkHbaRules({ rules: narrow })).toThrow(
+      'does not refuse TCP without TLS from 0.0.0.0/0.0.0.0',
     );
   });
 

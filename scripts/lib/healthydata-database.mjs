@@ -222,8 +222,11 @@ export function checkHbaRules({ rules, role = DATABASE_ROLE }) {
   if (certificate.length === 0) {
     throw new Error(`pg_hba.conf has no hostssl line for ${role} with cert`);
   }
-  const rejected = new Set(tcp.filter(isPlainReject).map((rule) => rule.address));
-  for (const everywhere of ['0.0.0.0', '::']) {
+  // From every address: the address and the netmask of 0.0.0.0/0 and ::/0 as PostgreSQL shows them.
+  const rejected = new Set(
+    tcp.filter(isPlainReject).map((rule) => `${rule.address}/${rule.netmask}`),
+  );
+  for (const everywhere of ['0.0.0.0/0.0.0.0', '::/::']) {
     if (!rejected.has(everywhere)) {
       throw new Error(`pg_hba.conf does not refuse TCP without TLS from ${everywhere}`);
     }
