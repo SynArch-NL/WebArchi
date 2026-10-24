@@ -194,10 +194,16 @@ export function checkAuditCredentials({ entries }) {
   return parts.join('; ');
 }
 
+/** The domain of a stack's names: `webarchi-smoke.test` or `webarchi-preview.test`. */
+function stackDomain(stackName) {
+  return `webarchi-${stackName === 'test' ? 'smoke' : stackName}.test`;
+}
+
 /**
  * Asks the stack's CA, from inside the test scripts' host group (`smoke-cert`, which holds the
- * provisioner password like every sidecar), for a certificate. The probe's files stay in the
- * sidecar's /tmp and are removed.
+ * provisioner password like every sidecar), for a certificate, with the CA's URL and the root of
+ * that host group given explicitly rather than taken from the sidecar's own step configuration.
+ * The probe's files stay in the sidecar's /tmp and are removed.
  * @returns {{ issued: boolean, output: string }}
  */
 export function requestCertificate(stackName, { subject, sans = [] }) {
@@ -209,8 +215,6 @@ export function requestCertificate(stackName, { subject, sans = [] }) {
     'docker',
     [
       'exec',
-      '--env',
-      'STEPPATH=/tmp/step',
       container,
       'step',
       'ca',
@@ -218,6 +222,10 @@ export function requestCertificate(stackName, { subject, sans = [] }) {
       subject,
       '/tmp/policy-probe.crt',
       '/tmp/policy-probe.key',
+      '--ca-url',
+      `https://ca.${stackDomain(stackName)}:9000`,
+      '--root',
+      '/certs/root_ca.crt',
       '--provisioner',
       CA_PROVISIONER,
       '--provisioner-password-file',
@@ -244,7 +252,7 @@ export function requestCertificate(stackName, { subject, sans = [] }) {
  * client certificate has a SAN in the stack's domain).
  */
 export function checkCaPolicyRefusals(stackName, request = requestCertificate) {
-  const domain = `webarchi-${stackName === 'test' ? 'smoke' : stackName}.test`;
+  const domain = stackDomain(stackName);
   const probes = [
     { subject: 'webarchi-intruder', sans: [`webarchi-intruder.${domain}`] },
     { subject: SCRIPTS_CLIENT_ID, sans: [] },
