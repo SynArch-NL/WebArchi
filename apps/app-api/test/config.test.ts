@@ -18,6 +18,7 @@ describe('loadConfig', () => {
     expect(config.datasetTripleBudget).toBe(200_000);
     expect(config.revision).toBe('dev');
     expect(config.healthyDataCredential).toBeUndefined();
+    expect(config.healthyDataClientCertificate).toBeUndefined();
     expect(config.healthyDataOnBehalfOf).toBe('https://synarch.nl/id/actor/local');
   });
 
@@ -85,6 +86,14 @@ describe('loadConfig', () => {
     [{ HEALTHYDATA_CLIENT_ID: 'webarchi-app-api' }, /must be set together/],
     [{ HEALTHYDATA_CLIENT_SECRET: 'a-secret' }, /must be set together/],
     [
+      { HEALTHYDATA_CLIENT_CERT_FILE: '/certs/tls.crt' },
+      /CERT_FILE and .*KEY_FILE must be set together/,
+    ],
+    [
+      { HEALTHYDATA_CLIENT_KEY_FILE: '/certs/tls.key' },
+      /CERT_FILE and .*KEY_FILE must be set together/,
+    ],
+    [
       { HEALTHYDATA_CLIENT_ID: 'WebArchi', HEALTHYDATA_CLIENT_SECRET: 'a-secret' },
       /HEALTHYDATA_CLIENT_ID.*does not match/,
     ],
@@ -96,6 +105,20 @@ describe('loadConfig', () => {
   ])('rejects invalid configuration %j', (env, message) => {
     expect(() => loadConfig(env)).toThrow(ConfigError);
     expect(() => loadConfig(env)).toThrow(message);
+  });
+
+  describe('the HealthyData client certificate (plan W5)', () => {
+    it('is read from HEALTHYDATA_CLIENT_CERT_FILE and HEALTHYDATA_CLIENT_KEY_FILE', () => {
+      const config = loadConfig({
+        HEALTHYDATA_CLIENT_CERT_FILE: ' /certs/tls.crt ',
+        HEALTHYDATA_CLIENT_KEY_FILE: '/certs/tls.key',
+      });
+
+      expect(config.healthyDataClientCertificate).toEqual({
+        certFile: '/certs/tls.crt',
+        keyFile: '/certs/tls.key',
+      });
+    });
   });
 
   describe('the HealthyData client credential (ADR-0015)', () => {

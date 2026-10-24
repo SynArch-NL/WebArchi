@@ -10,6 +10,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { loadArchimateFile, writeArchimateFile } from '../../packages/archimate-io/src/index.ts';
+import { ClientCertificate } from '../../packages/healthydata-client/src/index.ts';
 import { ARCHI_MODEL_VERSION, compareModels } from '../../packages/core/src/index.ts';
 import { readTemplate } from '../../packages/exchange/src/index.ts';
 import {
@@ -36,6 +37,14 @@ import {
   healthyDataEnforcement,
   trustStackRoot,
 } from '../../scripts/lib/healthydata-access.mjs';
+import {
+  CLIENT_CERTIFICATE_MODE,
+  checkAuditCredentials,
+  checkCaPolicyRefusals,
+  checkClientCertificates,
+  parseAuditLines,
+  readHealthyDataLog,
+} from '../../scripts/lib/healthydata-certificates.mjs';
 import { APP_API_CLIENT_ID, SMOKE_CLIENT_SECRETS } from '../../scripts/lib/healthydata-clients.mjs';
 import {
   DATABASE_ROLE,
@@ -67,6 +76,14 @@ const HEALTHYDATA = healthyDataAccess('test');
 const HEALTHYDATA_URL = HEALTHYDATA.url;
 const SCRIPTS_AUTHORIZATION = HEALTHYDATA.authorization();
 const STACK_ROOT_TRUSTED = trustStackRoot(HEALTHYDATA);
+/**
+ * The test scripts' client certificate (plan W5), exported by `pnpm stack:test:up`, presented with
+ * their credential on the suite's own calls to HealthyData; none before the stack exported it.
+ */
+const SCRIPTS_CERTIFICATE =
+  HEALTHYDATA.clientCertificate === undefined
+    ? undefined
+    : new ClientCertificate(HEALTHYDATA.clientCertificate);
 /** Hard limit per read request (docs/development-agreements.md §9). */
 const READ_BUDGET_MS = 10_000;
 
@@ -101,10 +118,11 @@ async function step(name, run) {
   }
 }
 
-async function get(url, { accept = 'application/json', authorization } = {}) {
+async function get(url, { accept = 'application/json', authorization, dispatcher } = {}) {
   const started = performance.now();
   const response = await fetch(url, {
     headers: { accept, ...(authorization === undefined ? {} : { authorization }) },
+    ...(dispatcher === undefined ? {} : { dispatcher }),
     signal: AbortSignal.timeout(READ_BUDGET_MS),
   });
   const body = await response.text();
@@ -123,9 +141,17 @@ async function getJson(url, options) {
   return { response, json: JSON.parse(body) };
 }
 
-/** A read of HealthyData with the test scripts' credential. */
+/** The dispatcher that presents the test scripts' client certificate, when they have one. */
+function scriptsDispatcher() {
+  return SCRIPTS_CERTIFICATE?.dispatcher();
+}
+
+/** A read of HealthyData with the test scripts' credential and client certificate. */
 function getHealthyData(path) {
-  return getJson(`${HEALTHYDATA_URL}${path}`, { authorization: SCRIPTS_AUTHORIZATION });
+  return getJson(`${HEALTHYDATA_URL}${path}`, {
+    authorization: SCRIPTS_AUTHORIZATION,
+    dispatcher: scriptsDispatcher(),
+  });
 }
 
 function assert(condition, message) {
@@ -206,6 +232,47 @@ await step("HealthyData's certificate is the sidecar's, from the stack's CA", as
 });
 
 /**
+ * Whether HealthyData must ask for client certificates in this stack. The stacks set
+ * TLS_CLIENT_CERT=optional since W5c, which HealthyData enforces and reports in its `/health` from
+ * its phase 1b.2 on; a HealthyData without 1b.2 reports `off` whatever the stack sets, and the
+ * steps are skipped. True once HealthyData's `main` has 1b.2 (W5d), after which `off` fails them.
+ */
+const CLIENT_CERTIFICATES_EXPECTED = false;
+
+// HealthyData's phase 1b.2 (W5): every caller presents its sidecar's certificate.
+function clientCertificatesApply() {
+  return checkApplies({
+    reported: enforcement.clientCertificates,
+    enforcedValue: CLIENT_CERTIFICATE_MODE,
+    expected: CLIENT_CERTIFICATES_EXPECTED,
+    what: 'client certificates',
+  });
+}
+
+await step('HealthyData authenticates the test scripts by their client certificate', async () => {
+  const applies = clientCertificatesApply();
+  if (applies !== true) {
+    return skip(applies);
+  }
+  assert(
+    SCRIPTS_CERTIFICATE !== undefined,
+    'the test scripts have no client certificate; pnpm stack:test:up exports it to ' +
+      '.cache/pki/smoke/webarchi-smoke.crt and .key',
+  );
+  return checkClientCertificates({
+    url: HEALTHYDATA_URL,
+    certificate: SCRIPTS_CERTIFICATE,
+    authorization: SCRIPTS_AUTHORIZATION,
+    otherAuthorization: bearer(APP_API_CLIENT_ID, SMOKE_CLIENT_SECRETS[APP_API_CLIENT_ID]),
+  });
+});
+
+// WebArchi's own CA, whatever HealthyData does: its policy lists exactly the stack's names.
+await step("the stack's CA issues no name outside its certificate policy", () =>
+  checkCaPolicyRefusals('test'),
+);
+
+/**
  * Whether HealthyData must present its client certificate to PostgreSQL in this stack: yes since
  * W5 switched pg_hba.conf to the certificate, which needs HealthyData's phase 1b.1; HealthyData has
  * no database password any more.
@@ -281,6 +348,7 @@ await step('the semantic assets are installed', async () => {
       accept: 'application/json',
       authorization: SCRIPTS_AUTHORIZATION,
     },
+    dispatcher: scriptsDispatcher(),
     body: JSON.stringify({
       patterns: [
         {
@@ -329,7 +397,10 @@ await step('the semantic assets are installed', async () => {
 await step('the installation profile demo is current', async () => {
   // Read-only: the installer's own comparison of the stored triples with the profile.
   const state = await readInstallationState(
-    new HealthyDataClient(HEALTHYDATA_URL, { credential: HEALTHYDATA.credential }),
+    new HealthyDataClient(HEALTHYDATA_URL, {
+      credential: HEALTHYDATA.credential,
+      ...(SCRIPTS_CERTIFICATE === undefined ? {} : { clientCertificate: SCRIPTS_CERTIFICATE }),
+    }),
     'demo',
   );
   assert(isCurrent(state), describeState(state).join(' '));
@@ -342,6 +413,7 @@ async function auditDataset() {
   const response = await fetch(`${HEALTHYDATA_URL}/validation/dataset`, {
     method: 'POST',
     headers: { accept: 'application/json', authorization: SCRIPTS_AUTHORIZATION },
+    dispatcher: scriptsDispatcher(),
     signal: AbortSignal.timeout(READ_BUDGET_MS),
   });
   assert(response.ok, `dataset validation answered HTTP ${response.status}`);
@@ -1028,6 +1100,17 @@ await step('app-api deletes the models that the suite imported', async () => {
 });
 
 await step('the dataset still conforms to the shapes after the deletes', auditDataset);
+
+// After the suite's writes through the app-api and its own dry run: HealthyData's audit log.
+await step("HealthyData audited every write of WebArchi's callers with their certificates", () => {
+  const applies = clientCertificatesApply();
+  if (applies !== true) {
+    return skip(applies);
+  }
+  return checkAuditCredentials({ entries: parseAuditLines(readHealthyDataLog('test')) });
+});
+
+await SCRIPTS_CERTIFICATE?.close();
 
 const outputDir = join(REPO_ROOT, 'test-results', 'smoke');
 mkdirSync(outputDir, { recursive: true });

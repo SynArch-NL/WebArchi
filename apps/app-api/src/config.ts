@@ -4,6 +4,7 @@ import {
   ON_BEHALF_OF_MAX_LENGTH,
   credentialProblem,
   isOnBehalfOf,
+  type ClientCertificateFiles,
 } from '@webarchi/healthydata-client';
 
 import { localActorIri } from './models/actor.ts';
@@ -30,6 +31,14 @@ export interface AppConfig {
    * writes `WritesDisabled`, and `GET /api/health` reports HealthyData down.
    */
   readonly healthyDataCredential: ClientCredential | undefined;
+  /**
+   * The app-api's client certificate for HealthyData (`HEALTHYDATA_CLIENT_CERT_FILE`,
+   * `HEALTHYDATA_CLIENT_KEY_FILE`; HealthyData's phase 1b.2, plan W5): the files of its sidecar,
+   * whose CN is the app-api's client ID, presented on every connection and read again when the
+   * sidecar renews them. HealthyData's certificate is verified against the process's trust
+   * (`NODE_EXTRA_CA_CERTS`). Without it, the credential alone authenticates the app-api.
+   */
+  readonly healthyDataClientCertificate: ClientCertificateFiles | undefined;
   /**
    * The actor sent as `x-on-behalf-of` with every call to HealthyData: the IRI that the provenance
    * of a change names (decision H, ADR-0015), in its URI form when it has characters beyond ASCII.
@@ -134,6 +143,10 @@ export function loadConfig(env: Environment = process.env): AppConfig {
       nonEmpty(env.HEALTHYDATA_CLIENT_ID),
       nonEmpty(env.HEALTHYDATA_CLIENT_SECRET),
     ),
+    healthyDataClientCertificate: parseClientCertificate(
+      nonEmpty(env.HEALTHYDATA_CLIENT_CERT_FILE),
+      nonEmpty(env.HEALTHYDATA_CLIENT_KEY_FILE),
+    ),
     healthyDataOnBehalfOf: parseOnBehalfOf(localActorIri(semanticBaseIri)),
   };
 }
@@ -159,6 +172,25 @@ function parseCredential(
     throw new ConfigError(`HEALTHYDATA_CLIENT_ID/HEALTHYDATA_CLIENT_SECRET: ${problem}`);
   }
   return new ClientCredential(clientId, secret);
+}
+
+/**
+ * The client certificate from its two variables: both or neither. The files are read at the first
+ * call to HealthyData, which reports a file that is missing or unusable.
+ */
+function parseClientCertificate(
+  certFile: string | undefined,
+  keyFile: string | undefined,
+): ClientCertificateFiles | undefined {
+  if (certFile === undefined && keyFile === undefined) {
+    return undefined;
+  }
+  if (certFile === undefined || keyFile === undefined) {
+    throw new ConfigError(
+      'HEALTHYDATA_CLIENT_CERT_FILE and HEALTHYDATA_CLIENT_KEY_FILE must be set together, or neither',
+    );
+  }
+  return { certFile, keyFile };
 }
 
 /**

@@ -14,6 +14,10 @@
 //                                older assets, of an older demo model, or of a demo model that the
 //                                profile does not have) needs its triples:transaction and
 //                                shapes:write
+//   HEALTHYDATA_INSTALL_CLIENT_CERT_FILE, HEALTHYDATA_INSTALL_CLIENT_KEY_FILE
+//                                the installer's client certificate (HealthyData's phase 1b.2),
+//                                whose CN is its client ID; both or neither. Presented on every
+//                                connection, and read again when its sidecar renews it
 //   WEBARCHI_INSTALL_PROFILE     default profile when --profile is not given (default: empty)
 //   WEBARCHI_SEMANTIC_BASE_IRI   base of instance IRIs, as for the app-api (default: https://synarch.nl/id/)
 
@@ -34,9 +38,10 @@ if ('error' in parsed) {
   console.error(USAGE);
   process.exit(2);
 }
-const { command, profile, baseUrl, credential, semanticBaseIri } = parsed;
+const { command, profile, baseUrl, credential, clientCertificate, semanticBaseIri } = parsed;
 const client = new HealthyDataClient(baseUrl, {
   ...(credential === undefined ? {} : { credential }),
+  ...(clientCertificate === undefined ? {} : { clientCertificate }),
 });
 
 try {

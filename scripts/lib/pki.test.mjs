@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,7 +9,9 @@ import {
   SMOKE_CA_PROVISIONER_PASSWORD,
   caPasswordFile,
   caProvisionerPassword,
+  clientCertificateFiles,
   compareFingerprints,
+  exportClientCertificate,
   exportRoot,
   fingerprintPinFile,
   forgetCa,
@@ -191,5 +194,85 @@ describe('exportRoot and forgetCa', () => {
 
   it('refuses an unknown stack', () => {
     expect(() => pkiDir(cacheDir, 'production')).toThrow('Unknown stack');
+  });
+});
+
+describe('exportClientCertificate (plan W5)', () => {
+  /** A self-signed certificate and its key, made with openssl as the CI runner and machines have it. */
+  function makeCertificate(name, subject) {
+    execFileSync(
+      'openssl',
+      [
+        'req',
+        '-x509',
+        '-newkey',
+        'ec',
+        '-pkeyopt',
+        'ec_paramgen_curve:P-256',
+        '-nodes',
+        '-keyout',
+        `${name}.key`,
+        '-out',
+        `${name}.crt`,
+        '-days',
+        '1',
+        '-subj',
+        `/CN=${subject}`,
+      ],
+      { cwd: cacheDir, stdio: 'ignore' },
+    );
+    return {
+      certificatePem: readFileSync(join(cacheDir, `${name}.crt`), 'utf8'),
+      keyPem: readFileSync(join(cacheDir, `${name}.key`), 'utf8'),
+    };
+  }
+
+  it("writes the scripts' certificate and its key per stack, the key for its owner only", () => {
+    const { certificatePem, keyPem } = makeCertificate('scripts', 'webarchi-smoke');
+
+    const files = exportClientCertificate({ cacheDir, stackName: 'test', certificatePem, keyPem });
+
+    expect(files).toMatchObject(clientCertificateFiles(cacheDir, 'test'));
+    expect(files.certFile).toBe(join(cacheDir, 'pki', 'smoke', 'webarchi-smoke.crt'));
+    expect(files.caFile).toBe(join(cacheDir, 'pki', 'smoke', 'root_ca.crt'));
+    expect(readFileSync(files.certFile, 'utf8')).toBe(certificatePem);
+    expect(readFileSync(files.keyFile, 'utf8')).toBe(keyPem);
+    expect(statSync(files.keyFile).mode & 0o777).toBe(0o600);
+    expect(Date.parse(files.validTo)).toBeGreaterThan(Date.now());
+
+    forgetCa({ cacheDir, stackName: 'test' });
+    expect(existsSync(files.certFile)).toBe(false);
+    expect(existsSync(files.keyFile)).toBe(false);
+  });
+
+  it('refuses a certificate of another subject, and a key that is not its own, never showing it', () => {
+    const scripts = makeCertificate('scripts', 'webarchi-smoke');
+    const other = makeCertificate('other', 'webarchi-app-api');
+
+    expect(() => exportClientCertificate({ cacheDir, stackName: 'test', ...other })).toThrow(
+      'has the subject CN=webarchi-app-api',
+    );
+    let message = '';
+    try {
+      exportClientCertificate({
+        cacheDir,
+        stackName: 'test',
+        certificatePem: scripts.certificatePem,
+        keyPem: other.keyPem,
+      });
+    } catch (error) {
+      message = error instanceof Error ? error.message : String(error);
+    }
+    expect(message).toMatch(/does not belong to it/);
+    expect(message).not.toContain('PRIVATE KEY');
+    expect(() =>
+      exportClientCertificate({
+        cacheDir,
+        stackName: 'test',
+        certificatePem: scripts.certificatePem,
+        keyPem: 'no key',
+      }),
+    ).toThrow('is no private key');
+    expect(existsSync(clientCertificateFiles(cacheDir, 'test').keyFile)).toBe(false);
   });
 });

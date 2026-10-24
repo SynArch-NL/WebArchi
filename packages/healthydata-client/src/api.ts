@@ -3,6 +3,7 @@
 
 import createClient, { type Client } from 'openapi-fetch';
 
+import { ClientCertificate, type ClientCertificateFiles } from './client-certificate.ts';
 import { isOnBehalfOf, ON_BEHALF_OF_MAX_LENGTH, type ClientCredential } from './credential.ts';
 import type { paths } from './generated/healthydata-api.ts';
 
@@ -23,12 +24,24 @@ export interface HealthyDataApiOptions {
    * `https`, the caller trusts the root of the stack's CA (`NODE_EXTRA_CA_CERTS`).
    */
   readonly baseUrl: URL | string;
+  /**
+   * The `fetch` every call goes through, by default the global one. It gets the `RequestInit`
+   * with the `dispatcher` of {@link clientCertificate} as its second argument and must pass it
+   * on to the global `fetch`.
+   */
   readonly fetch?: typeof globalThis.fetch;
   /**
    * The client credential, sent as `Authorization: Bearer <clientId>.<secret>` with every call, the
    * public ones (`/health`, `/docs`) included (ADR-0015). Without it, no header is sent.
    */
   readonly credential?: ClientCredential;
+  /**
+   * The caller's client certificate (HealthyData's phase 1b.2), presented on every connection to
+   * HealthyData: its files, re-read when they change, or a {@link ClientCertificate} to share.
+   * HealthyData authenticates the client whose `certificateSubject` is its CN; a credential sent
+   * beside it must name the same client. A HealthyData that asks for no certificate ignores it.
+   */
+  readonly clientCertificate?: ClientCertificateFiles | ClientCertificate;
   /**
    * The end user the calls are made for, sent as `x-on-behalf-of` with every call; HealthyData
    * logs it and keeps it as a session setting of its transaction. At most 256 printable characters.
@@ -37,13 +50,18 @@ export interface HealthyDataApiOptions {
 }
 
 /**
- * The typed HealthyData API. Every call goes through one `fetch`, which adds the credential and
- * `x-on-behalf-of`, so no route can be called without them.
+ * The typed HealthyData API. Every call goes through one `fetch`, which adds the credential,
+ * `x-on-behalf-of`, and the client certificate, so no route can be called without them.
  * @throws Error when `onBehalfOf` does not fit HealthyData's limits.
  */
 export function createHealthyDataApi(options: HealthyDataApiOptions): HealthyDataApi {
   const doFetch = options.fetch ?? globalThis.fetch;
   const { credential, onBehalfOf } = options;
+  const certificate =
+    options.clientCertificate === undefined ||
+    options.clientCertificate instanceof ClientCertificate
+      ? options.clientCertificate
+      : new ClientCertificate(options.clientCertificate);
   if (onBehalfOf !== undefined && !isOnBehalfOf(onBehalfOf)) {
     throw new Error(
       `x-on-behalf-of must be 1 to ${String(ON_BEHALF_OF_MAX_LENGTH)} printable ASCII characters, ` +
@@ -60,7 +78,10 @@ export function createHealthyDataApi(options: HealthyDataApiOptions): HealthyDat
       if (onBehalfOf !== undefined) {
         request.headers.set('x-on-behalf-of', onBehalfOf);
       }
-      return doFetch(request);
+      // The Agent of the current certificate; a renewed one gives the next connection a new Agent.
+      return certificate === undefined
+        ? doFetch(request)
+        : doFetch(request, { dispatcher: certificate.dispatcher() });
     },
   });
 }

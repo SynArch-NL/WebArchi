@@ -9,7 +9,9 @@
 // `--profile` chooses the install variant of the preview (scripts/lib/install-profile.mjs): the
 // preview keeps it for later updates; the smoke stack always installs `demo`.
 // `up` starts the stack's CA first, checks its root against the fingerprint the preview pinned
-// (scripts/lib/pki.mjs), and exports the root to .cache/pki/<preview|smoke>/root_ca.crt.
+// (scripts/lib/pki.mjs), and exports the root to .cache/pki/<preview|smoke>/root_ca.crt; once the
+// stack runs, it exports the test scripts' client certificate there too (webarchi-smoke.crt and
+// .key, from the sidecar smoke-cert).
 // WEBARCHI_HEALTHYDATA_REF=<branch> lets the smoke stack follow a HealthyData branch other than
 // main, for a readiness run (scripts/lib/healthydata.mjs); the preview refuses it.
 // HealthyData's clients (ADR-0015, scripts/lib/healthydata-clients.mjs): the smoke stack's fixed
@@ -48,8 +50,10 @@ import {
 } from './lib/healthydata-clients.mjs';
 import {
   CA_ROOT_PATH,
+  SCRIPTS_CERTIFICATE_SUBJECT,
   caProvisionerPassword,
   compareFingerprints,
+  exportClientCertificate,
   exportRoot,
   forgetCa,
   pinFingerprint,
@@ -164,6 +168,28 @@ function startCa(env) {
   return fingerprint;
 }
 
+/**
+ * Copies the test scripts' client certificate and key out of their host group (`smoke-cert`) to
+ * .cache/pki/<preview|smoke>/, as an operator copies a certificate, for the scripts on this
+ * machine (plan W5). The sidecar renews the certificate in its volume; the copy is current as of
+ * this start, and the next `up` or update copies it again.
+ */
+function exportScriptsCertificate(env) {
+  const certificatePem = composeOutput(['exec', '-T', 'smoke-cert', 'cat', '/certs/tls.crt'], env);
+  const keyPem = composeOutput(['exec', '-T', 'smoke-cert', 'cat', '/certs/tls.key'], env);
+  const files = exportClientCertificate({
+    cacheDir: CACHE_DIR,
+    stackName,
+    subject: SCRIPTS_CERTIFICATE_SUBJECT,
+    certificatePem,
+    keyPem,
+  });
+  console.log(
+    `${stackName}: the client certificate of ${SCRIPTS_CERTIFICATE_SUBJECT} (valid until ` +
+      `${files.validTo}) is exported to ${relative(REPO_ROOT, files.certFile)}`,
+  );
+}
+
 async function up() {
   const { profile, source } = chooseProfile({ cacheDir: CACHE_DIR, stackName, flags });
   console.log(`${stackName}: install profile ${profile} (${source})`);
@@ -181,6 +207,7 @@ async function up() {
     env.WEBARCHI_CA_FINGERPRINT = fingerprint;
   }
   compose(['up', '--build', '--detach', '--wait', '--remove-orphans'], env);
+  exportScriptsCertificate(env);
   // The installation ran (compose fails otherwise), so a profile asked for is kept from now on.
   if (source === 'flag') {
     keepProfile({ cacheDir: CACHE_DIR, stackName, profile });

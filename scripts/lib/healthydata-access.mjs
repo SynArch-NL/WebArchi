@@ -1,6 +1,7 @@
 // How the scripts on this machine reach a stack's HealthyData (ADR-0015, plan W3): its URL, the
 // trust in the stack's root CA (exported by scripts/stack.mjs to .cache/pki/<smoke|preview>/), and
-// the client credential of the test scripts (`webarchi-smoke`). And the checks of what a
+// the client credential of the test scripts (`webarchi-smoke`) with, from W5, their client
+// certificate (exported there too). And the checks of what a
 // HealthyData enforces, which the smoke suite runs once `/health` reports them: the refusal without
 // a credential, the limits of the app-api's scopes, and the certificate from the stack's CA.
 
@@ -23,7 +24,7 @@ import {
   previewClientSecrets,
 } from './healthydata-clients.mjs';
 import { CACHE_DIR } from './healthydata.mjs';
-import { pkiDir } from './pki.mjs';
+import { clientCertificateFiles, pkiDir } from './pki.mjs';
 
 /** The published HealthyData port of each stack (docs/testing.md). */
 const DEFAULT_URLS = { test: 'https://localhost:3011', preview: 'https://localhost:3010' };
@@ -48,11 +49,17 @@ export function bearer(clientId, secret) {
  * that HealthyData accepts during a rotation too (`acceptedSecret`); none before the preview
  * generated it, which a HealthyData without its phase 1 does not need.
  * The credential's secret never shows in a log of the result (`ClientCredential`).
+ * The client certificate (plan W5): the smoke stack's from `WEBARCHI_SMOKE_CLIENT_CERT_FILE` and
+ * `WEBARCHI_SMOKE_CLIENT_KEY_FILE` (both or neither), else the one `pnpm stack:*:up` exported to
+ * .cache/pki/<smoke|preview>/webarchi-smoke.crt and .key, verified against the stack's root;
+ * none when those files do not exist.
  * @returns {{ url: string, caFile: string, credential: ClientCredential | undefined,
- *   authorization: () => string | undefined }}
+ *   authorization: () => string | undefined,
+ *   clientCertificate: { certFile: string, keyFile: string, caFile: string } | undefined }}
  */
 export function healthyDataAccess(stackName = 'test', env = process.env, cacheDir = CACHE_DIR) {
   const { url, caFile } = healthyDataEndpoint(stackName, env, cacheDir);
+  const clientCertificate = scriptsClientCertificate(stackName, env, cacheDir, caFile);
   let credential;
   if (stackName === 'preview') {
     const secrets = previewClientSecrets(cacheDir)?.[SCRIPTS_CLIENT_ID];
@@ -79,7 +86,32 @@ export function healthyDataAccess(stackName = 'test', env = process.env, cacheDi
     }
     credential = new ClientCredential(clientId, secret);
   }
-  return { url, caFile, credential, authorization: () => credential?.authorization() };
+  return {
+    url,
+    caFile,
+    credential,
+    authorization: () => credential?.authorization(),
+    clientCertificate,
+  };
+}
+
+/** The test scripts' client certificate of a stack, as {@link healthyDataAccess} describes it. */
+function scriptsClientCertificate(stackName, env, cacheDir, caFile) {
+  const certFile =
+    stackName === 'preview' ? '' : (env.WEBARCHI_SMOKE_CLIENT_CERT_FILE?.trim() ?? '');
+  const keyFile = stackName === 'preview' ? '' : (env.WEBARCHI_SMOKE_CLIENT_KEY_FILE?.trim() ?? '');
+  if ((certFile === '') !== (keyFile === '')) {
+    throw new Error(
+      'WEBARCHI_SMOKE_CLIENT_CERT_FILE and WEBARCHI_SMOKE_CLIENT_KEY_FILE must be set together, or neither',
+    );
+  }
+  if (certFile !== '') {
+    return { certFile, keyFile, caFile };
+  }
+  const exported = clientCertificateFiles(cacheDir, stackName);
+  return existsSync(exported.certFile) && existsSync(exported.keyFile)
+    ? { certFile: exported.certFile, keyFile: exported.keyFile, caFile }
+    : undefined;
 }
 
 /**
@@ -145,7 +177,8 @@ export function trustStackRoot({ url, caFile }) {
 
 /**
  * What a HealthyData reports in its public `/health`: `authentication.mode` (`enforced` or
- * `disabled`) and `tls.mode` (`required` or `off`) from its phase 1 on, and `database.ssl`
+ * `disabled`), `tls.mode` (`required` or `off`) and `tls.clientCertificates` (`off`, `optional`
+ * or `required`; always `off` before its phase 1b.2) from its phase 1 on, and `database.ssl`
  * (`{ mode, serverCertificateNotAfter, clientCertificateNotAfter }`) from its phase 1b.1;
  * `undefined` before.
  */

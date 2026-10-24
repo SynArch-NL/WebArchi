@@ -3,8 +3,8 @@
 // exported for the scripts on this machine. Nothing here is ever written to the repository: the
 // files live in .cache/, which Git ignores.
 
-import { X509Certificate, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { X509Certificate, createPrivateKey, randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /** The root certificate inside the CA container (STEPPATH of the step-ca image). */
@@ -150,10 +150,77 @@ export function exportRoot({ cacheDir, stackName, pem, fingerprint }) {
   return rootFile;
 }
 
+/** The client ID of the test scripts, whose certificate `smoke-cert` issues in each stack. */
+export const SCRIPTS_CERTIFICATE_SUBJECT = 'webarchi-smoke';
+
 /**
- * Forgets a stack's CA once its volumes are removed: the exported root and, for the preview, the
- * pinned fingerprint, so that the next start pins the new CA. The preview's provisioner password
- * stays; the new CA is initialised with it.
+ * The files of the test scripts' client certificate in `.cache/pki/<preview|smoke>/`, as
+ * {@link exportClientCertificate} writes them, with the stack's root to verify HealthyData by.
+ */
+export function clientCertificateFiles(cacheDir, stackName, subject = SCRIPTS_CERTIFICATE_SUBJECT) {
+  const dir = pkiDir(cacheDir, stackName);
+  return {
+    certFile: join(dir, `${subject}.crt`),
+    keyFile: join(dir, `${subject}.key`),
+    caFile: join(dir, 'root_ca.crt'),
+  };
+}
+
+/** Writes a file next to its target and moves it into place, so no reader sees half of it. */
+function writeAtomically(file, content, mode) {
+  const temporary = `${file}.tmp`;
+  // A leftover of an interrupted run would keep its mode: a new file gets the one given.
+  rmSync(temporary, { force: true });
+  writeFileSync(temporary, content, { mode });
+  renameSync(temporary, file);
+}
+
+/**
+ * Writes a client certificate that a stack's sidecar issued, with its key, to
+ * .cache/pki/<preview|smoke>/ for the scripts on this machine (plan W5): the files that
+ * `smoke-cert` holds for the test scripts, as an operator copies a certificate out of its host
+ * group. Refuses a certificate whose CN is not `subject` and a key that is not its own, without
+ * showing the key. The key gets mode 0600.
+ * @returns {{ certFile: string, keyFile: string, caFile: string, validTo: string }}
+ */
+export function exportClientCertificate({
+  cacheDir,
+  stackName,
+  subject = SCRIPTS_CERTIFICATE_SUBJECT,
+  certificatePem,
+  keyPem,
+}) {
+  const blocks = String(certificatePem).match(
+    /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g,
+  );
+  if (blocks === null) {
+    throw new Error(`The client certificate of ${subject} holds no certificate`);
+  }
+  const leaf = new X509Certificate(blocks[0]);
+  if (!leaf.subject.split('\n').includes(`CN=${subject}`)) {
+    throw new Error(`The client certificate of ${subject} has the subject ${leaf.subject}`);
+  }
+  let key;
+  try {
+    key = createPrivateKey(keyPem);
+  } catch {
+    throw new Error(`The key of the client certificate of ${subject} is no private key`);
+  }
+  if (!leaf.checkPrivateKey(key)) {
+    throw new Error(`The key of the client certificate of ${subject} does not belong to it`);
+  }
+  const files = clientCertificateFiles(cacheDir, stackName, subject);
+  mkdirSync(pkiDir(cacheDir, stackName), { recursive: true });
+  const text = (pem) => (pem.endsWith('\n') ? pem : `${pem}\n`);
+  writeAtomically(files.keyFile, text(String(keyPem)), 0o600);
+  writeAtomically(files.certFile, text(String(certificatePem)), 0o644);
+  return { ...files, validTo: new Date(leaf.validTo).toISOString() };
+}
+
+/**
+ * Forgets a stack's CA once its volumes are removed: the exported root and client certificate,
+ * and for the preview the pinned fingerprint, so that the next start pins the new CA. The
+ * preview's provisioner password stays; the new CA is initialised with it.
  */
 export function forgetCa({ cacheDir, stackName }) {
   rmSync(pkiDir(cacheDir, stackName), { recursive: true, force: true });

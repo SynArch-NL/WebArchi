@@ -1,7 +1,11 @@
 // Command-line arguments of cli.ts, kept apart so that they can be tested.
 
 import { DEFAULT_SEMANTIC_BASE_IRI, isSemanticBaseIri } from '@webarchi/core';
-import { ClientCredential, credentialProblem } from '@webarchi/healthydata-client';
+import {
+  ClientCredential,
+  credentialProblem,
+  type ClientCertificateFiles,
+} from '@webarchi/healthydata-client';
 
 import { isInstallProfile, type InstallProfile } from './triples.ts';
 
@@ -15,6 +19,12 @@ export interface CliArguments {
    * shapes. HealthyData answers every call but `/health` without it with 401.
    */
   readonly credential: ClientCredential | undefined;
+  /**
+   * The installer's client certificate (`HEALTHYDATA_INSTALL_CLIENT_CERT_FILE`,
+   * `HEALTHYDATA_INSTALL_CLIENT_KEY_FILE`; HealthyData's phase 1b.2, plan W5): the files of its
+   * sidecar, whose CN is the installer's client ID, presented on every connection.
+   */
+  readonly clientCertificate: ClientCertificateFiles | undefined;
   /** The base of instance IRIs, under which the profile `demo` stores its demo model. */
   readonly semanticBaseIri: string;
 }
@@ -22,7 +32,8 @@ export interface CliArguments {
 export const USAGE =
   'Usage: node packages/semantic-install/src/cli.ts <install|check> [--profile empty|demo]\n' +
   'Environment: HEALTHYDATA_API_BASE_URL (required), HEALTHYDATA_INSTALL_CLIENT_ID and ' +
-  'HEALTHYDATA_INSTALL_CLIENT_SECRET, WEBARCHI_INSTALL_PROFILE, ' +
+  'HEALTHYDATA_INSTALL_CLIENT_SECRET, HEALTHYDATA_INSTALL_CLIENT_CERT_FILE and ' +
+  'HEALTHYDATA_INSTALL_CLIENT_KEY_FILE, WEBARCHI_INSTALL_PROFILE, ' +
   'WEBARCHI_SEMANTIC_BASE_IRI';
 
 /** The arguments, or the reason they are not usable. */
@@ -75,11 +86,20 @@ export function parseCliArguments(
   if (problem !== undefined) {
     return { error: `HEALTHYDATA_INSTALL_CLIENT_ID/HEALTHYDATA_INSTALL_CLIENT_SECRET: ${problem}` };
   }
+  const certFile = env.HEALTHYDATA_INSTALL_CLIENT_CERT_FILE?.trim() ?? '';
+  const keyFile = env.HEALTHYDATA_INSTALL_CLIENT_KEY_FILE?.trim() ?? '';
+  if ((certFile === '') !== (keyFile === '')) {
+    return {
+      error:
+        'HEALTHYDATA_INSTALL_CLIENT_CERT_FILE and HEALTHYDATA_INSTALL_CLIENT_KEY_FILE must be set together, or neither',
+    };
+  }
   return {
     command,
     profile,
     baseUrl,
     credential: clientId === '' ? undefined : new ClientCredential(clientId, secret),
+    clientCertificate: certFile === '' ? undefined : { certFile, keyFile },
     semanticBaseIri,
   };
 }

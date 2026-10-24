@@ -100,8 +100,11 @@ export function acceptedSecret(secrets) {
 
 /**
  * HealthyData's `AUTH_CLIENTS` for the given secrets per client ID: every client of
- * {@link CLIENTS} with its scopes and the hashes of all its secrets, the old one of a rotation
- * included.
+ * {@link CLIENTS} with its scopes, the hashes of all its secrets (the old one of a rotation
+ * included), and the CN of its client certificate, which is its ID (`certificateSubject`, plan W5;
+ * the client's sidecar issues the certificate). The secrets stay until HealthyData requires
+ * certificates (W5, `TLS_CLIENT_CERT=required`); a HealthyData without its phase 1b.2 reads
+ * `certificateSubject` and ignores it.
  * @param {Readonly<Record<string, readonly string[]>>} secretsById
  */
 export function authClients(secretsById) {
@@ -111,7 +114,12 @@ export function authClients(secretsById) {
       if (secrets.length < 1 || secrets.length > MAX_SECRETS) {
         throw new Error(`Client ${id} needs 1 to ${MAX_SECRETS} secrets, has ${secrets.length}`);
       }
-      return { id, scopes: [...scopes], secretHashes: secrets.map(hashSecret) };
+      return {
+        id,
+        scopes: [...scopes],
+        secretHashes: secrets.map(hashSecret),
+        certificateSubject: id,
+      };
     }),
   );
 }
