@@ -42,6 +42,7 @@ import {
   APP_API_CLIENT_ID,
   CLIENT_IDS,
   INSTALLER_CLIENT_ID,
+  SCRIPTS_CLIENT_ID,
   addPreviewSecret,
   authClients,
   currentSecret,
@@ -50,7 +51,6 @@ import {
 } from './lib/healthydata-clients.mjs';
 import {
   CA_ROOT_PATH,
-  SCRIPTS_CERTIFICATE_SUBJECT,
   caProvisionerPassword,
   compareFingerprints,
   exportClientCertificate,
@@ -146,7 +146,9 @@ function composeOutput(args, env) {
  * an operator hands a root certificate on, and returns its fingerprint.
  */
 function startCa(env) {
-  compose(['up', '--detach', '--wait', 'ca'], env);
+  // --build: the CA's image is WebArchi's own (infra/docker/ca.Dockerfile) since W5c, so that a
+  // changed entrypoint takes effect here, before the sidecars, and not in the middle of the update.
+  compose(['up', '--build', '--detach', '--wait', 'ca'], env);
   const pem = composeOutput(['exec', '-T', 'ca', 'cat', CA_ROOT_PATH], env);
   const fingerprint = rootFingerprint(pem);
   if (stackName === 'preview') {
@@ -180,12 +182,12 @@ function exportScriptsCertificate(env) {
   const files = exportClientCertificate({
     cacheDir: CACHE_DIR,
     stackName,
-    subject: SCRIPTS_CERTIFICATE_SUBJECT,
+    subject: SCRIPTS_CLIENT_ID,
     certificatePem,
     keyPem,
   });
   console.log(
-    `${stackName}: the client certificate of ${SCRIPTS_CERTIFICATE_SUBJECT} (valid until ` +
+    `${stackName}: the client certificate of ${SCRIPTS_CLIENT_ID} (valid until ` +
       `${files.validTo}) is exported to ${relative(REPO_ROOT, files.certFile)}`,
   );
 }
@@ -207,11 +209,11 @@ async function up() {
     env.WEBARCHI_CA_FINGERPRINT = fingerprint;
   }
   compose(['up', '--build', '--detach', '--wait', '--remove-orphans'], env);
-  exportScriptsCertificate(env);
   // The installation ran (compose fails otherwise), so a profile asked for is kept from now on.
   if (source === 'flag') {
     keepProfile({ cacheDir: CACHE_DIR, stackName, profile });
   }
+  exportScriptsCertificate(env);
   const check = checkStack(stackName);
   console.log(check.message);
   if (!check.ok) {

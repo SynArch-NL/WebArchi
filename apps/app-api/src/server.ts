@@ -23,6 +23,10 @@ const healthyData = createHealthyDataClient({
   ...(config.healthyDataClientCertificate === undefined
     ? {}
     : { clientCertificate: config.healthyDataClientCertificate }),
+  // Only after the start: the first call to HealthyData loads the certificate.
+  onClientCertificateReloadFailure: (error) => {
+    app.log.warn({ err: error }, 'HealthyData client certificate not reloaded');
+  },
   onBehalfOf: config.healthyDataOnBehalfOf,
 });
 const metamodel = createMetamodelService(() => loadInstalledMetamodel(healthyData), {

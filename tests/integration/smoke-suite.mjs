@@ -65,6 +65,8 @@ import {
   renderSnapshot,
 } from '../../scripts/lib/healthydata-openapi.mjs';
 
+/** When the suite started: HealthyData's audit step counts the app-api's writes from here. */
+const SUITE_STARTED = Date.now();
 const WEB_URL = process.env.WEBARCHI_SMOKE_WEB_URL ?? 'http://localhost:5274';
 const APP_API_URL = process.env.WEBARCHI_SMOKE_APP_API_URL ?? 'http://localhost:3201';
 /**
@@ -1107,7 +1109,10 @@ await step("HealthyData audited every write of WebArchi's callers with their cer
   if (applies !== true) {
     return skip(applies);
   }
-  return checkAuditCredentials({ entries: parseAuditLines(readHealthyDataLog('test')) });
+  return checkAuditCredentials({
+    entries: parseAuditLines(readHealthyDataLog('test')),
+    since: SUITE_STARTED,
+  });
 });
 
 await SCRIPTS_CERTIFICATE?.close();

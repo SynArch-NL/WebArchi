@@ -195,6 +195,11 @@ export interface HealthyDataClientOptions {
    * read again when its sidecar renews it.
    */
   readonly clientCertificate?: ClientCertificateFiles;
+  /**
+   * Told once per kind of failure when renewed certificate files cannot be loaded and the earlier
+   * certificate is kept (for the log).
+   */
+  readonly onClientCertificateReloadFailure?: (error: Error) => void;
   /** The actor sent as `x-on-behalf-of` with every call. */
   readonly onBehalfOf?: string;
   readonly fetch?: typeof globalThis.fetch;
@@ -211,6 +216,11 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
     ...(options.clientCertificate === undefined
       ? {}
       : { clientCertificate: options.clientCertificate }),
+    ...(options.onClientCertificateReloadFailure === undefined
+      ? {}
+      : {
+          clientCertificateOptions: { onReloadFailure: options.onClientCertificateReloadFailure },
+        }),
     ...(options.onBehalfOf === undefined ? {} : { onBehalfOf: options.onBehalfOf }),
     // The init carries the dispatcher that presents the client certificate.
     fetch: async (request, init) => {

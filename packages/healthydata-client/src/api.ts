@@ -3,7 +3,11 @@
 
 import createClient, { type Client } from 'openapi-fetch';
 
-import { ClientCertificate, type ClientCertificateFiles } from './client-certificate.ts';
+import {
+  ClientCertificate,
+  type ClientCertificateFiles,
+  type ClientCertificateOptions,
+} from './client-certificate.ts';
 import { isOnBehalfOf, ON_BEHALF_OF_MAX_LENGTH, type ClientCredential } from './credential.ts';
 import type { paths } from './generated/healthydata-api.ts';
 
@@ -42,6 +46,8 @@ export interface HealthyDataApiOptions {
    * beside it must name the same client. A HealthyData that asks for no certificate ignores it.
    */
   readonly clientCertificate?: ClientCertificateFiles | ClientCertificate;
+  /** How a certificate given as files is checked (a {@link ClientCertificate} has its own). */
+  readonly clientCertificateOptions?: ClientCertificateOptions;
   /**
    * The end user the calls are made for, sent as `x-on-behalf-of` with every call; HealthyData
    * logs it and keeps it as a session setting of its transaction. At most 256 printable characters.
@@ -61,7 +67,7 @@ export function createHealthyDataApi(options: HealthyDataApiOptions): HealthyDat
     options.clientCertificate === undefined ||
     options.clientCertificate instanceof ClientCertificate
       ? options.clientCertificate
-      : new ClientCertificate(options.clientCertificate);
+      : new ClientCertificate(options.clientCertificate, options.clientCertificateOptions);
   if (onBehalfOf !== undefined && !isOnBehalfOf(onBehalfOf)) {
     throw new Error(
       `x-on-behalf-of must be 1 to ${String(ON_BEHALF_OF_MAX_LENGTH)} printable ASCII characters, ` +

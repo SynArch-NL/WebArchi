@@ -1,7 +1,7 @@
 // The client certificate a caller presents to HealthyData (ADR-0015; HealthyData's phase 1b.2): the
 // certificate of the caller's own sidecar, whose CN is its client ID. The sidecar replaces the
 // files at every issue and renewal (a certificate lives 24 hours), so the files are checked before
-// every call, and new connections present the renewed certificate.
+// a call, at most once a second, and new connections present the renewed certificate.
 //
 // Node's `fetch` takes the certificate through an undici `Agent` as its `dispatcher`. The Agent
 // comes from the undici package of the same major version as the undici inside Node 24
@@ -32,6 +32,25 @@ export interface ClientCertificateFiles {
  * the same major version implements it; their type declarations differ in minor versions.
  */
 export type FetchDispatcher = NonNullable<RequestInit['dispatcher']>;
+
+/** How a {@link ClientCertificate} checks its files. */
+export interface ClientCertificateOptions {
+  /**
+   * The least time between two checks of the files, in milliseconds (default 1000): a renewal
+   * comes every 16 hours, and a check is two or three synchronous `stat` calls on the path of a
+   * call. 0 checks before every call.
+   */
+  readonly checkIntervalMs?: number;
+  /**
+   * Called once per kind of failure when changed files cannot be loaded while an earlier
+   * certificate is kept, so that a reload that keeps failing reaches the caller's log before the
+   * kept certificate expires. A key and certificate that match again a moment later (the sidecar
+   * moves the key first) may report once.
+   */
+  readonly onReloadFailure?: (error: Error) => void;
+  /** The clock, for tests. */
+  readonly now?: () => number;
+}
 
 /** A certificate and key as loaded, and the Agent that presents them. */
 interface Loaded {
@@ -66,10 +85,18 @@ function describe(error: unknown): string {
  */
 export class ClientCertificate {
   readonly files: ClientCertificateFiles;
+  readonly #checkIntervalMs: number;
+  readonly #onReloadFailure: ((error: Error) => void) | undefined;
+  readonly #now: () => number;
   #loaded: Loaded | undefined;
+  #checkedAt = Number.NEGATIVE_INFINITY;
+  #reportedFailure: string | undefined;
 
-  constructor(files: ClientCertificateFiles) {
+  constructor(files: ClientCertificateFiles, options: ClientCertificateOptions = {}) {
     this.files = files;
+    this.#checkIntervalMs = options.checkIntervalMs ?? 1000;
+    this.#onReloadFailure = options.onReloadFailure;
+    this.#now = options.now ?? Date.now;
   }
 
   /** The CN of the certificate presented now (the client ID), once it has been loaded. */
@@ -89,6 +116,11 @@ export class ClientCertificate {
    *   the new certificate, and the two match again a moment later.
    */
   dispatcher(): FetchDispatcher {
+    const now = this.#now();
+    if (this.#loaded !== undefined && now - this.#checkedAt < this.#checkIntervalMs) {
+      return this.#loaded.dispatcher;
+    }
+    this.#checkedAt = now;
     let signature: string;
     try {
       signature = this.#signature();
@@ -106,6 +138,7 @@ export class ClientCertificate {
     }
     const previous = this.#loaded;
     this.#loaded = next;
+    this.#reportedFailure = undefined;
     // Calls running on the previous Agent finish; its idle connections close.
     previous?.agent.close().catch(() => undefined);
     return next.dispatcher;
@@ -148,12 +181,21 @@ export class ClientCertificate {
   }
 
   #keepOrThrow(error: unknown): FetchDispatcher {
-    if (this.#loaded !== undefined) {
-      return this.#loaded.dispatcher;
-    }
-    throw new Error(
+    const failure = new Error(
       `The client certificate ${this.files.certFile} with key ${this.files.keyFile} cannot be ` +
         `used: ${describe(error)}`,
     );
+    if (this.#loaded === undefined) {
+      throw failure;
+    }
+    if (this.#reportedFailure !== failure.message) {
+      this.#reportedFailure = failure.message;
+      this.#onReloadFailure?.(
+        new Error(
+          `${failure.message}; the certificate loaded before (valid until ${this.#loaded.validTo}) is kept`,
+        ),
+      );
+    }
+    return this.#loaded.dispatcher;
   }
 }

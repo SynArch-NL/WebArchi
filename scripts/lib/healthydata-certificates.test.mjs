@@ -140,6 +140,32 @@ describe("HealthyData's audit log", () => {
     );
   });
 
+  it("counts the app-api's and the scripts' lines from the suite's start, the installer's all", () => {
+    const log = [
+      `2026-10-24T09:00:00.123456789Z ${auditLine({ client: APP_API_CLIENT_ID, credential: 'bearer', ...WRITE })}`,
+      `2026-10-24T09:00:01.000000000Z ${auditLine({ client: INSTALLER_CLIENT_ID, credential: 'certificate', ...WRITE })}`,
+      `2026-10-24T10:00:00.500000000Z ${auditLine({ client: APP_API_CLIENT_ID, credential: 'certificate', ...WRITE })}`,
+      `2026-10-24T10:00:01.000000000Z ${auditLine({ client: SCRIPTS_CLIENT_ID, credential: 'certificate', ...WRITE })}`,
+    ].join('\n');
+    const entries = parseAuditLines(log);
+
+    expect(entries.map((entry) => entry.time)).toEqual([
+      Date.parse('2026-10-24T09:00:00.123Z'),
+      Date.parse('2026-10-24T09:00:01.000Z'),
+      Date.parse('2026-10-24T10:00:00.500Z'),
+      Date.parse('2026-10-24T10:00:01.000Z'),
+    ]);
+    // The write of an app-api with its secret alone before the suite, as `pnpm dev` makes one.
+    expect(checkAuditCredentials({ entries, since: Date.parse('2026-10-24T09:30:00Z') })).toBe(
+      'webarchi-app-api: 1 with its certificate; webarchi-installer: 1 with its certificate; ' +
+        'webarchi-smoke: 1 with its certificate',
+    );
+    expect(() => checkAuditCredentials({ entries })).toThrow(/webarchi-app-api used bearer/);
+    expect(() =>
+      checkAuditCredentials({ entries, since: Date.parse('2026-10-24T11:00:00Z') }),
+    ).toThrow('HealthyData audited no request of webarchi-app-api during the suite');
+  });
+
   it('fails on a write with the secret, and without a write of the app-api or the scripts', () => {
     const certificate = (client) => ({ client, credential: 'certificate', ...WRITE });
     expect(() =>
@@ -166,32 +192,52 @@ describe("HealthyData's audit log", () => {
 });
 
 describe("the check of the CA's policy", () => {
-  it('passes when the CA refuses both names for its policy', () => {
+  /** A CA with the stack's policy, as step-ca refuses: the CN list first, then the DNS list. */
+  const policyCa = (_stack, { subject, sans }) => {
+    const names = sans.length > 0 ? sans : [subject];
+    if (!['webarchi-smoke', 'webarchi-app-api'].includes(subject)) {
+      return { issued: false, output: `forbidden: cn name "${subject}" not allowed` };
+    }
+    const outside = names.find((name) => !name.endsWith('.webarchi-smoke.test'));
+    return outside === undefined
+      ? { issued: true, output: '' }
+      : { issued: false, output: `forbidden: dns name "${outside}" not allowed` };
+  };
+
+  it('asks for a CN outside the list with an allowed SAN, and for a bare SAN with an allowed CN', () => {
     const requests = [];
-    const summary = checkCaPolicyRefusals('test', (_stack, probe) => {
+    const summary = checkCaPolicyRefusals('test', (stack, probe) => {
       requests.push(probe);
-      return {
-        issued: false,
-        output:
-          'The request was forbidden by the certificate authority: ' +
-          `${probe.sans.length > 0 ? 'cn' : 'dns'} name "${probe.subject}" not allowed`,
-      };
+      return policyCa(stack, probe);
     });
 
     expect(requests).toEqual([
-      { subject: 'webarchi-intruder', sans: ['webarchi-intruder.webarchi-smoke.test'] },
+      { subject: 'webarchi-intruder', sans: ['webarchi-smoke.webarchi-smoke.test'] },
       { subject: SCRIPTS_CLIENT_ID, sans: [] },
     ]);
-    expect(summary).toMatch(/webarchi-intruder .*: cn name "webarchi-intruder" not allowed/);
-    expect(summary).toMatch(/webarchi-smoke \(no SAN\): dns name "webarchi-smoke" not allowed/);
+    expect(summary).toBe(
+      'webarchi-intruder (SAN webarchi-smoke.webarchi-smoke.test): cn name "webarchi-intruder" not allowed; ' +
+        'webarchi-smoke (no SAN): dns name "webarchi-smoke" not allowed',
+    );
   });
 
-  it('fails when the CA issues a name, or refuses it for another reason', () => {
-    expect(() => checkCaPolicyRefusals('test', () => ({ issued: true, output: '' }))).toThrow(
-      'the CA issued a certificate for webarchi-intruder',
-    );
+  it('fails when a list does not refuse its probe, or the CA refuses for another reason', () => {
+    // A CA without the CN list refuses the first probe for its SAN only, or not at all.
+    expect(() =>
+      checkCaPolicyRefusals('test', (stack, probe) =>
+        probe.subject === 'webarchi-intruder'
+          ? { issued: true, output: '' }
+          : policyCa(stack, probe),
+      ),
+    ).toThrow('the CA issued a certificate for webarchi-intruder');
+    expect(() =>
+      checkCaPolicyRefusals('test', () => ({
+        issued: false,
+        output: 'dns name "webarchi-intruder.webarchi-smoke.test" not allowed',
+      })),
+    ).toThrow(/not with \/cn name "webarchi-intruder" not allowed\/i/);
     expect(() =>
       checkCaPolicyRefusals('test', () => ({ issued: false, output: 'connection refused' })),
-    ).toThrow('not for its policy: connection refused');
+    ).toThrow(/connection refused/);
   });
 });

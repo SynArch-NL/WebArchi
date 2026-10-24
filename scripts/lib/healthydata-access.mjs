@@ -24,7 +24,7 @@ import {
   previewClientSecrets,
 } from './healthydata-clients.mjs';
 import { CACHE_DIR } from './healthydata.mjs';
-import { clientCertificateFiles, pkiDir } from './pki.mjs';
+import { clientCertificateFiles, pemCertificates, pkiDir } from './pki.mjs';
 
 /** The published HealthyData port of each stack (docs/testing.md). */
 const DEFAULT_URLS = { test: 'https://localhost:3011', preview: 'https://localhost:3010' };
@@ -60,6 +60,7 @@ export function bearer(clientId, secret) {
 export function healthyDataAccess(stackName = 'test', env = process.env, cacheDir = CACHE_DIR) {
   const { url, caFile } = healthyDataEndpoint(stackName, env, cacheDir);
   const clientCertificate = scriptsClientCertificate(stackName, env, cacheDir, caFile);
+
   let credential;
   if (stackName === 'preview') {
     const secrets = previewClientSecrets(cacheDir)?.[SCRIPTS_CLIENT_ID];
@@ -95,7 +96,12 @@ export function healthyDataAccess(stackName = 'test', env = process.env, cacheDi
   };
 }
 
-/** The test scripts' client certificate of a stack, as {@link healthyDataAccess} describes it. */
+/**
+ * The test scripts' client certificate of a stack, as {@link healthyDataAccess} describes it. The
+ * exported one is `webarchi-smoke`'s, so it goes with that client only: beside the credential of
+ * another client (`WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID`), HealthyData would refuse both
+ * (`conflicting-credentials`); such a client brings its own files or none.
+ */
 function scriptsClientCertificate(stackName, env, cacheDir, caFile) {
   const certFile =
     stackName === 'preview' ? '' : (env.WEBARCHI_SMOKE_CLIENT_CERT_FILE?.trim() ?? '');
@@ -107,6 +113,13 @@ function scriptsClientCertificate(stackName, env, cacheDir, caFile) {
   }
   if (certFile !== '') {
     return { certFile, keyFile, caFile };
+  }
+  const clientId =
+    stackName === 'preview'
+      ? SCRIPTS_CLIENT_ID
+      : env.WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID?.trim() || SCRIPTS_CLIENT_ID;
+  if (clientId !== SCRIPTS_CLIENT_ID) {
+    return undefined;
   }
   const exported = clientCertificateFiles(cacheDir, stackName);
   return existsSync(exported.certFile) && existsSync(exported.keyFile)
@@ -128,11 +141,6 @@ export function healthyDataEndpoint(stackName = 'test', env = process.env, cache
     url: (env.WEBARCHI_SMOKE_HEALTHYDATA_URL?.trim() || DEFAULT_URLS.test).replace(/\/+$/, ''),
     caFile: env.WEBARCHI_SMOKE_CA_FILE?.trim() || caDefault,
   };
-}
-
-/** The certificates of a PEM file, or none. */
-function pemCertificates(text) {
-  return String(text).match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) ?? [];
 }
 
 /**
@@ -240,7 +248,16 @@ export function checkApplies({ reported, enforcedValue, expected, what }) {
   return `${what}: ${reported === undefined ? 'not reported' : `"${reported}"`} by HealthyData, not expected yet`;
 }
 
-async function call(doFetch, url, { method = 'GET', authorization, body } = {}) {
+/**
+ * One call of the checks to HealthyData: JSON in and out, the credential when given, and the
+ * `dispatcher` that presents a client certificate when given (`ClientCertificate`).
+ * @returns {Promise<{ status: number, headers: Headers, json: any }>}
+ */
+export async function callHealthyData(
+  doFetch,
+  url,
+  { method = 'GET', authorization, dispatcher, body } = {},
+) {
   const response = await doFetch(url, {
     method,
     headers: {
@@ -249,6 +266,7 @@ async function call(doFetch, url, { method = 'GET', authorization, body } = {}) 
       ...(authorization === undefined ? {} : { authorization }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    ...(dispatcher === undefined ? {} : { dispatcher }),
     signal: AbortSignal.timeout(30_000),
   });
   const text = await response.text();
@@ -261,9 +279,11 @@ async function call(doFetch, url, { method = 'GET', authorization, body } = {}) 
   return { status: response.status, headers: response.headers, json };
 }
 
-function expectStatus(result, status, what) {
-  if (result.status !== status) {
-    throw new Error(`${what} answered HTTP ${result.status}, expected ${status}`);
+/** Fails unless the call answered the status, or one of the statuses, expected. */
+export function expectStatus(result, status, what) {
+  const expected = [status].flat();
+  if (!expected.includes(result.status)) {
+    throw new Error(`${what} answered HTTP ${result.status}, expected ${expected.join(' or ')}`);
   }
 }
 
@@ -274,13 +294,13 @@ function expectStatus(result, status, what) {
  */
 export async function checkCredentialsEnforced({ url, authorization, fetch: doFetch = fetch }) {
   const read = `${url}/triples?limit=1`;
-  const without = await call(doFetch, read);
+  const without = await callHealthyData(doFetch, read);
   expectStatus(without, 401, 'GET /triples without a credential');
   const challenge = without.headers.get('www-authenticate') ?? '';
   if (!/^Bearer\b/i.test(challenge)) {
     throw new Error(`the 401 has WWW-Authenticate "${challenge}", expected Bearer`);
   }
-  const wrong = await call(doFetch, read, {
+  const wrong = await callHealthyData(doFetch, read, {
     authorization: bearer(SCRIPTS_CLIENT_ID, 'not-the-secret-of-this-client'),
   });
   expectStatus(wrong, 401, 'GET /triples with a wrong secret');
@@ -291,7 +311,11 @@ export async function checkCredentialsEnforced({ url, authorization, fetch: doFe
   if (essence(wrong) !== essence(without)) {
     throw new Error('the 401 for a wrong secret differs from the one without a credential');
   }
-  expectStatus(await call(doFetch, read, { authorization }), 200, 'GET /triples with the scripts');
+  expectStatus(
+    await callHealthyData(doFetch, read, { authorization }),
+    200,
+    'GET /triples with the scripts',
+  );
   return 'GET /triples: 401 without a credential and with a wrong secret, 200 with the scripts';
 }
 
@@ -309,7 +333,7 @@ export async function checkAppApiScopes({
   authorization,
   fetch: doFetch = fetch,
 }) {
-  const capabilities = await call(doFetch, `${url}/validation/capabilities`, {
+  const capabilities = await callHealthyData(doFetch, `${url}/validation/capabilities`, {
     authorization: appApiAuthorization,
   });
   expectStatus(capabilities, 200, `GET /validation/capabilities as ${APP_API_CLIENT_ID}`);
@@ -319,7 +343,7 @@ export async function checkAppApiScopes({
     predicate: { termType: 'iri', value: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type' },
     object: { termType: 'iri', value: `${SHACL}NodeShape` },
   };
-  const insert = await call(doFetch, `${url}/triples/batch`, {
+  const insert = await callHealthyData(doFetch, `${url}/triples/batch`, {
     method: 'POST',
     authorization: appApiAuthorization,
     body: { mode: 'all-or-nothing', includeItems: false, items: [shape] },
@@ -330,7 +354,7 @@ export async function checkAppApiScopes({
       `the 403 of the shape insert does not name shapes:write: ${insert.json?.message}`,
     );
   }
-  const stored = await call(
+  const stored = await callHealthyData(
     doFetch,
     `${url}/triples?${new URLSearchParams({ subjectType: 'uri', subjectValue: FORBIDDEN_SHAPE, limit: '10' })}`,
     { authorization },
@@ -340,7 +364,7 @@ export async function checkAppApiScopes({
     throw new Error(`the refused shape was written: ${stored.json.items.length} triples`);
   }
 
-  const audit = await call(doFetch, `${url}/validation/dataset`, {
+  const audit = await callHealthyData(doFetch, `${url}/validation/dataset`, {
     method: 'POST',
     authorization: appApiAuthorization,
   });

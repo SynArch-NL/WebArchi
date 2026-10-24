@@ -21,6 +21,7 @@ import {
   HealthyDataError,
   createHealthyDataApi,
   send,
+  type ClientCertificateOptions,
 } from '../src/index.ts';
 
 // A test CA made with openssl, as the CI runner and the machines have it: a server certificate for
@@ -159,13 +160,18 @@ afterAll(async () => {
 
 const certificates: ClientCertificate[] = [];
 
-/** A client certificate of the files `client.crt` and `client.key`, closed after the test. */
-function clientCertificate(caFile = path('root.crt')): ClientCertificate {
-  const certificate = new ClientCertificate({
-    certFile: path('client.crt'),
-    keyFile: path('client.key'),
-    caFile,
-  });
+/**
+ * A client certificate of the files `client.crt` and `client.key`, closed after the test. It checks
+ * its files before every call unless options say otherwise.
+ */
+function clientCertificate(
+  caFile = path('root.crt'),
+  options: ClientCertificateOptions = { checkIntervalMs: 0 },
+): ClientCertificate {
+  const certificate = new ClientCertificate(
+    { certFile: path('client.crt'), keyFile: path('client.key'), caFile },
+    options,
+  );
   certificates.push(certificate);
   return certificate;
 }
@@ -233,18 +239,44 @@ describe('a client certificate for HealthyData', () => {
     expect(certificate.subject).toBe('webarchi-renewed');
   });
 
-  it('keeps the previous certificate while the new key and certificate do not match yet', async () => {
+  it('keeps the previous certificate while the new key and certificate do not match yet, and says so once', async () => {
     place('issued', 'client');
-    const certificate = clientCertificate();
+    const failures: Error[] = [];
+    const certificate = clientCertificate(path('root.crt'), {
+      checkIntervalMs: 0,
+      onReloadFailure: (error) => failures.push(error),
+    });
     const api = createHealthyDataApi({ baseUrl, clientCertificate: certificate });
     expect((await seen(api)).subject).toBe('webarchi-smoke');
 
     // The sidecar moves the key into place first; the certificate follows a moment later.
     copyFileSync(path('renewed.key'), path('client.key'));
     expect((await seen(api)).subject).toBe('webarchi-smoke');
+    expect((await seen(api)).subject).toBe('webarchi-smoke');
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.message).toMatch(
+      /client\.crt with key .*client\.key cannot be used: .*is kept/,
+    );
 
     copyFileSync(path('renewed.crt'), path('client.crt'));
     expect((await seen(api)).subject).toBe('webarchi-renewed');
+    expect(failures).toHaveLength(1);
+  });
+
+  it('checks its files at most once in the interval, by default once a second', () => {
+    place('issued', 'client');
+    let now = 1_000_000;
+    const certificate = clientCertificate(path('root.crt'), { now: () => now });
+    const first = certificate.dispatcher();
+
+    place('renewed', 'client');
+    now += 999;
+    expect(certificate.dispatcher()).toBe(first);
+    expect(certificate.subject).toBe('webarchi-smoke');
+
+    now += 1;
+    expect(certificate.dispatcher()).not.toBe(first);
+    expect(certificate.subject).toBe('webarchi-renewed');
   });
 
   it('names the files when it cannot be loaded at the first call', () => {

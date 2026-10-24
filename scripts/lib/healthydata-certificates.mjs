@@ -6,6 +6,7 @@
 
 import { execFileSync, spawnSync } from 'node:child_process';
 
+import { callHealthyData, expectStatus } from './healthydata-access.mjs';
 import {
   APP_API_CLIENT_ID,
   INSTALLER_CLIENT_ID,
@@ -21,28 +22,6 @@ const CA_PROVISIONER = 'webarchi';
 
 /** A subject that HealthyData's dry run validates and nothing stores (a dry run writes nothing). */
 const PROBE = 'https://synarch.nl/ns/smoke#ClientCertificateProbe';
-
-async function call(doFetch, url, { method = 'GET', authorization, dispatcher, body } = {}) {
-  const response = await doFetch(url, {
-    method,
-    headers: {
-      accept: 'application/json',
-      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-      ...(authorization === undefined ? {} : { authorization }),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    ...(dispatcher === undefined ? {} : { dispatcher }),
-    signal: AbortSignal.timeout(30_000),
-  });
-  await response.text();
-  return response.status;
-}
-
-function expectStatus(status, expected, what) {
-  if (!expected.includes(status)) {
-    throw new Error(`${what} answered HTTP ${status}, expected ${expected.join(' or ')}`);
-  }
-}
 
 /**
  * HealthyData under `TLS_CLIENT_CERT=optional` authenticates the test scripts by their client
@@ -67,23 +46,27 @@ export async function checkClientCertificates({
       ? ` (the certificate expired at ${certificate.validTo}; pnpm stack:test:up exports a new one)`
       : '';
   expectStatus(
-    await call(doFetch, read, { dispatcher }),
-    [200],
+    await callHealthyData(doFetch, read, { dispatcher }),
+    200,
     `GET /triples with the certificate alone${expired}`,
   );
-  expectStatus(await call(doFetch, read, { authorization }), [200], 'GET /triples with the secret');
   expectStatus(
-    await call(doFetch, read, { dispatcher, authorization }),
-    [200],
+    await callHealthyData(doFetch, read, { authorization }),
+    200,
+    'GET /triples with the secret',
+  );
+  expectStatus(
+    await callHealthyData(doFetch, read, { dispatcher, authorization }),
+    200,
     'GET /triples with the certificate and the secret',
   );
   expectStatus(
-    await call(doFetch, read, { dispatcher, authorization: otherAuthorization }),
-    [401],
+    await callHealthyData(doFetch, read, { dispatcher, authorization: otherAuthorization }),
+    401,
     "GET /triples with the certificate and another client's credential",
   );
   // A write route, so that HealthyData writes an Audit line with the certificate as the credential.
-  const dryRun = await call(doFetch, `${url}/triples/transaction`, {
+  const dryRun = await callHealthyData(doFetch, `${url}/triples/transaction`, {
     method: 'POST',
     dispatcher,
     body: {
@@ -100,18 +83,19 @@ export async function checkClientCertificates({
   });
   expectStatus(dryRun, [200, 201], 'a dry run with the certificate alone');
   return (
-    `${certificate.subject ?? 'the certificate'} alone: 200 on a read and ${dryRun} on a dry run; ` +
+    `${certificate.subject ?? 'the certificate'} alone: 200 on a read and ${dryRun.status} on a dry run; ` +
     "the secret alone and both: 200; with another client's credential: 401"
   );
 }
 
-/** The output of `docker logs` of a stack's HealthyData (its stdout and stderr). */
+/** The output of `docker logs --timestamps` of a stack's HealthyData (its stdout and stderr). */
 export function readHealthyDataLog(stackName) {
+  // Each line after Docker's time, for checkAuditCredentials' `since`.
   const container = serviceContainer(stackName, 'healthydata-api');
   if (container === null) {
     throw new Error(`${STACKS[stackName].project} runs no healthydata-api`);
   }
-  const result = spawnSync('docker', ['logs', container], {
+  const result = spawnSync('docker', ['logs', '--timestamps', container], {
     encoding: 'utf8',
     maxBuffer: 512 * 1024 * 1024,
   });
@@ -121,12 +105,15 @@ export function readHealthyDataLog(stackName) {
   return `${result.stdout}\n${result.stderr}`;
 }
 
+/** Docker's time at the start of a line of `docker logs --timestamps` (RFC 3339, nanoseconds). */
+const DOCKER_TIME = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?Z /;
+
 /**
  * HealthyData's `Audit` lines in its log: one JSON object per request it audited
  * (`{"event":"request","client":…,"credential":…,"route":…,"status":…}`), after Nest's prefix and
- * colours.
+ * colours, with `time` (milliseconds) when the line starts with Docker's time.
  * @returns {Array<{ client: string, credential: string, method: string, route: string,
- *   status: number }>}
+ *   status: number, time?: number }>}
  */
 export function parseAuditLines(log) {
   const entries = [];
@@ -137,11 +124,19 @@ export function parseAuditLines(log) {
     if (start < 0 || !line.includes('[Audit]')) {
       continue;
     }
+    let entry;
     try {
-      entries.push(JSON.parse(line.slice(start)));
+      entry = JSON.parse(line.slice(start));
     } catch {
       // A line that is cut off is no audit line of a request.
+      continue;
     }
+    const time = DOCKER_TIME.exec(line);
+    entries.push(
+      time === null
+        ? entry
+        : { ...entry, time: Date.parse(`${time[1]}${(time[2] ?? '').slice(0, 4)}Z`) },
+    );
   }
   return entries;
 }
@@ -165,15 +160,25 @@ export function isDeliberateRefusal(entry) {
  * Every write that WebArchi's callers made, as HealthyData audited it, was authenticated by their
  * client certificates: no `Audit` line of theirs shows another credential, but for the suite's
  * deliberate refusal ({@link isDeliberateRefusal}), and the app-api and the test scripts have at
- * least one (the suite has just written through both). The installer writes only when an
- * installation changes something, which on a new stack it does; when HealthyData's log has no line
- * of it, the summary says so.
- * @param {{ entries: ReturnType<typeof parseAuditLines> }} options
+ * least one. The app-api's and the scripts' lines count from `since` (the start of the smoke
+ * suite, which has just written through both), so that a write made earlier with a secret alone,
+ * such as by an app-api of `pnpm dev` or a measurement, is not held against the stack. The
+ * installer writes at the stack's start, and only when an installation changes something, which on
+ * a new stack it does: its lines count over the whole log, and when it has none, the summary says
+ * so.
+ * @param {{ entries: ReturnType<typeof parseAuditLines>, since?: number }} options
  */
-export function checkAuditCredentials({ entries }) {
+export function checkAuditCredentials({ entries, since }) {
   const parts = [];
   for (const client of [APP_API_CLIENT_ID, INSTALLER_CLIENT_ID, SCRIPTS_CLIENT_ID]) {
-    const lines = entries.filter((entry) => entry.client === client && !isDeliberateRefusal(entry));
+    const counted = (entry) =>
+      client === INSTALLER_CLIENT_ID ||
+      since === undefined ||
+      entry.time === undefined ||
+      entry.time >= since;
+    const lines = entries.filter(
+      (entry) => entry.client === client && !isDeliberateRefusal(entry) && counted(entry),
+    );
     const other = lines.filter((entry) => entry.credential !== 'certificate');
     if (other.length > 0) {
       const credentials = [...new Set(other.map((entry) => entry.credential))].join(', ');
@@ -183,7 +188,9 @@ export function checkAuditCredentials({ entries }) {
       );
     }
     if (lines.length === 0 && client !== INSTALLER_CLIENT_ID) {
-      throw new Error(`HealthyData audited no request of ${client}`);
+      throw new Error(
+        `HealthyData audited no request of ${client}${since === undefined ? '' : ' during the suite'}`,
+      );
     }
     parts.push(
       lines.length === 0
@@ -247,26 +254,30 @@ export function requestCertificate(stackName, { subject, sans = [] }) {
 }
 
 /**
- * The stack's CA refuses what its policy does not list: a client ID of no caller of the stack,
- * and the test scripts' own ID as a bare DNS name, which the stack gives no certificate (every
- * client certificate has a SAN in the stack's domain).
+ * The stack's CA refuses what its policy does not list, each list on its own: a CN that names no
+ * caller of the stack, with a SAN the DNS list allows (so only `CA_POLICY_ALLOW_CN` can refuse it),
+ * and the test scripts' own ID as a bare DNS name, with its allowed CN (so only
+ * `CA_POLICY_ALLOW_DNS` can refuse it; the stack gives no certificate a bare client ID).
  */
 export function checkCaPolicyRefusals(stackName, request = requestCertificate) {
-  const domain = stackDomain(stackName);
   const probes = [
-    { subject: 'webarchi-intruder', sans: [`webarchi-intruder.${domain}`] },
-    { subject: SCRIPTS_CLIENT_ID, sans: [] },
+    {
+      subject: 'webarchi-intruder',
+      sans: [`${SCRIPTS_CLIENT_ID}.${stackDomain(stackName)}`],
+      refusal: /cn name "webarchi-intruder" not allowed/i,
+    },
+    { subject: SCRIPTS_CLIENT_ID, sans: [], refusal: /dns name "webarchi-smoke" not allowed/i },
   ];
-  const refusals = probes.map((probe) => {
-    const { issued, output } = request(stackName, probe);
-    const name = `${probe.subject}${probe.sans.length > 0 ? ` (SAN ${probe.sans.join(', ')})` : ' (no SAN)'}`;
+  const refusals = probes.map(({ subject, sans, refusal }) => {
+    const { issued, output } = request(stackName, { subject, sans });
+    const name = `${subject}${sans.length > 0 ? ` (SAN ${sans.join(', ')})` : ' (no SAN)'}`;
     if (issued) {
       throw new Error(`the CA issued a certificate for ${name}, which its policy does not list`);
     }
-    const reason = /(?:cn|dns) name "[^"]*" not allowed/i.exec(output)?.[0];
+    const reason = refusal.exec(output)?.[0];
     if (reason === undefined) {
       throw new Error(
-        `the CA did not issue ${name}, but not for its policy: ${output.slice(0, 300)}`,
+        `the CA did not issue ${name}, but not with ${String(refusal)}: ${output.slice(0, 300)}`,
       );
     }
     return `${name}: ${reason}`;

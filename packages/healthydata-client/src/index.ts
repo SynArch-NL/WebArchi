@@ -4,6 +4,7 @@
 export {
   ClientCertificate,
   type ClientCertificateFiles,
+  type ClientCertificateOptions,
   type FetchDispatcher,
 } from './client-certificate.ts';
 export {

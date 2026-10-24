@@ -42,7 +42,10 @@ function sidecars(compose) {
     .filter(([, service]) => (service.entrypoint ?? []).includes('/pki/issue-and-renew.sh'))
     .map(([name, service]) => {
       const subject = String(service.environment.CERT_SUBJECT);
-      const sans = policyList(service.environment.CERT_SANS);
+      // As issue-and-renew.sh reads it: split on commas, nothing trimmed, so that a space after a
+      // comma shows as a SAN that is no DNS name.
+      const value = String(service.environment.CERT_SANS ?? '');
+      const sans = value === '' ? [] : value.split(',');
       return { name, subject, sans: sans.length > 0 ? sans : [subject] };
     });
 }
@@ -72,6 +75,14 @@ describe.each(STACKS)('the CA of the $name stack', ({ name, file }) => {
   it('allows exactly the CNs of its sidecars, each once', () => {
     expect(unique(allowedCn)).toHaveLength(allowedCn.length);
     expect(unique(allowedCn)).toEqual(unique(certificates.map((sidecar) => sidecar.subject)));
+  });
+
+  it('gives each sidecar SANs that are DNS names as the sidecar splits them', () => {
+    for (const sidecar of certificates) {
+      for (const san of sidecar.sans) {
+        expect(san, sidecar.name).toMatch(DNS_NAME);
+      }
+    }
   });
 
   it('allows exactly the DNS SANs of its sidecars, each once', () => {

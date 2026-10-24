@@ -72,7 +72,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Exchanging m
 
 ## Next step
 
-The pull request of `feat/healthydata-db-cert` (W5a): its review, and the merge by the user after green CI, before HealthyData merges its phase 1b.1; then the preview rollout of W5a after the user's approval (steps in its commit summary). The pull request of `feat/healthydata-db-mtls` (W5b) stays a draft until HealthyData's phase 1b.1 is on its `main`; then it merges the same day, after the one-time replacement of the preview's `pg_hba.conf` (W5b's commit summary). The refinement of iteration 18 (visualiser, navigator, and sharing) waits for a branch that the user asks for.
+The draft pull request of `feat/healthydata-client-certificates` (W5c, #33): its review fixes are in (`commit-summary-healthydata-auth-w5c-review-fixes.md`); then the merge by the user after green CI, which may come before or after HealthyData merges its phase 1b.2 (#39), and the preview rollout of W5c after the user's approval (steps in its commit summary). The readiness pull request `chore/healthydata-contract-1b2` (#32) merges the day HealthyData merges #39. W5d (`TLS_CLIENT_CERT=required`, the secrets gone) follows once HealthyData's `main` has 1b.2 and the preview runs W5c. The refinement of iteration 18 (visualiser, navigator, and sharing) waits for a branch that the user asks for.
 
 ## Decisions taken
 

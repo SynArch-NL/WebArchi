@@ -237,6 +237,18 @@ describe("the scripts' client certificate (plan W5)", () => {
       keyFile: join(pki, 'webarchi-smoke.key'),
       caFile: join(pki, 'root_ca.crt'),
     });
+    // The exported certificate is webarchi-smoke's: beside another client's credential HealthyData
+    // would refuse both, so that client gets none.
+    expect(
+      healthyDataAccess(
+        'test',
+        {
+          WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID: 'webarchi-installer',
+          WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_SECRET: 'installer-secret',
+        },
+        cacheDir,
+      ).clientCertificate,
+    ).toBeUndefined();
     const preview = join(cacheDir, 'pki', 'preview');
     mkdirSync(preview, { recursive: true });
     writeFileSync(join(preview, 'webarchi-smoke.crt'), 'certificate');

@@ -7,6 +7,8 @@ import { X509Certificate, createPrivateKey, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { SCRIPTS_CLIENT_ID } from './healthydata-clients.mjs';
+
 /** The root certificate inside the CA container (STEPPATH of the step-ca image). */
 export const CA_ROOT_PATH = '/home/step/certs/root_ca.crt';
 
@@ -62,6 +64,11 @@ export function caProvisionerPassword({ cacheDir, stackName }) {
   return password;
 }
 
+/** The certificates of a PEM text, in their order, or none. */
+export function pemCertificates(text) {
+  return String(text).match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g) ?? [];
+}
+
 /** A fingerprint as `step certificate fingerprint` prints it: 64 lowercase hex digits. */
 export function normalizeFingerprint(value) {
   const normalized = String(value).replace(/[\s:]/g, '').toLowerCase();
@@ -77,9 +84,9 @@ export function normalizeFingerprint(value) {
  * self-signed CA certificate.
  */
 export function rootFingerprint(pem) {
-  const blocks = String(pem).match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g);
-  if (blocks === null || blocks.length !== 1) {
-    throw new Error(`Expected one root certificate, found ${blocks?.length ?? 0}`);
+  const blocks = pemCertificates(pem);
+  if (blocks.length !== 1) {
+    throw new Error(`Expected one root certificate, found ${blocks.length}`);
   }
   const certificate = new X509Certificate(blocks[0]);
   if (
@@ -150,14 +157,12 @@ export function exportRoot({ cacheDir, stackName, pem, fingerprint }) {
   return rootFile;
 }
 
-/** The client ID of the test scripts, whose certificate `smoke-cert` issues in each stack. */
-export const SCRIPTS_CERTIFICATE_SUBJECT = 'webarchi-smoke';
-
 /**
- * The files of the test scripts' client certificate in `.cache/pki/<preview|smoke>/`, as
+ * The files of a client certificate in `.cache/pki/<preview|smoke>/`, by default the test scripts'
+ * (`webarchi-smoke`, which `smoke-cert` issues in each stack), as
  * {@link exportClientCertificate} writes them, with the stack's root to verify HealthyData by.
  */
-export function clientCertificateFiles(cacheDir, stackName, subject = SCRIPTS_CERTIFICATE_SUBJECT) {
+export function clientCertificateFiles(cacheDir, stackName, subject = SCRIPTS_CLIENT_ID) {
   const dir = pkiDir(cacheDir, stackName);
   return {
     certFile: join(dir, `${subject}.crt`),
@@ -186,17 +191,15 @@ function writeAtomically(file, content, mode) {
 export function exportClientCertificate({
   cacheDir,
   stackName,
-  subject = SCRIPTS_CERTIFICATE_SUBJECT,
+  subject = SCRIPTS_CLIENT_ID,
   certificatePem,
   keyPem,
 }) {
-  const blocks = String(certificatePem).match(
-    /-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g,
-  );
-  if (blocks === null) {
+  const [first] = pemCertificates(certificatePem);
+  if (first === undefined) {
     throw new Error(`The client certificate of ${subject} holds no certificate`);
   }
-  const leaf = new X509Certificate(blocks[0]);
+  const leaf = new X509Certificate(first);
   if (!leaf.subject.split('\n').includes(`CN=${subject}`)) {
     throw new Error(`The client certificate of ${subject} has the subject ${leaf.subject}`);
   }
