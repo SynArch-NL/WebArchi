@@ -223,6 +223,61 @@ describe('the access of the scripts to a stack', () => {
   });
 });
 
+describe("the scripts' client certificate (plan W5)", () => {
+  it('is the one the stack exported, verified against its root, and none before', () => {
+    const cacheDir = join(dir, 'certificate-cache');
+    expect(healthyDataAccess('test', {}, cacheDir).clientCertificate).toBeUndefined();
+    const pki = join(cacheDir, 'pki', 'smoke');
+    mkdirSync(pki, { recursive: true });
+    writeFileSync(join(pki, 'webarchi-smoke.crt'), 'certificate');
+    expect(healthyDataAccess('test', {}, cacheDir).clientCertificate).toBeUndefined();
+    writeFileSync(join(pki, 'webarchi-smoke.key'), 'key');
+    expect(healthyDataAccess('test', {}, cacheDir).clientCertificate).toEqual({
+      certFile: join(pki, 'webarchi-smoke.crt'),
+      keyFile: join(pki, 'webarchi-smoke.key'),
+      caFile: join(pki, 'root_ca.crt'),
+    });
+    // The exported certificate is webarchi-smoke's: beside another client's credential HealthyData
+    // would refuse both, so that client gets none.
+    expect(
+      healthyDataAccess(
+        'test',
+        {
+          WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID: 'webarchi-installer',
+          WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_SECRET: 'installer-secret',
+        },
+        cacheDir,
+      ).clientCertificate,
+    ).toBeUndefined();
+    const preview = join(cacheDir, 'pki', 'preview');
+    mkdirSync(preview, { recursive: true });
+    writeFileSync(join(preview, 'webarchi-smoke.crt'), 'certificate');
+    writeFileSync(join(preview, 'webarchi-smoke.key'), 'key');
+    expect(healthyDataAccess('preview', {}, cacheDir).clientCertificate).toEqual({
+      certFile: join(preview, 'webarchi-smoke.crt'),
+      keyFile: join(preview, 'webarchi-smoke.key'),
+      caFile: join(preview, 'root_ca.crt'),
+    });
+  });
+
+  it('follows WEBARCHI_SMOKE_CLIENT_CERT_FILE and _KEY_FILE for the smoke stack, both or neither', () => {
+    expect(
+      healthyDataAccess(
+        'test',
+        {
+          WEBARCHI_SMOKE_CA_FILE: '/tmp/root.crt',
+          WEBARCHI_SMOKE_CLIENT_CERT_FILE: ' /tmp/client.crt ',
+          WEBARCHI_SMOKE_CLIENT_KEY_FILE: '/tmp/client.key',
+        },
+        dir,
+      ).clientCertificate,
+    ).toEqual({ certFile: '/tmp/client.crt', keyFile: '/tmp/client.key', caFile: '/tmp/root.crt' });
+    expect(() =>
+      healthyDataAccess('test', { WEBARCHI_SMOKE_CLIENT_CERT_FILE: '/tmp/client.crt' }, dir),
+    ).toThrow(/must be set together/);
+  });
+});
+
 describe('the endpoint of a stack, for what is public', () => {
   it('has the URL and the root, and no credential, which it does not build', () => {
     expect(

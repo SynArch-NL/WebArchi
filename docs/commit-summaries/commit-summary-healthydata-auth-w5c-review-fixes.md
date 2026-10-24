@@ -1,0 +1,44 @@
+# Commit summary: HealthyData authentication W5c, review fixes
+
+## Scope
+
+The fixes of the Claude review of pull request #33 (`feat/healthydata-client-certificates`, W5c, `commit-summary-healthydata-auth-w5c.md` and `-runs.md`): 14 findings, of which 12 are fixed here and 2 are not, with the reason below.
+
+## Changes
+
+- **1. What the CA's policy does, corrected in the documentation.** The policy is the CA's and every sidecar of a stack holds the one provisioner password, so it keeps out every name that is not the stack's (another stack's or environment's clients, a bare client ID), but a holder of the password in one host group can still request a certificate for another client of the same stack (from the app-api's host group, one for `webarchi-installer` with its SAN), which HealthyData 1b.2 would take as that client's. The compose comments of both stacks, `infra/docker/README.md` ("The certificate policy", a new bullet "What the policy does not do"), ADR-0015 and the plan said or implied otherwise and now say this. Binding each host group to its own name needs one JWK provisioner per client with its own password and an X.509 template that fixes the subject and SANs (a self-hosted step-ca has no policy per provisioner); HealthyData's own documents make the same claim (`docs/operations/pki.md`, "Certificate policy"), so the pattern changes there first (coordination rule 8): a remark for HealthyData's #39, with the user's approval. Until then the provisioner password remains the secret that protects the client identities in a stack.
+- **2. The audit step counts the app-api's and the scripts' writes from the suite's start.** `readHealthyDataLog` reads `docker logs --timestamps`, `parseAuditLines` gives each line its `time`, and `checkAuditCredentials({ entries, since })` judges the app-api's and the scripts' lines from `since` (the smoke suite passes the time it started), the installer's, which come from the stack's start, over the whole log. A write made earlier with a secret alone (an app-api of `pnpm dev` against the smoke stack, which needs no certificate under `optional`, or a measurement script) no longer fails later smoke runs.
+- **3. The exported certificate goes with the scripts' own client only.** `healthyDataAccess` attaches `.cache/pki/<stack>/webarchi-smoke.crt` only when the client is `webarchi-smoke`; with `WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID` naming another client it attaches none (HealthyData would answer `401 conflicting-credentials`), unless `WEBARCHI_SMOKE_CLIENT_CERT_FILE` and `_KEY_FILE` give that client's own.
+- **4. The export after `keepProfile`.** `scripts/stack.mjs` keeps a profile asked for before it copies the scripts' certificate, so a failed copy no longer loses the preview's chosen profile (and with it, at the next update, the demo model).
+- **5. A reload that keeps failing is reported.** `ClientCertificate` takes `onReloadFailure`, called once per kind of failure while an earlier certificate is kept, with the files and the kept certificate's expiry; the app-api logs it as `HealthyData client certificate not reloaded` (warning). The installer runs for seconds and wires none.
+- **6. The CA probe exercises each list on its own.** `checkCaPolicyRefusals` asks for CN `webarchi-intruder` with the allowed SAN `webarchi-smoke.webarchi-<stack>.test`, which only `CA_POLICY_ALLOW_CN` can refuse, and for `webarchi-smoke` without a SAN, which only `CA_POLICY_ALLOW_DNS` can refuse, and requires `cn name "webarchi-intruder" not allowed` and `dns name "webarchi-smoke" not allowed` respectively. The earlier probe was refused for its SAN, so a missing CN list went unnoticed; the unit test's fake CA now refuses as step-ca does.
+- **7. `startCa` builds the CA.** `compose up --build --detach --wait ca`, now that the CA's image is WebArchi's own: a changed `ca-entrypoint.sh` takes effect in the CA-first step, not in the middle of the update.
+- **10. The files are checked at most once a second** (`checkIntervalMs`, default 1000, 0 for every call), instead of two or three synchronous `stat` calls before every call to HealthyData.
+- **11. One constant for the scripts' client:** `SCRIPTS_CERTIFICATE_SUBJECT` is gone; `pki.mjs` and `stack.mjs` use `SCRIPTS_CLIENT_ID` of `healthydata-clients.mjs`, which `authClients` uses as the `certificateSubject`.
+- **12. One copy of the helpers:** `healthydata-access.mjs` exports `callHealthyData` (with a `dispatcher` option) and `expectStatus` (a status or a list), which `healthydata-certificates.mjs` uses instead of its own; `pki.mjs` exports `pemCertificates`, used by `rootFingerprint`, `exportClientCertificate` and `healthydata-access.mjs`.
+- **13. `docs/todo.md`**: "Next step" describes W5c's pull request, the readiness pull request #32, and W5d, instead of the merged W5a and W5b.
+- **14. The policy test reads `CERT_SANS` as the sidecar does:** split on commas without trimming, each SAN a DNS name, so a space after a comma fails the test as it would fail the sidecar.
+- **Tests:** `client-certificate.test.ts` (a reload failure reported once and the earlier certificate kept; the check interval with an injected clock; the other tests check before every call), `healthydata-certificates.test.mjs` (the two probes and their kinds against a fake CA that refuses as step-ca does, a missing CN list caught; the `since` of the audit step with Docker's timestamps), `healthydata-access.test.mjs` (no exported certificate for another client), `ca-policy.test.mjs` (SANs as the sidecar splits them).
+- **Documentation:** the files above, `docs/testing.md` (the CA's policy and audit rows), `infra/docker/README.md` (the probes, the check interval, the reload warning), the plan (the policy's limit as a W5c finding).
+
+Not fixed:
+
+- **8. The scripts' copy of their certificate expires 24 hours after `up`.** Kept as documented (`commit-summary-healthydata-auth-w5c.md`, limitations): under `optional` the scripts still authenticate with their secret, and the smoke step names the expiry. Refreshing the copy is a question for W5d, when the secret goes; the smoke suite could then copy it itself before it starts.
+- **9. The `SecureContext` made to validate the files is not reused for the connections.** The Agent's connections are kept alive, so the PEMs are parsed once per new connection, not per call; handing undici a prebuilt context would change how the process's trust (`NODE_EXTRA_CA_CERTS`) applies when no `caFile` is given, for little gain.
+
+No Archi source was ported.
+
+## Validation
+
+Under the machine's smoke lock, 2026-10-24 from 14:58 to 15:17 UTC, on the working tree of this commit (uncommitted at the time; the app-api reported `10a737c-dirty`):
+
+- `pnpm check`: green; 194 test files with 2,358 tests, and the 10 performance tests.
+- **Against HealthyData `feat/client-certificates` at `4d9aa06`** (its pull request #39; `4d9aa06` adds only documentation to `4e19c1b`, the revision of the earlier runs): a clean smoke stack, `startCa` built the CA's image first (`Image webarchi-smoke-ca Built` before the root's export). `pnpm smoke:integration`: **107/107 passed, none skipped**; the CA's policy: `webarchi-intruder (SAN webarchi-smoke.webarchi-smoke.test): cn name "webarchi-intruder" not allowed; webarchi-smoke (no SAN): dns name "webarchi-smoke" not allowed`, so each list refused its own probe; the audit step: `webarchi-app-api: 376 with its certificate; webarchi-installer: 2 with its certificate; webarchi-smoke: 1 with its certificate`, counted from the suite's start for the app-api and the scripts. The app-api logged no `HealthyData client certificate not reloaded`. Taken down.
+- **Against HealthyData `main` at `eee82ac`** (which merged #38, `DB_SSL` removed, since the earlier runs; WebArchi's stacks set no `DB_SSL`): `pnpm smoke:integration`: **107/107 passed, 2 of them skipped** (the two certificate steps; HealthyData reports `tls.clientCertificates: off`); the CA's policy as above. Taken down.
+- `pnpm healthydata:check`: the smoke stack ran `origin/main (eee82ac)`; the preview still runs `bf0929c` (not touched; it follows `main` at its next update, which needs the user's approval).
+- The GUI suite was not run again: the fixes change the smoke suite, the scripts, and the client package's check interval and reload report; the GUI suite passed 104/104 on `a0ba0bb` (`commit-summary-healthydata-auth-w5c-runs.md`), and the smoke suite's app-api steps passed on this tree.
+
+## Known limitations and follow-up
+
+- Finding 1 for HealthyData: its `docs/operations/pki.md` claims that the policy keeps a consumer from minting another client's certificate; within one environment, with one provisioner password for every sidecar, it does not. A provisioner per client with a fixed template is the change, in HealthyData's pattern first, then here (W5d or later).
+- The rest as in `commit-summary-healthydata-auth-w5c.md`.

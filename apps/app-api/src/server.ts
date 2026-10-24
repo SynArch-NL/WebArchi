@@ -20,6 +20,13 @@ const healthyData = createHealthyDataClient({
   ...(config.healthyDataCredential === undefined
     ? {}
     : { credential: config.healthyDataCredential }),
+  ...(config.healthyDataClientCertificate === undefined
+    ? {}
+    : { clientCertificate: config.healthyDataClientCertificate }),
+  // Only after the start: the first call to HealthyData loads the certificate.
+  onClientCertificateReloadFailure: (error) => {
+    app.log.warn({ err: error }, 'HealthyData client certificate not reloaded');
+  },
   onBehalfOf: config.healthyDataOnBehalfOf,
 });
 const metamodel = createMetamodelService(() => loadInstalledMetamodel(healthyData), {
@@ -92,6 +99,7 @@ app.log.info(
     healthyData: config.healthyDataBaseUrl.href,
     // The client ID only; the credential never logs its secret (ADR-0015).
     healthyDataClient: config.healthyDataCredential?.clientId ?? null,
+    healthyDataClientCertificate: config.healthyDataClientCertificate?.certFile ?? null,
   },
   'webarchi app-api ready',
 );

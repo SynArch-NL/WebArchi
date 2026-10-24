@@ -99,9 +99,20 @@ describe('secrets and their hashes', () => {
         id: APP_API_CLIENT_ID,
         scopes: ['triples:read', 'triples:write', 'triples:transaction', 'validation:read'],
         secretHashes: [hashSecret('old'), hashSecret('new')],
+        certificateSubject: APP_API_CLIENT_ID,
       },
-      { id: INSTALLER_CLIENT_ID, scopes: [...ALL_SCOPES], secretHashes: [hashSecret('installer')] },
-      { id: SCRIPTS_CLIENT_ID, scopes: [...ALL_SCOPES], secretHashes: [hashSecret('scripts')] },
+      {
+        id: INSTALLER_CLIENT_ID,
+        scopes: [...ALL_SCOPES],
+        secretHashes: [hashSecret('installer')],
+        certificateSubject: INSTALLER_CLIENT_ID,
+      },
+      {
+        id: SCRIPTS_CLIENT_ID,
+        scopes: [...ALL_SCOPES],
+        secretHashes: [hashSecret('scripts')],
+        certificateSubject: SCRIPTS_CLIENT_ID,
+      },
     ]);
     expect(JSON.stringify(clients)).not.toMatch(/"(old|new|installer|scripts)"/);
     expect(currentSecret(['old', 'new'])).toBe('new');
@@ -141,6 +152,13 @@ describe('the smoke stack', () => {
   it('serves HealthyData over TLS once it can, in both stacks', () => {
     expect(composeValue(smokeCompose(), 'TLS_MODE')).toBe('required');
     expect(composeValue(previewCompose(), 'TLS_MODE')).toBe('required');
+  });
+
+  it("asks for client certificates of the stack's CA without requiring them yet, in both stacks", () => {
+    for (const compose of [smokeCompose(), previewCompose()]) {
+      expect(composeValue(compose, 'TLS_CLIENT_CERT')).toBe('optional');
+      expect(composeValue(compose, 'TLS_CLIENT_CA_FILE')).toBe('/certs/root_ca.crt');
+    }
   });
 });
 

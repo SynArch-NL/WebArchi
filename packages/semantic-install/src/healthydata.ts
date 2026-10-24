@@ -9,6 +9,8 @@ import {
   createHealthyDataApi,
   send,
   toViolations,
+  type ClientCertificate,
+  type ClientCertificateFiles,
   type ClientCredential,
   type HealthyDataApi,
   type SubjectGraphResponse,
@@ -131,6 +133,11 @@ export interface HealthyDataClientOptions {
    * client when they read through this client. Without it, no `Authorization` header is sent.
    */
   readonly credential?: ClientCredential;
+  /**
+   * The client certificate presented on every connection (HealthyData's phase 1b.2): the
+   * installer's, or the test scripts' when they read through this client.
+   */
+  readonly clientCertificate?: ClientCertificateFiles | ClientCertificate;
   readonly timeoutMs?: number;
 }
 
@@ -144,6 +151,9 @@ export class HealthyDataClient {
       baseUrl,
       ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
       ...(options.credential === undefined ? {} : { credential: options.credential }),
+      ...(options.clientCertificate === undefined
+        ? {}
+        : { clientCertificate: options.clientCertificate }),
     });
     this.#credential = options.credential;
     this.#timeoutMs = options.timeoutMs ?? 120_000;

@@ -16,6 +16,7 @@ import {
   describeError,
   send,
   toViolations,
+  type ClientCertificateFiles,
   type ClientCredential,
   type HealthyDataViolation,
   type SubjectGraphResponse,
@@ -189,6 +190,16 @@ export interface HealthyDataClientOptions {
    * `Authorization` header is sent, and HealthyData answers 401.
    */
   readonly credential?: ClientCredential;
+  /**
+   * The app-api's client certificate (HealthyData's phase 1b.2), presented on every connection and
+   * read again when its sidecar renews it.
+   */
+  readonly clientCertificate?: ClientCertificateFiles;
+  /**
+   * Told once per kind of failure when renewed certificate files cannot be loaded and the earlier
+   * certificate is kept (for the log).
+   */
+  readonly onClientCertificateReloadFailure?: (error: Error) => void;
   /** The actor sent as `x-on-behalf-of` with every call. */
   readonly onBehalfOf?: string;
   readonly fetch?: typeof globalThis.fetch;
@@ -202,11 +213,20 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
   const api = createHealthyDataApi({
     baseUrl: options.baseUrl,
     ...(options.credential === undefined ? {} : { credential: options.credential }),
+    ...(options.clientCertificate === undefined
+      ? {}
+      : { clientCertificate: options.clientCertificate }),
+    ...(options.onClientCertificateReloadFailure === undefined
+      ? {}
+      : {
+          clientCertificateOptions: { onReloadFailure: options.onClientCertificateReloadFailure },
+        }),
     ...(options.onBehalfOf === undefined ? {} : { onBehalfOf: options.onBehalfOf }),
-    fetch: async (request) => {
+    // The init carries the dispatcher that presents the client certificate.
+    fetch: async (request, init) => {
       const ended = startCall(now);
       try {
-        return await doFetch(request);
+        return await doFetch(request, init);
       } finally {
         ended();
       }

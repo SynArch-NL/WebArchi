@@ -9,7 +9,9 @@
 // `--profile` chooses the install variant of the preview (scripts/lib/install-profile.mjs): the
 // preview keeps it for later updates; the smoke stack always installs `demo`.
 // `up` starts the stack's CA first, checks its root against the fingerprint the preview pinned
-// (scripts/lib/pki.mjs), and exports the root to .cache/pki/<preview|smoke>/root_ca.crt.
+// (scripts/lib/pki.mjs), and exports the root to .cache/pki/<preview|smoke>/root_ca.crt; once the
+// stack runs, it exports the test scripts' client certificate there too (webarchi-smoke.crt and
+// .key, from the sidecar smoke-cert).
 // WEBARCHI_HEALTHYDATA_REF=<branch> lets the smoke stack follow a HealthyData branch other than
 // main, for a readiness run (scripts/lib/healthydata.mjs); the preview refuses it.
 // HealthyData's clients (ADR-0015, scripts/lib/healthydata-clients.mjs): the smoke stack's fixed
@@ -40,6 +42,7 @@ import {
   APP_API_CLIENT_ID,
   CLIENT_IDS,
   INSTALLER_CLIENT_ID,
+  SCRIPTS_CLIENT_ID,
   addPreviewSecret,
   authClients,
   currentSecret,
@@ -50,6 +53,7 @@ import {
   CA_ROOT_PATH,
   caProvisionerPassword,
   compareFingerprints,
+  exportClientCertificate,
   exportRoot,
   forgetCa,
   pinFingerprint,
@@ -142,7 +146,9 @@ function composeOutput(args, env) {
  * an operator hands a root certificate on, and returns its fingerprint.
  */
 function startCa(env) {
-  compose(['up', '--detach', '--wait', 'ca'], env);
+  // --build: the CA's image is WebArchi's own (infra/docker/ca.Dockerfile) since W5c, so that a
+  // changed entrypoint takes effect here, before the sidecars, and not in the middle of the update.
+  compose(['up', '--build', '--detach', '--wait', 'ca'], env);
   const pem = composeOutput(['exec', '-T', 'ca', 'cat', CA_ROOT_PATH], env);
   const fingerprint = rootFingerprint(pem);
   if (stackName === 'preview') {
@@ -162,6 +168,28 @@ function startCa(env) {
   const rootFile = exportRoot({ cacheDir: CACHE_DIR, stackName, pem, fingerprint });
   console.log(`${stackName}: the CA's root is exported to ${relative(REPO_ROOT, rootFile)}`);
   return fingerprint;
+}
+
+/**
+ * Copies the test scripts' client certificate and key out of their host group (`smoke-cert`) to
+ * .cache/pki/<preview|smoke>/, as an operator copies a certificate, for the scripts on this
+ * machine (plan W5). The sidecar renews the certificate in its volume; the copy is current as of
+ * this start, and the next `up` or update copies it again.
+ */
+function exportScriptsCertificate(env) {
+  const certificatePem = composeOutput(['exec', '-T', 'smoke-cert', 'cat', '/certs/tls.crt'], env);
+  const keyPem = composeOutput(['exec', '-T', 'smoke-cert', 'cat', '/certs/tls.key'], env);
+  const files = exportClientCertificate({
+    cacheDir: CACHE_DIR,
+    stackName,
+    subject: SCRIPTS_CLIENT_ID,
+    certificatePem,
+    keyPem,
+  });
+  console.log(
+    `${stackName}: the client certificate of ${SCRIPTS_CLIENT_ID} (valid until ` +
+      `${files.validTo}) is exported to ${relative(REPO_ROOT, files.certFile)}`,
+  );
 }
 
 async function up() {
@@ -185,6 +213,7 @@ async function up() {
   if (source === 'flag') {
     keepProfile({ cacheDir: CACHE_DIR, stackName, profile });
   }
+  exportScriptsCertificate(env);
   const check = checkStack(stackName);
   console.log(check.message);
   if (!check.ok) {

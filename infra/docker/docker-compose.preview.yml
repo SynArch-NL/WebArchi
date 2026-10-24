@@ -14,6 +14,8 @@
 #     + healthydata-db-cert                             its client certificate for PostgreSQL
 #   semantic-install + semantic-install-cert            the installer (net-api)
 #   app-api + app-api-cert                              the app-api (net-api, net-web)
+#   smoke-cert                                          the test scripts' client certificate,
+#                                                       copied out to .cache/pki/preview/
 #   web                                                 nginx (net-web)
 #
 # The CA is persistent (the volume ca_data belongs to the preview's state, with the PostgreSQL
@@ -68,13 +70,35 @@ x-cert-env: &cert-env
   CA_PROVISIONER: webarchi
 
 services:
+  # step-ca with HealthyData's entrypoint (pki/ca-entrypoint.sh): the image's initialisation of an
+  # empty volume, then the certificate policy below in config/ca.json on every start, then step-ca.
   ca:
-    image: smallstep/step-ca:0.30.2
+    build:
+      context: pki
+      dockerfile: ../ca.Dockerfile
+    entrypoint: ['/bin/bash', '/pki/ca-entrypoint.sh']
     environment:
       DOCKER_STEPCA_INIT_NAME: WebArchi preview CA
       DOCKER_STEPCA_INIT_DNS_NAMES: ca.webarchi-preview.test,ca,localhost
       DOCKER_STEPCA_INIT_PROVISIONER_NAME: webarchi
       DOCKER_STEPCA_INIT_PASSWORD_FILE: /run/secrets/ca_provisioner_password
+      # The names this CA may issue: exactly the CNs and DNS SANs that the sidecars below request
+      # (HealthyData's docs/operations/pki.md, "Certificate policy"; plan W5), so that the password
+      # gets no certificate for a name outside this stack, such as a client of another stack or a
+      # bare client ID. Within the stack it binds no name to a host group: every sidecar holds the
+      # one provisioner password and may request any name listed here (infra/docker/README.md).
+      # A name missing here makes the CA refuse its sidecar; a unit test keeps the lists and the
+      # sidecars in step (scripts/lib/ca-policy.test.mjs). A client ID is a valid DNS name, but no
+      # client certificate carries it bare: each has a SAN in the stack's domain, so the policy
+      # allows no single label but the service names of the server certificates.
+      CA_POLICY_ALLOW_CN: >-
+        postgres.webarchi-preview.test, onedb, healthydata.webarchi-preview.test,
+        webarchi-installer, webarchi-app-api, webarchi-smoke
+      CA_POLICY_ALLOW_DNS: >-
+        postgres.webarchi-preview.test, healthydata-postgres, onedb.webarchi-preview.test,
+        healthydata.webarchi-preview.test, healthydata-api, localhost,
+        webarchi-installer.webarchi-preview.test, webarchi-app-api.webarchi-preview.test,
+        webarchi-smoke.webarchi-preview.test
     secrets:
       - ca_provisioner_password
     volumes:
@@ -284,9 +308,10 @@ services:
       # A full validation (the audit, the first write after a start, a change of the shapes) holds
       # the whole dataset in the worker; 512 MB ran out at about 160,000 triples.
       SHACL_WORKER_MAX_OLD_GENERATION_MB: 2048
-      # HealthyData's clients of its phase 1 (ADR-0015, decision 6.1), with the SHA-256 hashes of the
-      # secrets that scripts/stack.mjs generates into .cache/preview-healthydata-clients.json (two
-      # for a client during its rotation). HealthyData refuses to start without clients.
+      # HealthyData's clients (ADR-0015, decision 6.1), with the SHA-256 hashes of the secrets that
+      # scripts/stack.mjs generates into .cache/preview-healthydata-clients.json (two for a client
+      # during its rotation), and from W5 the CN of each client's certificate (certificateSubject,
+      # the client ID). HealthyData refuses to start without clients.
       AUTH_CLIENTS: ${WEBARCHI_AUTH_CLIENTS:?start via pnpm stack:preview:update}
       # HealthyData's HTTPS listener, with the certificate of its sidecar, which it reloads on renewal.
       # `required` is its default, and `off` is refused under NODE_ENV=production, which WebArchi's
@@ -294,6 +319,13 @@ services:
       TLS_MODE: required
       TLS_CERT_FILE: /certs/tls.crt
       TLS_KEY_FILE: /certs/tls.key
+      # Client certificates of the stack's CA (HealthyData's phase 1b.2, plan W5): under optional, a
+      # certificate whose CN is the certificateSubject of a client in AUTH_CLIENTS authenticates
+      # that client (a credential sent beside it must name the same client), and a call without one
+      # still authenticates with its secret. The root is the one PostgreSQL is verified with. A
+      # HealthyData without phase 1b.2 asks for no certificate and logs a warning.
+      TLS_CLIENT_CERT: optional
+      TLS_CLIENT_CA_FILE: /certs/root_ca.crt
     volumes:
       - healthydata_api_certs:/certs:ro
     networks:
@@ -365,6 +397,10 @@ services:
       # The install variant: `empty` (the assets) or `demo` (also Archisurance). scripts/stack.mjs
       # passes the profile chosen with --profile, which the preview keeps for later updates.
       WEBARCHI_INSTALL_PROFILE: ${WEBARCHI_INSTALL_PROFILE:-empty}
+      # Its client certificate (CN webarchi-installer), presented on every connection to HealthyData
+      # and read again when its sidecar renews it (plan W5).
+      HEALTHYDATA_INSTALL_CLIENT_CERT_FILE: /certs/tls.crt
+      HEALTHYDATA_INSTALL_CLIENT_KEY_FILE: /certs/tls.key
       # The root its own sidecar bootstrapped; Node's fetch honours it.
       NODE_EXTRA_CA_CERTS: /certs/root_ca.crt
     volumes:
@@ -373,13 +409,15 @@ services:
       - net-api
     restart: 'no'
 
-  # Only the root of this host group is used until W5, which presents the certificate as the
-  # installer's client certificate (docs/healthydata-authentication-plan.md, decision 6.1).
+  # The installer's client certificate towards HealthyData, whose CN is its client ID, and the root
+  # (docs/healthydata-authentication-plan.md, decision 6.1 and W5). The SAN in the stack's domain
+  # keeps the bare client ID out of the CA's policy.
   semantic-install-cert:
     <<: *cert-sidecar
     environment:
       <<: *cert-env
       CERT_SUBJECT: webarchi-installer
+      CERT_SANS: webarchi-installer.webarchi-preview.test
       # The node user of the installer's image.
       CERT_OWNER: '1000:1000'
     volumes:
@@ -407,6 +445,10 @@ services:
       HEALTHYDATA_CLIENT_ID: webarchi-app-api
       HEALTHYDATA_CLIENT_SECRET: ${WEBARCHI_APP_API_CLIENT_SECRET:?start via pnpm stack:preview:update}
       WEBARCHI_REVISION: ${WEBARCHI_REVISION:-unknown}
+      # Its client certificate (CN webarchi-app-api), presented on every connection to HealthyData
+      # and read again when its sidecar renews it (plan W5).
+      HEALTHYDATA_CLIENT_CERT_FILE: /certs/tls.crt
+      HEALTHYDATA_CLIENT_KEY_FILE: /certs/tls.key
       # The root its own sidecar bootstrapped; Node's fetch honours it.
       NODE_EXTRA_CA_CERTS: /certs/root_ca.crt
     volumes:
@@ -429,17 +471,31 @@ services:
       timeout: 5s
       retries: 20
 
-  # Only the root of this host group is used until W5, which presents the certificate as the
-  # app-api's client certificate (docs/healthydata-authentication-plan.md, decision 6.1).
+  # The app-api's client certificate towards HealthyData, whose CN is its client ID, and the root
+  # (docs/healthydata-authentication-plan.md, decision 6.1 and W5).
   app-api-cert:
     <<: *cert-sidecar
     environment:
       <<: *cert-env
       CERT_SUBJECT: webarchi-app-api
+      CERT_SANS: webarchi-app-api.webarchi-preview.test
       # The node user of the app-api's image.
       CERT_OWNER: '1000:1000'
     volumes:
       - app_api_certs:/certs
+      - ca_fingerprint:/run/ca-fingerprint:ro
+
+  # The client certificate of the test scripts on this machine (webarchi-smoke), in a host group of
+  # its own, whose process is the operator's scripts: scripts/stack.mjs copies the certificate and
+  # its key out to .cache/pki/preview/ after every start, as it does the root (plan W5).
+  smoke-cert:
+    <<: *cert-sidecar
+    environment:
+      <<: *cert-env
+      CERT_SUBJECT: webarchi-smoke
+      CERT_SANS: webarchi-smoke.webarchi-preview.test
+    volumes:
+      - smoke_certs:/certs
       - ca_fingerprint:/run/ca-fingerprint:ro
 
   web:
@@ -507,3 +563,4 @@ volumes:
   healthydata_api_certs:
   semantic_install_certs:
   app_api_certs:
+  smoke_certs:

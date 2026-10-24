@@ -9,7 +9,8 @@ The two local stacks, `webarchi-preview` (`docker-compose.preview.yml`) and `web
 | `semantic-install.Dockerfile` | The one-shot installation of the semantic assets |
 | `postgres.Dockerfile` | `postgres:16-alpine` with `pki/wait-for-files.sh`, `pki/pg-hba.sh` and the init script `pki/30-pg-hba.sh` |
 | `cert-sidecar.Dockerfile` | `smallstep/step-cli` with `pki/issue-and-renew.sh` |
-| `pki/issue-and-renew.sh`, `pki/wait-for-files.sh`, `pki/pg-hba.sh`, `pki/30-pg-hba.sh` | HealthyData's PKI scripts, copied unchanged (below) |
+| `ca.Dockerfile` | `smallstep/step-ca` with `pki/ca-entrypoint.sh` (W5c) |
+| `pki/issue-and-renew.sh`, `pki/wait-for-files.sh`, `pki/pg-hba.sh`, `pki/30-pg-hba.sh`, `pki/ca-entrypoint.sh` | HealthyData's PKI scripts, copied unchanged (below) |
 
 ## PKI
 
@@ -17,16 +18,17 @@ HealthyData's authentication plan (ADR 0001, phase 0) requires a certificate aut
 
 ### The scripts, copied from HealthyData
 
-`pki/issue-and-renew.sh` (the sidecar entrypoint) and `pki/wait-for-files.sh` (PostgreSQL's entrypoint wrapper) are HealthyData's `scripts/pki/` files, byte for byte. `wait-for-files.sh` is unchanged since HealthyData's phase 0 (`e4a964a`, pull request [SynArch-NL/HealthyData#32](https://github.com/SynArch-NL/HealthyData/pull/32)). `issue-and-renew.sh` is the version of HealthyData's phase 1b.1 (pull request #37, branch `feat/db-mtls`, commit `5435395`), copied in W5: a sidecar now removes only its own leftover staging folders (`/certs/.issue.<CERT_NAME>.*`) when it starts, because two sidecars share HealthyData's volume since W5 (`healthydata-api-cert` and `healthydata-db-cert`), and the earlier version removed the other's folder while it was issuing (`open /certs/.issue.XXXX/crt: no such file or directory`, then `dependency failed to start`). It works with HealthyData `main` alike, as the sidecars run it, not HealthyData; until #37 is merged, the comparison below with `origin/main` shows exactly that change. `pki/pg-hba.sh` (the `pg_hba.conf` template) and `pki/30-pg-hba.sh` (the init script that writes it, HealthyData's `docker/postgres/initdb/30-pg-hba.sh`) are copied the same way since W5, unchanged since `e4a964a` (HealthyData `main` at `b23f8a2` and `feat/db-mtls` at `5435395` have the same files). Do not edit the scripts here: when HealthyData changes them, copy them again and compare:
+`pki/issue-and-renew.sh` (the sidecar entrypoint) and `pki/wait-for-files.sh` (PostgreSQL's entrypoint wrapper) are HealthyData's `scripts/pki/` files, byte for byte. `wait-for-files.sh` is unchanged since HealthyData's phase 0 (`e4a964a`, pull request [SynArch-NL/HealthyData#32](https://github.com/SynArch-NL/HealthyData/pull/32)). `issue-and-renew.sh` is the version of HealthyData's phase 1b.1 (pull request #37, branch `feat/db-mtls`, commit `5435395`), copied in W5: a sidecar now removes only its own leftover staging folders (`/certs/.issue.<CERT_NAME>.*`) when it starts, because two sidecars share HealthyData's volume since W5 (`healthydata-api-cert` and `healthydata-db-cert`), and the earlier version removed the other's folder while it was issuing (`open /certs/.issue.XXXX/crt: no such file or directory`, then `dependency failed to start`). It works with HealthyData `main` alike, as the sidecars run it, not HealthyData; until #37 is merged, the comparison below with `origin/main` shows exactly that change. `pki/pg-hba.sh` (the `pg_hba.conf` template) and `pki/30-pg-hba.sh` (the init script that writes it, HealthyData's `docker/postgres/initdb/30-pg-hba.sh`) are copied the same way since W5, unchanged since `e4a964a` (HealthyData `main` at `b23f8a2` and `feat/db-mtls` at `5435395` have the same files). `pki/ca-entrypoint.sh` (the CA's entrypoint, which writes the certificate policy) is HealthyData's `scripts/pki/ca-entrypoint.sh` of its phase 1b.2 (pull request #39, branch `feat/client-certificates`, commit `4e19c1b`), copied in W5c; until #39 is merged, `origin/main` has no such file, and the comparison below shows it missing. It runs on the CA, not in HealthyData, so it works with HealthyData `main` alike. Do not edit the scripts here: when HealthyData changes them, copy them again and compare:
 
 ```bash
 git -C .cache/healthydata show origin/main:scripts/pki/issue-and-renew.sh | diff - infra/docker/pki/issue-and-renew.sh
 git -C .cache/healthydata show origin/main:scripts/pki/wait-for-files.sh | diff - infra/docker/pki/wait-for-files.sh
 git -C .cache/healthydata show origin/main:scripts/pki/pg-hba.sh | diff - infra/docker/pki/pg-hba.sh
 git -C .cache/healthydata show origin/main:docker/postgres/initdb/30-pg-hba.sh | diff - infra/docker/pki/30-pg-hba.sh
+git -C .cache/healthydata show origin/main:scripts/pki/ca-entrypoint.sh | diff - infra/docker/pki/ca-entrypoint.sh
 ```
 
-The scripts are baked into two small images instead of being bind-mounted as in HealthyData's own stack: a sidecar runs its script again on every restart, and a running stack must not depend on the branch that the working copy happens to have checked out. `.gitattributes` keeps them on LF line endings on Windows as well.
+The scripts are baked into three small images instead of being bind-mounted as in HealthyData's own stack: a sidecar runs its script again on every restart, and a running stack must not depend on the branch that the working copy happens to have checked out. `.gitattributes` keeps them on LF line endings on Windows as well.
 
 ### Host groups and networks
 
@@ -39,8 +41,9 @@ Each stack is laid out as if its processes ran on separate hosts. A host group i
 | `healthydata-schema` | `healthydata-schema-cert` | `onedb`; `onedb.webarchi-<stack>.test` | the root, for `PGSSLMODE=verify-full`; the client certificate of the role `onedb` (`PGSSLCERT`, `PGSSLKEY`, since W5), which the schema service logs in as until W6 makes it `onedb_owner` (below, "PostgreSQL") |
 | `healthydata-api` | `healthydata-api-cert` | `healthydata.webarchi-<stack>.test`; that name, `healthydata-api`, `localhost` | the certificate and key of HealthyData's HTTPS listener (`TLS_CERT_FILE`, `TLS_KEY_FILE`, since W4), and the root for its health check and for PostgreSQL (`DB_SSL_CA`, W5) |
 | | `healthydata-db-cert` (`CERT_NAME: db-client`, the same volume) | `onedb`; `onedb.webarchi-<stack>.test` | HealthyData's client certificate towards PostgreSQL (`DB_SSL_CERT`, `DB_SSL_KEY`, W5), with the CN of the role it logs in as: `onedb` until HealthyData's phase 2, `onedb_api` then (W6) |
-| `semantic-install` | `semantic-install-cert` | `webarchi-installer` | the root (`NODE_EXTRA_CA_CERTS`); the client certificate from W5 |
-| `app-api` | `app-api-cert` | `webarchi-app-api` | the root (`NODE_EXTRA_CA_CERTS`); the client certificate from W5 |
+| `semantic-install` | `semantic-install-cert` | `webarchi-installer`; `webarchi-installer.webarchi-<stack>.test` | the root (`NODE_EXTRA_CA_CERTS`); the installer's client certificate towards HealthyData (`HEALTHYDATA_INSTALL_CLIENT_CERT_FILE`, `HEALTHYDATA_INSTALL_CLIENT_KEY_FILE`, since W5c) |
+| `app-api` | `app-api-cert` | `webarchi-app-api`; `webarchi-app-api.webarchi-<stack>.test` | the root (`NODE_EXTRA_CA_CERTS`); the app-api's client certificate towards HealthyData (`HEALTHYDATA_CLIENT_CERT_FILE`, `HEALTHYDATA_CLIENT_KEY_FILE`, since W5c) |
+| the test scripts on this machine | `smoke-cert` | `webarchi-smoke`; `webarchi-smoke.webarchi-<stack>.test` | the test scripts' client certificate (W5c), which `scripts/stack.mjs` copies out to `.cache/pki/<smoke\|preview>/webarchi-smoke.crt` and `.key` |
 | `web` | none | | |
 
 | Network | Members | Smoke | Preview |
@@ -56,7 +59,7 @@ What the stacks cannot mimic: NTP is the machine's; the PostgreSQL sidecar's SIG
 
 ### The CA
 
-`smallstep/step-ca:0.30.2`, with one JWK provisioner `webarchi`, initialised on an empty `ca_data` volume. Its provisioner password reaches the CA and the sidecars as the Compose secret `ca_provisioner_password`, from the variable `WEBARCHI_CA_PROVISIONER_PASSWORD` that `scripts/stack.mjs` sets (Compose refuses to start without it; an empty value would silently give no secret file).
+`smallstep/step-ca:0.30.2` with HealthyData's `ca-entrypoint.sh` (`ca.Dockerfile`, since W5c), with one JWK provisioner `webarchi`, initialised on an empty `ca_data` volume. Its provisioner password reaches the CA and the sidecars as the Compose secret `ca_provisioner_password`, from the variable `WEBARCHI_CA_PROVISIONER_PASSWORD` that `scripts/stack.mjs` sets (Compose refuses to start without it; an empty value would silently give no secret file).
 
 | | Smoke | Preview |
 | --- | --- | --- |
@@ -65,6 +68,31 @@ What the stacks cannot mimic: NTP is the machine's; the PostgreSQL sidecar's SIG
 | Root fingerprint | handed on by `ca-fingerprint` | pinned in `.cache/preview-ca-fingerprint` at the CA's first start, and also handed on by `ca-fingerprint` |
 
 The step-ca image prints the provisioner password once, in the first log of a new CA (`Your CA administrative password is: …`). Never paste the first log of the preview's CA anywhere. Keep `.cache/preview-ca-password` and `.cache/preview-ca-fingerprint` with the preview's volumes: without the password, the sidecars get no certificates from the preview's CA.
+
+### The certificate policy (W5c)
+
+A CA without a policy issues any name to anyone who has the provisioner password, and from HealthyData's phase 1b.2 a certificate's CN is a client's identity. Each stack's CA therefore has an X.509 policy that allows exactly the names of that stack (HealthyData's `docs/operations/pki.md`, "Certificate policy"; a self-hosted step-ca has policies on the authority level only). `ca-entrypoint.sh` runs the image's own initialisation (only on an empty volume), then writes `authority.policy` into `config/ca.json` from `CA_POLICY_ALLOW_CN` and `CA_POLICY_ALLOW_DNS` of the `ca` service, then starts step-ca, on every start of the CA. The lists hold every CN and every DNS SAN that the stack's sidecars request, and nothing else:
+
+| | Names (smoke: `webarchi-smoke.test`, preview: `webarchi-preview.test`) |
+| --- | --- |
+| `CA_POLICY_ALLOW_CN` | `postgres.webarchi-<stack>.test`, `onedb`, `healthydata.webarchi-<stack>.test`, `webarchi-installer`, `webarchi-app-api`, `webarchi-smoke` |
+| `CA_POLICY_ALLOW_DNS` | `postgres.webarchi-<stack>.test`, `healthydata-postgres`, `onedb.webarchi-<stack>.test`, `healthydata.webarchi-<stack>.test`, `healthydata-api`, `localhost`, and `<client id>.webarchi-<stack>.test` for the three clients |
+
+- **A missing name breaks the stack:** the CA refuses that sidecar (`The request was forbidden by the certificate authority: … not allowed`), the sidecar exits and restarts, and its process waits for it. `scripts/lib/ca-policy.test.mjs` therefore compares the lists with the sidecars' `CERT_SUBJECT` and `CERT_SANS` in both compose files (a sidecar without `CERT_SANS` gets its subject as its SAN), both ways. Add a sidecar or a name to the lists in the same change.
+- **No bare client ID.** A client ID such as `webarchi-app-api` is a valid DNS name, and a certificate without `CERT_SANS` would carry it as its SAN; the policy would then have to allow a bare single label. Every client certificate (the three clients' and the database role's) carries an explicit SAN in the stack's domain instead, `<id>.webarchi-<stack>.test` (a role's underscore becomes a hyphen, as `onedb-owner` in W6), as HealthyData advises. The only single labels in the DNS list are the server certificates' service names (`healthydata-postgres`, `healthydata-api`) and `localhost`, which the scripts on this machine use.
+- **What the policy does not do:** it binds no name to a host group. Every sidecar holds the stack's one provisioner password, and the policy is the CA's, not a provisioner's, so a holder of the password in one host group can still request a certificate for another client of the same stack (from the app-api's host group, one for `webarchi-installer` with its SAN), which HealthyData would take as that client's. The policy keeps out every name that is not the stack's: another stack's or environment's clients, a bare client ID, a name made up. Binding each host group to its own name needs a provisioner per client with its own password and a template that fixes the certificate's subject and SANs (a self-hosted step-ca has no policy per provisioner); that is a change of HealthyData's PKI pattern first (`docs/healthydata-authentication-plan.md`, W5), and until then the password stays the secret that protects the client identities in a stack.
+- **Renewals** of allowed certificates continue; a certificate that the policy no longer allows cannot be renewed, and its sidecar must be recreated with an allowed name.
+- The smoke suite asks the smoke CA, from inside `smoke-cert`, for each list on its own: a CN that names no caller (`webarchi-intruder`) with a SAN the DNS list allows, which only the CN list can refuse (`cn name "webarchi-intruder" not allowed`), and `webarchi-smoke` without a SAN (the bare label as its SAN), which only the DNS list can refuse (`dns name "webarchi-smoke" not allowed`).
+- A changed list takes effect when the `ca` container is recreated, which `pnpm stack:*:up` and `stack:preview:update` do when its environment changed. **With both lists empty, the entrypoint leaves `ca.json` as it is**, policy included: removing the variables, or going back to the plain step-ca image, does not remove a policy that was written before, and a restart of a CA that still has the lists writes it again. To remove it from a persistent CA (the preview, as the rollback of W5c), edit `ca.json` in the running CA and let step-ca reload it with SIGHUP, which does not run the entrypoint again; then update to a compose file without the lists before the CA is recreated or restarted:
+
+  ```bash
+  CA=webarchi-preview-ca-1
+  docker exec "$CA" sh -c 'cp -p config/ca.json config/ca.json.with-policy && jq "del(.authority.policy)" config/ca.json > config/ca.json.tmp && mv config/ca.json.tmp config/ca.json'
+  docker exec "$CA" jq -c '.authority.policy // "none"' config/ca.json   # "none"
+  docker kill --signal HUP "$CA"   # step-ca is PID 1 and reloads ca.json
+  ```
+
+  The policy must be gone before a sidecar asks for a name outside it: the sidecars of a WebArchi from before W5c request bare client IDs as SANs (`webarchi-app-api`), which the policy refuses. To read the policy the CA runs with: `docker exec webarchi-smoke-ca-1 jq -c .authority.policy config/ca.json`.
 
 ### Trust and the fingerprint
 
@@ -88,9 +116,9 @@ docker compose -p webarchi-smoke -f infra/docker/docker-compose.test.yml exec -T
 
 `scripts/pki/issue-and-renew.sh` of HealthyData, on `smallstep/step-cli:0.31.0`, as `root`, with `restart: unless-stopped`. On every start it bootstraps trust, issues a new certificate with the provisioner password (an earlier one may have expired while the stack was stopped), and renews it with `step ca renew --daemon` at two thirds of its 24-hour lifetime. When the certificate has expired anyway (the CA was unreachable for more than a third of its lifetime), the sidecar exits and its restart issues a new one. Its health check (`issue-and-renew.sh health`) passes once this run has issued and while the certificate verifies against the root; the process of the host group waits for it (`depends_on: service_healthy`).
 
-The files in each `*_certs` volume: `tls.crt` (leaf and intermediate), `tls.key` (mode `0600`) and `root_ca.crt`; HealthyData's volume also holds `db-client.crt` and `db-client.key` of its second sidecar, `healthydata-db-cert` (`CERT_NAME: db-client`), which writes the same `root_ca.crt`. `CERT_OWNER` gives them to the user of the process: `70:70` for PostgreSQL, `1000:1000` for the `node` user of the app-api and the installer; HealthyData and the schema service run as `root`.
+The files in each `*_certs` volume: `tls.crt` (leaf and intermediate), `tls.key` (mode `0600`) and `root_ca.crt` (for the app-api and the installer, `tls.crt` is their client certificate towards HealthyData since W5c); HealthyData's volume also holds `db-client.crt` and `db-client.key` of its second sidecar, `healthydata-db-cert` (`CERT_NAME: db-client`), which writes the same `root_ca.crt`. `CERT_OWNER` gives them to the user of the process: `70:70` for PostgreSQL, `1000:1000` for the `node` user of the app-api and the installer; HealthyData and the schema service run as `root`.
 
-A client certificate towards PostgreSQL carries the role it logs in as as its CN, and an explicit DNS SAN `onedb.webarchi-<stack>.test`: a role name is no DNS name (`onedb_api` has an underscore), and a certificate policy on the CA (W5, the second half) allows names, not roles.
+A client certificate towards PostgreSQL carries the role it logs in as as its CN, and an explicit DNS SAN `onedb.webarchi-<stack>.test`: a role name is no DNS name (`onedb_api` has an underscore), and the CA's certificate policy (above) allows names, not roles. A client certificate towards HealthyData carries the client ID as its CN, and `<id>.webarchi-<stack>.test` as its SAN.
 
 ### PostgreSQL
 
@@ -172,11 +200,43 @@ HealthyData (from its phase 1) authenticates every caller by a client credential
 
 | Client | Caller | Scopes | Variables of the caller |
 | --- | --- | --- | --- |
-| `webarchi-app-api` | `app-api` | `triples:read`, `triples:write`, `triples:transaction`, `validation:read` | `HEALTHYDATA_CLIENT_ID`, `HEALTHYDATA_CLIENT_SECRET` |
-| `webarchi-installer` | `semantic-install` | all six | `HEALTHYDATA_INSTALL_CLIENT_ID`, `HEALTHYDATA_INSTALL_CLIENT_SECRET` |
-| `webarchi-smoke` | the test scripts on the host | all six | `WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID`, `WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_SECRET` (default: the smoke stack's) |
+| `webarchi-app-api` | `app-api` | `triples:read`, `triples:write`, `triples:transaction`, `validation:read` | `HEALTHYDATA_CLIENT_ID`, `HEALTHYDATA_CLIENT_SECRET`; `HEALTHYDATA_CLIENT_CERT_FILE`, `HEALTHYDATA_CLIENT_KEY_FILE` |
+| `webarchi-installer` | `semantic-install` | all six | `HEALTHYDATA_INSTALL_CLIENT_ID`, `HEALTHYDATA_INSTALL_CLIENT_SECRET`; `HEALTHYDATA_INSTALL_CLIENT_CERT_FILE`, `HEALTHYDATA_INSTALL_CLIENT_KEY_FILE` |
+| `webarchi-smoke` | the test scripts on the host | all six | `WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID`, `WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_SECRET` (default: the smoke stack's); `WEBARCHI_SMOKE_CLIENT_CERT_FILE`, `WEBARCHI_SMOKE_CLIENT_KEY_FILE` (default: the exported `.cache/pki/smoke/webarchi-smoke.crt` and `.key`) |
 
-HealthyData gets `AUTH_CLIENTS`, a JSON array of `{ "id", "scopes", "secretHashes" }` with the lowercase hex SHA-256 of each secret (`scripts/lib/healthydata-clients.mjs`), and `TLS_MODE: required` next to `TLS_CERT_FILE` and `TLS_KEY_FILE`; `required` is HealthyData's default, and `off` is refused under `NODE_ENV=production`.
+HealthyData gets `AUTH_CLIENTS`, a JSON array of `{ "id", "scopes", "secretHashes", "certificateSubject" }` with the lowercase hex SHA-256 of each secret and, since W5c, the CN of the client's certificate, which is its ID (`scripts/lib/healthydata-clients.mjs`), and `TLS_MODE: required` next to `TLS_CERT_FILE` and `TLS_KEY_FILE`; `required` is HealthyData's default, and `off` is refused under `NODE_ENV=production`.
+
+### Client certificates (W5c)
+
+From HealthyData's phase 1b.2 (its pull request #39), a caller authenticates with a client certificate of the stack's CA whose CN is the `certificateSubject` of its client. Both stacks give HealthyData `TLS_CLIENT_CERT: optional` and `TLS_CLIENT_CA_FILE: /certs/root_ca.crt` (the root its sidecar bootstrapped, which also verifies PostgreSQL):
+
+- a verified certificate authenticates its client (`credential: certificate` in HealthyData's `Audit` line); a certificate of a CN that names no client answers `401`, with no fallback to the secret;
+- a credential sent beside the certificate must name the same client, or HealthyData answers `401`; its secret is then not checked;
+- a call without a certificate, or with one that did not verify (another CA, expired), authenticates with its secret as before;
+- `/health` and the OpenAPI documents stay public, and `/health` reports `tls.clientCertificates`.
+
+Every caller presents its sidecar's certificate and keeps sending its secret: `createHealthyDataApi` of `packages/healthydata-client` takes `clientCertificate: { certFile, keyFile, caFile? }` and passes Node's `fetch` an undici `Agent` with the certificate and key as its `dispatcher`; before a call, at most once a second, it compares the files' inode, size and time with the loaded ones, and on a change (the sidecar renews the certificate after 16 of its 24 hours, and issues a new one at every start) the next call gets a new `Agent`, so new connections present the new certificate, while the old `Agent` ends when its calls are done. While the new key and the new certificate do not match yet (the sidecar moves the key first), it keeps the previous one; a failure to load that persists is reported once per kind, which the app-api logs as `HealthyData client certificate not reloaded`. HealthyData closes a keep-alive connection whose certificate has expired (`Connection: close` with its answer). The undici package has the major version of the undici inside Node 24 (Node's documentation asks for it; a unit test calls a TLS server through Node's `fetch` with it).
+
+A HealthyData without phase 1b.2 (HealthyData `main` until #39 is merged) reads `TLS_CLIENT_CERT` and `certificateSubject`, asks for no certificate, logs `TLS_CLIENT_CERT=optional is not enforced yet`, and reports `tls.clientCertificates: off`; the callers then authenticate with their secrets alone, so the stacks work with both. The secrets stay until HealthyData requires certificates (`required`, W5d), after which the callers stop sending them and the `secretHashes` leave `AUTH_CLIENTS`.
+
+The test scripts on this machine are a caller too: `smoke-cert` issues their certificate in a host group of its own, and `pnpm stack:*:up` and `stack:preview:update` copy the certificate and its key out to `.cache/pki/<smoke|preview>/webarchi-smoke.crt` and `.key` (mode `0600`), after checking the CN and that the key belongs to it, as they export the root. The copy is the certificate of that start: it expires after 24 hours, and the next `up` or update copies the current one. `pnpm stack:test:down` removes it with the root.
+
+To inspect a client certificate, and what HealthyData was given:
+
+```bash
+docker exec webarchi-smoke-app-api-cert-1 step certificate inspect /certs/tls.crt --short
+docker exec webarchi-smoke-semantic-install-cert-1 step certificate inspect /certs/tls.crt --short
+openssl x509 -in .cache/pki/smoke/webarchi-smoke.crt -noout -subject -ext subjectAltName -enddate
+docker exec webarchi-smoke-healthydata-api-1 printenv TLS_CLIENT_CERT TLS_CLIENT_CA_FILE
+docker logs webarchi-smoke-healthydata-api-1 2>&1 | grep '\[Audit\]' | grep -o '"client":"[^"]*","credential":"[^"]*"' | sort | uniq -c
+```
+
+A call with the test scripts' certificate alone, verified against the exported root:
+
+```bash
+curl --cacert .cache/pki/smoke/root_ca.crt --cert .cache/pki/smoke/webarchi-smoke.crt \
+  --key .cache/pki/smoke/webarchi-smoke.key 'https://localhost:3011/triples?limit=1'
+```
 
 | | Smoke | Preview |
 | --- | --- | --- |
@@ -191,7 +251,7 @@ A unit test (`scripts/lib/healthydata-clients.test.mjs`) keeps the smoke compose
 To see what HealthyData was given (hashes only, no secrets):
 
 ```bash
-docker exec webarchi-smoke-healthydata-api-1 printenv AUTH_CLIENTS TLS_MODE
+docker exec webarchi-smoke-healthydata-api-1 printenv AUTH_CLIENTS TLS_MODE TLS_CLIENT_CERT
 ```
 
 What HealthyData reports that it enforces, verified against the exported root (`/health` is public):

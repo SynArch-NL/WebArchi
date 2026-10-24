@@ -172,6 +172,7 @@ describe('parseCliArguments', () => {
       profile: 'demo',
       baseUrl: 'http://healthydata-api:3000',
       credential: undefined,
+      clientCertificate: undefined,
       semanticBaseIri: 'https://synarch.nl/id/',
     });
     expect(
@@ -228,6 +229,27 @@ describe('parseCliArguments', () => {
       error: expect.stringMatching(/secret of client webarchi-installer/) as unknown,
     });
     expect(JSON.stringify(refused)).not.toContain('not a bearer token');
+  });
+
+  it("reads the installer's client certificate, both files or neither (plan W5)", () => {
+    expect(
+      parseCliArguments(['install'], {
+        ...env,
+        HEALTHYDATA_INSTALL_CLIENT_CERT_FILE: ' /certs/tls.crt ',
+        HEALTHYDATA_INSTALL_CLIENT_KEY_FILE: '/certs/tls.key',
+      }),
+    ).toMatchObject({
+      clientCertificate: { certFile: '/certs/tls.crt', keyFile: '/certs/tls.key' },
+    });
+    for (const half of [
+      { HEALTHYDATA_INSTALL_CLIENT_CERT_FILE: '/certs/tls.crt' },
+      { HEALTHYDATA_INSTALL_CLIENT_KEY_FILE: '/certs/tls.key' },
+    ]) {
+      expect(parseCliArguments(['install'], { ...env, ...half })).toEqual({
+        error:
+          'HEALTHYDATA_INSTALL_CLIENT_CERT_FILE and HEALTHYDATA_INSTALL_CLIENT_KEY_FILE must be set together, or neither',
+      });
+    }
   });
 
   it('rejects a --profile without a value instead of falling back', () => {
