@@ -2,7 +2,7 @@
 
 The single source for the current state of work. Updated at the start and end of every workset (see `AGENTS.md`). To resume after an interruption: read this file, check `git status`, and continue with the next step.
 
-Last updated: 2026-10-23
+Last updated: 2026-10-24
 
 ## Current
 
@@ -52,6 +52,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Exchanging m
 
 ## Waiting for the user
 
+- **HealthyData's phase 1b.2** (its pull request #39, `feat/client-certificates`): WebArchi's `main` passed the full smoke and GUI suites against it, and the contract snapshot is unchanged (branch `chore/healthydata-contract-1b2`, `commit-summaries/commit-summary-healthydata-contract-1b2.md`, a draft pull request to merge the day #39 merges). Reporting the readiness in #39 needs the user's approval.
 - **The preview rollout of W5a** (`healthydata-db-cert`): the preview was not touched. The conservative steps, with the dataset fingerprint before and after, are in `commit-summaries/commit-summary-healthydata-auth-w5a.md`; they run after the user's approval, after the merge and before HealthyData merges its phase 1b.1 (or right after it, as W5a works with both).
 - **The preview rollout of W5b** (`healthydata-db-mtls`): after HealthyData merges its phase 1b.1 and after W5a's rollout, the one-time replacement of the preview's `pg_hba.conf` and then the update, with the dataset fingerprint before and after; the steps are in `commit-summaries/commit-summary-healthydata-auth-w5b.md` and need the user's approval.
 - **The preview rollout of W2** (`healthydata-auth-stacks`, branch `feat/healthydata-auth-clients`): the preview was not touched. The conservative steps, with the dataset fingerprint before and after, are in `commit-summaries/commit-summary-healthydata-auth-w2.md` and the pull request; they run after the user's approval, best after the merge.
