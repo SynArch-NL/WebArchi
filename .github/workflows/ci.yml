@@ -43,8 +43,14 @@ jobs:
       # so that they neither slow down another repository's smoke run nor time out themselves.
       - name: Wait for the machine-wide smoke lock
         run: |
-          mkdir -p "$HOME/.ci-locks"
-          exec 9>"$HOME/.ci-locks/smoke.lock"
+          # Shared by every account on the server (the runner's own account and local sessions);
+          # $HOME/.ci-locks only until the server has the shared file.
+          lock=/var/lib/ci-locks/smoke.lock
+          if [ ! -w "$lock" ]; then
+            echo "::warning::$lock is missing; using the lock in \$HOME"
+            mkdir -p "$HOME/.ci-locks" && lock="$HOME/.ci-locks/smoke.lock"
+          fi
+          exec 9>"$lock"
           echo "Waiting for the smoke lock since $(date -u +%H:%M:%S)"
           flock 9
           echo "Smoke lock acquired at $(date -u +%H:%M:%S)"
@@ -117,8 +123,14 @@ jobs:
       - name: Wait for the machine-wide smoke lock
         id: smoke-lock
         run: |
-          mkdir -p "$HOME/.ci-locks"
-          exec 9>"$HOME/.ci-locks/smoke.lock"
+          # Shared by every account on the server (the runner's own account and local sessions);
+          # $HOME/.ci-locks only until the server has the shared file.
+          lock=/var/lib/ci-locks/smoke.lock
+          if [ ! -w "$lock" ]; then
+            echo "::warning::$lock is missing; using the lock in \$HOME"
+            mkdir -p "$HOME/.ci-locks" && lock="$HOME/.ci-locks/smoke.lock"
+          fi
+          exec 9>"$lock"
           echo "Waiting for the smoke lock since $(date -u +%H:%M:%S)"
           flock 9
           echo "Smoke lock acquired at $(date -u +%H:%M:%S)"
