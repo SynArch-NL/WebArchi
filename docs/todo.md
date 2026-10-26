@@ -2,10 +2,12 @@
 
 The single source for the current state of work. Updated at the start and end of every workset (see `AGENTS.md`). To resume after an interruption: read this file, check `git status`, and continue with the next step.
 
-Last updated: 2026-10-24
+Last updated: 2026-10-26
 
 ## Current
 
+- **Workset:** HealthyData's term-kind tables and language-tagged literals (`commit-summary-healthydata-term-kind-tables.md`), started on 2026-10-26: the contract snapshot and the generated client follow HealthyData's pull requests #42 (ADR 0002, one typed value table per RDF term kind: an IRI is `dtIri`/`14`) and #41 (`rdf:langString` in `dtLangString`/`16`, the term field `language`); the test doubles answer `dtIri` for IRIs. No code change: the app-api and the installer decide IRI or literal through `rdfTermType` and the RDF mapping. To merge the day HealthyData merges #42 and #41
+- **Branch:** `feat/healthydata-term-kind-tables`, from `main` at `eabffe6`
 - **Workset:** HealthyData authentication W5c, client certificates for HealthyData's callers and the CA's certificate policy (`commit-summary-healthydata-auth-w5c.md`), started on 2026-10-24: every caller (the app-api, the installer, the test scripts through the new sidecar `smoke-cert`) presents its sidecar's certificate beside its secret, HealthyData gets `TLS_CLIENT_CERT=optional` and `certificateSubject` per client, and each stack's CA issues only its stack's names (HealthyData's `ca-entrypoint.sh`). Compatible with HealthyData `main` and with its phase 1b.2 (HealthyData pull request #39, branch `feat/client-certificates`); a draft pull request. W5d (`required`, the secrets gone) follows after HealthyData merges 1b.2
 - **Branch:** `feat/healthydata-client-certificates`, from `main` at `b9e8fcd`
 - **Readiness for HealthyData's phase 1b.2:** branch `chore/healthydata-contract-1b2` (`commit-summary-healthydata-contract-1b2.md`), a draft pull request to merge the day HealthyData merges #39: `main`'s code against `feat/client-certificates`, the contract snapshot unchanged
@@ -53,6 +55,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Exchanging m
 
 ## Waiting for the user
 
+- **HealthyData's term-kind tables** (its pull requests #42 and #41, `feat/term-kind-tables` and `feat/language-tags`): branch `feat/healthydata-term-kind-tables` holds the contract snapshot and the generated client against them, with green unit checks; the smoke suite against those branches (`WEBARCHI_HEALTHYDATA_REF`) and the merge, the day HealthyData merges, need the user. The preview applies HealthyData's schema on every start, so its data is split by the schema's one-time migration at the next `stack:preview:update` (HealthyData verified it on a read-only copy of the preview's database: every triple reads back the same); no reset.
 - **HealthyData's phase 1b.2** (its pull request #39, `feat/client-certificates`): WebArchi's `main` passed the full smoke and GUI suites against it, and the contract snapshot is unchanged (branch `chore/healthydata-contract-1b2`, `commit-summaries/commit-summary-healthydata-contract-1b2.md`, a draft pull request to merge the day #39 merges). Reporting the readiness in #39 needs the user's approval.
 - **The preview rollout of W5a** (`healthydata-db-cert`): the preview was not touched. The conservative steps, with the dataset fingerprint before and after, are in `commit-summaries/commit-summary-healthydata-auth-w5a.md`; they run after the user's approval, after the merge and before HealthyData merges its phase 1b.1 (or right after it, as W5a works with both).
 - **The preview rollout of W5b** (`healthydata-db-mtls`): after HealthyData merges its phase 1b.1 and after W5a's rollout, the one-time replacement of the preview's `pg_hba.conf` and then the update, with the dataset fingerprint before and after; the steps are in `commit-summaries/commit-summary-healthydata-auth-w5b.md` and need the user's approval.

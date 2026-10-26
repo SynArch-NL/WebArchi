@@ -251,7 +251,8 @@ export interface components {
         | 'xsd:time'
         | 'xsd:anyURI'
         | 'xsd:dateTime'
-        | 'xsd:hexBinary';
+        | 'xsd:hexBinary'
+        | 'rdf:langString';
       in?: components['schemas']['ShapeAllowedValueResponseDto'][];
       maxCount?: number;
       minCount?: number;
@@ -274,6 +275,7 @@ export interface components {
     };
     ShapeAllowedValueDto: {
       datatype?: string;
+      language?: string;
       term?: string;
       /** @enum {string} */
       termType?: 'iri' | 'literal';
@@ -297,6 +299,7 @@ export interface components {
       value?: boolean | number | string;
     };
     ShapeAllowedValueResponseDto: {
+      language?: string;
       rawValue: boolean | number | string;
       rdfDatatype?: string;
       /** @enum {string} */
@@ -326,7 +329,8 @@ export interface components {
         | 'xsd:time'
         | 'xsd:anyURI'
         | 'xsd:dateTime'
-        | 'xsd:hexBinary';
+        | 'xsd:hexBinary'
+        | 'rdf:langString';
       in?: components['schemas']['ShapeAllowedValueDto'][];
       maxCount?: number;
       minCount?: number;
@@ -381,6 +385,7 @@ export interface components {
     SubjectValidationGraphValueDto: {
       dataType: string;
       dataTypeId: number;
+      language?: string;
       rawValue: Record<string, never>;
       rdfDatatype?: string;
       rdfTermType: string;
@@ -412,6 +417,7 @@ export interface components {
     };
     TripleComponentDto: {
       datatype?: string;
+      language?: string;
       term?: string;
       /** @enum {string} */
       termType?: 'iri' | 'literal';
@@ -465,8 +471,12 @@ export interface components {
         | 'dtDateTime'
         | 'dtString'
         | 'dtBoolean'
-        | 'dtBinary';
+        | 'dtBinary'
+        | 'dtIri'
+        | 'dtTypedLiteral'
+        | 'dtLangString';
       dataTypeId: number;
+      language?: string;
       rawValue: boolean | number | string;
       rdfDatatype?: string;
       rdfTerm?: string;

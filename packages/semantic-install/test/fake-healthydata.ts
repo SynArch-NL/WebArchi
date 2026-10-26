@@ -18,8 +18,10 @@ interface StoredTriple {
 }
 
 function toStoredValue(term: TermInput): StoredValue {
+  // HealthyData stores each RDF term kind in a table of its own (its ADR 0002): an IRI reads back
+  // as dtIri, an xsd:string literal as dtString.
   return term.termType === 'iri'
-    ? { rawValue: term.value, dataType: 'dtString', rdfTermType: 'iri' }
+    ? { rawValue: term.value, dataType: 'dtIri', rdfTermType: 'iri' }
     : {
         rawValue: term.value,
         dataType: 'dtString',

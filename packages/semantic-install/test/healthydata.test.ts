@@ -9,7 +9,7 @@ import {
 
 const IRI = {
   rawValue: 'https://synarch.nl/ns/archimate#x',
-  dataType: 'dtString',
+  dataType: 'dtIri',
   rdfTermType: 'iri',
 };
 
@@ -101,7 +101,7 @@ describe('HealthyDataClient of the installation', () => {
           tripleId: '1',
           subject: IRI,
           predicate: IRI,
-          object: { rawValue: 'https://synarch.nl/ns/archimate#y', dataType: 'dtString' },
+          object: { rawValue: 'https://synarch.nl/ns/archimate#y', dataType: 'dtIri' },
         },
       ],
     });
@@ -117,14 +117,14 @@ describe('HealthyDataClient of the installation', () => {
           triples: [
             {
               tripleId: '7',
-              subject: { rawValue: 'https://example.org/rule', dataType: 'dtString' },
-              predicate: { rawValue: 'https://example.org/target', dataType: 'dtString' },
-              object: { rawValue: 'https://example.org/Actor', dataType: 'dtString' },
+              subject: { rawValue: 'https://example.org/rule', dataType: 'dtIri' },
+              predicate: { rawValue: 'https://example.org/target', dataType: 'dtIri' },
+              object: { rawValue: 'https://example.org/Actor', dataType: 'dtIri' },
             },
             {
               tripleId: '8',
-              subject: { rawValue: 'https://example.org/rule', dataType: 'dtString' },
-              predicate: { rawValue: 'https://example.org/keys', dataType: 'dtString' },
+              subject: { rawValue: 'https://example.org/rule', dataType: 'dtIri' },
+              predicate: { rawValue: 'https://example.org/keys', dataType: 'dtIri' },
               object: { rawValue: 'fiotv', dataType: 'dtString' },
             },
           ],

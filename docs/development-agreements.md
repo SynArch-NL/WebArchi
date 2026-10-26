@@ -63,7 +63,7 @@ Additional rules:
 | HealthyData limit | Consequence for WebArchi |
 | --- | --- |
 | No native blank nodes | Bounds, bendpoints, properties, and features become resources of their own with stable (skolemized) IRIs. |
-| No language tags | Names and documentation are stored as `xsd:string`. |
+| Language tags: none until HealthyData's ADR 0002 (pull requests #42 and #41, 2026-10-26); since then `rdf:langString` in its own table | Names and documentation are stored as `xsd:string`; whether WebArchi writes language-tagged literals is a separate decision. Since the same change, HealthyData holds each RDF term kind in a table of its own: an IRI reads back as `dataType: "dtIri"` (`14`), no longer `dtString` (`11`). WebArchi decides IRI or literal through `rdfTermType` and the RDF mapping, never through `dataType`, so only its contract snapshot and its test doubles follow (`commit-summary-healthydata-term-kind-tables.md`). |
 | A limited set of literal datatypes | The Archi attributes (strings, integers, booleans, colour codes) fit; this is confirmed per attribute in the data layer iteration. |
 | RDF has no order | Order is recorded explicitly: properties (ordered, possibly with duplicate keys), folder contents, z-order in diagrams, bendpoints. |
 | No named graphs (`Triples` only has subject/predicate/object) | Models are separated through the IRI namespace plus an explicit model relation per resource. |
