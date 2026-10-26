@@ -30,6 +30,14 @@ jobs:
         with:
           submodules: true
 
+      # Node and npm on PATH first: pnpm/action-setup installs its bootstrap pnpm with the npm it
+      # finds on PATH, and the runner's account has none; the npm bundled with the runner fails
+      # (`Cannot find module '../lib/cli.js'`). The second setup-node adds the pnpm store cache,
+      # which needs pnpm.
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
       - uses: pnpm/action-setup@v6
 
       - uses: actions/setup-node@v7
@@ -105,6 +113,14 @@ jobs:
           ref: main
           path: .cache/healthydata
           token: ${{ secrets.HEALTHYDATA_REPO_TOKEN }}
+
+      # Node and npm on PATH first: pnpm/action-setup installs its bootstrap pnpm with the npm it
+      # finds on PATH, and the runner's account has none; the npm bundled with the runner fails
+      # (`Cannot find module '../lib/cli.js'`). The second setup-node adds the pnpm store cache,
+      # which needs pnpm.
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
 
       - uses: pnpm/action-setup@v6
 
