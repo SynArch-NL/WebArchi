@@ -57,7 +57,8 @@
               "xsd:time",
               "xsd:anyURI",
               "xsd:dateTime",
-              "xsd:hexBinary"
+              "xsd:hexBinary",
+              "rdf:langString"
             ],
             "type": "string"
           },
@@ -100,6 +101,7 @@
       "ShapeAllowedValueDto": {
         "properties": {
           "datatype": { "type": "string" },
+          "language": { "type": "string" },
           "term": { "type": "string" },
           "termType": { "enum": ["iri", "literal"], "type": "string" },
           "type": {
@@ -128,6 +130,7 @@
       },
       "ShapeAllowedValueResponseDto": {
         "properties": {
+          "language": { "type": "string" },
           "rawValue": {
             "oneOf": [{ "type": "boolean" }, { "type": "number" }, { "type": "string" }]
           },
@@ -169,7 +172,8 @@
               "xsd:time",
               "xsd:anyURI",
               "xsd:dateTime",
-              "xsd:hexBinary"
+              "xsd:hexBinary",
+              "rdf:langString"
             ],
             "type": "string"
           },
@@ -285,6 +289,7 @@
         "properties": {
           "dataType": { "type": "string" },
           "dataTypeId": { "type": "number" },
+          "language": { "type": "string" },
           "rawValue": { "type": "object" },
           "rdfDatatype": { "type": "string" },
           "rdfTermType": { "type": "string" },
@@ -338,6 +343,7 @@
       "TripleComponentDto": {
         "properties": {
           "datatype": { "type": "string" },
+          "language": { "type": "string" },
           "term": { "type": "string" },
           "termType": { "enum": ["iri", "literal"], "type": "string" },
           "type": {
@@ -411,11 +417,15 @@
               "dtDateTime",
               "dtString",
               "dtBoolean",
-              "dtBinary"
+              "dtBinary",
+              "dtIri",
+              "dtTypedLiteral",
+              "dtLangString"
             ],
             "type": "string"
           },
           "dataTypeId": { "type": "number" },
+          "language": { "type": "string" },
           "rawValue": {
             "oneOf": [{ "type": "boolean" }, { "type": "number" }, { "type": "string" }]
           },
