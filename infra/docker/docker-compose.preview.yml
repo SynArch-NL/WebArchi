@@ -254,10 +254,11 @@ services:
   # statistics. Until HealthyData#30 the schema's ALTER COLUMN ... TYPE cleared those of the value
   # columns on every run, after which every lookup of a stored value scanned all values until the
   # next autoanalyze (reads of seconds, and 503 answers, on a stack with many values; iteration 10).
-  # The ANALYZE stays as a cheap guard; as the database's owner it skips the shared catalogs, which
-  # only a superuser may analyze, with a warning each, which the SET before it keeps out of the log.
-  # The last line it prints names the role and the certificate it applied the schema with. psql
-  # verifies PostgreSQL's certificate and name against the root that its own sidecar bootstrapped.
+  # The ANALYZE stays as a cheap guard, for the public schema only (vacuumdb --schema, as
+  # HealthyData's docs/operations/pki.md advises): a database-wide ANALYZE as the database's owner
+  # warns for every shared catalog, which only a superuser may analyze. The line it prints after
+  # the schema names the role and the certificate it applied the schema with. psql and vacuumdb
+  # verify PostgreSQL's certificate and name against the root that its own sidecar bootstrapped.
   # onedb_owner cannot create roles: the roles come from PostgreSQL's init script on a new volume,
   # and from a one-time step on an existing one (infra/docker/README.md, "PostgreSQL").
   healthydata-schema:
@@ -283,22 +284,13 @@ services:
     networks:
       - net-db
     command:
-      [
-        'psql',
-        '-v',
-        'ON_ERROR_STOP=1',
-        '-q',
-        '-A',
-        '-t',
-        '-f',
-        '/healthydata-sql/OneDB Postgres.sql',
-        '-c',
-        'SET client_min_messages = error',
-        '-c',
-        'ANALYZE',
-        '-c',
-        "SELECT format('schema applied as %s with %s', current_user, coalesce(client_dn, 'no client certificate')) FROM pg_stat_ssl WHERE pid = pg_backend_pid()",
-      ]
+      - sh
+      - -c
+      - >-
+        psql -v ON_ERROR_STOP=1 -q -A -t -f '/healthydata-sql/OneDB Postgres.sql'
+        -c "SELECT format('schema applied as %s with %s', current_user, coalesce(client_dn,
+        'no client certificate')) FROM pg_stat_ssl WHERE pid = pg_backend_pid()"
+        && vacuumdb --analyze-only --schema=public --quiet
     restart: 'no'
 
   # The migration host's client certificate towards PostgreSQL. Its CN is the role the schema

@@ -217,16 +217,16 @@ describe.each(Object.entries(STACK_FILES))(
       );
     });
 
-    it('let the schema service apply the schema, analyze, and say as whom, in that order', () => {
-      const command = [...(schema ?? '').matchAll(/^\s+(['"])(.*)\1,$/gm)].map((match) => match[2]);
-      const at = (item) => command.indexOf(item);
-      expect(command.slice(0, 4)).toEqual(['psql', '-v', 'ON_ERROR_STOP=1', '-q']);
-      expect(at('/healthydata-sql/OneDB Postgres.sql')).toBe(at('-f') + 1);
-      expect(at('SET client_min_messages = error')).toBeGreaterThan(at('-f'));
-      expect(at('ANALYZE')).toBeGreaterThan(at('SET client_min_messages = error'));
-      expect(command.at(-1)).toBe(
-        "SELECT format('schema applied as %s with %s', current_user, " +
-          "coalesce(client_dn, 'no client certificate')) FROM pg_stat_ssl WHERE pid = pg_backend_pid()",
+    it('let the schema service apply the schema, say as whom, and analyze the public schema', () => {
+      const lines = (composeBlock(schema ?? '', '      - >-') ?? '')
+        .split('\n')
+        .map((line) => line.trim());
+      expect(schema).toContain('    command:\n      - sh\n      - -c\n      - >-\n');
+      expect(lines.join(' ').trim()).toBe(
+        "psql -v ON_ERROR_STOP=1 -q -A -t -f '/healthydata-sql/OneDB Postgres.sql' " +
+          `-c "SELECT format('schema applied as %s with %s', current_user, coalesce(client_dn, ` +
+          `'no client certificate')) FROM pg_stat_ssl WHERE pid = pg_backend_pid()" ` +
+          '&& vacuumdb --analyze-only --schema=public --quiet',
       );
       expect(schema).toContain('- ../../.cache/healthydata/sql:/healthydata-sql:ro\n');
     });
