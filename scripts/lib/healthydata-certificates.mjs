@@ -199,6 +199,14 @@ export function parseAuditLines(log) {
   return entries;
 }
 
+/**
+ * A SHA-256 fingerprint without colons, in lowercase: HealthyData logs it as Node shows it
+ * (`AB:CD:…`), {@link makeForeignCertificate} gives it bare.
+ */
+function normalizeFingerprint(value) {
+  return String(value).replaceAll(':', '').toLowerCase();
+}
+
 /** The refusals that make HealthyData refuse a certificate that verified, or did not. */
 const CERTIFICATE_REFUSALS = ['certificate-not-verified', 'certificate-expired'];
 
@@ -250,7 +258,9 @@ export function checkAuditCredentials({ entries, since, deliberate = [] }) {
         entry.event === 'refused' &&
         CERTIFICATE_REFUSALS.includes(entry.reason) &&
         entry.certificate?.subject === client &&
-        !deliberate.includes(entry.certificate?.fingerprint ?? ''),
+        !deliberate
+          .map(normalizeFingerprint)
+          .includes(normalizeFingerprint(entry.certificate?.fingerprint ?? '')),
     );
     if (refused.length > 0) {
       throw new Error(

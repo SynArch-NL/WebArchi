@@ -166,11 +166,12 @@ describe("HealthyData's audit log", () => {
         auditLine({ client: SCRIPTS_CLIENT_ID, credential: 'certificate', ...WRITE }),
         // The suite's own refusals: without anything, and its certificate of another CA.
         '[Nest] 1  - WARN [Audit] {"event":"refused","status":401,"reason":"certificate-required"}',
-        '[Nest] 1  - WARN [Audit] {"event":"refused","status":401,"reason":"certificate-not-verified","certificate":{"subject":"webarchi-smoke","fingerprint":"f0"}}',
+        '[Nest] 1  - WARN [Audit] {"event":"refused","status":401,"reason":"certificate-not-verified","certificate":{"subject":"webarchi-smoke","fingerprint":"F0:0D"}}',
       ].join('\n'),
     );
 
-    expect(checkAuditCredentials({ entries, deliberate: ['f0'] })).toBe(
+    // HealthyData logs the fingerprint with colons in uppercase, as Node shows it.
+    expect(checkAuditCredentials({ entries, deliberate: ['f00d'] })).toBe(
       'webarchi-app-api: 2 with its certificate; webarchi-installer: 1 with its certificate; ' +
         'webarchi-smoke: 1 with its certificate; no certificate ignored or refused',
     );
