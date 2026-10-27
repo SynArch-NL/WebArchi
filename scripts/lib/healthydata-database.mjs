@@ -20,6 +20,17 @@ import { STACKS, serviceContainer } from './healthydata.mjs';
 
 const CLOCK_SKEW_MS = 5 * 60 * 1000;
 
+/** The container of a stack's service ({@link serviceContainer}); throws without one. */
+function requireContainer(stackName, service, { all = false } = {}) {
+  const container = serviceContainer(stackName, service, { all });
+  if (container === null) {
+    throw new Error(
+      `${STACKS[stackName].project} ${all ? 'has no container of' : 'runs no'} ${service}`,
+    );
+  }
+  return container;
+}
+
 /**
  * PostgreSQL's bootstrap superuser (`POSTGRES_USER`): it runs the init scripts and `docker exec …
  * psql` over the local socket, and has no `pg_hba.conf` line over TCP and no certificate (W6).
@@ -44,6 +55,20 @@ export const OWNER_ROLE = 'onedb_owner';
 export const TCP_ROLES = [DATABASE_ROLE, OWNER_ROLE];
 
 /**
+ * HealthyData's role files (its phase 2, pull request #45), in the order its init script
+ * `20-onedb-roles.sh` runs them from `/workspace/sql`.
+ */
+export const ROLE_FILES = ['OneDB Owner Role.sql', 'OneDB API Role.sql'];
+
+/** The role files missing from HealthyData's `sql` folder (a HealthyData without its phase 2). */
+export function missingRoleFiles(sqlDir) {
+  return ROLE_FILES.filter((file) => !existsSync(join(sqlDir, file)));
+}
+
+/** The image of the schema service, which also reads a stopped PostgreSQL's pg_hba.conf. */
+const POSTGRES_IMAGE = 'postgres:16-alpine';
+
+/**
  * The password of PostgreSQL's bootstrap superuser in the smoke stack: fixed and not secret, like
  * the smoke CA's provisioner password. The image's initdb sets it; no connection uses it, since the
  * superuser has no `pg_hba.conf` line over TCP and the local socket trusts.
@@ -56,17 +81,29 @@ export function postgresPasswordFile(cacheDir) {
 }
 
 /**
+ * What scripts/stack.mjs passes as the preview's password for the actions that start nothing
+ * (`stop`, `down`, `destroy`, `certificate`), for which Compose needs the variable but not its
+ * value, when the preview has no generated password yet.
+ */
+export const POSTGRES_PASSWORD_PLACEHOLDER = 'not-used-by-this-action';
+
+/**
  * The password of PostgreSQL's bootstrap superuser (`POSTGRES_PASSWORD`, W6): fixed for the smoke
  * stack; for the preview generated once into .cache/preview-postgres-password and read back on
- * every later call. On an existing volume it is not used: initdb set the password once (the
- * preview's rollout of W6 sets it to this value by hand).
+ * every later call. Only `generate` (the actions that start the stack) writes the file; the others
+ * get {@link POSTGRES_PASSWORD_PLACEHOLDER} without it. On an existing volume it is not used:
+ * initdb set the password once (the preview's rollout of W6 sets it to this value by hand, and so
+ * after a lost file was generated again).
  */
-export function postgresPassword({ cacheDir, stackName }) {
+export function postgresPassword({ cacheDir, stackName, generate = true }) {
   if (stackName !== 'preview') {
     return SMOKE_POSTGRES_PASSWORD;
   }
   const file = postgresPasswordFile(cacheDir);
   if (!existsSync(file)) {
+    if (!generate) {
+      return POSTGRES_PASSWORD_PLACEHOLDER;
+    }
     mkdirSync(cacheDir, { recursive: true });
     writeFileSync(file, `${randomBytes(32).toString('hex')}\n`, { mode: 0o600 });
   }
@@ -154,10 +191,7 @@ WHERE a.backend_type = 'client backend' AND a.client_addr IS NOT NULL`;
  * equivalent of a shell on the database host) and returns its one value.
  */
 export function queryPostgres(stackName, sql) {
-  const container = serviceContainer(stackName, 'healthydata-postgres');
-  if (container === null) {
-    throw new Error(`${STACKS[stackName].project} runs no healthydata-postgres`);
-  }
+  const container = requireContainer(stackName, 'healthydata-postgres');
   return execFileSync(
     'docker',
     [
@@ -341,10 +375,7 @@ export function refusal(missing, stderr) {
  * @param {{ role: string, missing: 'tls' | 'certificate' | 'line' }} login
  */
 export function refusedTcpLogin(stackName, { role, missing }) {
-  const container = serviceContainer(stackName, 'healthydata-postgres');
-  if (container === null) {
-    throw new Error(`${STACKS[stackName].project} runs no healthydata-postgres`);
-  }
+  const container = requireContainer(stackName, 'healthydata-postgres');
   const { sslmode } = REFUSALS[missing];
   const host = `postgres.${STACKS[stackName].project}.test`;
   const conninfo =
@@ -403,10 +434,7 @@ export const ROLE_PROBES = {
  * committed. Returns `ok`, or the SQLSTATE of the error; throws when psql fails otherwise.
  */
 export function tryAsRole(stackName, role, statement) {
-  const container = serviceContainer(stackName, 'healthydata-postgres');
-  if (container === null) {
-    throw new Error(`${STACKS[stackName].project} runs no healthydata-postgres`);
-  }
+  const container = requireContainer(stackName, 'healthydata-postgres');
   const script = [
     '\\set VERBOSITY sqlstate',
     `SET ROLE ${role};`,
@@ -551,35 +579,96 @@ export function checkDatabaseRoles({ roles, databaseOwner, relations, otherOwner
 }
 
 /**
- * What an existing volume lacks for the stack files of W6: the roles, and the `pg_hba.conf` lines
- * that let them in. An init script adds both to a new volume only; an existing one gets them by a
- * one-time step before the update (infra/docker/README.md, "Moving an existing volume to the
- * database roles"). Empty when nothing is missing.
- * @param {{ state: { roles: Array<{ name: string }> }, rules: Array<object> }} options
+ * What an existing volume lacks for the stack files of W6: the roles, the owner of the database and
+ * of its relations, and the `pg_hba.conf` lines that let the roles in. An init script adds them to
+ * a new volume only; an existing one gets them by a one-time step before the update
+ * (infra/docker/README.md, "Moving an existing volume to the database roles"). Without `state`
+ * (a stopped PostgreSQL), the lines alone. Empty when nothing is missing.
+ * @param {{ state?: { roles: Array<{ name: string }>, databaseOwner: string,
+ *   otherOwners: string[] }, rules: Array<object> }} options
  * @returns {string[]}
  */
 export function missingForRoles({ state, rules }) {
-  const names = new Set(state.roles.map((role) => role.name));
-  return [
-    ...TCP_ROLES.filter((role) => !names.has(role)).map((role) => `the role ${role}`),
+  const missing = [];
+  if (state !== undefined) {
+    const names = new Set(state.roles.map((role) => role.name));
+    missing.push(...TCP_ROLES.filter((role) => !names.has(role)).map((role) => `the role ${role}`));
+    if (state.databaseOwner !== OWNER_ROLE) {
+      missing.push(`${OWNER_ROLE} as the owner of the database`);
+    }
+    if (state.otherOwners.length > 0) {
+      missing.push(`${OWNER_ROLE} as the owner of ${state.otherOwners.length} relation(s)`);
+    }
+  }
+  missing.push(
     ...TCP_ROLES.filter(
       (role) => !rules.some((rule) => !rule.error && certificateLineRole(rule) === role),
     ).map((role) => `a pg_hba.conf line for ${role}`),
-  ];
+  );
+  return missing;
 }
 
 /**
- * What the running PostgreSQL of a stack lacks for the stack files of W6 ({@link missingForRoles}),
- * or null when it does not run (a new volume gets everything from the init scripts).
+ * The lines of a `pg_hba.conf` file as text, in the fields that {@link missingForRoles} reads:
+ * the type, the databases, the users and the method (the last field), comments left out.
+ */
+export function parseHbaFile(text) {
+  return String(text)
+    .split('\n')
+    .map((line, index) => ({
+      line: index + 1,
+      fields: line.replace(/#.*$/, '').trim().split(/\s+/),
+    }))
+    .filter(({ fields }) => fields[0] !== '')
+    .map(({ line, fields }) => ({
+      line,
+      type: fields[0],
+      database: fields[1]?.split(',') ?? null,
+      user: fields[2]?.split(',') ?? null,
+      method: fields.at(-1) ?? null,
+      error: null,
+    }));
+}
+
+/**
+ * What the PostgreSQL volume of a stack lacks for the stack files of W6 ({@link missingForRoles}),
+ * or null for a stack without one (the init scripts give a new volume everything). A running
+ * PostgreSQL is asked over its local socket; of a stopped one, only the `pg_hba.conf` in its volume
+ * is read, by a throwaway container without network that mounts the volume read-only: the
+ * one-time step writes the lines after the roles exist.
  */
 export function readMissingForRoles(stackName) {
-  if (serviceContainer(stackName, 'healthydata-postgres') === null) {
+  if (serviceContainer(stackName, 'healthydata-postgres') !== null) {
+    return missingForRoles({
+      state: readDatabaseRoles(stackName),
+      rules: JSON.parse(queryPostgres(stackName, HBA_RULES_QUERY)),
+    });
+  }
+  const volume = `${STACKS[stackName].project}_healthydata_postgres_data`;
+  if (spawnSync('docker', ['volume', 'inspect', volume], { stdio: 'ignore' }).status !== 0) {
     return null;
   }
-  return missingForRoles({
-    state: readDatabaseRoles(stackName),
-    rules: JSON.parse(queryPostgres(stackName, HBA_RULES_QUERY)),
-  });
+  const file = spawnSync(
+    'docker',
+    [
+      'run',
+      '--rm',
+      '--network',
+      'none',
+      '--volume',
+      `${volume}:/data:ro`,
+      '--entrypoint',
+      'cat',
+      POSTGRES_IMAGE,
+      '/data/pg_hba.conf',
+    ],
+    { encoding: 'utf8' },
+  );
+  if (file.status !== 0) {
+    // A volume whose initialisation never finished; the image initialises it again.
+    return null;
+  }
+  return missingForRoles({ rules: parseHbaFile(file.stdout) });
 }
 
 /** The line the schema service prints last when it has applied the schema (the compose files). */
@@ -591,10 +680,7 @@ const SCHEMA_APPLIED = /^schema applied as (\S+) with (.+)$/;
  * @returns {{ status: string, exitCode: number, log: string }}
  */
 export function readSchemaRun(stackName) {
-  const container = serviceContainer(stackName, 'healthydata-schema', { all: true });
-  if (container === null) {
-    throw new Error(`${STACKS[stackName].project} has no healthydata-schema container`);
-  }
+  const container = requireContainer(stackName, 'healthydata-schema', { all: true });
   const state = JSON.parse(
     execFileSync('docker', ['inspect', '--format', '{{json .State}}', container], {
       encoding: 'utf8',

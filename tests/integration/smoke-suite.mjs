@@ -333,10 +333,11 @@ await step('PostgreSQL takes TCP only over TLS with the client certificate', () 
   const rules = checkHbaRules({ rules: JSON.parse(queryPostgres('test', HBA_RULES_QUERY)) });
   const plain = refusedTcpLogin('test', { role: DATABASE_ROLE, missing: 'tls' });
   const passwordOnly = refusedTcpLogin('test', { role: DATABASE_ROLE, missing: 'certificate' });
+  const ownerPlain = refusedTcpLogin('test', { role: OWNER_ROLE, missing: 'tls' });
   const owner = refusedTcpLogin('test', { role: OWNER_ROLE, missing: 'certificate' });
   return (
     `${rules}; without TLS: ${plain}; TLS with the password only: ${passwordOnly}; ` +
-    `as ${OWNER_ROLE}: ${owner}`
+    `as ${OWNER_ROLE} without TLS: ${ownerPlain}; with TLS and the password only: ${owner}`
   );
 });
 
