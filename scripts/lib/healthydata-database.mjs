@@ -1,20 +1,84 @@
-// How HealthyData reaches PostgreSQL in a stack (docs/healthydata-authentication-plan.md, W5): over
-// TLS that verifies PostgreSQL's certificate, with a client certificate whose CN is the role it
-// logs in as. The smoke suite checks it from both ends: what HealthyData reports in its `/health`
-// (`database.ssl`, from its phase 1b.1), and what PostgreSQL sees of HealthyData's connections
-// (`pg_stat_ssl`), read over PostgreSQL's local socket as on the database host; and that
-// PostgreSQL's `pg_hba.conf` lets nothing else in over TCP (`pg_hba_file_rules`, and two logins
-// it must refuse).
+// How HealthyData reaches PostgreSQL in a stack (docs/healthydata-authentication-plan.md, W5 and
+// W6): over TLS that verifies PostgreSQL's certificate, with a client certificate whose CN is the
+// role it logs in as, onedb_api, which reads and writes rows and nothing else; the schema service
+// logs in the same way as onedb_owner, the owner of the database (HealthyData's phase 2). The
+// smoke suite checks it from both ends: what HealthyData reports in its `/health` (`database.ssl`,
+// from its phase 1b.1), and what PostgreSQL sees of HealthyData's connections (`pg_stat_ssl`), read
+// over PostgreSQL's local socket as on the database host; that PostgreSQL's `pg_hba.conf` lets
+// nothing else in over TCP (`pg_hba_file_rules`, and logins it must refuse); what the roles are and
+// may do; and as whom the schema service applied the schema. `scripts/stack.mjs` reads the roles
+// before it updates a stack whose PostgreSQL runs, and the password of PostgreSQL's bootstrap
+// superuser from here.
 
 import { execFileSync, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { CERTIFICATE_LIFETIME_MS } from './healthydata-access.mjs';
 import { STACKS, serviceContainer } from './healthydata.mjs';
 
 const CLOCK_SKEW_MS = 5 * 60 * 1000;
 
-/** The role HealthyData logs in as, and the CN of its client certificate, until its phase 2. */
-export const DATABASE_ROLE = 'onedb';
+/**
+ * PostgreSQL's bootstrap superuser (`POSTGRES_USER`): it runs the init scripts and `docker exec …
+ * psql` over the local socket, and has no `pg_hba.conf` line over TCP and no certificate (W6).
+ */
+export const BOOTSTRAP_ROLE = 'onedb';
+
+/**
+ * The role HealthyData logs in as since its phase 2, and the CN of its client certificate (W6):
+ * rows only, no DDL, no TRUNCATE, the datatype catalog read-only (HealthyData's
+ * `sql/OneDB API Role.sql`). `onedb`, the bootstrap superuser, from W5 until then.
+ */
+export const DATABASE_ROLE = 'onedb_api';
+
+/**
+ * The owner of the database and of every OneDB object, the role the schema service logs in as
+ * and the CN of its client certificate (W6; HealthyData's `sql/OneDB Owner Role.sql`). It cannot
+ * create roles or databases.
+ */
+export const OWNER_ROLE = 'onedb_owner';
+
+/** The roles of HealthyData's phase 2, the only ones PostgreSQL takes over TCP (W6). */
+export const TCP_ROLES = [DATABASE_ROLE, OWNER_ROLE];
+
+/**
+ * The password of PostgreSQL's bootstrap superuser in the smoke stack: fixed and not secret, like
+ * the smoke CA's provisioner password. The image's initdb sets it; no connection uses it, since the
+ * superuser has no `pg_hba.conf` line over TCP and the local socket trusts.
+ */
+export const SMOKE_POSTGRES_PASSWORD = 'webarchi-smoke-postgres-password-not-secret';
+
+/** The preview's superuser password, generated once by scripts/stack.mjs (W6). */
+export function postgresPasswordFile(cacheDir) {
+  return join(cacheDir, 'preview-postgres-password');
+}
+
+/**
+ * The password of PostgreSQL's bootstrap superuser (`POSTGRES_PASSWORD`, W6): fixed for the smoke
+ * stack; for the preview generated once into .cache/preview-postgres-password and read back on
+ * every later call. On an existing volume it is not used: initdb set the password once (the
+ * preview's rollout of W6 sets it to this value by hand).
+ */
+export function postgresPassword({ cacheDir, stackName }) {
+  if (stackName !== 'preview') {
+    return SMOKE_POSTGRES_PASSWORD;
+  }
+  const file = postgresPasswordFile(cacheDir);
+  if (!existsSync(file)) {
+    mkdirSync(cacheDir, { recursive: true });
+    writeFileSync(file, `${randomBytes(32).toString('hex')}\n`, { mode: 0o600 });
+  }
+  const password = readFileSync(file, 'utf8').trim();
+  if (password === '') {
+    throw new Error(
+      `${file} is empty. Restore it from a copy, or remove it to generate a new one (an existing ` +
+        "volume keeps the superuser's earlier password until it is set by hand).",
+    );
+  }
+  return password;
+}
 
 /** The TLS mode HealthyData must use towards PostgreSQL in WebArchi's stacks. */
 export const DATABASE_SSL_MODE = 'verify-full';
@@ -101,7 +165,7 @@ export function queryPostgres(stackName, sql) {
       container,
       'psql',
       '-U',
-      DATABASE_ROLE,
+      BOOTSTRAP_ROLE,
       '-d',
       'onedb',
       '-X',
@@ -175,15 +239,14 @@ export const HBA_RULES_QUERY = `SELECT coalesce(json_agg(json_build_object(
   ORDER BY line_number), '[]')
 FROM pg_hba_file_rules`;
 
-/** A TCP line that lets the role in with its client certificate, over TLS only. */
-function isCertificateLine(rule, role) {
-  return (
-    rule.type === 'hostssl' &&
+/** The role that a TCP line lets in with its client certificate over TLS only, or undefined. */
+function certificateLineRole(rule) {
+  return rule.type === 'hostssl' &&
     rule.method === 'cert' &&
     Array.isArray(rule.user) &&
-    rule.user.length === 1 &&
-    rule.user[0] === role
-  );
+    rule.user.length === 1
+    ? rule.user[0]
+    : undefined;
 }
 
 /** A TCP line that refuses every connection without TLS. */
@@ -192,16 +255,17 @@ function isPlainReject(rule) {
 }
 
 /**
- * Checks `pg_hba.conf` as W5 writes it with HealthyData's `pg-hba.sh`: PostgreSQL reads every
- * line; every TCP line either lets the role in over TLS with its client certificate (`hostssl …
- * cert`) or refuses a connection without TLS (`hostnossl … reject`), for IPv4 and IPv6. No TCP
- * line takes a password, and no other role gets in over TCP.
+ * Checks `pg_hba.conf` as W5 and W6 write it with HealthyData's `pg-hba.sh`: PostgreSQL reads every
+ * line; every TCP line either lets one of the roles in over TLS with its client certificate
+ * (`hostssl … cert`) or refuses a connection without TLS (`hostnossl … reject`), for IPv4 and IPv6;
+ * and every role has its line. No TCP line takes a password, and no other role gets in over TCP,
+ * the bootstrap superuser included.
  * @param {{ rules: Array<{ line: number, type: string, database: string[] | null,
  *   user: string[] | null, address: string | null, netmask: string | null,
- *   method: string | null, error: string | null }>, role?: string }} options
+ *   method: string | null, error: string | null }>, roles?: string[] }} options
  * @returns {string} a summary for the smoke report
  */
-export function checkHbaRules({ rules, role = DATABASE_ROLE }) {
+export function checkHbaRules({ rules, roles = TCP_ROLES }) {
   const unreadable = rules.find((rule) => rule.error);
   if (unreadable !== undefined) {
     throw new Error(
@@ -210,18 +274,24 @@ export function checkHbaRules({ rules, role = DATABASE_ROLE }) {
   }
   const tcp = rules.filter((rule) => rule.type !== 'local');
   for (const rule of tcp) {
-    if (!isCertificateLine(rule, role) && !isPlainReject(rule)) {
+    const role = certificateLineRole(rule);
+    if (!(role !== undefined && roles.includes(role)) && !isPlainReject(rule)) {
       throw new Error(
         `pg_hba.conf line ${rule.line} (${rule.type} ${rule.database?.join(',')} ` +
           `${rule.user?.join(',')} ${rule.address ?? ''} ${rule.method}) lets a TCP connection in ` +
-          `other than ${role} over TLS with its client certificate`,
+          `other than ${roles.join(' or ')} over TLS with its client certificate`,
       );
     }
   }
-  const certificate = tcp.filter((rule) => isCertificateLine(rule, role));
-  if (certificate.length === 0) {
-    throw new Error(`pg_hba.conf has no hostssl line for ${role} with cert`);
-  }
+  const lines = roles.flatMap((role) => {
+    const own = tcp.filter((rule) => certificateLineRole(rule) === role);
+    if (own.length === 0) {
+      throw new Error(`pg_hba.conf has no hostssl line for ${role} with cert`);
+    }
+    return own.map(
+      (rule) => `hostssl ${rule.database?.join(',')} ${role} ${rule.address}/${rule.netmask} cert`,
+    );
+  });
   // From every address: the address and the netmask of 0.0.0.0/0 and ::/0 as PostgreSQL shows them.
   const rejected = new Set(
     tcp.filter(isPlainReject).map((rule) => `${rule.address}/${rule.netmask}`),
@@ -231,47 +301,54 @@ export function checkHbaRules({ rules, role = DATABASE_ROLE }) {
       throw new Error(`pg_hba.conf does not refuse TCP without TLS from ${everywhere}`);
     }
   }
-  return (
-    certificate
-      .map(
-        (rule) =>
-          `hostssl ${rule.database?.join(',')} ${role} ${rule.address}/${rule.netmask} cert`,
-      )
-      .join(', ') + '; hostnossl reject for IPv4 and IPv6'
-  );
+  return `${lines.join(', ')}; hostnossl reject for IPv4 and IPv6`;
 }
 
-/** What PostgreSQL answers when it refuses a login as {@link refusedTcpLogin} tries it. */
+/**
+ * PostgreSQL's refusals of a login over TCP without a client certificate, by what the login
+ * lacks, with the `sslmode` that {@link refusedTcpLogin} tries it with: TLS (the `hostnossl …
+ * reject` lines), the certificate that the `cert` line of its role asks for, or any line for its
+ * role at all (the bootstrap superuser since W6).
+ */
 const REFUSALS = {
-  disable: /pg_hba\.conf rejects connection|no pg_hba\.conf entry/,
-  'verify-full': /requires a valid client certificate|certificate authentication failed/,
+  tls: { sslmode: 'disable', pattern: /pg_hba\.conf rejects connection/ },
+  certificate: {
+    sslmode: 'verify-full',
+    pattern: /requires a valid client certificate|certificate authentication failed/,
+  },
+  line: { sslmode: 'verify-full', pattern: /no pg_hba\.conf entry/ },
 };
 
 /**
- * PostgreSQL's refusal in psql's error output for a login with `sslmode` and no client
- * certificate, or undefined when the output is no such refusal (a DNS or network error, say).
+ * PostgreSQL's refusal in psql's error output for a login that lacks `missing` (`tls`,
+ * `certificate` or `line`), or undefined when the output is no such refusal (another refusal, or a
+ * DNS or network error).
  */
-export function refusal(sslmode, stderr) {
+export function refusal(missing, stderr) {
   const line = String(stderr)
     .split('\n')
-    .find((text) => REFUSALS[sslmode]?.test(text));
+    .find((text) => REFUSALS[missing]?.pattern.test(text));
   return line?.replace(/^.*?FATAL:\s*/, '').trim();
 }
 
 /**
- * Tries to log in as the role over TCP, from PostgreSQL's own container (an address of `net-db`,
- * as HealthyData's) with the superuser's password but without a client certificate, with
- * `sslmode` `disable` or `verify-full`. Returns PostgreSQL's refusal; throws when it lets the
- * login in, or fails otherwise.
+ * Tries to log in as `role` over TCP, from PostgreSQL's own container (an address of `net-db`, as
+ * HealthyData's and the schema service's) with the bootstrap superuser's password but without a
+ * client certificate: without TLS when `missing` is `tls`, else with `sslmode=verify-full`.
+ * Returns PostgreSQL's refusal for what the login lacks; throws when it lets the login in, or
+ * fails otherwise.
+ * @param {string} stackName
+ * @param {{ role: string, missing: 'tls' | 'certificate' | 'line' }} login
  */
-export function refusedTcpLogin(stackName, sslmode) {
+export function refusedTcpLogin(stackName, { role, missing }) {
   const container = serviceContainer(stackName, 'healthydata-postgres');
   if (container === null) {
     throw new Error(`${STACKS[stackName].project} runs no healthydata-postgres`);
   }
+  const { sslmode } = REFUSALS[missing];
   const host = `postgres.${STACKS[stackName].project}.test`;
   const conninfo =
-    `host=${host} dbname=onedb user=${DATABASE_ROLE} sslmode=${sslmode} ` +
+    `host=${host} dbname=onedb user=${role} sslmode=${sslmode} ` +
     'sslrootcert=/certs/root_ca.crt connect_timeout=5';
   const result = spawnSync(
     'docker',
@@ -288,16 +365,270 @@ export function refusedTcpLogin(stackName, sslmode) {
   );
   if (result.status === 0) {
     throw new Error(
-      `PostgreSQL let ${DATABASE_ROLE} in over TCP with sslmode=${sslmode} and the password, ` +
+      `PostgreSQL let ${role} in over TCP with sslmode=${sslmode} and the password, ` +
         'without a client certificate',
     );
   }
-  const refused = refusal(sslmode, result.stderr);
+  const refused = refusal(missing, result.stderr);
   if (refused === undefined) {
     throw new Error(
-      `the login with sslmode=${sslmode} failed, but not by a refusal of PostgreSQL: ` +
-        String(result.stderr || result.error).trim(),
+      `the login of ${role} with sslmode=${sslmode} failed, but not by the refusal for its ` +
+        `missing ${missing}: ${String(result.stderr || result.error).trim()}`,
     );
   }
   return refused;
+}
+
+/** The SQLSTATE of PostgreSQL's refusal for want of a privilege. */
+export const INSUFFICIENT_PRIVILEGE = '42501';
+
+/**
+ * What HealthyData's role may not do (W6, HealthyData's `sql/OneDB API Role.sql`), each refused
+ * with {@link INSUFFICIENT_PRIVILEGE}, and what it must do, so that a refusal for another reason
+ * (a missing role or table) shows.
+ */
+export const ROLE_PROBES = {
+  refused: [
+    'CREATE TABLE webarchi_smoke_probe (id integer)',
+    'TRUNCATE "Triples"',
+    'DROP TABLE "Triples"',
+    'DELETE FROM "dataTypes"',
+  ],
+  allowed: ['SELECT count(*) FROM "Triples"', 'DELETE FROM "Triples" WHERE false'],
+};
+
+/**
+ * Tries a statement as `role` in the stack's PostgreSQL, over its local socket as the bootstrap
+ * superuser with `SET ROLE` (privileges are then the role's), in a transaction that is never
+ * committed. Returns `ok`, or the SQLSTATE of the error; throws when psql fails otherwise.
+ */
+export function tryAsRole(stackName, role, statement) {
+  const container = serviceContainer(stackName, 'healthydata-postgres');
+  if (container === null) {
+    throw new Error(`${STACKS[stackName].project} runs no healthydata-postgres`);
+  }
+  const script = [
+    '\\set VERBOSITY sqlstate',
+    `SET ROLE ${role};`,
+    'BEGIN;',
+    `${statement};`,
+    'ROLLBACK;',
+    '',
+  ].join('\n');
+  const result = spawnSync(
+    'docker',
+    [
+      'exec',
+      '-i',
+      container,
+      'psql',
+      '-X',
+      '-q',
+      '-A',
+      '-t',
+      '-v',
+      'ON_ERROR_STOP=1',
+      '-U',
+      BOOTSTRAP_ROLE,
+      '-d',
+      'onedb',
+    ],
+    { input: script, encoding: 'utf8' },
+  );
+  if (result.status === 0) {
+    return 'ok';
+  }
+  const sqlstate = /ERROR:\s+([0-9A-Z]{5})\b/.exec(String(result.stderr))?.[1];
+  if (sqlstate === undefined) {
+    throw new Error(
+      `psql failed on "${statement}" as ${role}: ${String(result.stderr || result.error).trim()}`,
+    );
+  }
+  return sqlstate;
+}
+
+/**
+ * Checks what a role may do ({@link tryAsRole} on {@link ROLE_PROBES}): every refused statement
+ * refused for want of a privilege, every allowed one done.
+ * @param {{ role: string, refused: Record<string, string>, allowed: Record<string, string> }} outcomes
+ *   per statement, `ok` or a SQLSTATE
+ * @returns {string} a summary for the smoke report
+ */
+export function checkRolePrivileges({ role, refused, allowed }) {
+  for (const [statement, outcome] of Object.entries(refused)) {
+    if (outcome !== INSUFFICIENT_PRIVILEGE) {
+      throw new Error(
+        outcome === 'ok'
+          ? `${role} may ${statement}`
+          : `${role} fails on ${statement} with ${outcome}, not ${INSUFFICIENT_PRIVILEGE}`,
+      );
+    }
+  }
+  for (const [statement, outcome] of Object.entries(allowed)) {
+    if (outcome !== 'ok') {
+      throw new Error(`${role} fails on ${statement} with ${outcome}`);
+    }
+  }
+  return (
+    `${role}: ${Object.keys(refused).join(', ')} refused (${INSUFFICIENT_PRIVILEGE}); ` +
+    `${Object.keys(allowed).join(', ')} done`
+  );
+}
+
+/** The relation kinds whose owner the owner role file hands to onedb_owner. */
+const OWNED_KINDS = `('r', 'p', 'v', 'm', 'f', 'S')`;
+
+/**
+ * The roles of W6 with their attributes, the database's owner, and the relations of the public
+ * schema with the ones another role owns, as JSON.
+ */
+export const ROLES_QUERY = `SELECT json_build_object(
+  'roles', (SELECT coalesce(json_agg(json_build_object('name', rolname, 'login', rolcanlogin,
+    'superuser', rolsuper, 'createRole', rolcreaterole, 'createDb', rolcreatedb,
+    'replication', rolreplication, 'bypassRls', rolbypassrls, 'password', rolpassword IS NOT NULL)
+    ORDER BY rolname), '[]') FROM pg_authid
+    WHERE rolname IN (${TCP_ROLES.map((role) => `'${role}'`).join(', ')})),
+  'databaseOwner', (SELECT pg_get_userbyid(datdba) FROM pg_database
+    WHERE datname = current_database()),
+  'relations', (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relkind IN ${OWNED_KINDS}),
+  'otherOwners', (SELECT coalesce(json_agg(c.relname || ' (' || pg_get_userbyid(c.relowner) || ')'
+    ORDER BY c.relname), '[]') FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relkind IN ${OWNED_KINDS}
+    AND pg_get_userbyid(c.relowner) <> '${OWNER_ROLE}'))`;
+
+/** The roles of a stack's PostgreSQL (ROLES_QUERY), read over its local socket. */
+export function readDatabaseRoles(stackName) {
+  return JSON.parse(queryPostgres(stackName, ROLES_QUERY));
+}
+
+const ROLE_ATTRIBUTES = {
+  superuser: 'is a superuser',
+  createRole: 'may create roles',
+  createDb: 'may create databases',
+  replication: 'may replicate',
+  bypassRls: 'bypasses row-level security',
+  password: 'has a password',
+};
+
+/**
+ * Checks the roles of HealthyData's phase 2 (W6) as its role files make them: both log in, with
+ * no password (a client certificate is their only way in) and none of the attributes above; the
+ * database and every relation of its public schema belong to onedb_owner, whoever applied the
+ * schema.
+ * @param {{ roles: Array<Record<string, string | boolean>>, databaseOwner: string,
+ *   relations: number, otherOwners: string[] }} state ROLES_QUERY's answer
+ * @returns {string} a summary for the smoke report
+ */
+export function checkDatabaseRoles({ roles, databaseOwner, relations, otherOwners }) {
+  for (const name of TCP_ROLES) {
+    const role = roles.find((candidate) => candidate.name === name);
+    if (role === undefined) {
+      throw new Error(`PostgreSQL has no role ${name}`);
+    }
+    if (role.login !== true) {
+      throw new Error(`${name} cannot log in`);
+    }
+    for (const [attribute, meaning] of Object.entries(ROLE_ATTRIBUTES)) {
+      if (role[attribute] !== false) {
+        throw new Error(`${name} ${meaning}`);
+      }
+    }
+  }
+  if (databaseOwner !== OWNER_ROLE) {
+    throw new Error(`the database belongs to ${databaseOwner}, not ${OWNER_ROLE}`);
+  }
+  if (!(relations > 0)) {
+    throw new Error('the public schema has no relations; the schema was not applied');
+  }
+  if (otherOwners.length > 0) {
+    throw new Error(`relations not owned by ${OWNER_ROLE}: ${otherOwners.join(', ')}`);
+  }
+  return (
+    `${TCP_ROLES.join(' and ')} log in without a password, and neither is a superuser or may ` +
+    `create roles or databases; the database and its ${relations} relations belong to ${OWNER_ROLE}`
+  );
+}
+
+/**
+ * What an existing volume lacks for the stack files of W6: the roles, and the `pg_hba.conf` lines
+ * that let them in. An init script adds both to a new volume only; an existing one gets them by a
+ * one-time step before the update (infra/docker/README.md, "Moving an existing volume to the
+ * database roles"). Empty when nothing is missing.
+ * @param {{ state: { roles: Array<{ name: string }> }, rules: Array<object> }} options
+ * @returns {string[]}
+ */
+export function missingForRoles({ state, rules }) {
+  const names = new Set(state.roles.map((role) => role.name));
+  return [
+    ...TCP_ROLES.filter((role) => !names.has(role)).map((role) => `the role ${role}`),
+    ...TCP_ROLES.filter(
+      (role) => !rules.some((rule) => !rule.error && certificateLineRole(rule) === role),
+    ).map((role) => `a pg_hba.conf line for ${role}`),
+  ];
+}
+
+/**
+ * What the running PostgreSQL of a stack lacks for the stack files of W6 ({@link missingForRoles}),
+ * or null when it does not run (a new volume gets everything from the init scripts).
+ */
+export function readMissingForRoles(stackName) {
+  if (serviceContainer(stackName, 'healthydata-postgres') === null) {
+    return null;
+  }
+  return missingForRoles({
+    state: readDatabaseRoles(stackName),
+    rules: JSON.parse(queryPostgres(stackName, HBA_RULES_QUERY)),
+  });
+}
+
+/** The line the schema service prints last when it has applied the schema (the compose files). */
+const SCHEMA_APPLIED = /^schema applied as (\S+) with (.+)$/;
+
+/**
+ * The state and the log of the schema service's container, which has exited after its run (or
+ * runs: Compose starts the same container again on every `up` while its definition is unchanged).
+ * @returns {{ status: string, exitCode: number, log: string }}
+ */
+export function readSchemaRun(stackName) {
+  const container = serviceContainer(stackName, 'healthydata-schema', { all: true });
+  if (container === null) {
+    throw new Error(`${STACKS[stackName].project} has no healthydata-schema container`);
+  }
+  const state = JSON.parse(
+    execFileSync('docker', ['inspect', '--format', '{{json .State}}', container], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }),
+  );
+  const logs = spawnSync('docker', ['logs', container], { encoding: 'utf8' });
+  return { status: state.Status, exitCode: state.ExitCode, log: `${logs.stdout}${logs.stderr}` };
+}
+
+/**
+ * Checks that the schema service's last run applied the schema and exited 0, as the owner role
+ * with the client certificate of that role (W6).
+ * @param {{ status: string, exitCode: number, log: string, role?: string }} run
+ * @returns {string} a summary for the smoke report
+ */
+export function checkSchemaRun({ status, exitCode, log, role = OWNER_ROLE }) {
+  if (status !== 'exited' || exitCode !== 0) {
+    throw new Error(`the schema service is ${status} with exit code ${exitCode}`);
+  }
+  const applied = String(log)
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => SCHEMA_APPLIED.test(line))
+    .at(-1);
+  if (applied === undefined) {
+    throw new Error('the schema service printed no "schema applied as" line');
+  }
+  const [, user, dn] = /** @type {RegExpExecArray} */ (SCHEMA_APPLIED.exec(applied));
+  if (user !== role) {
+    throw new Error(`the schema service applied the schema as ${user}, not ${role}`);
+  }
+  if (!hasCommonName(dn, role)) {
+    throw new Error(`the schema service logged in as ${role} with ${dn}, not CN=${role}`);
+  }
+  return `exited 0; ${applied}`;
 }

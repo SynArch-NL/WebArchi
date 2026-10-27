@@ -18,6 +18,7 @@ import {
   INSTALLER_CLIENT_ID,
   SCRIPTS_CLIENT_ID,
 } from './healthydata-clients.mjs';
+import { BOOTSTRAP_ROLE, DATABASE_ROLE } from './healthydata-database.mjs';
 import { STACKS, serviceContainer } from './healthydata.mjs';
 
 /** What the stacks set as HealthyData's `TLS_CLIENT_CERT` since W5d (`optional` in W5c). */
@@ -338,7 +339,9 @@ export function requestCertificate(stackName, { subject, sans = [] }) {
  * The stack's CA refuses what its policy does not list, each list on its own: a CN that names no
  * caller of the stack, with a SAN the DNS list allows (so only `CA_POLICY_ALLOW_CN` can refuse it),
  * and the test scripts' own ID as a bare DNS name, with its allowed CN (so only
- * `CA_POLICY_ALLOW_DNS` can refuse it; the stack gives no certificate a bare client ID).
+ * `CA_POLICY_ALLOW_DNS` can refuse it; the stack gives no certificate a bare client ID). Since W6
+ * also the CN of PostgreSQL's bootstrap superuser, with the SAN of HealthyData's database
+ * certificate: no certificate of the stack names the superuser any more.
  */
 export function checkCaPolicyRefusals(stackName, request = requestCertificate) {
   const probes = [
@@ -348,6 +351,11 @@ export function checkCaPolicyRefusals(stackName, request = requestCertificate) {
       refusal: /cn name "webarchi-intruder" not allowed/i,
     },
     { subject: SCRIPTS_CLIENT_ID, sans: [], refusal: /dns name "webarchi-smoke" not allowed/i },
+    {
+      subject: BOOTSTRAP_ROLE,
+      sans: [`${DATABASE_ROLE.replace(/_/g, '-')}.${stackDomain(stackName)}`],
+      refusal: new RegExp(`cn name "${BOOTSTRAP_ROLE}" not allowed`, 'i'),
+    },
   ];
   const refusals = probes.map(({ subject, sans, refusal }) => {
     const { issued, output } = request(stackName, { subject, sans });

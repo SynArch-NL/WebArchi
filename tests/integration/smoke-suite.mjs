@@ -48,14 +48,23 @@ import {
   readHealthyDataLog,
 } from '../../scripts/lib/healthydata-certificates.mjs';
 import {
+  BOOTSTRAP_ROLE,
   DATABASE_ROLE,
   HBA_RULES_QUERY,
+  OWNER_ROLE,
+  ROLE_PROBES,
   checkDatabaseConnections,
+  checkDatabaseRoles,
   checkDatabaseTls,
   checkHbaRules,
+  checkRolePrivileges,
+  checkSchemaRun,
   queryPostgres,
   readDatabaseConnections,
+  readDatabaseRoles,
+  readSchemaRun,
   refusedTcpLogin,
+  tryAsRole,
 } from '../../scripts/lib/healthydata-database.mjs';
 import { operationsSmoke } from './operations-smoke.mjs';
 import { readSmoke } from './read-smoke.mjs';
@@ -322,10 +331,41 @@ await step("PostgreSQL sees HealthyData's connections over TLS only", async () =
 
 await step('PostgreSQL takes TCP only over TLS with the client certificate', () => {
   const rules = checkHbaRules({ rules: JSON.parse(queryPostgres('test', HBA_RULES_QUERY)) });
-  const plain = refusedTcpLogin('test', 'disable');
-  const passwordOnly = refusedTcpLogin('test', 'verify-full');
-  return `${rules}; without TLS: ${plain}; TLS with the password only: ${passwordOnly}`;
+  const plain = refusedTcpLogin('test', { role: DATABASE_ROLE, missing: 'tls' });
+  const passwordOnly = refusedTcpLogin('test', { role: DATABASE_ROLE, missing: 'certificate' });
+  const owner = refusedTcpLogin('test', { role: OWNER_ROLE, missing: 'certificate' });
+  return (
+    `${rules}; without TLS: ${plain}; TLS with the password only: ${passwordOnly}; ` +
+    `as ${OWNER_ROLE}: ${owner}`
+  );
 });
+
+// HealthyData's phase 2 (W6): the roles onedb_api and onedb_owner, the bootstrap superuser only
+// over the local socket.
+await step('PostgreSQL takes its bootstrap superuser over the local socket only', () => {
+  const refused = refusedTcpLogin('test', { role: BOOTSTRAP_ROLE, missing: 'line' });
+  return `${BOOTSTRAP_ROLE} over TLS with its password: ${refused}`;
+});
+
+await step("HealthyData's database roles are onedb_api and onedb_owner, without a password", () =>
+  checkDatabaseRoles(readDatabaseRoles('test')),
+);
+
+await step("HealthyData's role reads and writes rows, and changes no table", () => {
+  const outcomes = (statements) =>
+    Object.fromEntries(
+      statements.map((statement) => [statement, tryAsRole('test', DATABASE_ROLE, statement)]),
+    );
+  return checkRolePrivileges({
+    role: DATABASE_ROLE,
+    refused: outcomes(ROLE_PROBES.refused),
+    allowed: outcomes(ROLE_PROBES.allowed),
+  });
+});
+
+await step('the schema service applied the schema as onedb_owner with its certificate', () =>
+  checkSchemaRun(readSchemaRun('test')),
+);
 
 await step('HealthyData offers SHACL Core 1.0 validation', async () => {
   const { json } = await getHealthyData('/validation/capabilities');

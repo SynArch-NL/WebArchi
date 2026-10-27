@@ -175,6 +175,7 @@ jobs:
           HEALTHYDATA_REVISION: unknown
           HEALTHYDATA_NODE_IMAGE: unknown
           WEBARCHI_CA_PROVISIONER_PASSWORD: unknown
+          WEBARCHI_POSTGRES_PASSWORD: unknown
         run: |
           mkdir -p test-results
           docker compose --project-name webarchi-smoke --file infra/docker/docker-compose.test.yml logs --no-color > test-results/stack.log 2>&1 || true

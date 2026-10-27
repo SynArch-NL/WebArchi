@@ -17,7 +17,11 @@
 // main, for a readiness run (scripts/lib/healthydata.mjs); the preview refuses it.
 // HealthyData's clients (ADR-0015, scripts/lib/healthydata-clients.mjs) authenticate by their
 // sidecars' client certificates alone since W5d; both compose files carry their AUTH_CLIENTS, which
-// holds no secret, and nothing here generates or passes on a secret any more.
+// holds no secret, and nothing here generates or passes on a client secret any more.
+// PostgreSQL's bootstrap superuser gets its password from here (W6): fixed in the smoke stack,
+// generated once into .cache/preview-postgres-password for the preview. Before `up` changes
+// anything, it checks that a running PostgreSQL has the database roles of W6 and their pg_hba.conf
+// lines, which an existing volume gets by a one-time step only (infra/docker/README.md).
 
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -39,6 +43,7 @@ import {
   syncHealthyData,
 } from './lib/healthydata.mjs';
 import { SCRIPTS_CLIENT_ID, formerPreviewSecretsFile } from './lib/healthydata-clients.mjs';
+import { postgresPassword, readMissingForRoles } from './lib/healthydata-database.mjs';
 import {
   CA_ROOT_PATH,
   caProvisionerPassword,
@@ -84,6 +89,7 @@ function composeEnv(state, profile) {
     HEALTHYDATA_NODE_IMAGE: state?.nodeImage ?? 'node:22-bookworm-slim',
     WEBARCHI_REVISION: webarchiRevision(),
     WEBARCHI_CA_PROVISIONER_PASSWORD: caProvisionerPassword({ cacheDir: CACHE_DIR, stackName }),
+    WEBARCHI_POSTGRES_PASSWORD: postgresPassword({ cacheDir: CACHE_DIR, stackName }),
     // The preview's sidecars check the CA's root against the pinned fingerprint as well as
     // against the one ca-fingerprint hands on; the smoke stack pins none.
     WEBARCHI_CA_FINGERPRINT:
@@ -178,6 +184,30 @@ function noteFormerSecrets() {
   }
 }
 
+/**
+ * Refuses to update a stack whose running PostgreSQL lacks the database roles of W6 or their
+ * pg_hba.conf lines, before anything changes: its init scripts gave them to a new volume only, and
+ * the update would otherwise issue HealthyData a certificate for a role that cannot log in. A
+ * stack whose PostgreSQL does not run is not checked (a new volume gets them from the init scripts).
+ */
+function requireDatabaseRoles() {
+  const missing = readMissingForRoles(stackName);
+  if (missing === null) {
+    return;
+  }
+  if (missing.length > 0) {
+    throw new Error(
+      `${stackName}: PostgreSQL's volume is from before W6 and lacks ${missing.join(', ')}. ` +
+        (stackName === 'test'
+          ? 'Run pnpm stack:test:down first, or the one-time steps of '
+          : 'Carry out the one-time steps of ') +
+        'infra/docker/README.md, "Moving an existing volume to the database roles (W6)", ' +
+        'before this update. Nothing has been changed.',
+    );
+  }
+  console.log(`${stackName}: PostgreSQL has the database roles of W6 and their pg_hba.conf lines`);
+}
+
 async function up() {
   const { profile, source } = chooseProfile({ cacheDir: CACHE_DIR, stackName, flags });
   console.log(`${stackName}: install profile ${profile} (${source})`);
@@ -188,6 +218,7 @@ async function up() {
         `${HEALTHYDATA_BRANCH}: a readiness run, whose results say nothing about WebArchi's main.`,
     );
   }
+  requireDatabaseRoles();
   const state = syncHealthyData({ branch });
   const env = composeEnv(state, profile);
   const fingerprint = startCa(env);
