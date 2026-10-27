@@ -42,8 +42,8 @@ export type ModelStoreErrorCode =
    */
   | 'ConflictingChange'
   /**
-   * HealthyData refused the write: the client credential is missing or not accepted (401), or it
-   * lacks a scope (403, naming the scope) (ADR-0014, ADR-0015).
+   * HealthyData refused the write: the client certificate is missing or not accepted (401), or
+   * the client lacks a scope (403, naming the scope) (ADR-0014, ADR-0015).
    */
   | 'WritesDisabled'
   /** HealthyData could not be reached, or failed otherwise. */
@@ -148,9 +148,9 @@ export function toTripleInput(triple: RdfTriple): TripleInput {
 
 /**
  * The store's error for a failure of HealthyData. A refusal of the app-api's access (401 for the
- * credential, 403 for a scope or the token) stops a write as `WritesDisabled`; on a read it is
+ * client certificate, 403 for a scope) stops a write as `WritesDisabled`; on a read it is
  * `StorageUnavailable`, which says that the reads fail, not the writes. Its message names the
- * client's scope or credential problem as HealthyData gave it, never the secret.
+ * client's scope or certificate problem as HealthyData gave it.
  */
 function storeError(error: unknown, access: 'read' | 'write'): ModelStoreError {
   if (!(error instanceof HealthyDataError)) {

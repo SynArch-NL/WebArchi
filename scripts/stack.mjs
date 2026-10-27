@@ -1,8 +1,8 @@
 // Manages the two local Docker stacks (docs/development-agreements.md §10).
 //
 //   node scripts/stack.mjs preview <up|update|stop|down|destroy|reset> [--profile empty|demo] [--confirm]
-//   node scripts/stack.mjs preview rotate-client <client-id>
-//   node scripts/stack.mjs test    <up|down>
+//   node scripts/stack.mjs preview certificate
+//   node scripts/stack.mjs test    <up|down|certificate>
 //
 // `up` and `update` first move HealthyData to origin/main and verify it afterwards.
 // `destroy` and `reset` delete preview data and require --confirm.
@@ -11,16 +11,16 @@
 // `up` starts the stack's CA first, checks its root against the fingerprint the preview pinned
 // (scripts/lib/pki.mjs), and exports the root to .cache/pki/<preview|smoke>/root_ca.crt; once the
 // stack runs, it exports the test scripts' client certificate there too (webarchi-smoke.crt and
-// .key, from the sidecar smoke-cert).
+// .key, from the sidecar smoke-cert); `certificate` takes that copy again from the running stack,
+// which the scripts also do by themselves once it is due (scripts/lib/scripts-certificate.mjs).
 // WEBARCHI_HEALTHYDATA_REF=<branch> lets the smoke stack follow a HealthyData branch other than
 // main, for a readiness run (scripts/lib/healthydata.mjs); the preview refuses it.
-// HealthyData's clients (ADR-0015, scripts/lib/healthydata-clients.mjs): the smoke stack's fixed
-// secrets stand in its compose file; the preview's are generated into
-// .cache/preview-healthydata-clients.json and passed on here. `rotate-client <id>` gives a client
-// of the preview a new secret: HealthyData accepts the old and the new one while the stack is
-// updated and the caller gets the new one, and then HealthyData is recreated without the old one.
+// HealthyData's clients (ADR-0015, scripts/lib/healthydata-clients.mjs) authenticate by their
+// sidecars' client certificates alone since W5d; both compose files carry their AUTH_CLIENTS, which
+// holds no secret, and nothing here generates or passes on a secret any more.
 
 import { spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { relative } from 'node:path';
 
 import { waitForMetamodel } from './lib/app-api-readiness.mjs';
@@ -38,32 +38,22 @@ import {
   requestedHealthyDataBranch,
   syncHealthyData,
 } from './lib/healthydata.mjs';
-import {
-  APP_API_CLIENT_ID,
-  CLIENT_IDS,
-  INSTALLER_CLIENT_ID,
-  SCRIPTS_CLIENT_ID,
-  addPreviewSecret,
-  authClients,
-  currentSecret,
-  previewClientSecrets,
-  retireOldPreviewSecrets,
-} from './lib/healthydata-clients.mjs';
+import { SCRIPTS_CLIENT_ID, formerPreviewSecretsFile } from './lib/healthydata-clients.mjs';
 import {
   CA_ROOT_PATH,
   caProvisionerPassword,
   compareFingerprints,
-  exportClientCertificate,
   exportRoot,
   forgetCa,
   pinFingerprint,
   readPinnedFingerprint,
   rootFingerprint,
 } from './lib/pki.mjs';
+import { SCRIPTS_SIDECAR, exportScriptsCertificate } from './lib/scripts-certificate.mjs';
 
 const ACTIONS = {
-  preview: ['up', 'update', 'stop', 'down', 'destroy', 'reset', 'rotate-client'],
-  test: ['up', 'down'],
+  preview: ['up', 'update', 'stop', 'down', 'destroy', 'reset', 'certificate'],
+  test: ['up', 'down', 'certificate'],
 };
 
 const [stackName, action, ...flags] = process.argv.slice(2);
@@ -72,8 +62,8 @@ if (!stackName || !(stackName in ACTIONS) || !ACTIONS[stackName].includes(action
     'Usage: node scripts/stack.mjs preview <up|update|stop|down|destroy|reset> ' +
       '[--profile empty|demo] [--confirm]',
   );
-  console.error(`       node scripts/stack.mjs preview rotate-client <${CLIENT_IDS.join('|')}>`);
-  console.error('       node scripts/stack.mjs test <up|down>');
+  console.error('       node scripts/stack.mjs preview certificate');
+  console.error('       node scripts/stack.mjs test <up|down|certificate>');
   process.exit(2);
 }
 
@@ -84,19 +74,6 @@ function webarchiRevision() {
   const revision = git(['rev-parse', '--short', 'HEAD']);
   const dirty = git(['status', '--porcelain', '--untracked-files=no']) !== '';
   return dirty ? `${revision}-dirty` : revision;
-}
-
-/**
- * The preview's HealthyData clients for Compose: `AUTH_CLIENTS` with the hashes of every secret,
- * and the newest secret of the app-api and of the installer. Generated at the first call.
- */
-function previewClientEnv() {
-  const secrets = previewClientSecrets(CACHE_DIR, { create: true });
-  return {
-    WEBARCHI_AUTH_CLIENTS: authClients(secrets),
-    WEBARCHI_APP_API_CLIENT_SECRET: currentSecret(secrets[APP_API_CLIENT_ID]),
-    WEBARCHI_INSTALLER_CLIENT_SECRET: currentSecret(secrets[INSTALLER_CLIENT_ID]),
-  };
 }
 
 function composeEnv(state, profile) {
@@ -111,7 +88,6 @@ function composeEnv(state, profile) {
     // against the one ca-fingerprint hands on; the smoke stack pins none.
     WEBARCHI_CA_FINGERPRINT:
       stackName === 'preview' ? (readPinnedFingerprint(CACHE_DIR) ?? '') : '',
-    ...(stackName === 'preview' ? previewClientEnv() : {}),
   };
 }
 
@@ -173,23 +149,33 @@ function startCa(env) {
 /**
  * Copies the test scripts' client certificate and key out of their host group (`smoke-cert`) to
  * .cache/pki/<preview|smoke>/, as an operator copies a certificate, for the scripts on this
- * machine (plan W5). The sidecar renews the certificate in its volume; the copy is current as of
- * this start, and the next `up` or update copies it again.
+ * machine (plan W5). The sidecar renews the certificate in its volume; the scripts take the copy
+ * again once it is past that renewal (scripts/lib/scripts-certificate.mjs), and `certificate` does
+ * on demand, as for an app-api of `pnpm dev` that presents it.
  */
-function exportScriptsCertificate(env) {
-  const certificatePem = composeOutput(['exec', '-T', 'smoke-cert', 'cat', '/certs/tls.crt'], env);
-  const keyPem = composeOutput(['exec', '-T', 'smoke-cert', 'cat', '/certs/tls.key'], env);
-  const files = exportClientCertificate({
-    cacheDir: CACHE_DIR,
-    stackName,
-    subject: SCRIPTS_CLIENT_ID,
-    certificatePem,
-    keyPem,
-  });
+function exportScriptsCertificateOf(env) {
+  const read = (_stackName, path) =>
+    composeOutput(['exec', '-T', SCRIPTS_SIDECAR, 'cat', path], env);
+  const files = exportScriptsCertificate({ cacheDir: CACHE_DIR, stackName, read });
   console.log(
     `${stackName}: the client certificate of ${SCRIPTS_CLIENT_ID} (valid until ` +
       `${files.validTo}) is exported to ${relative(REPO_ROOT, files.certFile)}`,
   );
+}
+
+/**
+ * The preview's secrets file of before W5d, which nothing reads any more: named while it exists,
+ * so that it is removed once the way back to W5c is no longer needed.
+ */
+function noteFormerSecrets() {
+  const file = formerPreviewSecretsFile(CACHE_DIR);
+  if (stackName === 'preview' && existsSync(file)) {
+    console.log(
+      `${stackName}: ${relative(REPO_ROOT, file)} holds the client secrets of before W5d, which ` +
+        'nothing uses any more; keep it only for the way back to W5c, then remove it ' +
+        '(docs/commit-summaries/commit-summary-healthydata-auth-w5d.md)',
+    );
+  }
 }
 
 async function up() {
@@ -213,7 +199,8 @@ async function up() {
   if (source === 'flag') {
     keepProfile({ cacheDir: CACHE_DIR, stackName, profile });
   }
-  exportScriptsCertificate(env);
+  exportScriptsCertificateOf(env);
+  noteFormerSecrets();
   const check = checkStack(stackName);
   console.log(check.message);
   if (!check.ok) {
@@ -243,33 +230,6 @@ function requireConfirmation() {
   }
 }
 
-/**
- * Rotates the secret of one of the preview's clients without a moment in which HealthyData and
- * its caller disagree: a new secret next to the old one, the usual update (HealthyData accepts
- * both, the caller gets the new one), then HealthyData alone recreated with the new hash only.
- */
-async function rotateClient() {
-  // The client ID is the argument that is neither a flag nor the value of --profile.
-  const clientId = flags.find(
-    (flag, index) => !flag.startsWith('--') && flags[index - 1] !== '--profile',
-  );
-  if (clientId === undefined || !CLIENT_IDS.includes(clientId)) {
-    throw new Error(`rotate-client needs one of ${CLIENT_IDS.join(', ')}, got "${clientId ?? ''}"`);
-  }
-  addPreviewSecret(CACHE_DIR, clientId);
-  console.log(
-    `${stackName}: client ${clientId} has a new secret; updating with the old and new one`,
-  );
-  await up();
-  retireOldPreviewSecrets(CACHE_DIR, clientId);
-  console.log(`${stackName}: retiring the old secret of ${clientId}; recreating HealthyData`);
-  compose(
-    ['up', '--detach', '--wait', '--no-build', '--no-deps', 'healthydata-api'],
-    composeEnv(readSyncState()),
-  );
-  console.log(`${stackName}: client ${clientId} rotated`);
-}
-
 /** Removes the stack with its volumes, the CA's included, and forgets that CA. */
 function downWithVolumes() {
   compose(['down', '--volumes', '--remove-orphans'], composeEnv(readSyncState()));
@@ -280,7 +240,7 @@ try {
   // The preview always follows main; refuse before anything changes.
   if (
     stackName === 'preview' &&
-    ['up', 'update', 'reset', 'rotate-client'].includes(action) &&
+    ['up', 'update', 'reset'].includes(action) &&
     requestedHealthyDataBranch() !== HEALTHYDATA_BRANCH
   ) {
     throw new Error(
@@ -312,8 +272,8 @@ try {
       downWithVolumes();
       await up();
       break;
-    case 'rotate-client':
-      await rotateClient();
+    case 'certificate':
+      exportScriptsCertificateOf(composeEnv(readSyncState()));
       break;
   }
 } catch (error) {

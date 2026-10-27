@@ -1,22 +1,22 @@
+import { X509Certificate } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 
 import {
+  CLIENT_CERTIFICATE_MODE,
   checkAuditCredentials,
   checkCaPolicyRefusals,
   checkClientCertificates,
-  isDeliberateRefusal,
+  makeForeignCertificate,
   parseAuditLines,
 } from './healthydata-certificates.mjs';
-import { bearer } from './healthydata-access.mjs';
 import {
   APP_API_CLIENT_ID,
   INSTALLER_CLIENT_ID,
   SCRIPTS_CLIENT_ID,
-  SMOKE_CLIENT_SECRETS,
 } from './healthydata-clients.mjs';
 
-const SCRIPTS = bearer(SCRIPTS_CLIENT_ID, SMOKE_CLIENT_SECRETS[SCRIPTS_CLIENT_ID]);
-const APP_API = bearer(APP_API_CLIENT_ID, SMOKE_CLIENT_SECRETS[APP_API_CLIENT_ID]);
 const DISPATCHER = { presents: SCRIPTS_CLIENT_ID };
 const CERTIFICATE = {
   dispatcher: () => DISPATCHER,
@@ -25,9 +25,9 @@ const CERTIFICATE = {
 };
 
 /**
- * A HealthyData under TLS_CLIENT_CERT=optional, as its phase 1b.2 answers: the certificate
- * authenticates its client, a credential beside it must name the same client, and without one the
- * credential decides.
+ * A HealthyData under TLS_CLIENT_CERT=required, as its phase 1b.2 answers: the certificate
+ * authenticates its client, a bearer credential beside it must name the same client, and nothing
+ * else authenticates.
  */
 function fakeHealthyData({ certificates = true } = {}) {
   const calls = [];
@@ -36,47 +36,49 @@ function fakeHealthyData({ certificates = true } = {}) {
     const certificate = certificates && init.dispatcher === DISPATCHER;
     calls.push({ url, method: init.method, authorization, certificate, body: init.body });
     const client = authorization?.slice('Bearer '.length).split('.')[0];
-    let status;
-    if (certificate) {
-      status = authorization === undefined || client === SCRIPTS_CLIENT_ID ? 200 : 401;
-    } else {
-      status = authorization === SCRIPTS ? 200 : 401;
-    }
+    const status =
+      certificate && (authorization === undefined || client === SCRIPTS_CLIENT_ID) ? 200 : 401;
     return Promise.resolve(new Response('{}', { status }));
   };
   return { fetch, calls };
 }
 
 describe('the check of the client certificates', () => {
-  it('passes against a HealthyData that authenticates the scripts by their certificate', async () => {
+  it('is made against TLS_CLIENT_CERT=required since W5d', () => {
+    expect(CLIENT_CERTIFICATE_MODE).toBe('required');
+  });
+
+  it('passes against a HealthyData that authenticates the scripts by their certificate alone', async () => {
     const healthyData = fakeHealthyData();
 
     const summary = await checkClientCertificates({
       url: 'https://hd.test',
       certificate: CERTIFICATE,
-      authorization: SCRIPTS,
-      otherAuthorization: APP_API,
       fetch: healthyData.fetch,
     });
 
     expect(summary).toMatch(/webarchi-smoke alone: 200 on a read and 200 on a dry run/);
+    // No call of the scripts carries a secret; the one bearer credential is a made-up one of
+    // another client, which HealthyData must refuse beside the certificate.
+    expect(healthyData.calls.map((call) => call.authorization)).toEqual([
+      undefined,
+      'Bearer webarchi-app-api.not-a-secret',
+      undefined,
+    ]);
     const dryRun = healthyData.calls.at(-1);
     expect(dryRun).toMatchObject({
       url: 'https://hd.test/triples/transaction',
       method: 'POST',
-      authorization: undefined,
       certificate: true,
     });
     expect(JSON.parse(dryRun?.body ?? '{}')).toMatchObject({ dryRun: true, deleteTripleIds: [] });
   });
 
-  it('fails against a HealthyData that asks for no certificate, naming an expired one', async () => {
+  it('fails against a HealthyData that takes no certificate, naming an expired one', async () => {
     await expect(
       checkClientCertificates({
         url: 'https://hd.test',
         certificate: CERTIFICATE,
-        authorization: SCRIPTS,
-        otherAuthorization: APP_API,
         fetch: fakeHealthyData({ certificates: false }).fetch,
       }),
     ).rejects.toThrow('GET /triples with the certificate alone answered HTTP 401, expected 200');
@@ -84,59 +86,97 @@ describe('the check of the client certificates', () => {
       checkClientCertificates({
         url: 'https://hd.test',
         certificate: { ...CERTIFICATE, validTo: '2026-10-01T00:00:00.000Z' },
-        authorization: SCRIPTS,
-        otherAuthorization: APP_API,
         fetch: fakeHealthyData({ certificates: false }).fetch,
       }),
-    ).rejects.toThrow(/the certificate expired at 2026-10-01T00:00:00.000Z; pnpm stack:test:up/);
+    ).rejects.toThrow(
+      /the certificate expired at 2026-10-01T00:00:00.000Z; pnpm stack:test:certificate/,
+    );
+  });
+});
+
+describe('a certificate of another CA', () => {
+  it("carries a client's name and client authentication, and is removed with its folder", () => {
+    const foreign = makeForeignCertificate();
+    try {
+      const certificate = new X509Certificate(readFileSync(foreign.certFile));
+      expect(certificate.subject).toBe(`CN=${SCRIPTS_CLIENT_ID}`);
+      expect(certificate.issuer).toBe(certificate.subject);
+      expect(certificate.keyUsage).toContain('1.3.6.1.5.5.7.3.2');
+      expect(foreign.fingerprint).toBe(
+        certificate.fingerprint256.replaceAll(':', '').toLowerCase(),
+      );
+      expect(foreign.fingerprint).toMatch(/^[0-9a-f]{64}$/);
+    } finally {
+      foreign.remove();
+    }
+    expect(existsSync(foreign.certFile)).toBe(false);
   });
 });
 
 /** An audit line as HealthyData's Nest logger writes it, with its colours. */
-function auditLine(entry) {
+function auditLine(entry, level = 'LOG') {
   return (
-    '\u001b[32m[Nest] 1  - \u001b[39m10/24/2026, 9:00:00 AM \u001b[32m    LOG\u001b[39m ' +
+    `\u001b[32m[Nest] 1  - \u001b[39m10/24/2026, 9:00:00 AM \u001b[32m    ${level}\u001b[39m ` +
     `\u001b[33m[Audit] \u001b[39m\u001b[32m${JSON.stringify({ event: 'request', ...entry })}\u001b[39m`
   );
 }
 
 const WRITE = { method: 'POST', route: '/triples/transaction', status: 200 };
+const certificate = (client) => ({ event: 'request', client, credential: 'certificate', ...WRITE });
 
 describe("HealthyData's audit log", () => {
-  it('yields the audited requests, and nothing of other lines', () => {
+  it('yields the audited requests, refusals and ignored certificates, and nothing of other lines', () => {
+    const ignored = {
+      event: 'certificate-ignored',
+      reason: 'certificate-expired',
+      client: APP_API_CLIENT_ID,
+      credential: 'bearer',
+      certificate: { subject: APP_API_CLIENT_ID, fingerprint: 'ab' },
+    };
     const log = [
       '[Nest] 1  - 10/24/2026, 9:00:00 AM     LOG [Bootstrap] HTTP server listening',
       auditLine({ client: APP_API_CLIENT_ID, credential: 'certificate', ...WRITE }),
-      '[Nest] 1  - 10/24/2026, 9:00:01 AM    WARN [Audit] {"event":"refused","status":401}',
+      '[Nest] 1  - 10/24/2026, 9:00:01 AM    WARN [Audit] {"event":"refused","status":401,"reason":"missing"}',
+      auditLine(ignored, 'WARN'),
+      '[Nest] 1  - WARN [Audit] {"event":"something-else"}',
       `[Nest] 1  - LOG [Other] {"event":"request","client":"x"}`,
       '[Nest] 1  - LOG [Audit] {"event":"request","client":',
     ].join('\n');
 
     expect(parseAuditLines(log)).toEqual([
       { event: 'request', client: APP_API_CLIENT_ID, credential: 'certificate', ...WRITE },
+      { event: 'refused', status: 401, reason: 'missing' },
+      ignored,
     ]);
   });
 
-  it('shows every caller with its certificate, the deliberate refusal aside', () => {
+  it('shows every caller with its certificate, nothing ignored or refused', () => {
     const entries = parseAuditLines(
       [
         auditLine({ client: APP_API_CLIENT_ID, credential: 'certificate', ...WRITE }),
+        // The app-api's refused shape insert of the scope check, made with its certificate.
         auditLine({
           client: APP_API_CLIENT_ID,
-          credential: 'bearer',
+          credential: 'certificate',
           method: 'POST',
           route: '/triples/batch',
           status: 403,
         }),
         auditLine({ client: INSTALLER_CLIENT_ID, credential: 'certificate', ...WRITE }),
         auditLine({ client: SCRIPTS_CLIENT_ID, credential: 'certificate', ...WRITE }),
+        // The suite's own refusals: without anything, and its certificate of another CA.
+        '[Nest] 1  - WARN [Audit] {"event":"refused","status":401,"reason":"certificate-required"}',
+        '[Nest] 1  - WARN [Audit] {"event":"refused","status":401,"reason":"certificate-not-verified","certificate":{"subject":"webarchi-smoke","fingerprint":"F0:0D"}}',
       ].join('\n'),
     );
 
-    expect(entries.filter(isDeliberateRefusal)).toHaveLength(1);
-    expect(checkAuditCredentials({ entries })).toBe(
-      'webarchi-app-api: 1 with its certificate; webarchi-installer: 1 with its certificate; ' +
-        'webarchi-smoke: 1 with its certificate',
+    // HealthyData logs the fingerprint with colons in uppercase, as Node shows it.
+    expect(checkAuditCredentials({ entries, deliberate: ['f00d'] })).toBe(
+      'webarchi-app-api: 2 with its certificate; webarchi-installer: 1 with its certificate; ' +
+        'webarchi-smoke: 1 with its certificate; no certificate ignored or refused',
+    );
+    expect(() => checkAuditCredentials({ entries })).toThrow(
+      'HealthyData refused the certificate of webarchi-smoke 1 times (certificate-not-verified: no error given)',
     );
   });
 
@@ -155,10 +195,9 @@ describe("HealthyData's audit log", () => {
       Date.parse('2026-10-24T10:00:00.500Z'),
       Date.parse('2026-10-24T10:00:01.000Z'),
     ]);
-    // The write of an app-api with its secret alone before the suite, as `pnpm dev` makes one.
-    expect(checkAuditCredentials({ entries, since: Date.parse('2026-10-24T09:30:00Z') })).toBe(
-      'webarchi-app-api: 1 with its certificate; webarchi-installer: 1 with its certificate; ' +
-        'webarchi-smoke: 1 with its certificate',
+    // A write of an app-api with a secret before the suite, as one before W5d made it.
+    expect(checkAuditCredentials({ entries, since: Date.parse('2026-10-24T09:30:00Z') })).toMatch(
+      /^webarchi-app-api: 1 with its certificate; webarchi-installer: 1 with its certificate; /,
     );
     expect(() => checkAuditCredentials({ entries })).toThrow(/webarchi-app-api used bearer/);
     expect(() =>
@@ -166,19 +205,52 @@ describe("HealthyData's audit log", () => {
     ).toThrow('HealthyData audited no request of webarchi-app-api during the suite');
   });
 
-  it('fails on a write with the secret, and without a write of the app-api or the scripts', () => {
-    const certificate = (client) => ({ client, credential: 'certificate', ...WRITE });
+  it('fails on a request with a secret, an ignored or refused certificate, and without a write', () => {
     expect(() =>
       checkAuditCredentials({
         entries: [
           certificate(APP_API_CLIENT_ID),
-          { client: APP_API_CLIENT_ID, credential: 'bearer', ...WRITE },
+          { event: 'request', client: APP_API_CLIENT_ID, credential: 'bearer', ...WRITE },
           certificate(SCRIPTS_CLIENT_ID),
         ],
       }),
     ).toThrow(
       '1 of 2 audited requests of webarchi-app-api used bearer, not its certificate ' +
         '(the first: POST /triples/transaction 200)',
+    );
+    expect(() =>
+      checkAuditCredentials({
+        entries: [
+          certificate(APP_API_CLIENT_ID),
+          certificate(SCRIPTS_CLIENT_ID),
+          {
+            event: 'certificate-ignored',
+            reason: 'certificate-not-verified',
+            client: INSTALLER_CLIENT_ID,
+            credential: 'bearer',
+            certificate: { subject: INSTALLER_CLIENT_ID, error: 'certificate has expired' },
+          },
+        ],
+      }),
+    ).toThrow(
+      'HealthyData ignored the certificate of webarchi-installer 1 times and took its bearer ' +
+        'credential (certificate-not-verified: certificate has expired)',
+    );
+    expect(() =>
+      checkAuditCredentials({
+        entries: [
+          certificate(APP_API_CLIENT_ID),
+          certificate(SCRIPTS_CLIENT_ID),
+          {
+            event: 'refused',
+            reason: 'certificate-expired',
+            certificate: { subject: APP_API_CLIENT_ID, fingerprint: 'aa' },
+          },
+        ],
+        deliberate: ['f0'],
+      }),
+    ).toThrow(
+      'HealthyData refused the certificate of webarchi-app-api 1 times (certificate-expired',
     );
     expect(() => checkAuditCredentials({ entries: [certificate(APP_API_CLIENT_ID)] })).toThrow(
       'HealthyData audited no request of webarchi-smoke',

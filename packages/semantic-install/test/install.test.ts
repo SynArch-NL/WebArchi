@@ -2,8 +2,8 @@ import { DEFAULT_SEMANTIC_BASE_IRI, RDF_TERMS } from '@webarchi/core';
 import { modelIri } from '@webarchi/model-rdf';
 import { describe, expect, it } from 'vitest';
 
+import type { ClientCertificate } from '@webarchi/healthydata-client';
 import {
-  ClientCredential,
   DEMO_MODEL_ID,
   HealthyDataClient,
   demoModelTriples,
@@ -16,7 +16,7 @@ import {
   toTripleInput,
   uniqueQuads,
 } from '../src/index.ts';
-import { FakeHealthyData } from './fake-healthydata.ts';
+import { FakeHealthyData, fakeCertificate } from './fake-healthydata.ts';
 
 const EXPECTED = profileTriples('empty');
 const DEMO = uniqueQuads(toQuads(demoModelTriples(DEFAULT_SEMANTIC_BASE_IRI)));
@@ -29,20 +29,20 @@ const RETIRED_VIEWPOINT = {
 } as const;
 
 /** The installer's client (ADR-0015): every installation below runs with HealthyData requiring it. */
-const INSTALLER = new ClientCredential('webarchi-installer', 'installer-test-secret');
+const INSTALLER = fakeCertificate('webarchi-installer');
 
 function setup(
   options: ConstructorParameters<typeof FakeHealthyData>[0] = {},
-  /** The installer's credential; `null` for a client without one. */
-  credential: ClientCredential | null = INSTALLER,
+  /** The installer's client certificate; `null` for a client without one. */
+  certificate: ClientCertificate | null = INSTALLER,
 ) {
   const healthyData = new FakeHealthyData({
-    credential: 'webarchi-installer.installer-test-secret',
+    certificateSubject: 'webarchi-installer',
     ...options,
   });
   const client = new HealthyDataClient('http://healthydata.test/', {
     fetch: healthyData.fetch,
-    ...(credential === null ? {} : { credential }),
+    ...(certificate === null ? {} : { clientCertificate: certificate }),
   });
   return { healthyData, client };
 }
@@ -54,10 +54,8 @@ function writes(healthyData: FakeHealthyData): string[] {
 }
 
 describe('installProfile', { timeout: 30_000 }, () => {
-  it('fails without writing when HealthyData requires a client credential it was not given', async () => {
-    const healthyData = new FakeHealthyData({
-      credential: 'webarchi-installer.installer-test-secret',
-    });
+  it('fails without writing when HealthyData requires a client certificate it was not given', async () => {
+    const healthyData = new FakeHealthyData({ certificateSubject: 'webarchi-installer' });
     const client = new HealthyDataClient('http://healthydata.test/', {
       fetch: healthyData.fetch,
     });
@@ -101,8 +99,8 @@ describe('installProfile', { timeout: 30_000 }, () => {
     expect(healthyData.triples.size).toBe(EXPECTED.length);
   });
 
-  it('needs the client credential to replace stale triples of older assets', async () => {
-    const { healthyData, client } = setup({ credential: undefined }, null);
+  it('needs the client certificate to replace stale triples of older assets', async () => {
+    const { healthyData, client } = setup({ certificateSubject: undefined }, null);
     healthyData.add(EXPECTED.map(toTripleInput));
     healthyData.add([RETIRED_VIEWPOINT]);
 
@@ -110,7 +108,7 @@ describe('installProfile', { timeout: 30_000 }, () => {
     expect(writes(healthyData)).toEqual([]);
   });
 
-  it('replaces stale triples with the credential, without a token header', async () => {
+  it('replaces stale triples with the certificate, without a token header', async () => {
     const { healthyData, client } = setup();
     healthyData.add(EXPECTED.map(toTripleInput));
     healthyData.add([RETIRED_VIEWPOINT]);
@@ -227,12 +225,12 @@ describe('installProfile with the demo model', { timeout: 60_000 }, () => {
       ]);
     };
 
-    const withoutCredential = setup({ credential: undefined }, null);
-    older(withoutCredential.healthyData);
-    await expect(installProfile(withoutCredential.client, 'demo')).rejects.toThrow(
+    const withoutCertificate = setup({ certificateSubject: undefined }, null);
+    older(withoutCertificate.healthyData);
+    await expect(installProfile(withoutCertificate.client, 'demo')).rejects.toThrow(
       '1 installed triples are stale',
     );
-    expect(writes(withoutCredential.healthyData)).toEqual([]);
+    expect(writes(withoutCertificate.healthyData)).toEqual([]);
 
     const { healthyData, client } = setup();
     older(healthyData);
@@ -325,10 +323,10 @@ describe('installProfile with the demo model', { timeout: 60_000 }, () => {
     ).toBe(true);
   });
 
-  it('removes the demo model when installing the profile empty, and only with the credential', async () => {
-    const withoutCredential = setup({ credential: undefined }, null);
-    await installProfile(withoutCredential.client, 'demo');
-    await expect(installProfile(withoutCredential.client, 'empty')).rejects.toThrow(
+  it('removes the demo model when installing the profile empty, and only with the certificate', async () => {
+    const withoutCertificate = setup({ certificateSubject: undefined }, null);
+    await installProfile(withoutCertificate.client, 'demo');
+    await expect(installProfile(withoutCertificate.client, 'empty')).rejects.toThrow(
       `${DEMO.length} installed triples are stale`,
     );
 

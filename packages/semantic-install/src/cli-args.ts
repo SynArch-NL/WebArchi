@@ -1,11 +1,7 @@
 // Command-line arguments of cli.ts, kept apart so that they can be tested.
 
 import { DEFAULT_SEMANTIC_BASE_IRI, isSemanticBaseIri } from '@webarchi/core';
-import {
-  ClientCredential,
-  credentialProblem,
-  type ClientCertificateFiles,
-} from '@webarchi/healthydata-client';
+import type { ClientCertificateFiles } from '@webarchi/healthydata-client';
 
 import { isInstallProfile, type InstallProfile } from './triples.ts';
 
@@ -14,15 +10,12 @@ export interface CliArguments {
   readonly profile: InstallProfile;
   readonly baseUrl: string;
   /**
-   * The installer's client credential of HealthyData (`HEALTHYDATA_INSTALL_CLIENT_ID`,
-   * `HEALTHYDATA_INSTALL_CLIENT_SECRET`; ADR-0015), with every scope, as it writes and deletes
-   * shapes. HealthyData answers every call but `/health` without it with 401.
-   */
-  readonly credential: ClientCredential | undefined;
-  /**
    * The installer's client certificate (`HEALTHYDATA_INSTALL_CLIENT_CERT_FILE`,
    * `HEALTHYDATA_INSTALL_CLIENT_KEY_FILE`; HealthyData's phase 1b.2, plan W5): the files of its
-   * sidecar, whose CN is the installer's client ID, presented on every connection.
+   * sidecar, whose CN is the installer's client ID, presented on every connection. Its only
+   * credential since W5d (HealthyData's `TLS_CLIENT_CERT=required`; ADR-0015), with every scope,
+   * as it writes and deletes shapes. HealthyData answers every call but `/health` without it
+   * with 401.
    */
   readonly clientCertificate: ClientCertificateFiles | undefined;
   /** The base of instance IRIs, under which the profile `demo` stores its demo model. */
@@ -31,10 +24,24 @@ export interface CliArguments {
 
 export const USAGE =
   'Usage: node packages/semantic-install/src/cli.ts <install|check> [--profile empty|demo]\n' +
-  'Environment: HEALTHYDATA_API_BASE_URL (required), HEALTHYDATA_INSTALL_CLIENT_ID and ' +
-  'HEALTHYDATA_INSTALL_CLIENT_SECRET, HEALTHYDATA_INSTALL_CLIENT_CERT_FILE and ' +
+  'Environment: HEALTHYDATA_API_BASE_URL (required), HEALTHYDATA_INSTALL_CLIENT_CERT_FILE and ' +
   'HEALTHYDATA_INSTALL_CLIENT_KEY_FILE, WEBARCHI_INSTALL_PROFILE, ' +
   'WEBARCHI_SEMANTIC_BASE_IRI';
+
+/**
+ * Variables that the installer no longer reads, with the reason. A value left set would otherwise
+ * be ignored silently; its value is never shown.
+ */
+const REMOVED_VARIABLES: Readonly<Record<string, string>> = {
+  HEALTHYDATA_INSTALL_CLIENT_ID:
+    'removed in W5d: HealthyData authenticates the installer by its client certificate only ' +
+    '(TLS_CLIENT_CERT=required); unset it and set HEALTHYDATA_INSTALL_CLIENT_CERT_FILE and ' +
+    'HEALTHYDATA_INSTALL_CLIENT_KEY_FILE',
+  HEALTHYDATA_INSTALL_CLIENT_SECRET:
+    'removed in W5d: HealthyData authenticates the installer by its client certificate only ' +
+    '(TLS_CLIENT_CERT=required) and takes no secret; unset it and set ' +
+    'HEALTHYDATA_INSTALL_CLIENT_CERT_FILE and HEALTHYDATA_INSTALL_CLIENT_KEY_FILE',
+};
 
 /** The arguments, or the reason they are not usable. */
 export function parseCliArguments(
@@ -73,18 +80,10 @@ export function parseCliArguments(
       error: `WEBARCHI_SEMANTIC_BASE_IRI must be an absolute IRI that ends with a slash, got "${semanticBaseIri}"`,
     };
   }
-  const clientId = env.HEALTHYDATA_INSTALL_CLIENT_ID?.trim() ?? '';
-  const secret = env.HEALTHYDATA_INSTALL_CLIENT_SECRET?.trim() ?? '';
-  if ((clientId === '') !== (secret === '')) {
-    return {
-      error:
-        'HEALTHYDATA_INSTALL_CLIENT_ID and HEALTHYDATA_INSTALL_CLIENT_SECRET must be set together, or neither',
-    };
-  }
-  // The message names the client ID, never the secret.
-  const problem = clientId === '' ? undefined : credentialProblem(clientId, secret);
-  if (problem !== undefined) {
-    return { error: `HEALTHYDATA_INSTALL_CLIENT_ID/HEALTHYDATA_INSTALL_CLIENT_SECRET: ${problem}` };
+  for (const [name, reason] of Object.entries(REMOVED_VARIABLES)) {
+    if ((env[name]?.trim() ?? '') !== '') {
+      return { error: `${name} is set, but was ${reason}` };
+    }
   }
   const certFile = env.HEALTHYDATA_INSTALL_CLIENT_CERT_FILE?.trim() ?? '';
   const keyFile = env.HEALTHYDATA_INSTALL_CLIENT_KEY_FILE?.trim() ?? '';
@@ -98,7 +97,6 @@ export function parseCliArguments(
     command,
     profile,
     baseUrl,
-    credential: clientId === '' ? undefined : new ClientCredential(clientId, secret),
     clientCertificate: certFile === '' ? undefined : { certFile, keyFile },
     semanticBaseIri,
   };

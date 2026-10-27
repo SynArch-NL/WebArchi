@@ -8,7 +8,7 @@ import {
   type ClientCertificateFiles,
   type ClientCertificateOptions,
 } from './client-certificate.ts';
-import { isOnBehalfOf, ON_BEHALF_OF_MAX_LENGTH, type ClientCredential } from './credential.ts';
+import { isOnBehalfOf, ON_BEHALF_OF_MAX_LENGTH } from './on-behalf-of.ts';
 import type { paths } from './generated/healthydata-api.ts';
 
 export type HealthyDataApi = Client<paths>;
@@ -35,15 +35,11 @@ export interface HealthyDataApiOptions {
    */
   readonly fetch?: typeof globalThis.fetch;
   /**
-   * The client credential, sent as `Authorization: Bearer <clientId>.<secret>` with every call, the
-   * public ones (`/health`, `/docs`) included (ADR-0015). Without it, no header is sent.
-   */
-  readonly credential?: ClientCredential;
-  /**
    * The caller's client certificate (HealthyData's phase 1b.2), presented on every connection to
    * HealthyData: its files, re-read when they change, or a {@link ClientCertificate} to share.
-   * HealthyData authenticates the client whose `certificateSubject` is its CN; a credential sent
-   * beside it must name the same client. A HealthyData that asks for no certificate ignores it.
+   * HealthyData authenticates the client whose `certificateSubject` is its CN, and since W5d
+   * (`TLS_CLIENT_CERT=required`) nothing else: without it, every call but `/health` and `/docs`
+   * answers `401`. No `Authorization` header is ever sent; the bearer secrets are gone.
    */
   readonly clientCertificate?: ClientCertificateFiles | ClientCertificate;
   /** How a certificate given as files is checked (a {@link ClientCertificate} has its own). */
@@ -56,13 +52,13 @@ export interface HealthyDataApiOptions {
 }
 
 /**
- * The typed HealthyData API. Every call goes through one `fetch`, which adds the credential,
- * `x-on-behalf-of`, and the client certificate, so no route can be called without them.
+ * The typed HealthyData API. Every call goes through one `fetch`, which adds `x-on-behalf-of` and
+ * the client certificate, so no route can be called without them.
  * @throws Error when `onBehalfOf` does not fit HealthyData's limits.
  */
 export function createHealthyDataApi(options: HealthyDataApiOptions): HealthyDataApi {
   const doFetch = options.fetch ?? globalThis.fetch;
-  const { credential, onBehalfOf } = options;
+  const { onBehalfOf } = options;
   const certificate =
     options.clientCertificate === undefined ||
     options.clientCertificate instanceof ClientCertificate
@@ -78,9 +74,6 @@ export function createHealthyDataApi(options: HealthyDataApiOptions): HealthyDat
     baseUrl: String(options.baseUrl).replace(/\/+$/, ''),
     // Late binding, so that a test can replace globalThis.fetch after the client exists.
     fetch: (request) => {
-      if (credential !== undefined) {
-        request.headers.set('authorization', credential.authorization());
-      }
       if (onBehalfOf !== undefined) {
         request.headers.set('x-on-behalf-of', onBehalfOf);
       }
@@ -132,9 +125,9 @@ export class HealthyDataError extends Error {
   }
 }
 
-/** HealthyData's answer to a call without an accepted client credential. */
+/** HealthyData's answer to a call without an accepted client certificate. */
 export const UNAUTHORIZED = 401;
-/** HealthyData's answer to a credential without the scope a call needs. */
+/** HealthyData's answer to a client without the scope a call needs. */
 export const FORBIDDEN = 403;
 
 /** What an openapi-fetch call resolves to. */
@@ -180,10 +173,12 @@ export async function send<T>(
           ? payload.slice(0, 500)
           : undefined;
     const code = record !== undefined && 'code' in record ? record.code : undefined;
-    // HealthyData answers 401 with the same body for a missing, unknown, or wrong credential
-    // (ADR-0015); a 403 names the missing scope in its message.
+    // HealthyData answers 401 with the same body for a missing, unknown, or refused client
+    // certificate (ADR-0015); a 403 names the missing scope in its message.
     const hint =
-      response.status === UNAUTHORIZED ? ' (the client credential is missing or not accepted)' : '';
+      response.status === UNAUTHORIZED
+        ? ' (the client certificate is missing or not accepted)'
+        : '';
     throw new HealthyDataError(
       `HealthyData ${route} answered HTTP ${String(response.status)}${detail ? `: ${detail}` : ''}${hint}`,
       {

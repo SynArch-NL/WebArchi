@@ -7,13 +7,7 @@ export {
   type ClientCertificateOptions,
   type FetchDispatcher,
 } from './client-certificate.ts';
-export {
-  CLIENT_ID_PATTERN,
-  ClientCredential,
-  ON_BEHALF_OF_MAX_LENGTH,
-  credentialProblem,
-  isOnBehalfOf,
-} from './credential.ts';
+export { ON_BEHALF_OF_MAX_LENGTH, isOnBehalfOf } from './on-behalf-of.ts';
 export {
   FORBIDDEN,
   HealthyDataError,

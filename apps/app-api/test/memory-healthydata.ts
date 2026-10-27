@@ -3,12 +3,17 @@
 // as HealthyData pages them, and `POST /triples/transaction` with its dry run and the hash of the
 // touched subject graphs. It answers raw values without metadata, as the app-api reads them. It
 // does not validate with SHACL: a test that needs a refusal passes `validate`. With `clients`, it
-// authenticates and authorises every call as HealthyData does since its phase 1 (ADR-0015);
+// authenticates and authorises every call as HealthyData does since W5d (`TLS_CLIENT_CERT=required`,
+// ADR-0015): by the client certificate alone, here a stand-in from {@link memoryCertificate};
 // without them it leaves authentication out, as a test of something else needs.
 
 import { createHash } from 'node:crypto';
 
-import { MAX_PAGE_SIZE } from '@webarchi/healthydata-client';
+import {
+  ClientCertificate,
+  MAX_PAGE_SIZE,
+  type FetchDispatcher,
+} from '@webarchi/healthydata-client';
 import {
   XSD_BOOLEAN,
   XSD_INT,
@@ -49,11 +54,41 @@ export type MemoryScope =
   | 'validation:read'
   | 'validation:audit';
 
-/** A client of HealthyData's `AUTH_CLIENTS`, with its secret instead of the secret's hash. */
+/** A client of HealthyData's `AUTH_CLIENTS`: its ID, which is its certificate's CN, and scopes. */
 export interface MemoryClient {
   readonly id: string;
-  readonly secret: string;
   readonly scopes: readonly MemoryScope[];
+}
+
+/** The stand-in for a TLS connection that presents a certificate with the given CN. */
+interface MemoryDispatcher {
+  readonly memoryCertificateSubject: string;
+}
+
+function isMemoryDispatcher(value: unknown): value is MemoryDispatcher {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as Partial<MemoryDispatcher>).memoryCertificateSubject === 'string'
+  );
+}
+
+/**
+ * A client certificate with the given CN for the HealthyData in memory: its `dispatcher` stands
+ * for the TLS connection that presents it, which the memory's `fetch` reads from the `RequestInit`
+ * as HealthyData reads the certificate of the connection. It reads no files; its `files` name
+ * `memory:<subject>.crt` for messages.
+ */
+export function memoryCertificate(subject: string): ClientCertificate {
+  const dispatcher = { memoryCertificateSubject: subject } as unknown as FetchDispatcher;
+  return new (class extends ClientCertificate {
+    override dispatcher(): FetchDispatcher {
+      return dispatcher;
+    }
+    override get subject(): string {
+      return subject;
+    }
+  })({ certFile: `memory:${subject}.crt`, keyFile: `memory:${subject}.key` });
 }
 
 /** One answered call, as HealthyData's audit line records it. */
@@ -194,8 +229,9 @@ export interface MemoryHealthyDataOptions {
    */
   readonly beforeCall?: (request: Request) => Promise<void>;
   /**
-   * HealthyData's clients. With them, every call but `/health` needs
-   * `Authorization: Bearer <id>.<secret>` of one of them (else 401 with `WWW-Authenticate: Bearer`)
+   * HealthyData's clients. With them, every call but `/health` needs the client certificate of one
+   * of them ({@link memoryCertificate}; else 401 with `WWW-Authenticate: Bearer`, as HealthyData
+   * answers; an `Authorization` header counts for nothing)
    * and the scope of its route (else 403 naming the scope); a write or transaction that inserts or
    * deletes a shape triple needs `shapes:write` too. The shape rule approximates HealthyData's:
    * SHACL terms, and subjects typed with a SHACL class; HealthyData also knows the nodes of its
@@ -253,7 +289,7 @@ export function memoryHealthyData(
       stored = stored.filter((item) => !matching(item.triple));
       reindex();
     },
-    fetch: async (input) => {
+    fetch: async (input, init) => {
       calls++;
       open++;
       maxOpen = Math.max(maxOpen, open);
@@ -266,7 +302,7 @@ export function memoryHealthyData(
         }
         const request = input instanceof Request ? input : new Request(input);
         const url = new URL(request.url);
-        const access = await authorise(request.clone(), url.pathname);
+        const access = await authorise(request.clone(), url.pathname, init?.dispatcher);
         const answered = access.refusal ?? (await answer(request));
         audit.push({
           route: `${request.method} ${url.pathname}`,
@@ -325,25 +361,24 @@ export function memoryHealthyData(
     );
   }
 
-  /** The client of a call, or the refusal that answers it (HealthyData's phase 1). */
+  /**
+   * The client of a call, or the refusal that answers it: by the certificate of its connection
+   * alone, as HealthyData under `TLS_CLIENT_CERT=required`.
+   */
   async function authorise(
     request: Request,
     path: string,
+    dispatcher: unknown,
   ): Promise<{ readonly client?: string; readonly refusal?: Response }> {
     const clients = options.clients;
     const scope = scopeOf(request.method, path);
     if (clients === undefined || scope === undefined) {
       return {};
     }
-    const header = request.headers.get('authorization') ?? '';
-    const credential = header.startsWith('Bearer ') ? header.slice('Bearer '.length) : '';
-    const dot = credential.indexOf('.');
-    const client = clients.find(
-      (candidate) =>
-        dot > 0 &&
-        candidate.id === credential.slice(0, dot) &&
-        candidate.secret === credential.slice(dot + 1),
-    );
+    const subject = isMemoryDispatcher(dispatcher)
+      ? dispatcher.memoryCertificateSubject
+      : undefined;
+    const client = clients.find((candidate) => candidate.id === subject);
     if (client === undefined) {
       const refusal = json({ statusCode: 401, message: 'Unauthorized' }, 401);
       refusal.headers.set('www-authenticate', 'Bearer');

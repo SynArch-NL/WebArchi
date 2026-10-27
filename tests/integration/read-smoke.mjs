@@ -39,11 +39,11 @@ export function reportedCalls(response) {
 /**
  * A fingerprint of the whole dataset: the number of triples, the highest triple ID, and a SHA-256
  * of all triple IDs, paged by offset through `GET /triples`. Stored triples are never changed in
- * place and new ones get higher IDs, so any write changes it. `authorization` is the scripts'
- * credential (`healthyDataAccess` of scripts/lib/healthydata-access.mjs), which HealthyData needs
- * from its phase 1 on (ADR-0015).
+ * place and new ones get higher IDs, so any write changes it. `dispatcher` gives the `dispatcher`
+ * that presents the scripts' client certificate (`healthyDataAccess` of
+ * scripts/lib/healthydata-access.mjs), which HealthyData requires since W5d (ADR-0015).
  */
-export async function datasetFingerprint(healthyDataUrl, { authorization } = {}) {
+export async function datasetFingerprint(healthyDataUrl, { dispatcher } = {}) {
   const PAGE = 100;
   const PARALLEL = 16;
   const ids = [];
@@ -51,8 +51,9 @@ export async function datasetFingerprint(healthyDataUrl, { authorization } = {})
     const pages = await Promise.all(
       Array.from({ length: PARALLEL }, async (_, index) => {
         const url = `${healthyDataUrl}/triples?limit=${PAGE}&offset=${offset + index * PAGE}&includeMetadata=false`;
+        const presented = dispatcher?.();
         const response = await fetch(url, {
-          headers: authorization === undefined ? {} : { authorization },
+          ...(presented === undefined ? {} : { dispatcher: presented }),
           signal: AbortSignal.timeout(10_000),
         });
         if (!response.ok) {
@@ -333,11 +334,11 @@ export async function readSmoke({
   assert,
   appApiUrl,
   healthyDataUrl,
-  healthyDataAuthorization,
+  healthyDataDispatcher,
   readBudgetMs,
   models,
 }) {
-  const access = { authorization: healthyDataAuthorization };
+  const access = { dispatcher: healthyDataDispatcher };
   async function read(path) {
     const started = performance.now();
     const response = await fetch(`${appApiUrl}${path}`, {

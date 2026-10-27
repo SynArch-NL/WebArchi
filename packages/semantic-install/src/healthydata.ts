@@ -11,7 +11,6 @@ import {
   toViolations,
   type ClientCertificate,
   type ClientCertificateFiles,
-  type ClientCredential,
   type HealthyDataApi,
   type SubjectGraphResponse,
   type TransactionResult,
@@ -21,7 +20,7 @@ import {
 
 import { datatypeToken } from './triples.ts';
 
-export { ClientCredential, HealthyDataError } from '@webarchi/healthydata-client';
+export { HealthyDataError } from '@webarchi/healthydata-client';
 
 const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
 
@@ -129,13 +128,9 @@ function toStoredTriple(triple: TripleResponse, objectKind?: ObjectKind): Stored
 export interface HealthyDataClientOptions {
   readonly fetch?: typeof fetch;
   /**
-   * The client credential sent with every call (ADR-0015): the installer's, or the test scripts'
-   * client when they read through this client. Without it, no `Authorization` header is sent.
-   */
-  readonly credential?: ClientCredential;
-  /**
    * The client certificate presented on every connection (HealthyData's phase 1b.2): the
-   * installer's, or the test scripts' when they read through this client.
+   * installer's, or the test scripts' when they read through this client. The only credential
+   * since W5d (`TLS_CLIENT_CERT=required`, ADR-0015); without it, HealthyData answers 401.
    */
   readonly clientCertificate?: ClientCertificateFiles | ClientCertificate;
   readonly timeoutMs?: number;
@@ -143,29 +138,28 @@ export interface HealthyDataClientOptions {
 
 export class HealthyDataClient {
   readonly #api: HealthyDataApi;
-  readonly #credential: ClientCredential | undefined;
+  readonly #authenticated: boolean;
   readonly #timeoutMs: number;
 
   constructor(baseUrl: string, options: HealthyDataClientOptions = {}) {
     this.#api = createHealthyDataApi({
       baseUrl,
       ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
-      ...(options.credential === undefined ? {} : { credential: options.credential }),
       ...(options.clientCertificate === undefined
         ? {}
         : { clientCertificate: options.clientCertificate }),
     });
-    this.#credential = options.credential;
+    this.#authenticated = options.clientCertificate !== undefined;
     this.#timeoutMs = options.timeoutMs ?? 120_000;
   }
 
   /**
-   * Whether `replace` can be authorised: by the credential's `triples:transaction` (and
-   * `shapes:write` for shape triples); HealthyData has no other way since it removed its mutation
-   * token.
+   * Whether `replace` can be authorised: by the client certificate's client, with its
+   * `triples:transaction` (and `shapes:write` for shape triples); HealthyData has no other way
+   * since it removed its mutation token and, with W5d, the bearer secrets.
    */
   get canReplace(): boolean {
-    return this.#credential !== undefined;
+    return this.#authenticated;
   }
 
   capabilities(): Promise<Capabilities> {
@@ -262,7 +256,7 @@ export class HealthyDataClient {
    */
   async replace(deleteTripleIds: readonly string[], insert: readonly TripleInput[]): Promise<void> {
     if (!this.canReplace) {
-      throw new Error('Replacing triples needs the installer client credential');
+      throw new Error('Replacing triples needs the installer client certificate');
     }
     const transaction = (dryRun: boolean, expectedStateHash?: string) =>
       send<TransactionResult>(

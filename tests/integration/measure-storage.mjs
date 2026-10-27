@@ -37,10 +37,19 @@ import { healthyDataAccess, trustStackRoot } from '../../scripts/lib/healthydata
 import { REPO_ROOT, checkStack } from '../../scripts/lib/healthydata.mjs';
 
 const APP_API_URL = process.env.WEBARCHI_SMOKE_APP_API_URL ?? 'http://localhost:3201';
-/** HealthyData of the smoke stack with the test scripts' client and the stack's root (ADR-0015). */
+/**
+ * HealthyData of the smoke stack with the stack's root and the test scripts' client certificate,
+ * their only credential since W5d (ADR-0015), taken again from the sidecar when due.
+ */
 const HEALTHYDATA = healthyDataAccess('test');
 const HEALTHYDATA_URL = HEALTHYDATA.url;
 trustStackRoot(HEALTHYDATA);
+const SCRIPTS_CERTIFICATE = HEALTHYDATA.openCertificate();
+if (SCRIPTS_CERTIFICATE === undefined) {
+  throw new Error(
+    `The test scripts have no client certificate for the smoke stack${HEALTHYDATA.problem === undefined ? '' : `: ${HEALTHYDATA.problem}`}`,
+  );
+}
 const RDFS_LABEL = 'http://www.w3.org/2000/01/rdf-schema#label';
 /** Above HealthyData's audit limit of 300 s: an import near the limit validates the whole dataset. */
 const REQUEST_TIMEOUT_MS = 330_000;
@@ -79,17 +88,14 @@ const ARCHISURANCE = readFileSync(
 
 async function request(method, url, { body, headers = {} } = {}) {
   const started = performance.now();
-  // The scripts' credential goes to HealthyData only, never to the app-api.
-  const authorization = url.startsWith(`${HEALTHYDATA_URL}/`)
-    ? HEALTHYDATA.authorization()
+  // The scripts' certificate goes to HealthyData only, never to the app-api.
+  const dispatcher = url.startsWith(`${HEALTHYDATA_URL}/`)
+    ? SCRIPTS_CERTIFICATE.dispatcher()
     : undefined;
   const response = await fetch(url, {
     method,
-    headers: {
-      accept: 'application/json, application/octet-stream',
-      ...(authorization === undefined ? {} : { authorization }),
-      ...headers,
-    },
+    headers: { accept: 'application/json, application/octet-stream', ...headers },
+    ...(dispatcher === undefined ? {} : { dispatcher }),
     ...(body === undefined ? {} : { body }),
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
@@ -123,7 +129,7 @@ async function importModel(bytes, fileName) {
 
 /**
  * Renames a model: one triple deleted and one inserted, as a small edit would. The transaction is
- * authorised by the scripts' client credential, which `request` adds; no mutation token.
+ * authorised by the scripts' client certificate, which `request` presents.
  */
 async function renameModel(id) {
   const subject = modelIri(DEFAULT_SEMANTIC_BASE_IRI, id);
@@ -201,7 +207,7 @@ async function preconditions() {
     throw new Error(revision.message);
   }
   const state = await readInstallationState(
-    new HealthyDataClient(HEALTHYDATA_URL, { credential: HEALTHYDATA.credential }),
+    new HealthyDataClient(HEALTHYDATA_URL, { clientCertificate: SCRIPTS_CERTIFICATE }),
     'demo',
   );
   if (!isCurrent(state)) {
@@ -352,3 +358,4 @@ writeFileSync(
   `${JSON.stringify({ scenario, finishedAt: new Date().toISOString(), ...context, results }, null, 2)}\n`,
 );
 log(`results written to ${output}`);
+await SCRIPTS_CERTIFICATE.close();

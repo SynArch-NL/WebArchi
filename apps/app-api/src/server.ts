@@ -17,9 +17,6 @@ const healthyData = createHealthyDataClient({
   baseUrl: config.healthyDataBaseUrl,
   timeoutMs: config.healthyDataTimeoutMs,
   writeTimeoutMs: config.healthyDataWriteTimeoutMs,
-  ...(config.healthyDataCredential === undefined
-    ? {}
-    : { credential: config.healthyDataCredential }),
   ...(config.healthyDataClientCertificate === undefined
     ? {}
     : { clientCertificate: config.healthyDataClientCertificate }),
@@ -97,8 +94,6 @@ await app.listen({ host: config.host, port: config.port });
 app.log.info(
   {
     healthyData: config.healthyDataBaseUrl.href,
-    // The client ID only; the credential never logs its secret (ADR-0015).
-    healthyDataClient: config.healthyDataCredential?.clientId ?? null,
     healthyDataClientCertificate: config.healthyDataClientCertificate?.certFile ?? null,
   },
   'webarchi app-api ready',

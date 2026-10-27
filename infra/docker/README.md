@@ -196,30 +196,40 @@ openssl verify -CAfile .cache/pki/smoke/root_ca.crt -untrusted /tmp/healthydata.
 
 ## HealthyData's clients
 
-HealthyData (from its phase 1) authenticates every caller by a client credential and refuses to start without clients; WebArchi's HealthyData image runs with `NODE_ENV=production`, so its development switch `AUTH_DISABLED` is not available ([ADR-0015](../../docs/adr/0015-access-to-healthydata.md), plan W2). Both stacks therefore configure the clients. There is no mutation token: neither stack configured HealthyData's `TRIPLE_MUTATION_TOKEN` since W4, and HealthyData removed it with its pull request #35 (it refuses to start when the variable is set); every caller writes with its credential.
+HealthyData (from its phase 1) authenticates every caller and refuses to start without clients; WebArchi's HealthyData image runs with `NODE_ENV=production`, so its development switch `AUTH_DISABLED` is not available ([ADR-0015](../../docs/adr/0015-access-to-healthydata.md), plan W2). Both stacks therefore configure the clients. Since W5d a caller authenticates by its client certificate alone (`TLS_CLIENT_CERT: required`): no caller has a secret, and none sends an `Authorization` header. There is no mutation token either: HealthyData removed `TRIPLE_MUTATION_TOKEN` with its pull request #35.
 
 | Client | Caller | Scopes | Variables of the caller |
 | --- | --- | --- | --- |
-| `webarchi-app-api` | `app-api` | `triples:read`, `triples:write`, `triples:transaction`, `validation:read` | `HEALTHYDATA_CLIENT_ID`, `HEALTHYDATA_CLIENT_SECRET`; `HEALTHYDATA_CLIENT_CERT_FILE`, `HEALTHYDATA_CLIENT_KEY_FILE` |
-| `webarchi-installer` | `semantic-install` | all six | `HEALTHYDATA_INSTALL_CLIENT_ID`, `HEALTHYDATA_INSTALL_CLIENT_SECRET`; `HEALTHYDATA_INSTALL_CLIENT_CERT_FILE`, `HEALTHYDATA_INSTALL_CLIENT_KEY_FILE` |
-| `webarchi-smoke` | the test scripts on the host | all six | `WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID`, `WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_SECRET` (default: the smoke stack's); `WEBARCHI_SMOKE_CLIENT_CERT_FILE`, `WEBARCHI_SMOKE_CLIENT_KEY_FILE` (default: the exported `.cache/pki/smoke/webarchi-smoke.crt` and `.key`) |
+| `webarchi-app-api` | `app-api` | `triples:read`, `triples:write`, `triples:transaction`, `validation:read` | `HEALTHYDATA_CLIENT_CERT_FILE`, `HEALTHYDATA_CLIENT_KEY_FILE` |
+| `webarchi-installer` | `semantic-install` | all six | `HEALTHYDATA_INSTALL_CLIENT_CERT_FILE`, `HEALTHYDATA_INSTALL_CLIENT_KEY_FILE` |
+| `webarchi-smoke` | the test scripts on the host | all six | `WEBARCHI_SMOKE_CLIENT_CERT_FILE`, `WEBARCHI_SMOKE_CLIENT_KEY_FILE` (default: the copy `.cache/pki/<smoke\|preview>/webarchi-smoke.crt` and `.key`, kept current) |
 
-HealthyData gets `AUTH_CLIENTS`, a JSON array of `{ "id", "scopes", "secretHashes", "certificateSubject" }` with the lowercase hex SHA-256 of each secret and, since W5c, the CN of the client's certificate, which is its ID (`scripts/lib/healthydata-clients.mjs`), and `TLS_MODE: required` next to `TLS_CERT_FILE` and `TLS_KEY_FILE`; `required` is HealthyData's default, and `off` is refused under `NODE_ENV=production`.
+HealthyData gets `AUTH_CLIENTS`, a JSON array of `{ "id", "scopes", "certificateSubject" }` in which the CN of the client's certificate is its ID (`authClients()` of `scripts/lib/healthydata-clients.mjs`). It holds nothing secret since W5d, so both compose files carry it as a fixed value, which `scripts/lib/healthydata-clients.test.mjs` keeps equal to `authClients()`; until W5c it held the `secretHashes` of the bearer secrets, and the preview's came from `scripts/stack.mjs`. Next to it: `TLS_MODE: required` with `TLS_CERT_FILE` and `TLS_KEY_FILE` (`required` is HealthyData's default, and `off` is refused under `NODE_ENV=production`).
 
-### Client certificates (W5c)
+The removed variables: the app-api refuses to start while `HEALTHYDATA_CLIENT_ID` or `HEALTHYDATA_CLIENT_SECRET` is set, the installer while `HEALTHYDATA_INSTALL_CLIENT_ID` or `HEALTHYDATA_INSTALL_CLIENT_SECRET` is, naming the variable and never its value; the scripts read `WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID` and `_SECRET` no more. `pnpm stack:preview:rotate-client` is gone; a certificate is renewed by its sidecar every 16 hours.
 
-From HealthyData's phase 1b.2 (its pull request #39), a caller authenticates with a client certificate of the stack's CA whose CN is the `certificateSubject` of its client. Both stacks give HealthyData `TLS_CLIENT_CERT: optional` and `TLS_CLIENT_CA_FILE: /certs/root_ca.crt` (the root its sidecar bootstrapped, which also verifies PostgreSQL):
+### Client certificates (W5c, required since W5d)
 
-- a verified certificate authenticates its client (`credential: certificate` in HealthyData's `Audit` line); a certificate of a CN that names no client answers `401`, with no fallback to the secret;
-- a credential sent beside the certificate must name the same client, or HealthyData answers `401`; its secret is then not checked;
-- a call without a certificate, or with one that did not verify (another CA, expired), authenticates with its secret as before;
+From HealthyData's phase 1b.2 (its pull request #39), a caller authenticates with a client certificate of the stack's CA whose CN is the `certificateSubject` of its client. Both stacks give HealthyData `TLS_CLIENT_CERT: required` (W5d; `optional` in W5c) and `TLS_CLIENT_CA_FILE: /certs/root_ca.crt` (the root its sidecar bootstrapped, which also verifies PostgreSQL):
+
+- a verified, current certificate authenticates its client (`credential: certificate` in HealthyData's `Audit` line); a certificate of a CN that names no client answers `401`;
+- a bearer credential sent beside the certificate must name the same client, or HealthyData answers `401` (`conflicting-credentials`); its secret is not checked;
+- a call without a certificate, or with one that did not verify (another CA, expired), answers `401` whatever `Authorization` header it carries (`certificate-required`, `certificate-not-verified`, `certificate-expired` in HealthyData's `refused` warning). Under `optional` (W5c) it went on with the bearer credential instead, and since HealthyData #44 a certificate that the bearer credential stood in for gives a `certificate-ignored` warning, once per connection;
 - `/health` and the OpenAPI documents stay public, and `/health` reports `tls.clientCertificates`.
 
-Every caller presents its sidecar's certificate and keeps sending its secret: `createHealthyDataApi` of `packages/healthydata-client` takes `clientCertificate: { certFile, keyFile, caFile? }` and passes Node's `fetch` an undici `Agent` with the certificate and key as its `dispatcher`; before a call, at most once a second, it compares the files' inode, size and time with the loaded ones, and on a change (the sidecar renews the certificate after 16 of its 24 hours, and issues a new one at every start) the next call gets a new `Agent`, so new connections present the new certificate, while the old `Agent` ends when its calls are done. While the new key and the new certificate do not match yet (the sidecar moves the key first), it keeps the previous one; a failure to load that persists is reported once per kind, which the app-api logs as `HealthyData client certificate not reloaded`. HealthyData closes a keep-alive connection whose certificate has expired (`Connection: close` with its answer). The undici package has the major version of the undici inside Node 24 (Node's documentation asks for it; a unit test calls a TLS server through Node's `fetch` with it).
+Every caller presents its sidecar's certificate: `createHealthyDataApi` of `packages/healthydata-client` takes `clientCertificate: { certFile, keyFile, caFile? }` and passes Node's `fetch` an undici `Agent` with the certificate and key as its `dispatcher`; before a call, at most once a second, it compares the files' inode, size and time with the loaded ones, and on a change (the sidecar renews the certificate after 16 of its 24 hours, and issues a new one at every start) the next call gets a new `Agent`, so new connections present the new certificate, while the old `Agent` ends when its calls are done. While the new key and the new certificate do not match yet (the sidecar moves the key first), it keeps the previous one; a failure to load that persists is reported once per kind, which the app-api logs as `HealthyData client certificate not reloaded`. HealthyData closes a keep-alive connection whose certificate has expired (`Connection: close` with its `401`); a caller that follows its renewal never gets there, as the renewal comes eight hours before the expiry. The undici package has the major version of the undici inside Node 24 (Node's documentation asks for it; a unit test calls a TLS server through Node's `fetch` with it).
 
-A HealthyData without phase 1b.2 (HealthyData `main` until #39 is merged) reads `TLS_CLIENT_CERT` and `certificateSubject`, asks for no certificate, logs `TLS_CLIENT_CERT=optional is not enforced yet`, and reports `tls.clientCertificates: off`; the callers then authenticate with their secrets alone, so the stacks work with both. The secrets stay until HealthyData requires certificates (`required`, W5d), after which the callers stop sending them and the `secretHashes` leave `AUTH_CLIENTS`.
+**The test scripts** on this machine are a caller too: `smoke-cert` issues their certificate in a host group of its own, and the scripts use a copy of it, `.cache/pki/<smoke|preview>/webarchi-smoke.crt` and `.key` (mode `0600`), checked for its CN and that the key belongs to it when it is taken (`exportClientCertificate`). The copy is taken:
 
-The test scripts on this machine are a caller too: `smoke-cert` issues their certificate in a host group of its own, and `pnpm stack:*:up` and `stack:preview:update` copy the certificate and its key out to `.cache/pki/<smoke|preview>/webarchi-smoke.crt` and `.key` (mode `0600`), after checking the CN and that the key belongs to it, as they export the root. The copy is the certificate of that start: it expires after 24 hours, and the next `up` or update copies the current one. `pnpm stack:test:down` removes it with the root.
+- by `pnpm stack:*:up` and `stack:preview:update` after every start, as they export the root;
+- by every script that calls HealthyData (`healthyDataAccess` of `scripts/lib/healthydata-access.mjs`: the smoke suite, the measurements, `pnpm healthydata:fingerprint` and `healthydata:certificates`), before it starts and then at most once a minute while it runs (`ScriptsCertificate` of `scripts/lib/scripts-certificate.mjs`), when the copy is missing or past two thirds of its lifetime: from that point the sidecar holds a renewed certificate, with at least a third of its lifetime left. Before, the copy is the sidecar's own certificate and is left alone. The scripts read the sidecar with `docker exec … cat`; when that fails (the stack is down, no Docker access), they keep the copy and say why;
+- on demand by `pnpm stack:test:certificate` or `stack:preview:certificate`, for a long-running process that presents the copy, such as an app-api of `pnpm dev`, which reads the replaced files again by itself.
+
+`pnpm stack:test:down` removes the copy with the root. In W5c the copy was that of the last start only and expired 24 hours after it, which the secrets covered; under `required` a stale copy would lock the scripts out.
+
+**The app-api's limits** (`shapes:write` and `validation:audit` refused) are checked as the app-api: the smoke suite runs one call at a time inside the app-api's container (`docker exec -i … node -e`, `containerCaller` of `scripts/lib/healthydata-access.mjs`), with the URL, certificate and root of the app-api's own variables, so that its key never leaves its host group. Until W5c the suite sent the app-api's smoke secret from this machine.
+
+**The switch to `required`**, in an environment that ran under `optional`, waits for HealthyData's precondition: every caller has run through a renewal of its certificate and past the expiry of the certificate it had before, with its requests authenticated by the certificate and no `certificate-ignored` warning for it. Before that expiry the old certificate still authenticates, so a caller that never picked up its renewal would pass unnoticed. `pnpm healthydata:certificates -- <preview|test>` checks it and changes nothing (`scripts/lib/certificate-switch.mjs`): per caller, the sidecar's last renewal from its log and when the certificate before the current one expired, then, after that time, the app-api's audited writes (all `certificate`), the installer's last run (succeeded), and one read of the scripts with the current certificate alone (`200`), with no `certificate-ignored` warning and no refusal of the caller's certificate. The preview's steps: `docs/commit-summaries/commit-summary-healthydata-auth-w5d.md`.
 
 To inspect a client certificate, and what HealthyData was given:
 
@@ -227,31 +237,16 @@ To inspect a client certificate, and what HealthyData was given:
 docker exec webarchi-smoke-app-api-cert-1 step certificate inspect /certs/tls.crt --short
 docker exec webarchi-smoke-semantic-install-cert-1 step certificate inspect /certs/tls.crt --short
 openssl x509 -in .cache/pki/smoke/webarchi-smoke.crt -noout -subject -ext subjectAltName -enddate
-docker exec webarchi-smoke-healthydata-api-1 printenv TLS_CLIENT_CERT TLS_CLIENT_CA_FILE
+docker exec webarchi-smoke-healthydata-api-1 printenv AUTH_CLIENTS TLS_MODE TLS_CLIENT_CERT TLS_CLIENT_CA_FILE
 docker logs webarchi-smoke-healthydata-api-1 2>&1 | grep '\[Audit\]' | grep -o '"client":"[^"]*","credential":"[^"]*"' | sort | uniq -c
+docker logs webarchi-smoke-healthydata-api-1 2>&1 | grep -E '"event":"(refused|certificate-ignored)"'
 ```
 
-A call with the test scripts' certificate alone, verified against the exported root:
+A call with the test scripts' certificate alone, verified against the exported root (`pnpm stack:test:certificate` first, for a current copy):
 
 ```bash
 curl --cacert .cache/pki/smoke/root_ca.crt --cert .cache/pki/smoke/webarchi-smoke.crt \
   --key .cache/pki/smoke/webarchi-smoke.key 'https://localhost:3011/triples?limit=1'
-```
-
-| | Smoke | Preview |
-| --- | --- | --- |
-| Secrets | fixed and not secret: `SMOKE_CLIENT_SECRETS` in `scripts/lib/healthydata-clients.mjs`, listed in `docs/testing.md` | generated once (32 random bytes, base64url) into `.cache/preview-healthydata-clients.json`, mode `0600` |
-| `AUTH_CLIENTS` | in the compose file, with the hashes | `WEBARCHI_AUTH_CLIENTS`, set by `scripts/stack.mjs` |
-| The callers' secrets | in the compose file (app-api and installer) | `WEBARCHI_APP_API_CLIENT_SECRET` and `WEBARCHI_INSTALLER_CLIENT_SECRET`, set by `scripts/stack.mjs` |
-
-A unit test (`scripts/lib/healthydata-clients.test.mjs`) keeps the smoke compose file, the fixed secrets and their hashes in step. Keep `.cache/preview-healthydata-clients.json` with the preview's volumes, outside Git; it holds secrets, not hashes. A damaged file stops the update with a message that does not show its content; removing it makes the next update generate new secrets for every client and hand them on.
-
-**Rotation (preview):** `pnpm stack:preview:rotate-client <client-id>` adds a new secret next to the old one, runs the usual update (HealthyData accepts both hashes, the caller gets the new secret), then removes the old secret and recreates HealthyData alone with the new hash. The scripts on the host (`webarchi-smoke`) keep sending the oldest secret of the file, which HealthyData accepts at every step, and send the new one only once the rotation has retired the old: if the update fails before HealthyData is recreated, they are not refused. HealthyData takes at most four hashes per client; an interrupted rotation leaves two, and the next rotation finishes with one.
-
-To see what HealthyData was given (hashes only, no secrets):
-
-```bash
-docker exec webarchi-smoke-healthydata-api-1 printenv AUTH_CLIENTS TLS_MODE TLS_CLIENT_CERT
 ```
 
 What HealthyData reports that it enforces, verified against the exported root (`/health` is public):

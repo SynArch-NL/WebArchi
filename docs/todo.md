@@ -2,19 +2,16 @@
 
 The single source for the current state of work. Updated at the start and end of every workset (see `AGENTS.md`). To resume after an interruption: read this file, check `git status`, and continue with the next step.
 
-Last updated: 2026-10-26
+Last updated: 2026-10-27
 
 ## Current
 
-- **Workset:** HealthyData's term-kind tables and language-tagged literals (`commit-summary-healthydata-term-kind-tables.md`), started on 2026-10-26: the contract snapshot and the generated client follow HealthyData's pull requests #42 (ADR 0002, one typed value table per RDF term kind: an IRI is `dtIri`/`14`) and #41 (`rdf:langString` in `dtLangString`/`16`, the term field `language`); the test doubles answer `dtIri` for IRIs. No code change: the app-api and the installer decide IRI or literal through `rdfTermType` and the RDF mapping. To merge the day HealthyData merges #42 and #41
-- **Branch:** `feat/healthydata-term-kind-tables`, from `main` at `eabffe6`
-- **Workset:** HealthyData authentication W5c, client certificates for HealthyData's callers and the CA's certificate policy (`commit-summary-healthydata-auth-w5c.md`), started on 2026-10-24: every caller (the app-api, the installer, the test scripts through the new sidecar `smoke-cert`) presents its sidecar's certificate beside its secret, HealthyData gets `TLS_CLIENT_CERT=optional` and `certificateSubject` per client, and each stack's CA issues only its stack's names (HealthyData's `ca-entrypoint.sh`). Compatible with HealthyData `main` and with its phase 1b.2 (HealthyData pull request #39, branch `feat/client-certificates`); a draft pull request. W5d (`required`, the secrets gone) follows after HealthyData merges 1b.2
-- **Branch:** `feat/healthydata-client-certificates`, from `main` at `b9e8fcd`
-- **Readiness for HealthyData's phase 1b.2:** branch `chore/healthydata-contract-1b2` (`commit-summary-healthydata-contract-1b2.md`), a draft pull request to merge the day HealthyData merges #39: `main`'s code against `feat/client-certificates`, the contract snapshot unchanged
-- **Branches of W1 to W5b:** `feat/healthydata-auth-clients` (#25), `feat/healthydata-auth-contract` (#27), `feat/healthydata-db-cert` (#30) and `feat/healthydata-db-mtls` (#31), merged
+- **Workset:** HealthyData authentication W5d, client certificates required and the bearer secrets gone (`commit-summary-healthydata-auth-w5d.md`), started on 2026-10-27: both stacks set `TLS_CLIENT_CERT=required` and `AUTH_CLIENTS` without `secretHashes`; no caller sends a secret, and the secrets, their variables, their generation and `rotate-client` are gone; the scripts take their copy of `smoke-cert`'s certificate again when due; `pnpm healthydata:certificates` checks HealthyData's precondition for the switch. A draft pull request; the preview follows after the user's approval and once the precondition holds there
+- **Branch:** `feat/healthydata-client-certificates-required`, from `main` at `e604d21`
+- **Branches of W1 to W5c:** `feat/healthydata-auth-clients` (#25), `feat/healthydata-auth-contract` (#27), `feat/healthydata-db-cert` (#30), `feat/healthydata-db-mtls` (#31) and `feat/healthydata-client-certificates` (#33), merged; the term-kind tables (#36) merged
 - **Iteration:** 17, exchange (phase D, milestone M3), started on 2026-10-17 ([development-plan.md](development-plan.md), the refinement of iteration 17)
 - **Branch of iteration 17:** `iteration17`, from `main` at `8dccc59` (2026-10-17), merged through pull request [#21](https://github.com/SynArch-NL/WebArchi/pull/21)
-- **HealthyData:** `main` `bf0929c` (the merge of HealthyData pull request #37, its phase 1b.1); its pull request #38 (`chore/remove-db-ssl`, `DB_SSL` removed) and #39 on top of it (`feat/client-certificates`, phase 1b.2, at `4e19c1b`) are open
+- **HealthyData:** `main` `d36e4bc` (with its phase 1b.2, #39, and the `certificate-ignored` warning under `optional`, #44)
 - **Preview:** install profile `demo` (Archisurance), kept in `.cache/preview-install-profile` since 2026-10-19; its web is reachable on the local network at `http://<machine-ip>:5273` since 2026-10-15, at the user's request (`commit-summary-preview-on-lan.md`)
 
 Iteration 16 is merged through pull request [#20](https://github.com/SynArch-NL/WebArchi/pull/20) (`8dccc59`), with green CI, by the user. Its worksets are described in the development plan and in `commit-summaries/commit-summary-iteration16-*.md`.
@@ -55,11 +52,10 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Exchanging m
 
 ## Waiting for the user
 
-- **HealthyData's term-kind tables** (its pull requests #42 and #41, `feat/term-kind-tables` and `feat/language-tags`): branch `feat/healthydata-term-kind-tables` holds the contract snapshot and the generated client against them, with green unit checks; the smoke suite against those branches (`WEBARCHI_HEALTHYDATA_REF`) and the merge, the day HealthyData merges, need the user. The preview applies HealthyData's schema on every start, so its data is split by the schema's one-time migration at the next `stack:preview:update` (HealthyData verified it on a read-only copy of the preview's database: every triple reads back the same); no reset.
-- **HealthyData's phase 1b.2** (its pull request #39, `feat/client-certificates`): WebArchi's `main` passed the full smoke and GUI suites against it, and the contract snapshot is unchanged (branch `chore/healthydata-contract-1b2`, `commit-summaries/commit-summary-healthydata-contract-1b2.md`, a draft pull request to merge the day #39 merges). Reporting the readiness in #39 needs the user's approval.
 - **The preview rollout of W5a** (`healthydata-db-cert`): the preview was not touched. The conservative steps, with the dataset fingerprint before and after, are in `commit-summaries/commit-summary-healthydata-auth-w5a.md`; they run after the user's approval, after the merge and before HealthyData merges its phase 1b.1 (or right after it, as W5a works with both).
 - **The preview rollout of W5b** (`healthydata-db-mtls`): after HealthyData merges its phase 1b.1 and after W5a's rollout, the one-time replacement of the preview's `pg_hba.conf` and then the update, with the dataset fingerprint before and after; the steps are in `commit-summaries/commit-summary-healthydata-auth-w5b.md` and need the user's approval.
-- **The preview rollout of W5c** (`healthydata-client-certificates`): after the merge, with HealthyData's phase 1b.2 merged or not (W5c works with both); the CA gets its policy on its persistent volume, with a copy of `ca.json` kept for the way back. The steps, with the dataset fingerprint before and after, are in `commit-summaries/commit-summary-healthydata-auth-w5c.md` and need the user's approval.
+- **The preview rollout of W5d** (`healthydata-client-certificates-required`): after the merge, and only once `pnpm healthydata:certificates -- preview` reports every caller ready (each through a renewal and past the expiry of its earlier certificate, with `credential: certificate` and no `certificate-ignored`). The preview runs W5c and HealthyData `d36e4bc` since 2026-10-26. The steps, with the dataset fingerprint before and after and the way back, are in `commit-summaries/commit-summary-healthydata-auth-w5d.md` and need the user's approval.
+- **`AGENTS.md`'s bullet on HealthyData's client secrets** no longer matches the code after W5d (no caller has a secret); as the agents' instructions it is the user's to change (proposed wording in W5d's pull request).
 - **The preview rollout of W2** (`healthydata-auth-stacks`, branch `feat/healthydata-auth-clients`): the preview was not touched. The conservative steps, with the dataset fingerprint before and after, are in `commit-summaries/commit-summary-healthydata-auth-w2.md` and the pull request; they run after the user's approval, best after the merge.
 - **Reference exports from Archi 5.5's command line** (workset 13 of iteration 17): the exchange format and CSV of Archisurance (`packages/semantic-install/assets/generated/Archisurance.archimate`) and the kitchen sink (`packages/archimate-io/test/fixtures/kitchen-sink/kitchen-sink.saved.archimate`), made as the Archi 5.5 fixtures of iteration 3 were, to be stored under `packages/archimate-io/test/fixtures/archi-5.5/exchange/` and `csv/` with a README:
 
@@ -76,7 +72,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Exchanging m
 
 ## Next step
 
-The draft pull request of `feat/healthydata-client-certificates` (W5c, #33): its review fixes are in (`commit-summary-healthydata-auth-w5c-review-fixes.md`); then the merge by the user after green CI, which may come before or after HealthyData merges its phase 1b.2 (#39), and the preview rollout of W5c after the user's approval (steps in its commit summary). The readiness pull request `chore/healthydata-contract-1b2` (#32) merges the day HealthyData merges #39. W5d (`TLS_CLIENT_CERT=required`, the secrets gone) follows once HealthyData's `main` has 1b.2 and the preview runs W5c. The refinement of iteration 18 (visualiser, navigator, and sharing) waits for a branch that the user asks for.
+The draft pull request of `feat/healthydata-client-certificates-required` (W5d): the Claude review, then the merge by the user after green CI; then the preview's rollout after the user's approval, once its precondition holds (`commit-summary-healthydata-auth-w5d.md`). The refinement of iteration 18 (visualiser, navigator, and sharing) waits for a branch that the user asks for.
 
 ## Decisions taken
 

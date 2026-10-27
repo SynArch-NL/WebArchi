@@ -7,17 +7,16 @@
 //   HEALTHYDATA_API_BASE_URL     HealthyData API, for example
 //                                https://healthydata.webarchi-smoke.test:3000 (required); trust the
 //                                stack's root with NODE_EXTRA_CA_CERTS
-//   HEALTHYDATA_INSTALL_CLIENT_ID, HEALTHYDATA_INSTALL_CLIENT_SECRET
-//                                the installer's client credential (ADR-0015), sent as
-//                                `Authorization: Bearer <id>.<secret>`; both or neither. HealthyData
-//                                answers 401 without it; replacing or removing stale triples (of
-//                                older assets, of an older demo model, or of a demo model that the
-//                                profile does not have) needs its triples:transaction and
-//                                shapes:write
 //   HEALTHYDATA_INSTALL_CLIENT_CERT_FILE, HEALTHYDATA_INSTALL_CLIENT_KEY_FILE
 //                                the installer's client certificate (HealthyData's phase 1b.2),
 //                                whose CN is its client ID; both or neither. Presented on every
-//                                connection, and read again when its sidecar renews it
+//                                connection, and read again when its sidecar renews it. Its only
+//                                credential (ADR-0015, W5d): HealthyData answers 401 without it;
+//                                replacing or removing stale triples (of older assets, of an older
+//                                demo model, or of a demo model that the profile does not have)
+//                                needs its client's triples:transaction and shapes:write.
+//                                HEALTHYDATA_INSTALL_CLIENT_ID and _SECRET were removed in W5d and
+//                                are refused when set
 //   WEBARCHI_INSTALL_PROFILE     default profile when --profile is not given (default: empty)
 //   WEBARCHI_SEMANTIC_BASE_IRI   base of instance IRIs, as for the app-api (default: https://synarch.nl/id/)
 
@@ -38,9 +37,8 @@ if ('error' in parsed) {
   console.error(USAGE);
   process.exit(2);
 }
-const { command, profile, baseUrl, credential, clientCertificate, semanticBaseIri } = parsed;
+const { command, profile, baseUrl, clientCertificate, semanticBaseIri } = parsed;
 const client = new HealthyDataClient(baseUrl, {
-  ...(credential === undefined ? {} : { credential }),
   ...(clientCertificate === undefined ? {} : { clientCertificate }),
 });
 

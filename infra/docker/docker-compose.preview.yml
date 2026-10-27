@@ -308,23 +308,27 @@ services:
       # A full validation (the audit, the first write after a start, a change of the shapes) holds
       # the whole dataset in the worker; 512 MB ran out at about 160,000 triples.
       SHACL_WORKER_MAX_OLD_GENERATION_MB: 2048
-      # HealthyData's clients (ADR-0015, decision 6.1), with the SHA-256 hashes of the secrets that
-      # scripts/stack.mjs generates into .cache/preview-healthydata-clients.json (two for a client
-      # during its rotation), and from W5 the CN of each client's certificate (certificateSubject,
-      # the client ID). HealthyData refuses to start without clients.
-      AUTH_CLIENTS: ${WEBARCHI_AUTH_CLIENTS:?start via pnpm stack:preview:update}
+      # HealthyData's clients (ADR-0015, decision 6.1) with the CN of each one's client certificate
+      # (certificateSubject, the client ID), issued by its sidecar; no client has a secret since W5d
+      # (scripts/lib/healthydata-clients.mjs, whose authClients a unit test keeps this equal to).
+      # HealthyData refuses to start without clients.
+      AUTH_CLIENTS: >-
+        [{"id":"webarchi-app-api","scopes":["triples:read","triples:write","triples:transaction","validation:read"],"certificateSubject":"webarchi-app-api"},
+        {"id":"webarchi-installer","scopes":["triples:read","triples:write","triples:transaction","shapes:write","validation:read","validation:audit"],"certificateSubject":"webarchi-installer"},
+        {"id":"webarchi-smoke","scopes":["triples:read","triples:write","triples:transaction","shapes:write","validation:read","validation:audit"],"certificateSubject":"webarchi-smoke"}]
       # HealthyData's HTTPS listener, with the certificate of its sidecar, which it reloads on renewal.
       # `required` is its default, and `off` is refused under NODE_ENV=production, which WebArchi's
       # image sets.
       TLS_MODE: required
       TLS_CERT_FILE: /certs/tls.crt
       TLS_KEY_FILE: /certs/tls.key
-      # Client certificates of the stack's CA (HealthyData's phase 1b.2, plan W5): under optional, a
-      # certificate whose CN is the certificateSubject of a client in AUTH_CLIENTS authenticates
-      # that client (a credential sent beside it must name the same client), and a call without one
-      # still authenticates with its secret. The root is the one PostgreSQL is verified with. A
-      # HealthyData without phase 1b.2 asks for no certificate and logs a warning.
-      TLS_CLIENT_CERT: optional
+      # Client certificates of the stack's CA (HealthyData's phase 1b.2, plan W5d): a certificate
+      # whose CN is the certificateSubject of a client in AUTH_CLIENTS authenticates that client, and
+      # nothing else does; every call but /health and /docs without a verified, current certificate
+      # answers 401, whatever Authorization header it carries. The root is the one PostgreSQL is
+      # verified with; HealthyData reloads it with its own certificate. Switched from optional only
+      # after the precondition of commit-summary-healthydata-auth-w5d.md ("Preview rollout").
+      TLS_CLIENT_CERT: required
       TLS_CLIENT_CA_FILE: /certs/root_ca.crt
     volumes:
       - healthydata_api_certs:/certs:ro
@@ -391,14 +395,12 @@ services:
         condition: service_healthy
     environment:
       HEALTHYDATA_API_BASE_URL: https://healthydata.webarchi-preview.test:3000
-      # The installer's client, with every scope: it writes and deletes the shapes (ADR-0015).
-      HEALTHYDATA_INSTALL_CLIENT_ID: webarchi-installer
-      HEALTHYDATA_INSTALL_CLIENT_SECRET: ${WEBARCHI_INSTALLER_CLIENT_SECRET:?start via pnpm stack:preview:update}
       # The install variant: `empty` (the assets) or `demo` (also Archisurance). scripts/stack.mjs
       # passes the profile chosen with --profile, which the preview keeps for later updates.
       WEBARCHI_INSTALL_PROFILE: ${WEBARCHI_INSTALL_PROFILE:-empty}
-      # Its client certificate (CN webarchi-installer), presented on every connection to HealthyData
-      # and read again when its sidecar renews it (plan W5).
+      # The installer's client certificate (CN webarchi-installer, the client with every scope: it
+      # writes and deletes the shapes; ADR-0015), its only credential, presented on every connection
+      # to HealthyData and read again when its sidecar renews it (plan W5).
       HEALTHYDATA_INSTALL_CLIENT_CERT_FILE: /certs/tls.crt
       HEALTHYDATA_INSTALL_CLIENT_KEY_FILE: /certs/tls.key
       # The root its own sidecar bootstrapped; Node's fetch honours it.
@@ -440,13 +442,11 @@ services:
       WEBARCHI_APP_API_PORT: 3200
       HEALTHYDATA_API_BASE_URL: https://healthydata.webarchi-preview.test:3000
       HEALTHYDATA_BODY_LIMIT_BYTES: 67108864
-      # The app-api's client, without shapes:write and validation:audit (ADR-0015). Edits change
-      # and delete triples through HealthyData's transaction on its triples:transaction (ADR-0014).
-      HEALTHYDATA_CLIENT_ID: webarchi-app-api
-      HEALTHYDATA_CLIENT_SECRET: ${WEBARCHI_APP_API_CLIENT_SECRET:?start via pnpm stack:preview:update}
       WEBARCHI_REVISION: ${WEBARCHI_REVISION:-unknown}
-      # Its client certificate (CN webarchi-app-api), presented on every connection to HealthyData
-      # and read again when its sidecar renews it (plan W5).
+      # The app-api's client certificate (CN webarchi-app-api, the client without shapes:write and
+      # validation:audit; ADR-0015), its only credential, presented on every connection to
+      # HealthyData and read again when its sidecar renews it (plan W5). Edits change and delete
+      # triples through HealthyData's transaction on its triples:transaction (ADR-0014).
       HEALTHYDATA_CLIENT_CERT_FILE: /certs/tls.crt
       HEALTHYDATA_CLIENT_KEY_FILE: /certs/tls.key
       # The root its own sidecar bootstrapped; Node's fetch honours it.
@@ -487,7 +487,9 @@ services:
 
   # The client certificate of the test scripts on this machine (webarchi-smoke), in a host group of
   # its own, whose process is the operator's scripts: scripts/stack.mjs copies the certificate and
-  # its key out to .cache/pki/preview/ after every start, as it does the root (plan W5).
+  # its key out to .cache/pki/preview/ after every start, as it does the root, and the scripts copy
+  # it again before they use it once the copy is past the point where this sidecar renews it
+  # (scripts/lib/scripts-certificate.mjs, plan W5d).
   smoke-cert:
     <<: *cert-sidecar
     environment:

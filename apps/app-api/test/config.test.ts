@@ -17,7 +17,6 @@ describe('loadConfig', () => {
     expect(config.importMaxBytes).toBe(32 * 1024 * 1024);
     expect(config.datasetTripleBudget).toBe(200_000);
     expect(config.revision).toBe('dev');
-    expect(config.healthyDataCredential).toBeUndefined();
     expect(config.healthyDataClientCertificate).toBeUndefined();
     expect(config.healthyDataOnBehalfOf).toBe('https://synarch.nl/id/actor/local');
   });
@@ -83,8 +82,6 @@ describe('loadConfig', () => {
     [{ WEBARCHI_SEMANTIC_BASE_IRI: 'data/' }, /WEBARCHI_SEMANTIC_BASE_IRI/],
     [{ WEBARCHI_IMPORT_MAX_BYTES: '10' }, /WEBARCHI_IMPORT_MAX_BYTES/],
     [{ WEBARCHI_DATASET_TRIPLE_BUDGET: '10' }, /WEBARCHI_DATASET_TRIPLE_BUDGET/],
-    [{ HEALTHYDATA_CLIENT_ID: 'webarchi-app-api' }, /must be set together/],
-    [{ HEALTHYDATA_CLIENT_SECRET: 'a-secret' }, /must be set together/],
     [
       { HEALTHYDATA_CLIENT_CERT_FILE: '/certs/tls.crt' },
       /CERT_FILE and .*KEY_FILE must be set together/,
@@ -92,14 +89,6 @@ describe('loadConfig', () => {
     [
       { HEALTHYDATA_CLIENT_KEY_FILE: '/certs/tls.key' },
       /CERT_FILE and .*KEY_FILE must be set together/,
-    ],
-    [
-      { HEALTHYDATA_CLIENT_ID: 'WebArchi', HEALTHYDATA_CLIENT_SECRET: 'a-secret' },
-      /HEALTHYDATA_CLIENT_ID.*does not match/,
-    ],
-    [
-      { HEALTHYDATA_CLIENT_ID: 'webarchi-app-api.a-secret', HEALTHYDATA_CLIENT_SECRET: 'a-secret' },
-      /HEALTHYDATA_CLIENT_ID.*contains a "\."/,
     ],
     [{ WEBARCHI_SEMANTIC_BASE_IRI: `https://example.org/${'x'.repeat(240)}/` }, /x-on-behalf-of/],
   ])('rejects invalid configuration %j', (env, message) => {
@@ -121,18 +110,42 @@ describe('loadConfig', () => {
     });
   });
 
-  describe('the HealthyData client credential (ADR-0015)', () => {
-    it('is read from HEALTHYDATA_CLIENT_ID and HEALTHYDATA_CLIENT_SECRET', () => {
-      const config = loadConfig({
-        HEALTHYDATA_CLIENT_ID: 'webarchi-app-api',
-        HEALTHYDATA_CLIENT_SECRET: ' Zm9vYmFyLXNlY3JldA ',
-        WEBARCHI_SEMANTIC_BASE_IRI: 'https://example.org/data/',
-      });
-      expect(config.healthyDataCredential?.clientId).toBe('webarchi-app-api');
-      expect(config.healthyDataCredential?.authorization()).toBe(
-        'Bearer webarchi-app-api.Zm9vYmFyLXNlY3JldA',
-      );
-      expect(config.healthyDataOnBehalfOf).toBe('https://example.org/data/actor/local');
+  describe('the removed client credential (W5d)', () => {
+    it.each(['HEALTHYDATA_CLIENT_ID', 'HEALTHYDATA_CLIENT_SECRET'])(
+      'refuses %s as removed, naming the certificate variables and never its value',
+      (name) => {
+        const value = 'webarchi-app-api-s3cret-value';
+        let message = '';
+        try {
+          loadConfig({
+            [name]: value,
+            HEALTHYDATA_CLIENT_CERT_FILE: '/certs/tls.crt',
+            HEALTHYDATA_CLIENT_KEY_FILE: '/certs/tls.key',
+          });
+        } catch (error: unknown) {
+          expect(error).toBeInstanceOf(ConfigError);
+          message = (error as Error).message;
+        }
+        expect(message).toMatch(new RegExp(`^${name} is set, but was removed in W5d`));
+        expect(message).toMatch(/HEALTHYDATA_CLIENT_CERT_FILE and HEALTHYDATA_CLIENT_KEY_FILE/);
+        expect(message).not.toContain(value);
+      },
+    );
+
+    it('ignores an empty one, as an unset variable', () => {
+      expect(
+        loadConfig({ HEALTHYDATA_CLIENT_ID: ' ', HEALTHYDATA_CLIENT_SECRET: '' })
+          .healthyDataClientCertificate,
+      ).toBeUndefined();
+    });
+  });
+
+  describe('the actor (ADR-0015)', () => {
+    it('is sent as x-on-behalf-of, under the semantic base IRI', () => {
+      expect(
+        loadConfig({ WEBARCHI_SEMANTIC_BASE_IRI: 'https://example.org/data/' })
+          .healthyDataOnBehalfOf,
+      ).toBe('https://example.org/data/actor/local');
     });
 
     it('sends an actor IRI beyond ASCII in its URI form', () => {
@@ -140,41 +153,6 @@ describe('loadConfig', () => {
         loadConfig({ WEBARCHI_SEMANTIC_BASE_IRI: 'https://example.org/dätä/' })
           .healthyDataOnBehalfOf,
       ).toBe('https://example.org/d%C3%A4t%C3%A4/actor/local');
-    });
-
-    it('never shows the secret: not in an error, not in the configuration as JSON', () => {
-      const secret = 'a secret with spaces';
-      let message = '';
-      try {
-        loadConfig({
-          HEALTHYDATA_CLIENT_ID: 'webarchi-app-api',
-          HEALTHYDATA_CLIENT_SECRET: secret,
-        });
-      } catch (error: unknown) {
-        message = (error as Error).message;
-      }
-      expect(message).toMatch(/HEALTHYDATA_CLIENT_SECRET/);
-      expect(message).not.toContain(secret);
-
-      // The whole header value given as the ID shows neither.
-      let idMessage = '';
-      try {
-        loadConfig({
-          HEALTHYDATA_CLIENT_ID: 'webarchi-app-api.s3cret-value',
-          HEALTHYDATA_CLIENT_SECRET: 's3cret-value',
-        });
-      } catch (error: unknown) {
-        idMessage = (error as Error).message;
-      }
-      expect(idMessage).toMatch(/HEALTHYDATA_CLIENT_ID/);
-      expect(idMessage).not.toContain('s3cret-value');
-
-      const config = loadConfig({
-        HEALTHYDATA_CLIENT_ID: 'webarchi-app-api',
-        HEALTHYDATA_CLIENT_SECRET: 'Zm9vYmFyLXNlY3JldA',
-      });
-      expect(JSON.stringify(config)).toContain('webarchi-app-api');
-      expect(JSON.stringify(config)).not.toContain('Zm9vYmFyLXNlY3JldA');
     });
   });
 });
