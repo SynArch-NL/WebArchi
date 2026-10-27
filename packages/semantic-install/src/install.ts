@@ -341,7 +341,7 @@ export async function installProfile(
     if (!client.canReplace) {
       throw new Error(
         `${stale.length} installed triples are stale; replacing them needs the installer client ` +
-          'credential (HEALTHYDATA_INSTALL_CLIENT_ID, HEALTHYDATA_INSTALL_CLIENT_SECRET)',
+          'certificate (HEALTHYDATA_INSTALL_CLIENT_CERT_FILE, HEALTHYDATA_INSTALL_CLIENT_KEY_FILE)',
       );
     }
     await client.replace(

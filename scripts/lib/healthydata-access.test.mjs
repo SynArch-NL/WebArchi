@@ -10,28 +10,28 @@ import tls from 'node:tls';
 
 import {
   FORBIDDEN_SHAPE,
-  bearer,
   checkAppApiScopes,
   checkApplies,
-  checkCredentialsEnforced,
+  checkCertificateRequired,
   checkServerCertificate,
+  containerCaller,
   expectedEnforcement,
   healthyDataAccess,
   healthyDataEndpoint,
   healthyDataEnforcement,
+  hostCaller,
   trustStackRoot,
 } from './healthydata-access.mjs';
-import {
-  APP_API_CLIENT_ID,
-  SCRIPTS_CLIENT_ID,
-  SMOKE_CLIENT_SECRETS,
-  addPreviewSecret,
-  previewClientSecrets,
-  retireOldPreviewSecrets,
-} from './healthydata-clients.mjs';
+import { SCRIPTS_CLIENT_ID } from './healthydata-clients.mjs';
+import { ScriptsCertificate } from './scripts-certificate.mjs';
 
-const SCRIPTS = bearer(SCRIPTS_CLIENT_ID, SMOKE_CLIENT_SECRETS[SCRIPTS_CLIENT_ID]);
-const APP_API = bearer(APP_API_CLIENT_ID, SMOKE_CLIENT_SECRETS[APP_API_CLIENT_ID]);
+/** Stand-ins for the dispatchers that present a certificate: the scripts', the app-api's, a foreign one. */
+const SCRIPTS = { presents: SCRIPTS_CLIENT_ID };
+const APP_API = { presents: 'webarchi-app-api' };
+const FOREIGN = { presents: 'another CA' };
+
+/** A refresh that finds the copy current and touches nothing. */
+const CURRENT = () => ({ refreshed: false, state: 'current' });
 
 let dir;
 
@@ -132,128 +132,74 @@ afterAll(() => {
 });
 
 describe('the access of the scripts to a stack', () => {
-  it("is the smoke stack's by default: its port, its exported root, and the scripts' client", () => {
+  it("is the smoke stack's by default: its port and its exported root, and no credential", () => {
     const cacheDir = join(dir, 'cache');
-    const access = healthyDataAccess('test', {}, cacheDir);
+    const access = healthyDataAccess('test', {}, cacheDir, { refresh: CURRENT });
     expect(access).toMatchObject({
       url: 'https://localhost:3011',
       caFile: join(cacheDir, 'pki', 'smoke', 'root_ca.crt'),
+      exported: true,
     });
-    expect(access.credential?.clientId).toBe('webarchi-smoke');
-    expect(access.authorization()).toBe(SCRIPTS);
-    expect(JSON.stringify(access)).not.toContain(SMOKE_CLIENT_SECRETS[SCRIPTS_CLIENT_ID]);
+    expect(access).not.toHaveProperty('credential');
+    expect(access).not.toHaveProperty('authorization');
   });
 
-  it('follows the WEBARCHI_SMOKE_ variables', () => {
+  it('follows the WEBARCHI_SMOKE_ variables, and the preview its own port and root', () => {
     const access = healthyDataAccess(
       'test',
       {
         WEBARCHI_SMOKE_HEALTHYDATA_URL: 'https://127.0.0.1:3011/',
         WEBARCHI_SMOKE_CA_FILE: '/tmp/root.crt',
-        WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID: 'other-client',
-        WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_SECRET: 'other-secret',
       },
       dir,
+      { refresh: CURRENT },
     );
     expect(access).toMatchObject({ url: 'https://127.0.0.1:3011', caFile: '/tmp/root.crt' });
-    expect(access.authorization()).toBe('Bearer other-client.other-secret');
-    expect(() =>
-      healthyDataAccess('test', { WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID: 'other-client' }, dir),
-    ).toThrow(/WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_SECRET must be set for client other-client/);
-  });
-
-  it('never shows a client ID that holds the whole credential, with or without a secret', () => {
-    const whole = 'webarchi-smoke.s3cret-of-the-scripts-not-to-be-shown';
-    for (const env of [
-      { WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID: whole },
-      {
-        WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID: whole,
-        WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_SECRET: 'another-secret',
-      },
-    ]) {
-      let message = '';
-      try {
-        healthyDataAccess('test', env, dir);
-      } catch (error) {
-        message = error instanceof Error ? error.message : String(error);
-      }
-      expect(message).toMatch(/WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID is unusable.*contains a "\."/);
-      expect(message).not.toContain('s3cret');
-      expect(message).not.toContain('webarchi-smoke.');
-    }
-    // A name of Object's prototype is no client with a smoke secret.
-    expect(() =>
-      healthyDataAccess('test', { WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID: 'constructor' }, dir),
-    ).toThrow(/must be set for client constructor/);
-  });
-
-  it("reads the preview's secret of the scripts, and sends none before the preview made it", () => {
     const cacheDir = join(dir, 'preview-cache');
-    mkdirSync(cacheDir, { recursive: true });
-    const before = healthyDataAccess('preview', {}, cacheDir);
-    expect(before).toMatchObject({
+    expect(healthyDataAccess('preview', {}, cacheDir, { refresh: CURRENT })).toMatchObject({
       url: 'https://localhost:3010',
       caFile: join(cacheDir, 'pki', 'preview', 'root_ca.crt'),
-      credential: undefined,
     });
-    expect(before.authorization()).toBeUndefined();
-    // Reading made up no secret.
-    expect(previewClientSecrets(cacheDir)).toBeUndefined();
-    const secrets = previewClientSecrets(cacheDir, { create: true });
-    expect(healthyDataAccess('preview', {}, cacheDir).authorization()).toBe(
-      bearer('webarchi-smoke', secrets[SCRIPTS_CLIENT_ID]?.[0] ?? ''),
-    );
-  });
-
-  it('keeps sending the secret HealthyData accepts while a rotation of the scripts is pending', () => {
-    const cacheDir = join(dir, 'rotation-cache');
-    const old = previewClientSecrets(cacheDir, { create: true })[SCRIPTS_CLIENT_ID]?.[0] ?? '';
-    // The first step of rotate-client; the update that would give HealthyData the new hash fails.
-    addPreviewSecret(cacheDir, SCRIPTS_CLIENT_ID);
-    const pending = previewClientSecrets(cacheDir)?.[SCRIPTS_CLIENT_ID]?.[1] ?? '';
-    expect(pending).not.toBe(old);
-    expect(healthyDataAccess('preview', {}, cacheDir).authorization()).toBe(
-      bearer('webarchi-smoke', old),
-    );
-    // The last step, after HealthyData accepted both: the new one from then on.
-    retireOldPreviewSecrets(cacheDir, SCRIPTS_CLIENT_ID);
-    expect(healthyDataAccess('preview', {}, cacheDir).authorization()).toBe(
-      bearer('webarchi-smoke', pending),
-    );
   });
 });
 
-describe("the scripts' client certificate (plan W5)", () => {
-  it('is the one the stack exported, verified against its root, and none before', () => {
+describe("the scripts' client certificate (plan W5d)", () => {
+  it('is the copy the stack exported, taken again first, and none without one', () => {
     const cacheDir = join(dir, 'certificate-cache');
-    expect(healthyDataAccess('test', {}, cacheDir).clientCertificate).toBeUndefined();
+    const refreshed = [];
+    const refresh = (options) => {
+      refreshed.push(options);
+      return { refreshed: false, state: 'missing', problem: 'the stack runs no smoke-cert' };
+    };
+    const none = healthyDataAccess('test', {}, cacheDir, { refresh });
+    expect(none.clientCertificate).toBeUndefined();
+    expect(none.openCertificate()).toBeUndefined();
+    expect(none.problem).toBe('the stack runs no smoke-cert');
+    expect(refreshed).toEqual([{ cacheDir, stackName: 'test' }]);
+
     const pki = join(cacheDir, 'pki', 'smoke');
     mkdirSync(pki, { recursive: true });
     writeFileSync(join(pki, 'webarchi-smoke.crt'), 'certificate');
-    expect(healthyDataAccess('test', {}, cacheDir).clientCertificate).toBeUndefined();
+    expect(healthyDataAccess('test', {}, cacheDir, { refresh: CURRENT }).clientCertificate).toBe(
+      undefined,
+    );
     writeFileSync(join(pki, 'webarchi-smoke.key'), 'key');
-    expect(healthyDataAccess('test', {}, cacheDir).clientCertificate).toEqual({
+    const access = healthyDataAccess('test', {}, cacheDir, { refresh: CURRENT });
+    expect(access.clientCertificate).toEqual({
       certFile: join(pki, 'webarchi-smoke.crt'),
       keyFile: join(pki, 'webarchi-smoke.key'),
       caFile: join(pki, 'root_ca.crt'),
     });
-    // The exported certificate is webarchi-smoke's: beside another client's credential HealthyData
-    // would refuse both, so that client gets none.
-    expect(
-      healthyDataAccess(
-        'test',
-        {
-          WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID: 'webarchi-installer',
-          WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_SECRET: 'installer-secret',
-        },
-        cacheDir,
-      ).clientCertificate,
-    ).toBeUndefined();
+    // A running script keeps taking the copy again (ScriptsCertificate).
+    expect(access.openCertificate()).toBeInstanceOf(ScriptsCertificate);
+
     const preview = join(cacheDir, 'pki', 'preview');
     mkdirSync(preview, { recursive: true });
     writeFileSync(join(preview, 'webarchi-smoke.crt'), 'certificate');
     writeFileSync(join(preview, 'webarchi-smoke.key'), 'key');
-    expect(healthyDataAccess('preview', {}, cacheDir).clientCertificate).toEqual({
+    expect(
+      healthyDataAccess('preview', {}, cacheDir, { refresh: CURRENT }).clientCertificate,
+    ).toEqual({
       certFile: join(preview, 'webarchi-smoke.crt'),
       keyFile: join(preview, 'webarchi-smoke.key'),
       caFile: join(preview, 'root_ca.crt'),
@@ -261,17 +207,31 @@ describe("the scripts' client certificate (plan W5)", () => {
   });
 
   it('follows WEBARCHI_SMOKE_CLIENT_CERT_FILE and _KEY_FILE for the smoke stack, both or neither', () => {
-    expect(
-      healthyDataAccess(
-        'test',
-        {
-          WEBARCHI_SMOKE_CA_FILE: '/tmp/root.crt',
-          WEBARCHI_SMOKE_CLIENT_CERT_FILE: ' /tmp/client.crt ',
-          WEBARCHI_SMOKE_CLIENT_KEY_FILE: '/tmp/client.key',
+    let refreshed = false;
+    const access = healthyDataAccess(
+      'test',
+      {
+        WEBARCHI_SMOKE_CA_FILE: '/tmp/root.crt',
+        WEBARCHI_SMOKE_CLIENT_CERT_FILE: ' /tmp/client.crt ',
+        WEBARCHI_SMOKE_CLIENT_KEY_FILE: '/tmp/client.key',
+      },
+      dir,
+      {
+        refresh: () => {
+          refreshed = true;
+          return { refreshed: false, state: 'current' };
         },
-        dir,
-      ).clientCertificate,
-    ).toEqual({ certFile: '/tmp/client.crt', keyFile: '/tmp/client.key', caFile: '/tmp/root.crt' });
+      },
+    );
+    expect(access.clientCertificate).toEqual({
+      certFile: '/tmp/client.crt',
+      keyFile: '/tmp/client.key',
+      caFile: '/tmp/root.crt',
+    });
+    expect(access.exported).toBe(false);
+    // Files given by hand are the caller's to keep current, and no copy is taken.
+    expect(refreshed).toBe(false);
+    expect(access.openCertificate()).not.toBeInstanceOf(ScriptsCertificate);
     expect(() =>
       healthyDataAccess('test', { WEBARCHI_SMOKE_CLIENT_CERT_FILE: '/tmp/client.crt' }, dir),
     ).toThrow(/must be set together/);
@@ -279,10 +239,8 @@ describe("the scripts' client certificate (plan W5)", () => {
 });
 
 describe('the endpoint of a stack, for what is public', () => {
-  it('has the URL and the root, and no credential, which it does not build', () => {
-    expect(
-      healthyDataEndpoint('test', { WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID: 'unknown' }, dir),
-    ).toEqual({
+  it('has the URL and the root, and no certificate, which it does not look for', () => {
+    expect(healthyDataEndpoint('test', {}, dir)).toEqual({
       url: 'https://localhost:3011',
       caFile: join(dir, 'pki', 'smoke', 'root_ca.crt'),
     });
@@ -392,7 +350,7 @@ describe("the check of HealthyData's certificate", () => {
  * A HealthyData in a few lines, as its phase 1 answers the calls of the checks; `enforced: false`
  * answers as HealthyData main does today, without authentication.
  */
-function fakeHealthyData({ enforced = true, writesShapes = false } = {}) {
+function fakeHealthyData({ enforced = true, required = true, writesShapes = false } = {}) {
   const shapes = [];
   const json = (status, body, headers = {}) =>
     new Response(JSON.stringify(body), {
@@ -402,7 +360,7 @@ function fakeHealthyData({ enforced = true, writesShapes = false } = {}) {
   const unauthorized = () =>
     json(
       401,
-      { statusCode: 401, message: 'Unauthorized', timestamp: new Date().toISOString() },
+      { statusCode: 401, message: 'Authentication required', timestamp: new Date().toISOString() },
       { 'www-authenticate': 'Bearer' },
     );
   return async (input, init = {}) => {
@@ -415,12 +373,21 @@ function fakeHealthyData({ enforced = true, writesShapes = false } = {}) {
         ...(enforced
           ? {
               authentication: { mode: 'enforced' },
-              tls: { mode: 'required', clientCertificates: 'off' },
+              tls: { mode: 'required', clientCertificates: required ? 'required' : 'optional' },
             }
           : {}),
       });
     }
-    const client = auth === SCRIPTS ? 'scripts' : auth === APP_API ? 'app-api' : undefined;
+    // Under required only a certificate of the CA counts; a HealthyData that is not, takes any
+    // bearer credential, as one that still held a secret would.
+    const client =
+      init.dispatcher === SCRIPTS
+        ? 'scripts'
+        : init.dispatcher === APP_API
+          ? 'app-api'
+          : !required && auth !== null
+            ? 'scripts'
+            : undefined;
     if (enforced && client === undefined) {
       return unauthorized();
     }
@@ -499,36 +466,82 @@ describe('the checks of what HealthyData enforces', () => {
     });
   });
 
-  it('pass against a HealthyData that enforces credentials and scopes', async () => {
+  it('pass against a HealthyData that requires certificates and enforces scopes', async () => {
     const fetch = fakeHealthyData();
     await expect(
-      checkCredentialsEnforced({ url: 'http://hd.test', authorization: SCRIPTS, fetch }),
-    ).resolves.toMatch(/401 without a credential/);
-    await expect(
-      checkAppApiScopes({
+      checkCertificateRequired({
         url: 'http://hd.test',
-        appApiAuthorization: APP_API,
-        authorization: SCRIPTS,
+        dispatcher: SCRIPTS,
+        foreign: FOREIGN,
         fetch,
       }),
-    ).resolves.toMatch(/403 shapes:write/);
-  });
-
-  it('fail against a HealthyData that lets anyone in, or lets the app-api write shapes', async () => {
-    await expect(
-      checkCredentialsEnforced({
-        url: 'http://hd.test',
-        authorization: SCRIPTS,
-        fetch: fakeHealthyData({ enforced: false }),
-      }),
-    ).rejects.toThrow('GET /triples without a credential answered HTTP 200, expected 401');
+    ).resolves.toBe(
+      'GET /triples: 401 without a certificate, with a bearer credential alone, with a ' +
+        'certificate of another CA (CN webarchi-smoke), with a certificate of another CA and a ' +
+        "bearer credential; 200 with the scripts' certificate",
+    );
     await expect(
       checkAppApiScopes({
+        appApi: hostCaller('http://hd.test', { dispatcher: APP_API, fetch }),
+        scripts: hostCaller('http://hd.test', { dispatcher: SCRIPTS, fetch }),
+      }),
+    ).resolves.toMatch(/webarchi-app-api with its certificate: 403 shapes:write/);
+  });
+
+  it('fail against a HealthyData that lets anyone in, takes a bearer, or lets the app-api write shapes', async () => {
+    await expect(
+      checkCertificateRequired({
         url: 'http://hd.test',
-        appApiAuthorization: APP_API,
-        authorization: SCRIPTS,
-        fetch: fakeHealthyData({ writesShapes: true }),
+        dispatcher: SCRIPTS,
+        fetch: fakeHealthyData({ enforced: false }),
+      }),
+    ).rejects.toThrow('GET /triples without a certificate answered HTTP 200, expected 401');
+    await expect(
+      checkCertificateRequired({
+        url: 'http://hd.test',
+        dispatcher: SCRIPTS,
+        fetch: fakeHealthyData({ required: false }),
+      }),
+    ).rejects.toThrow(
+      'GET /triples with a bearer credential alone answered HTTP 200, expected 401',
+    );
+    const fetch = fakeHealthyData({ writesShapes: true });
+    await expect(
+      checkAppApiScopes({
+        appApi: hostCaller('http://hd.test', { dispatcher: APP_API, fetch }),
+        scripts: hostCaller('http://hd.test', { dispatcher: SCRIPTS, fetch }),
       }),
     ).rejects.toThrow(/a shape insert as webarchi-app-api answered HTTP 200, expected 403/);
+  });
+
+  it("call from inside a service's container with its own certificate, through docker exec", async () => {
+    const calls = [];
+    const exec = (command, args, options) => {
+      calls.push({ command, args, input: JSON.parse(options.input) });
+      return JSON.stringify({ status: 403, body: '{"message":"shapes:write scope required"}' });
+    };
+    const findContainer = (stackName, service) =>
+      stackName === 'test' && service === 'app-api' ? 'c0ffee' : null;
+    const call = containerCaller('test', 'app-api', { exec, findContainer });
+    await expect(
+      call('/triples/batch', { method: 'POST', body: { items: [] } }),
+    ).resolves.toMatchObject({ status: 403, json: { message: 'shapes:write scope required' } });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({
+      command: 'docker',
+      input: {
+        path: '/triples/batch',
+        method: 'POST',
+        body: { items: [] },
+        prefix: 'HEALTHYDATA_CLIENT',
+      },
+    });
+    expect(calls[0].args.slice(0, 5)).toEqual(['exec', '-i', 'c0ffee', 'node', '-e']);
+    // The script uses the container's own variables; no key or URL comes from this machine.
+    expect(calls[0].args[5]).toMatch(/HEALTHYDATA_API_BASE_URL/);
+    expect(calls[0].args[5]).toMatch(/NODE_EXTRA_CA_CERTS/);
+    await expect(
+      containerCaller('test', 'semantic-install', { exec, findContainer })('/triples'),
+    ).rejects.toThrow('the stack runs no semantic-install');
   });
 });

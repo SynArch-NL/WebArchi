@@ -1,7 +1,36 @@
 // An in-memory stand-in for the HealthyData routes that the installation uses. It mimics the
 // response shapes of HealthyData main; the real behaviour is covered by the smoke suite.
 
+import { ClientCertificate, type FetchDispatcher } from '@webarchi/healthydata-client';
+
 import type { TermInput, TripleInput } from '../src/index.ts';
+
+/** The stand-in for a TLS connection that presents a certificate with the given CN. */
+interface FakeDispatcher {
+  readonly fakeCertificateSubject: string;
+}
+
+function subjectOf(dispatcher: unknown): string | undefined {
+  return typeof dispatcher === 'object' &&
+    dispatcher !== null &&
+    typeof (dispatcher as Partial<FakeDispatcher>).fakeCertificateSubject === 'string'
+    ? (dispatcher as FakeDispatcher).fakeCertificateSubject
+    : undefined;
+}
+
+/**
+ * A client certificate with the given CN for {@link FakeHealthyData}: its `dispatcher` stands for
+ * the TLS connection that presents it, which the fake reads from the `RequestInit` as HealthyData
+ * reads the certificate of the connection. It reads no files.
+ */
+export function fakeCertificate(subject: string): ClientCertificate {
+  const dispatcher = { fakeCertificateSubject: subject } as unknown as FetchDispatcher;
+  return new (class extends ClientCertificate {
+    override dispatcher(): FetchDispatcher {
+      return dispatcher;
+    }
+  })({ certFile: `fake:${subject}.crt`, keyFile: `fake:${subject}.key` });
+}
 
 interface StoredValue {
   readonly rawValue: string;
@@ -41,11 +70,11 @@ export interface FakeHealthyDataOptions {
   readonly profile?: string;
   readonly maxDataTriples?: number;
   /**
-   * The bearer credential `<clientId>.<secret>` that HealthyData requires (ADR-0015):
-   * with it, every call without exactly this credential answers 401; `undefined` for a
-   * HealthyData that requires none.
+   * The CN of the client certificate that HealthyData requires (ADR-0015, W5d): with it, every
+   * call whose connection does not present a certificate with exactly this CN
+   * ({@link fakeCertificate}) answers 401; `undefined` for a HealthyData that requires none.
    */
-  readonly credential?: string | undefined;
+  readonly certificateSubject?: string | undefined;
 }
 
 export class FakeHealthyData {
@@ -118,8 +147,8 @@ export class FakeHealthyData {
     const method = request.method;
     this.requests.push(`${method} ${url.pathname}`);
     if (
-      this.#options.credential !== undefined &&
-      request.headers.get('authorization') !== `Bearer ${this.#options.credential}`
+      this.#options.certificateSubject !== undefined &&
+      subjectOf(init?.dispatcher) !== this.#options.certificateSubject
     ) {
       const refusal = json(401, { statusCode: 401, message: 'Unauthorized' });
       refusal.headers.set('www-authenticate', 'Bearer');

@@ -12,7 +12,7 @@ import {
   triplesToModel,
   type RdfTriple,
 } from '@webarchi/model-rdf';
-import { ClientCredential } from '@webarchi/healthydata-client';
+import type { ClientCertificate } from '@webarchi/healthydata-client';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -30,6 +30,7 @@ import {
 } from '../src/models/model-store.ts';
 import { FAKE_CAPABILITIES, fakeHealthyData } from './fake-healthydata.ts';
 import {
+  memoryCertificate,
   memoryHealthyData,
   type MemoryClient,
   type MemoryHealthyData,
@@ -210,8 +211,8 @@ describe('the reasons why a model is not stored', () => {
       'StorageRejected',
     ],
     [new HealthyDataError('HealthyData triples/batch: timeout'), 'StorageUnavailable'],
-    // A refused credential or scope stops the write (ADR-0014, ADR-0015).
-    [new HealthyDataError('no credential', { status: 401 }), 'WritesDisabled'],
+    // A refused certificate or scope stops the write (ADR-0014, ADR-0015).
+    [new HealthyDataError('no certificate', { status: 401 }), 'WritesDisabled'],
     [new HealthyDataError('triples:write scope required', { status: 403 }), 'WritesDisabled'],
   ] as const)('maps %s to %s', async (error, code) => {
     const store = createModelStore(failingClient(error), OPTIONS);
@@ -336,24 +337,23 @@ describe('changing a model (ADR-0014)', () => {
     expect(memory.stored().map((item) => item.triple)).toEqual([named('old')]);
   });
 
-  describe('with client credentials (ADR-0015)', () => {
+  describe('with client certificates (ADR-0015)', () => {
     const WRITER: MemoryClient = {
       id: 'writer',
-      secret: 'writer-secret',
       scopes: ['triples:read', 'triples:write', 'validation:read'],
     };
-    const storeWith = (memory: MemoryHealthyData, credential?: ClientCredential) =>
+    const storeWith = (memory: MemoryHealthyData, certificate?: ClientCertificate) =>
       createModelStore(
         createHealthyDataClient({
           baseUrl: new URL('http://healthydata.test:3000'),
           timeoutMs: 1000,
           fetch: memory.fetch,
-          ...(credential === undefined ? {} : { credential }),
+          ...(certificate === undefined ? {} : { clientCertificate: certificate }),
         }),
         OPTIONS,
       );
 
-    it('answers WritesDisabled for a change without the credential, and writes nothing', async () => {
+    it('answers WritesDisabled for a change without the certificate, and writes nothing', async () => {
       const memory = memoryHealthyData([named('old')], {
         clients: [WRITER],
       });
@@ -365,11 +365,11 @@ describe('changing a model (ADR-0014)', () => {
       expect(memory.stored().map((item) => item.triple)).toEqual([named('old')]);
     });
 
-    it('answers WritesDisabled naming the scope that the credential lacks', async () => {
+    it('answers WritesDisabled naming the scope that the client lacks', async () => {
       const memory = memoryHealthyData([named('old')], {
         clients: [WRITER],
       });
-      const store = storeWith(memory, new ClientCredential(WRITER.id, WRITER.secret));
+      const store = storeWith(memory, memoryCertificate(WRITER.id));
       await expect(store.change(rename(memory, 'new'))).rejects.toMatchObject({
         code: 'WritesDisabled',
         message:
@@ -380,12 +380,12 @@ describe('changing a model (ADR-0014)', () => {
 
     it('answers StorageUnavailable, not WritesDisabled, when a read is refused', async () => {
       const memory = memoryHealthyData([named('old')], { clients: [WRITER] });
-      const failure = await storeWith(memory, new ClientCredential(WRITER.id, 'wrong'))
+      const failure = await storeWith(memory, memoryCertificate('intruder'))
         .read(S)
         .catch((error: unknown) => error);
       expect(failure).toMatchObject({ code: 'StorageUnavailable' });
       expect((failure as Error).message).toBe(
-        'HealthyData GET /triples answered HTTP 401: Unauthorized (the client credential is missing or not accepted)',
+        'HealthyData GET /triples answered HTTP 401: Unauthorized (the client certificate is missing or not accepted)',
       );
     });
   });

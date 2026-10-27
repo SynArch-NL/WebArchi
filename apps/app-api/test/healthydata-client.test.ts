@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { ClientCredential } from '@webarchi/healthydata-client';
+import type { ClientCertificate } from '@webarchi/healthydata-client';
 
 import { createHealthyDataClient, type TripleInput } from '../src/healthydata/client.ts';
 import {
+  memoryCertificate,
   memoryHealthyData,
   type MemoryClient,
   type MemoryHealthyData,
@@ -27,7 +28,7 @@ describe('createHealthyDataClient', () => {
     });
 
     await expect(client.probeHealth()).resolves.toEqual({ status: 'up', durationMs: 12.5 });
-    // The public /health, then one call that needs the credential (ADR-0015).
+    // The public /health, then one call that needs the client certificate (ADR-0015).
     expect(fetchStub).toHaveBeenCalledTimes(2);
     expect(calledUrl(fetchStub.mock.calls[0]).href).toBe(
       'http://healthydata.test:3000/onedb/health',
@@ -76,7 +77,7 @@ describe('createHealthyDataClient', () => {
         if (url.endsWith('/health')) {
           return Promise.resolve(new Response('{}', { status: 200 }));
         }
-        // The credentialed call answers only when its signal ends it. As a real fetch does, it
+        // The authenticated call answers only when its signal ends it. As a real fetch does, it
         // also refuses a signal that has ended already: with 1 ms left, the deadline can pass
         // before the call starts, and then no abort event comes any more.
         return new Promise((_resolve, reject) => {
@@ -499,28 +500,27 @@ describe('changing triples (ADR-0014)', () => {
   });
 });
 
-describe('the client credential (ADR-0015)', () => {
+describe('the client certificate (ADR-0015, W5d)', () => {
   const APP_API: MemoryClient = {
     id: 'webarchi-app-api',
-    secret: 'app-api-secret',
     scopes: ['triples:read', 'triples:write', 'triples:transaction', 'validation:read'],
   };
-  const READER: MemoryClient = { id: 'reader', secret: 'reader-secret', scopes: ['triples:read'] };
+  const READER: MemoryClient = { id: 'reader', scopes: ['triples:read'] };
   const ACTOR = 'https://synarch.nl/id/actor/local';
 
-  function clientWith(memory: MemoryHealthyData, credential?: ClientCredential) {
+  function clientWith(memory: MemoryHealthyData, certificate?: ClientCertificate) {
     return createHealthyDataClient({
       baseUrl: new URL('http://healthydata.test'),
       timeoutMs: 1000,
       fetch: memory.fetch,
       onBehalfOf: ACTOR,
-      ...(credential === undefined ? {} : { credential }),
+      ...(certificate === undefined ? {} : { clientCertificate: certificate }),
     });
   }
 
-  it('reports HealthyData up when it accepts the credential, with the actor on every call', async () => {
+  it('reports HealthyData up when it accepts the certificate, with the actor on every call', async () => {
     const memory = memoryHealthyData([], { clients: [APP_API] });
-    const client = clientWith(memory, new ClientCredential(APP_API.id, APP_API.secret));
+    const client = clientWith(memory, memoryCertificate(APP_API.id));
 
     await expect(client.probeHealth()).resolves.toMatchObject({ status: 'up' });
     expect(memory.audit()).toEqual([
@@ -534,41 +534,38 @@ describe('the client credential (ADR-0015)', () => {
     ]);
   });
 
-  it('reports HealthyData down when the app-api has no credential, naming the variables', async () => {
+  it('reports HealthyData down when the app-api has no certificate, naming the variables', async () => {
     const memory = memoryHealthyData([], { clients: [APP_API] });
     await expect(clientWith(memory).probeHealth()).resolves.toMatchObject({
       status: 'down',
       detail:
-        'HealthyData requires a client credential, and the app-api has none (HEALTHYDATA_CLIENT_ID, HEALTHYDATA_CLIENT_SECRET)',
+        'HealthyData requires a client certificate, and the app-api has none (HEALTHYDATA_CLIENT_CERT_FILE, HEALTHYDATA_CLIENT_KEY_FILE)',
     });
   });
 
-  it('reports HealthyData down for a wrong secret, naming the client and never a secret', async () => {
+  it('reports HealthyData down for a certificate it does not accept, naming its file', async () => {
     const memory = memoryHealthyData([], { clients: [APP_API] });
-    const probe = await clientWith(
-      memory,
-      new ClientCredential(APP_API.id, 'wrong-secret'),
-    ).probeHealth();
+    const probe = await clientWith(memory, memoryCertificate('webarchi-intruder')).probeHealth();
     expect(probe).toMatchObject({
       status: 'down',
-      detail: 'HealthyData does not accept the credential of client webarchi-app-api (HTTP 401)',
+      detail:
+        'HealthyData does not accept the client certificate memory:webarchi-intruder.crt (HTTP 401)',
     });
-    expect(JSON.stringify(probe)).not.toMatch(/secret/);
   });
 
   it('reports HealthyData down for a client without validation:read, naming the scope', async () => {
     const memory = memoryHealthyData([], { clients: [READER] });
     await expect(
-      clientWith(memory, new ClientCredential(READER.id, READER.secret)).probeHealth(),
+      clientWith(memory, memoryCertificate(READER.id)).probeHealth(),
     ).resolves.toMatchObject({
       status: 'down',
-      detail: 'HealthyData refused client reader (HTTP 403): validation:read scope required',
+      detail: 'HealthyData refused the app-api (HTTP 403): validation:read scope required',
     });
   });
 
-  it('sends the credential with reads and writes, and refuses a shape insert without shapes:write', async () => {
+  it('presents the certificate with reads and writes, and refuses a shape insert without shapes:write', async () => {
     const memory = memoryHealthyData([], { clients: [APP_API] });
-    const client = clientWith(memory, new ClientCredential(APP_API.id, APP_API.secret));
+    const client = clientWith(memory, memoryCertificate(APP_API.id));
     const shape: TripleInput = {
       subject: { termType: 'iri', value: 'https://example.org/Shape' },
       predicate: { termType: 'iri', value: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type' },
@@ -595,23 +592,18 @@ describe('the client credential (ADR-0015)', () => {
     ]);
   });
 
-  it('runs a transaction on the credential alone, without a token header', async () => {
+  it('runs a transaction on the certificate alone, without an Authorization or token header', async () => {
     const memory = memoryHealthyData([], { clients: [APP_API] });
+    const headers: (string | null)[][] = [];
     const client = createHealthyDataClient({
       baseUrl: new URL('http://healthydata.test'),
       timeoutMs: 1000,
-      fetch: memory.fetch,
-      credential: new ClientCredential(APP_API.id, APP_API.secret),
-    });
-    const tokens: (string | null)[] = [];
-    const seen = createHealthyDataClient({
-      baseUrl: new URL('http://healthydata.test'),
-      timeoutMs: 1000,
-      fetch: (request) => {
-        tokens.push((request as Request).headers.get('x-triple-mutation-token'));
-        return memory.fetch(request);
+      fetch: (request, init) => {
+        const { headers: sent } = request as Request;
+        headers.push([sent.get('authorization'), sent.get('x-triple-mutation-token')]);
+        return memory.fetch(request, init);
       },
-      credential: new ClientCredential(APP_API.id, APP_API.secret),
+      clientCertificate: memoryCertificate(APP_API.id),
     });
     const change = {
       deleteTripleIds: [],
@@ -623,15 +615,18 @@ describe('the client credential (ADR-0015)', () => {
         } as TripleInput,
       ],
     };
-    const dryRun = await seen.dryRun(change);
+    const dryRun = await client.dryRun(change);
     await expect(client.commit(change, dryRun.stateHash)).resolves.toEqual({
       deletedCount: 0,
       insertedCount: 1,
     });
-    expect(tokens).toEqual([null]);
+    expect(headers).toEqual([
+      [null, null],
+      [null, null],
+    ]);
   });
 
-  it('answers 401 for a transaction without a credential, which WritesDisabled maps', async () => {
+  it('answers 401 for a transaction without a certificate, which WritesDisabled maps', async () => {
     const memory = memoryHealthyData([], { clients: [APP_API] });
     await expect(
       clientWith(memory).dryRun({ deleteTripleIds: [], insert: [] }),
@@ -641,14 +636,14 @@ describe('the client credential (ADR-0015)', () => {
     ]);
   });
 
-  it('answers 401 for a read without a credential', async () => {
+  it('answers 401 for a read without a certificate', async () => {
     const memory = memoryHealthyData([], { clients: [APP_API] });
     await expect(
       clientWith(memory).triplesOfSubject('https://example.org/a'),
     ).rejects.toMatchObject({
       status: 401,
       message:
-        'HealthyData GET /triples answered HTTP 401: Unauthorized (the client credential is missing or not accepted)',
+        'HealthyData GET /triples answered HTTP 401: Unauthorized (the client certificate is missing or not accepted)',
     });
   });
 });

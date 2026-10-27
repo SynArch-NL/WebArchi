@@ -7,6 +7,7 @@
  */
 
 import {
+  ClientCertificate,
   FORBIDDEN,
   HealthyDataError,
   MAX_PAGE_SIZE,
@@ -17,7 +18,6 @@ import {
   send,
   toViolations,
   type ClientCertificateFiles,
-  type ClientCredential,
   type HealthyDataViolation,
   type SubjectGraphResponse,
   type TransactionResult,
@@ -126,9 +126,10 @@ export interface InsertOptions {
 
 export interface HealthyDataClient {
   /**
-   * Whether HealthyData answers, and accepts the app-api's credential: `GET /health`, then one
-   * credentialed call (`GET /validation/capabilities`), so that a missing or wrong credential, or
-   * one without `validation:read`, reports HealthyData as down instead of up (ADR-0015).
+   * Whether HealthyData answers, and accepts the app-api's client certificate: `GET /health`, then
+   * one authenticated call (`GET /validation/capabilities`), so that a missing or refused
+   * certificate, or a client without `validation:read`, reports HealthyData as down instead of up
+   * (ADR-0015).
    */
   probeHealth(): Promise<HealthyDataProbe>;
   capabilities(): Promise<HealthyDataCapabilities>;
@@ -155,14 +156,14 @@ export interface HealthyDataClient {
   insertAll(items: readonly TripleInput[], options?: InsertOptions): Promise<number>;
   /**
    * Validates a change without writing it (`POST /triples/transaction` with `dryRun`), and
-   * answers the hash of the subject graphs it touches. Needs the credential's
+   * answers the hash of the subject graphs it touches. Needs the client's
    * `triples:transaction`.
    */
   dryRun(change: TripleChange): Promise<DryRun>;
   /**
    * Writes a change in one transaction, if the subject graphs it touches still have the hash of
    * its dry run; otherwise HealthyData answers 409, as it does for a triple to delete that is gone.
-   * Needs the credential's `triples:transaction`.
+   * Needs the client's `triples:transaction`.
    */
   commit(change: TripleChange, stateHash: string): Promise<Commit>;
 }
@@ -186,15 +187,12 @@ export interface HealthyDataClientOptions {
   /** Time allowed for a dry run or a commit, which validate with SHACL. */
   readonly writeTimeoutMs?: number;
   /**
-   * The app-api's client credential (ADR-0015), which authorises every call; without it, no
-   * `Authorization` header is sent, and HealthyData answers 401.
-   */
-  readonly credential?: ClientCredential;
-  /**
    * The app-api's client certificate (HealthyData's phase 1b.2), presented on every connection and
-   * read again when its sidecar renews it.
+   * read again when its sidecar renews it. It authenticates every call (ADR-0015; W5d,
+   * `TLS_CLIENT_CERT=required`); without it, HealthyData answers 401. Its files, or a
+   * {@link ClientCertificate} to share (a test's stand-in).
    */
-  readonly clientCertificate?: ClientCertificateFiles;
+  readonly clientCertificate?: ClientCertificateFiles | ClientCertificate;
   /**
    * Told once per kind of failure when renewed certificate files cannot be loaded and the earlier
    * certificate is kept (for the log).
@@ -212,7 +210,6 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
   // Every call counts in the call log of the request it runs for (`Server-Timing`).
   const api = createHealthyDataApi({
     baseUrl: options.baseUrl,
-    ...(options.credential === undefined ? {} : { credential: options.credential }),
     ...(options.clientCertificate === undefined
       ? {}
       : { clientCertificate: options.clientCertificate }),
@@ -256,8 +253,8 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
   }
 
   function transaction(change: TripleChange, dryRun: boolean, stateHash?: string) {
-    // HealthyData authorises a transaction by the credential's `triples:transaction` alone; without
-    // a credential it answers 401, which the model store reports as `WritesDisabled`.
+    // HealthyData authorises a transaction by the client's `triples:transaction` alone; without a
+    // client certificate it answers 401, which the model store reports as `WritesDisabled`.
     return send<TransactionResult>(
       'POST /triples/transaction',
       (signal) =>
@@ -335,7 +332,8 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
       } catch (error: unknown) {
         return { status: 'down', durationMs: elapsed(), detail: describeError(error) };
       }
-      // `/health` is public; a call that needs the credential shows whether HealthyData takes it.
+      // `/health` is public; a call that needs the client certificate shows whether HealthyData
+      // takes it.
       // Both calls share one deadline, so the probe stays within the time of one call.
       try {
         await send(
@@ -348,7 +346,7 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
         return {
           status: 'down',
           durationMs: elapsed(),
-          detail: refusal(error, options.credential),
+          detail: refusal(error, options.clientCertificate),
         };
       }
     },
@@ -420,21 +418,28 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
 }
 
 /**
- * The reason a credentialed call failed, for the health report: which credential HealthyData
- * refused (its client ID, never the secret), or the scope it named.
+ * The reason an authenticated call failed, for the health report: that the app-api presents no
+ * client certificate, which certificate HealthyData refused (its file), or the scope it named.
  */
-function refusal(error: unknown, credential: ClientCredential | undefined): string {
+function refusal(
+  error: unknown,
+  certificate: ClientCertificateFiles | ClientCertificate | undefined,
+): string {
   if (!(error instanceof HealthyDataError)) {
     return describeError(error);
   }
   if (error.status === UNAUTHORIZED) {
-    return credential === undefined
-      ? 'HealthyData requires a client credential, and the app-api has none ' +
-          '(HEALTHYDATA_CLIENT_ID, HEALTHYDATA_CLIENT_SECRET)'
-      : `HealthyData does not accept the credential of client ${credential.clientId} (HTTP 401)`;
+    return certificate === undefined
+      ? 'HealthyData requires a client certificate, and the app-api has none ' +
+          '(HEALTHYDATA_CLIENT_CERT_FILE, HEALTHYDATA_CLIENT_KEY_FILE)'
+      : `HealthyData does not accept the client certificate ${
+          certificate instanceof ClientCertificate
+            ? certificate.files.certFile
+            : certificate.certFile
+        } (HTTP 401)`;
   }
   if (error.status === FORBIDDEN) {
-    return `HealthyData refused client ${credential?.clientId ?? '(none)'} (HTTP 403): ${error.detail ?? 'a scope is missing'}`;
+    return `HealthyData refused the app-api (HTTP 403): ${error.detail ?? 'a scope is missing'}`;
   }
   return error.message;
 }

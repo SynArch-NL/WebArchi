@@ -12,8 +12,6 @@ import {
 } from '@webarchi/core';
 import { modelToTriples } from '@webarchi/model-rdf';
 
-import { ClientCredential } from '@webarchi/healthydata-client';
-
 import type { AppInstance } from '../src/app-instance.ts';
 import { buildApp } from '../src/app.ts';
 import { createHealthyDataClient } from '../src/healthydata/client.ts';
@@ -26,6 +24,7 @@ import { createModelEditor } from '../src/models/operations.ts';
 import { createModelReader } from '../src/models/reader.ts';
 import { createTemplateService } from '../src/models/templates.ts';
 import {
+  memoryCertificate,
   memoryHealthyData,
   type MemoryClient,
   type MemoryHealthyData,
@@ -36,11 +35,10 @@ export const BASE_IRI = 'https://synarch.nl/id/';
 /**
  * The app-api's client with the scopes of decision 6.1 (ADR-0015): no `shapes:write` and no
  * `validation:audit`. Every test of the operations runs with it, so each operation shows that the
- * app-api sends its credential and needs no other scope.
+ * app-api presents its client certificate and needs no other scope.
  */
 export const APP_API_CLIENT: MemoryClient = {
   id: 'webarchi-app-api',
-  secret: 'app-api-test-secret',
   scopes: ['triples:read', 'triples:write', 'triples:transaction', 'validation:read'],
 };
 
@@ -55,8 +53,8 @@ let created = 0;
 export async function operationsApp(
   models: readonly (readonly [string, ArchimateModel])[],
   options: {
-    /** The app-api's client credential: {@link APP_API_CLIENT}'s by default, none with `null`. */
-    readonly credential?: null;
+    /** The app-api's client certificate: {@link APP_API_CLIENT}'s by default, none with `null`. */
+    readonly clientCertificate?: null;
     readonly now?: () => Date;
     /** The installed relationship rules; core's generated matrix by default. */
     readonly rules?: () => Promise<RelationshipsMatrix>;
@@ -64,7 +62,7 @@ export async function operationsApp(
     readonly images?: Readonly<Record<string, ReadonlyMap<string, Uint8Array>>>;
   } & MemoryHealthyDataOptions = {},
 ): Promise<OperationsApp> {
-  const { credential: credentialOption, now, rules, images, ...memoryOptions } = options;
+  const { clientCertificate: certificateOption, now, rules, images, ...memoryOptions } = options;
   const healthyData = memoryHealthyData(
     models.flatMap(([modelId, model]) => {
       const modelImages = images?.[modelId];
@@ -80,9 +78,9 @@ export async function operationsApp(
     baseUrl: new URL('http://healthydata.test'),
     timeoutMs: 1000,
     fetch: healthyData.fetch,
-    ...(credentialOption === null
+    ...(certificateOption === null
       ? {}
-      : { credential: new ClientCredential(APP_API_CLIENT.id, APP_API_CLIENT.secret) }),
+      : { clientCertificate: memoryCertificate(APP_API_CLIENT.id) }),
     onBehalfOf: `${BASE_IRI}actor/local`,
   });
   const store = createModelStore(client, {

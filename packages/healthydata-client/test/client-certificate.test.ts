@@ -17,7 +17,6 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 
 import {
   ClientCertificate,
-  ClientCredential,
   HealthyDataError,
   createHealthyDataApi,
   send,
@@ -312,7 +311,7 @@ describe('a client certificate for HealthyData', () => {
     expect(fetchStub.mock.calls[0]?.[1]).toEqual({ dispatcher: certificate.dispatcher() });
   });
 
-  it('sends the credential beside the certificate, as HealthyData accepts under optional', async () => {
+  it('sends no Authorization header beside the certificate, which alone authenticates (W5d)', async () => {
     place('issued', 'client');
     const fetchStub = vi.fn<typeof fetch>(() =>
       Promise.resolve(new Response('{"status":"ok"}', { status: 200 })),
@@ -320,13 +319,12 @@ describe('a client certificate for HealthyData', () => {
     const api = createHealthyDataApi({
       baseUrl: 'https://healthydata.test:3000',
       fetch: fetchStub,
-      credential: new ClientCredential('webarchi-smoke', 'secret'),
       clientCertificate: clientCertificate(),
     });
 
     await send('GET /health', (signal) => api.GET('/health', { signal }), 1000);
 
     const request = fetchStub.mock.calls[0]?.[0] as Request;
-    expect(request.headers.get('authorization')).toBe('Bearer webarchi-smoke.secret');
+    expect(request.headers.get('authorization')).toBeNull();
   });
 });

@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
-import {
-  ClientCredential,
-  HealthyDataClient,
-  HealthyDataError,
-  parseCliArguments,
-} from '../src/index.ts';
+import { HealthyDataClient, HealthyDataError, parseCliArguments } from '../src/index.ts';
+import { fakeCertificate } from './fake-healthydata.ts';
 
 const IRI = {
   rawValue: 'https://synarch.nl/ns/archimate#x',
@@ -50,7 +46,7 @@ describe('HealthyDataClient of the installation', () => {
   it('reports the violations of a replacement that the shapes refuse', async () => {
     const violation = { message: 'Less than 1 values', focusNode: 'https://example.org/s' };
     const client = new HealthyDataClient('http://healthydata.test', {
-      credential: new ClientCredential('webarchi-installer', 'installer-secret'),
+      clientCertificate: fakeCertificate('webarchi-installer'),
       fetch: () =>
         Promise.resolve(
           new Response(
@@ -72,12 +68,12 @@ describe('HealthyDataClient of the installation', () => {
     });
   });
 
-  it('sends its client credential with every call, and reports a 401 without showing the secret', async () => {
+  it('presents its client certificate with every call, sends no Authorization header, and reports a 401', async () => {
     const seen: (string | null)[] = [];
     const client = new HealthyDataClient('http://healthydata.test', {
-      credential: new ClientCredential('webarchi-installer', 'installer-secret'),
+      clientCertificate: fakeCertificate('webarchi-installer'),
       fetch: (input) => {
-        seen.push(input instanceof Request ? input.headers.get('authorization') : null);
+        seen.push(input instanceof Request ? input.headers.get('authorization') : 'no request');
         return Promise.resolve(
           new Response(JSON.stringify({ statusCode: 401, message: 'Unauthorized' }), {
             status: 401,
@@ -86,12 +82,11 @@ describe('HealthyDataClient of the installation', () => {
       },
     });
     const failure = await client.validateDataset().catch((error: unknown) => error);
-    expect(seen).toEqual(['Bearer webarchi-installer.installer-secret']);
+    expect(seen).toEqual([null]);
     expect(failure).toMatchObject({ status: 401 });
     expect((failure as Error).message).toContain(
-      'the client credential is missing or not accepted',
+      'the client certificate is missing or not accepted',
     );
-    expect(JSON.stringify(failure)).not.toContain('installer-secret');
   });
 
   it('refuses triples without their RDF term type', async () => {
@@ -171,7 +166,6 @@ describe('parseCliArguments', () => {
       command: 'install',
       profile: 'demo',
       baseUrl: 'http://healthydata-api:3000',
-      credential: undefined,
       clientCertificate: undefined,
       semanticBaseIri: 'https://synarch.nl/id/',
     });
@@ -201,35 +195,27 @@ describe('parseCliArguments', () => {
     });
   });
 
-  it("reads the installer's client credential, both variables or neither (ADR-0015)", () => {
-    const parsed = parseCliArguments(['install'], {
-      ...env,
-      HEALTHYDATA_INSTALL_CLIENT_ID: 'webarchi-installer',
-      HEALTHYDATA_INSTALL_CLIENT_SECRET: ' installer-secret ',
-    });
-    expect('credential' in parsed && parsed.credential?.authorization()).toBe(
-      'Bearer webarchi-installer.installer-secret',
-    );
-    expect(JSON.stringify(parsed)).not.toContain('installer-secret');
-    for (const half of [
-      { HEALTHYDATA_INSTALL_CLIENT_ID: 'webarchi-installer' },
-      { HEALTHYDATA_INSTALL_CLIENT_SECRET: 'installer-secret' },
-    ]) {
-      expect(parseCliArguments(['install'], { ...env, ...half })).toEqual({
-        error:
-          'HEALTHYDATA_INSTALL_CLIENT_ID and HEALTHYDATA_INSTALL_CLIENT_SECRET must be set together, or neither',
+  it.each(['HEALTHYDATA_INSTALL_CLIENT_ID', 'HEALTHYDATA_INSTALL_CLIENT_SECRET'])(
+    'refuses %s as removed in W5d, naming the certificate variables and never its value',
+    (name) => {
+      const parsed = parseCliArguments(['install'], {
+        ...env,
+        [name]: 'installer-s3cret-value',
+        HEALTHYDATA_INSTALL_CLIENT_CERT_FILE: '/certs/tls.crt',
+        HEALTHYDATA_INSTALL_CLIENT_KEY_FILE: '/certs/tls.key',
       });
-    }
-    const refused = parseCliArguments(['install'], {
-      ...env,
-      HEALTHYDATA_INSTALL_CLIENT_ID: 'webarchi-installer',
-      HEALTHYDATA_INSTALL_CLIENT_SECRET: 'not a bearer token',
-    });
-    expect(refused).toMatchObject({
-      error: expect.stringMatching(/secret of client webarchi-installer/) as unknown,
-    });
-    expect(JSON.stringify(refused)).not.toContain('not a bearer token');
-  });
+      expect(parsed).toMatchObject({
+        error: expect.stringMatching(
+          new RegExp(
+            `^${name} is set, but was removed in W5d: .*HEALTHYDATA_INSTALL_CLIENT_CERT_FILE and HEALTHYDATA_INSTALL_CLIENT_KEY_FILE$`,
+          ),
+        ) as unknown,
+      });
+      expect(JSON.stringify(parsed)).not.toContain('installer-s3cret-value');
+      // An empty one counts as unset.
+      expect(parseCliArguments(['install'], { ...env, [name]: ' ' })).not.toHaveProperty('error');
+    },
+  );
 
   it("reads the installer's client certificate, both files or neither (plan W5)", () => {
     expect(

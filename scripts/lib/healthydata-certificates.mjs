@@ -1,21 +1,27 @@
 // HealthyData's phase 1b.2 seen from a stack (plan W5): its callers authenticate with the client
 // certificates of their sidecars, and the stack's CA issues no name outside its certificate
 // policy. The smoke suite checks it from three ends: calls with and without the test scripts'
-// certificate, the `Audit` lines that HealthyData writes for every write (`credential:
-// certificate` for each caller), and requests to the CA for names that its policy does not list.
+// certificate, the `Audit` lines that HealthyData writes (`credential: certificate` for every
+// write of each caller, no `certificate-ignored` warning and no refusal of a caller's own
+// certificate), and requests to the CA for names that its policy does not list.
 
+import { X509Certificate } from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-import { callHealthyData, expectStatus } from './healthydata-access.mjs';
+import { bearer, callHealthyData, expectStatus } from './healthydata-access.mjs';
 import {
   APP_API_CLIENT_ID,
+  CLIENT_IDS,
   INSTALLER_CLIENT_ID,
   SCRIPTS_CLIENT_ID,
 } from './healthydata-clients.mjs';
 import { STACKS, serviceContainer } from './healthydata.mjs';
 
-/** What the stacks set as HealthyData's `TLS_CLIENT_CERT` since W5c. */
-export const CLIENT_CERTIFICATE_MODE = 'optional';
+/** What the stacks set as HealthyData's `TLS_CLIENT_CERT` since W5d (`optional` in W5c). */
+export const CLIENT_CERTIFICATE_MODE = 'required';
 
 /** The CA's provisioner in WebArchi's stacks. */
 const CA_PROVISIONER = 'webarchi';
@@ -24,26 +30,19 @@ const CA_PROVISIONER = 'webarchi';
 const PROBE = 'https://synarch.nl/ns/smoke#ClientCertificateProbe';
 
 /**
- * HealthyData under `TLS_CLIENT_CERT=optional` authenticates the test scripts by their client
- * certificate alone (a read, and a dry run, which it audits as a write), by their credential alone,
- * and by both; and refuses the certificate next to the credential of another client (`401`, its
- * `conflicting-credentials`).
+ * HealthyData authenticates the test scripts by their client certificate alone, on a read and on a
+ * dry run (which it audits as a write), and refuses the certificate next to a bearer credential
+ * that names another client (`401`, its `conflicting-credentials`; the made-up secret is not even
+ * looked at).
  * @param {{ url: string, certificate: { dispatcher: () => unknown, subject?: string,
- *   validTo?: string }, authorization: string, otherAuthorization: string,
- *   fetch?: typeof fetch }} options
+ *   validTo?: string }, fetch?: typeof fetch }} options
  */
-export async function checkClientCertificates({
-  url,
-  certificate,
-  authorization,
-  otherAuthorization,
-  fetch: doFetch = fetch,
-}) {
+export async function checkClientCertificates({ url, certificate, fetch: doFetch = fetch }) {
   const read = `${url}/triples?limit=1`;
   const dispatcher = certificate.dispatcher();
   const expired =
     certificate.validTo !== undefined && Date.parse(certificate.validTo) <= Date.now()
-      ? ` (the certificate expired at ${certificate.validTo}; pnpm stack:test:up exports a new one)`
+      ? ` (the certificate expired at ${certificate.validTo}; pnpm stack:test:certificate takes the current one)`
       : '';
   expectStatus(
     await callHealthyData(doFetch, read, { dispatcher }),
@@ -51,19 +50,12 @@ export async function checkClientCertificates({
     `GET /triples with the certificate alone${expired}`,
   );
   expectStatus(
-    await callHealthyData(doFetch, read, { authorization }),
-    200,
-    'GET /triples with the secret',
-  );
-  expectStatus(
-    await callHealthyData(doFetch, read, { dispatcher, authorization }),
-    200,
-    'GET /triples with the certificate and the secret',
-  );
-  expectStatus(
-    await callHealthyData(doFetch, read, { dispatcher, authorization: otherAuthorization }),
+    await callHealthyData(doFetch, read, {
+      dispatcher,
+      authorization: bearer(APP_API_CLIENT_ID, 'not-a-secret'),
+    }),
     401,
-    "GET /triples with the certificate and another client's credential",
+    "GET /triples with the certificate and another client's bearer credential",
   );
   // A write route, so that HealthyData writes an Audit line with the certificate as the credential.
   const dryRun = await callHealthyData(doFetch, `${url}/triples/transaction`, {
@@ -84,8 +76,61 @@ export async function checkClientCertificates({
   expectStatus(dryRun, [200, 201], 'a dry run with the certificate alone');
   return (
     `${certificate.subject ?? 'the certificate'} alone: 200 on a read and ${dryRun.status} on a dry run; ` +
-    "the secret alone and both: 200; with another client's credential: 401"
+    "with another client's bearer credential beside it: 401"
   );
+}
+
+/**
+ * A client certificate that no CA of the stack issued: self-signed by `openssl`, with the CN of a
+ * real client and a client-authentication key usage, as a stolen name would come. HealthyData must
+ * not take it (`certificate-not-verified`). The files live in a temporary folder, which `remove`
+ * deletes; `fingerprint` (SHA-256, lowercase hex without colons, as HealthyData logs it) lets the
+ * audit check recognise its refusals as deliberate.
+ * @returns {{ certFile: string, keyFile: string, fingerprint: string, remove: () => void }}
+ */
+export function makeForeignCertificate(subject = SCRIPTS_CLIENT_ID, exec = execFileSync) {
+  const dir = mkdtempSync(join(tmpdir(), 'webarchi-foreign-certificate-'));
+  const certFile = join(dir, 'foreign.crt');
+  const keyFile = join(dir, 'foreign.key');
+  try {
+    exec(
+      'openssl',
+      [
+        'req',
+        '-x509',
+        '-newkey',
+        'ec',
+        '-pkeyopt',
+        'ec_paramgen_curve:P-256',
+        '-nodes',
+        '-keyout',
+        keyFile,
+        '-out',
+        certFile,
+        '-days',
+        '1',
+        '-subj',
+        `/CN=${subject}`,
+        '-addext',
+        'extendedKeyUsage=clientAuth',
+        '-addext',
+        `subjectAltName=DNS:${subject}.foreign.test`,
+      ],
+      { stdio: 'ignore' },
+    );
+  } catch (error) {
+    rmSync(dir, { recursive: true, force: true });
+    throw error;
+  }
+  const fingerprint = new X509Certificate(readFileSync(certFile)).fingerprint256
+    .replaceAll(':', '')
+    .toLowerCase();
+  return {
+    certFile,
+    keyFile,
+    fingerprint,
+    remove: () => rmSync(dir, { recursive: true, force: true }),
+  };
 }
 
 /** The output of `docker logs --timestamps` of a stack's HealthyData (its stdout and stderr). */
@@ -108,27 +153,40 @@ export function readHealthyDataLog(stackName) {
 /** Docker's time at the start of a line of `docker logs --timestamps` (RFC 3339, nanoseconds). */
 const DOCKER_TIME = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?Z /;
 
+/** The events of HealthyData's `Audit` lines that the checks read. */
+const AUDIT_EVENTS = ['request', 'refused', 'certificate-ignored'];
+
 /**
- * HealthyData's `Audit` lines in its log: one JSON object per request it audited
- * (`{"event":"request","client":…,"credential":…,"route":…,"status":…}`), after Nest's prefix and
- * colours, with `time` (milliseconds) when the line starts with Docker's time.
- * @returns {Array<{ client: string, credential: string, method: string, route: string,
- *   status: number, time?: number }>}
+ * HealthyData's `Audit` lines in its log, after Nest's prefix and colours, with `time`
+ * (milliseconds) when the line starts with Docker's time: one JSON object per audited request
+ * (`{"event":"request","client":…,"credential":…,"route":…,"status":…}`), per refusal
+ * (`{"event":"refused","status":401,"reason":…,"certificate":{"subject":…,"fingerprint":…}}`) and,
+ * under `optional`, per connection whose certificate the bearer credential stood in for
+ * (`{"event":"certificate-ignored","reason":…,"client":…,"certificate":…}`, HealthyData #44).
+ * @returns {Array<{ event: string, client?: string, credential?: string, method?: string,
+ *   route?: string, status?: number, reason?: string,
+ *   certificate?: { subject?: string, fingerprint?: string, error?: string }, time?: number }>}
  */
 export function parseAuditLines(log) {
   const entries = [];
   // eslint-disable-next-line no-control-regex -- the colours of Nest's console logger
   const plain = String(log).replace(/\u001b\[[0-9;]*m/g, '');
   for (const line of plain.split('\n')) {
-    const start = line.indexOf('{"event":"request"');
-    if (start < 0 || !line.includes('[Audit]')) {
+    if (!line.includes('[Audit]')) {
+      continue;
+    }
+    const start = line.indexOf('{"event":');
+    if (start < 0) {
       continue;
     }
     let entry;
     try {
       entry = JSON.parse(line.slice(start));
     } catch {
-      // A line that is cut off is no audit line of a request.
+      // A line that is cut off is no audit line.
+      continue;
+    }
+    if (!AUDIT_EVENTS.includes(entry?.event)) {
       continue;
     }
     const time = DOCKER_TIME.exec(line);
@@ -141,50 +199,63 @@ export function parseAuditLines(log) {
   return entries;
 }
 
-/**
- * The smoke suite's own call with the app-api's secret from this machine, which HealthyData audits
- * with the bearer credential: the shape insert it must refuse (`checkAppApiScopes`). The app-api
- * itself never writes shapes.
- */
-export function isDeliberateRefusal(entry) {
-  return (
-    entry.client === APP_API_CLIENT_ID &&
-    entry.credential === 'bearer' &&
-    entry.method === 'POST' &&
-    entry.route === '/triples/batch' &&
-    entry.status === 403
-  );
-}
+/** The refusals that make HealthyData refuse a certificate that verified, or did not. */
+const CERTIFICATE_REFUSALS = ['certificate-not-verified', 'certificate-expired'];
 
 /**
- * Every write that WebArchi's callers made, as HealthyData audited it, was authenticated by their
- * client certificates: no `Audit` line of theirs shows another credential, but for the suite's
- * deliberate refusal ({@link isDeliberateRefusal}), and the app-api and the test scripts have at
- * least one. The app-api's and the scripts' lines count from `since` (the start of the smoke
- * suite, which has just written through both), so that a write made earlier with a secret alone,
- * such as by an app-api of `pnpm dev` or a measurement, is not held against the stack. The
- * installer writes at the stack's start, and only when an installation changes something, which on
- * a new stack it does: its lines count over the whole log, and when it has none, the summary says
- * so.
- * @param {{ entries: ReturnType<typeof parseAuditLines>, since?: number }} options
+ * Every request that WebArchi's callers made, as HealthyData audited it, was authenticated by
+ * their client certificates: every audited request of theirs shows `credential: certificate`, no
+ * `certificate-ignored` warning names one of them (a certificate that the bearer credential stood
+ * in for under `optional`), and HealthyData refused no certificate with one of their names (an
+ * expired or unverified one under `required`), but for the `deliberate` fingerprints, the suite's
+ * own certificate of another CA. The app-api and the test scripts have at least one request.
+ *
+ * The app-api's and the scripts' lines count from `since` (the start of the smoke suite, which has
+ * just written through both), so that an earlier one, such as by an app-api of `pnpm dev`, is not
+ * held against the stack. The installer writes at the stack's start, and only when an installation
+ * changes something, which on a new stack it does: its lines count over the whole log, and when it
+ * has none, the summary says so.
+ * @param {{ entries: ReturnType<typeof parseAuditLines>, since?: number,
+ *   deliberate?: readonly string[] }} options
  */
-export function checkAuditCredentials({ entries, since }) {
+export function checkAuditCredentials({ entries, since, deliberate = [] }) {
+  const counted = (client) => (entry) =>
+    client === INSTALLER_CLIENT_ID ||
+    since === undefined ||
+    entry.time === undefined ||
+    entry.time >= since;
   const parts = [];
-  for (const client of [APP_API_CLIENT_ID, INSTALLER_CLIENT_ID, SCRIPTS_CLIENT_ID]) {
-    const counted = (entry) =>
-      client === INSTALLER_CLIENT_ID ||
-      since === undefined ||
-      entry.time === undefined ||
-      entry.time >= since;
-    const lines = entries.filter(
-      (entry) => entry.client === client && !isDeliberateRefusal(entry) && counted(entry),
-    );
+  for (const client of CLIENT_IDS) {
+    const mine = entries.filter(counted(client));
+    const lines = mine.filter((entry) => entry.event === 'request' && entry.client === client);
     const other = lines.filter((entry) => entry.credential !== 'certificate');
     if (other.length > 0) {
       const credentials = [...new Set(other.map((entry) => entry.credential))].join(', ');
       throw new Error(
         `${other.length} of ${lines.length} audited requests of ${client} used ${credentials}, ` +
           `not its certificate (the first: ${other[0].method} ${other[0].route} ${other[0].status})`,
+      );
+    }
+    const ignored = mine.filter(
+      (entry) => entry.event === 'certificate-ignored' && entry.client === client,
+    );
+    if (ignored.length > 0) {
+      throw new Error(
+        `HealthyData ignored the certificate of ${client} ${ignored.length} times and took its ` +
+          `bearer credential (${ignored[0].reason}: ${ignored[0].certificate?.error ?? 'no error given'})`,
+      );
+    }
+    const refused = mine.filter(
+      (entry) =>
+        entry.event === 'refused' &&
+        CERTIFICATE_REFUSALS.includes(entry.reason) &&
+        entry.certificate?.subject === client &&
+        !deliberate.includes(entry.certificate?.fingerprint ?? ''),
+    );
+    if (refused.length > 0) {
+      throw new Error(
+        `HealthyData refused the certificate of ${client} ${refused.length} times ` +
+          `(${refused[0].reason}: ${refused[0].certificate?.error ?? 'no error given'})`,
       );
     }
     if (lines.length === 0 && client !== INSTALLER_CLIENT_ID) {
@@ -198,7 +269,7 @@ export function checkAuditCredentials({ entries, since }) {
         : `${client}: ${lines.length} with its certificate`,
     );
   }
-  return parts.join('; ');
+  return `${parts.join('; ')}; no certificate ignored or refused`;
 }
 
 /** The domain of a stack's names: `webarchi-smoke.test` or `webarchi-preview.test`. */

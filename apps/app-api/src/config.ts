@@ -1,8 +1,6 @@
 import { DEFAULT_SEMANTIC_BASE_IRI, isSemanticBaseIri } from '@webarchi/core';
 import {
-  ClientCredential,
   ON_BEHALF_OF_MAX_LENGTH,
-  credentialProblem,
   isOnBehalfOf,
   type ClientCertificateFiles,
 } from '@webarchi/healthydata-client';
@@ -23,20 +21,14 @@ export interface AppConfig {
   /** The request body limit of HealthyData (its `HTTP_BODY_LIMIT_BYTES`). */
   readonly healthyDataBodyLimitBytes: number;
   /**
-   * The app-api's client credential of HealthyData (`HEALTHYDATA_CLIENT_ID`,
-   * `HEALTHYDATA_CLIENT_SECRET`; ADR-0015), sent with every call; it authorises reads, writes, and
-   * transactions alike, as HealthyData has no other credential since it removed its mutation token.
-   * Server configuration only, never in web code or in Git (`AGENTS.md`). Without it, no
-   * `Authorization` header is sent, and HealthyData answers 401: reads answer `StorageUnavailable`,
-   * writes `WritesDisabled`, and `GET /api/health` reports HealthyData down.
-   */
-  readonly healthyDataCredential: ClientCredential | undefined;
-  /**
    * The app-api's client certificate for HealthyData (`HEALTHYDATA_CLIENT_CERT_FILE`,
    * `HEALTHYDATA_CLIENT_KEY_FILE`; HealthyData's phase 1b.2, plan W5): the files of its sidecar,
    * whose CN is the app-api's client ID, presented on every connection and read again when the
    * sidecar renews them. HealthyData's certificate is verified against the process's trust
-   * (`NODE_EXTRA_CA_CERTS`). Without it, the credential alone authenticates the app-api.
+   * (`NODE_EXTRA_CA_CERTS`). It is the app-api's only credential since W5d (HealthyData's
+   * `TLS_CLIENT_CERT=required`; ADR-0015): it authorises reads, writes, and transactions alike.
+   * Without it, HealthyData answers 401: reads answer `StorageUnavailable`, writes
+   * `WritesDisabled`, and `GET /api/health` reports HealthyData down.
    */
   readonly healthyDataClientCertificate: ClientCertificateFiles | undefined;
   /**
@@ -88,7 +80,27 @@ export class ConfigError extends Error {
   override readonly name = 'ConfigError';
 }
 
+/**
+ * Variables that the app-api no longer reads, with the reason. A value left set would otherwise be
+ * ignored silently; its value is never shown.
+ */
+const REMOVED_VARIABLES: Readonly<Record<string, string>> = {
+  HEALTHYDATA_CLIENT_ID:
+    'removed in W5d: HealthyData authenticates the app-api by its client certificate only ' +
+    '(TLS_CLIENT_CERT=required); unset it and set HEALTHYDATA_CLIENT_CERT_FILE and ' +
+    'HEALTHYDATA_CLIENT_KEY_FILE',
+  HEALTHYDATA_CLIENT_SECRET:
+    'removed in W5d: HealthyData authenticates the app-api by its client certificate only ' +
+    '(TLS_CLIENT_CERT=required) and takes no secret; unset it and set ' +
+    'HEALTHYDATA_CLIENT_CERT_FILE and HEALTHYDATA_CLIENT_KEY_FILE',
+};
+
 export function loadConfig(env: Environment = process.env): AppConfig {
+  for (const [name, reason] of Object.entries(REMOVED_VARIABLES)) {
+    if (nonEmpty(env[name]) !== undefined) {
+      throw new ConfigError(`${name} is set, but was ${reason}`);
+    }
+  }
   const semanticBaseIri = parseBaseIri(
     'WEBARCHI_SEMANTIC_BASE_IRI',
     nonEmpty(env.WEBARCHI_SEMANTIC_BASE_IRI) ?? DEFAULTS.semanticBaseIri,
@@ -138,40 +150,13 @@ export function loadConfig(env: Environment = process.env): AppConfig {
       10_000_000,
     ),
     revision: nonEmpty(env.WEBARCHI_REVISION) ?? DEFAULTS.revision,
-    // No default, so that a credential is only ever sent when given on purpose.
-    healthyDataCredential: parseCredential(
-      nonEmpty(env.HEALTHYDATA_CLIENT_ID),
-      nonEmpty(env.HEALTHYDATA_CLIENT_SECRET),
-    ),
+    // No default, so that a certificate is only ever presented when given on purpose.
     healthyDataClientCertificate: parseClientCertificate(
       nonEmpty(env.HEALTHYDATA_CLIENT_CERT_FILE),
       nonEmpty(env.HEALTHYDATA_CLIENT_KEY_FILE),
     ),
     healthyDataOnBehalfOf: parseOnBehalfOf(localActorIri(semanticBaseIri)),
   };
-}
-
-/**
- * The client credential from its two variables: both or neither. A message names the client ID,
- * never the secret.
- */
-function parseCredential(
-  clientId: string | undefined,
-  secret: string | undefined,
-): ClientCredential | undefined {
-  if (clientId === undefined && secret === undefined) {
-    return undefined;
-  }
-  if (clientId === undefined || secret === undefined) {
-    throw new ConfigError(
-      'HEALTHYDATA_CLIENT_ID and HEALTHYDATA_CLIENT_SECRET must be set together, or neither',
-    );
-  }
-  const problem = credentialProblem(clientId, secret);
-  if (problem !== undefined) {
-    throw new ConfigError(`HEALTHYDATA_CLIENT_ID/HEALTHYDATA_CLIENT_SECRET: ${problem}`);
-  }
-  return new ClientCredential(clientId, secret);
 }
 
 /**

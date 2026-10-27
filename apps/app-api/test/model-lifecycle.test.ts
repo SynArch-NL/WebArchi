@@ -143,8 +143,10 @@ describe('deleting a model', { timeout: 20_000 }, () => {
     expect((await app.inject({ method: 'DELETE', url: '/api/models/m1' })).statusCode).toBe(404);
   });
 
-  it('answers 503 without a client credential: HealthyData refuses the read before the delete', async () => {
-    const { app, healthyData } = await operationsApp([['m1', archisurance]], { credential: null });
+  it('answers 503 without a client certificate: HealthyData refuses the read before the delete', async () => {
+    const { app, healthyData } = await operationsApp([['m1', archisurance]], {
+      clientCertificate: null,
+    });
     const response = await app.inject({ method: 'DELETE', url: '/api/models/m1' });
     expect(response.statusCode).toBe(503);
     expect(response.json<OperationErrorResponse>().code).toBe('StorageUnavailable');
@@ -155,7 +157,7 @@ describe('deleting a model', { timeout: 20_000 }, () => {
     expect(audit.every((line) => line.status === 401)).toBe(true);
   });
 
-  it('deletes with the client credential alone', async () => {
+  it('deletes with the client certificate alone', async () => {
     const { app } = await operationsApp([['m1', archisurance]]);
     expect((await app.inject({ method: 'DELETE', url: '/api/models/m1' })).statusCode).toBe(204);
   });

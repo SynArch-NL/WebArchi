@@ -92,7 +92,7 @@ pnpm check
 
 The preview web is also reachable on the local network, at `http://<machine-ip>:5273`; every other port listens on `127.0.0.1` only.
 
-HealthyData listens on HTTPS with a certificate of the stack's own CA: a browser trusts it once `.cache/pki/<preview|smoke>/root_ca.crt` is imported, and every call but `/health` and the OpenAPI documents needs a client credential ([ADR-0015](docs/adr/0015-access-to-healthydata.md)).
+HealthyData listens on HTTPS with a certificate of the stack's own CA: a browser trusts it once `.cache/pki/<preview|smoke>/root_ca.crt` is imported, and every call but `/health` and the OpenAPI documents needs a client certificate of that CA ([ADR-0015](docs/adr/0015-access-to-healthydata.md)); the test scripts' copy is `.cache/pki/<preview|smoke>/webarchi-smoke.crt`, which `pnpm stack:<test|preview>:certificate` takes current.
 
 Each stack has its own HealthyData and PostgreSQL. Before every start, the stack script moves HealthyData to the **current `main`** of the online repository, applies the (idempotent) OneDB schema, and then verifies that the running version equals `origin/main`.
 

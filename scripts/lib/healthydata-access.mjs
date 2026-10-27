@@ -1,30 +1,24 @@
-// How the scripts on this machine reach a stack's HealthyData (ADR-0015, plan W3): its URL, the
-// trust in the stack's root CA (exported by scripts/stack.mjs to .cache/pki/<smoke|preview>/), and
-// the client credential of the test scripts (`webarchi-smoke`) with, from W5, their client
-// certificate (exported there too). And the checks of what a
-// HealthyData enforces, which the smoke suite runs once `/health` reports them: the refusal without
-// a credential, the limits of the app-api's scopes, and the certificate from the stack's CA.
+// How the scripts on this machine reach a stack's HealthyData (ADR-0015, plans W3 and W5d): its
+// URL, the trust in the stack's root CA (exported by scripts/stack.mjs to
+// .cache/pki/<smoke|preview>/), and the test scripts' client certificate (`webarchi-smoke`), their
+// only credential since HealthyData requires certificates: the copy of the one that the stack's
+// sidecar `smoke-cert` issues, taken again when due (scripts/lib/scripts-certificate.mjs). And the
+// checks of what a HealthyData enforces, which the smoke suite runs once `/health` reports them:
+// the refusal of every call without a verified certificate, and the limits of the app-api's scopes,
+// checked from inside the app-api's own host group with its own certificate.
 
 import { X509Certificate } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import { join } from 'node:path';
 import tls from 'node:tls';
 
-import {
-  CLIENT_ID_PATTERN,
-  ClientCredential,
-  credentialProblem,
-} from '../../packages/healthydata-client/src/index.ts';
-import {
-  APP_API_CLIENT_ID,
-  SCRIPTS_CLIENT_ID,
-  SMOKE_CLIENT_SECRETS,
-  acceptedSecret,
-  previewClientSecrets,
-} from './healthydata-clients.mjs';
-import { CACHE_DIR } from './healthydata.mjs';
+import { ClientCertificate } from '../../packages/healthydata-client/src/index.ts';
+import { APP_API_CLIENT_ID, SCRIPTS_CLIENT_ID } from './healthydata-clients.mjs';
+import { CACHE_DIR, serviceContainer } from './healthydata.mjs';
 import { clientCertificateFiles, pemCertificates, pkiDir } from './pki.mjs';
+import { ScriptsCertificate, refreshScriptsCertificate } from './scripts-certificate.mjs';
 
 /** The published HealthyData port of each stack (docs/testing.md). */
 const DEFAULT_URLS = { test: 'https://localhost:3011', preview: 'https://localhost:3010' };
@@ -35,74 +29,38 @@ const CLOCK_SKEW_MS = 5 * 60 * 1000;
 
 const SHACL = 'http://www.w3.org/ns/shacl#';
 
-/** The value of the `Authorization` header of a client credential. */
+/**
+ * The value of an `Authorization` header of a bearer credential. No caller of WebArchi sends one
+ * since W5d; the checks send made-up ones to show that HealthyData takes none.
+ */
 export function bearer(clientId, secret) {
   return `Bearer ${clientId}.${secret}`;
 }
 
 /**
  * How the scripts reach the HealthyData of a stack. The smoke stack (`test`): the URL from
- * `WEBARCHI_SMOKE_HEALTHYDATA_URL`, the root from `WEBARCHI_SMOKE_CA_FILE`, and the credential
- * from `WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID` and `WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_SECRET`, by
- * default the stack's own and the fixed secret of `webarchi-smoke`. The preview: port 3010, its
- * exported root, and the secret of `webarchi-smoke` from .cache/preview-healthydata-clients.json
- * that HealthyData accepts during a rotation too (`acceptedSecret`); none before the preview
- * generated it, which a HealthyData without its phase 1 does not need.
- * The credential's secret never shows in a log of the result (`ClientCredential`).
- * The client certificate (plan W5): the smoke stack's from `WEBARCHI_SMOKE_CLIENT_CERT_FILE` and
- * `WEBARCHI_SMOKE_CLIENT_KEY_FILE` (both or neither), else the one `pnpm stack:*:up` exported to
- * .cache/pki/<smoke|preview>/webarchi-smoke.crt and .key, verified against the stack's root;
- * none when those files do not exist.
- * @returns {{ url: string, caFile: string, credential: ClientCredential | undefined,
- *   authorization: () => string | undefined,
- *   clientCertificate: { certFile: string, keyFile: string, caFile: string } | undefined }}
+ * `WEBARCHI_SMOKE_HEALTHYDATA_URL`, the root from `WEBARCHI_SMOKE_CA_FILE`. The preview: port 3010
+ * and its exported root. The client certificate: the smoke stack's from
+ * `WEBARCHI_SMOKE_CLIENT_CERT_FILE` and `WEBARCHI_SMOKE_CLIENT_KEY_FILE` (both or neither, kept
+ * current by whoever gives them), else the copy of `webarchi-smoke`'s in
+ * .cache/pki/<smoke|preview>/, which is taken again from the stack's sidecar first when it is
+ * missing or past the sidecar's renewal point (`refresh`, {@link refreshScriptsCertificate}); none
+ * when there is no copy and the sidecar cannot be read, which `problem` explains.
+ * `openCertificate()` gives the `ClientCertificate` that presents it, which for the copy keeps
+ * taking it again while the script runs (`ScriptsCertificate`).
+ * @param {{ refresh?: typeof refreshScriptsCertificate }} [options]
+ * @returns {{ url: string, caFile: string,
+ *   clientCertificate: { certFile: string, keyFile: string, caFile: string } | undefined,
+ *   exported: boolean, problem: string | undefined,
+ *   openCertificate: () => ClientCertificate | undefined }}
  */
-export function healthyDataAccess(stackName = 'test', env = process.env, cacheDir = CACHE_DIR) {
+export function healthyDataAccess(
+  stackName = 'test',
+  env = process.env,
+  cacheDir = CACHE_DIR,
+  { refresh = refreshScriptsCertificate } = {},
+) {
   const { url, caFile } = healthyDataEndpoint(stackName, env, cacheDir);
-  const clientCertificate = scriptsClientCertificate(stackName, env, cacheDir, caFile);
-
-  let credential;
-  if (stackName === 'preview') {
-    const secrets = previewClientSecrets(cacheDir)?.[SCRIPTS_CLIENT_ID];
-    credential =
-      secrets === undefined
-        ? undefined
-        : new ClientCredential(SCRIPTS_CLIENT_ID, acceptedSecret(secrets));
-  } else {
-    const clientId = env.WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID?.trim() || SCRIPTS_CLIENT_ID;
-    // An ID that fails HealthyData's rule may be the whole `<id>.<secret>` of the header: refuse it
-    // before anything else, without showing it.
-    if (!CLIENT_ID_PATTERN.test(clientId)) {
-      throw new Error(
-        `WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID is unusable: ${credentialProblem(clientId, '')}`,
-      );
-    }
-    const secret =
-      env.WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_SECRET?.trim() ||
-      (Object.hasOwn(SMOKE_CLIENT_SECRETS, clientId) ? SMOKE_CLIENT_SECRETS[clientId] : undefined);
-    if (secret === undefined) {
-      throw new Error(
-        `WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_SECRET must be set for client ${clientId}, which has no smoke secret`,
-      );
-    }
-    credential = new ClientCredential(clientId, secret);
-  }
-  return {
-    url,
-    caFile,
-    credential,
-    authorization: () => credential?.authorization(),
-    clientCertificate,
-  };
-}
-
-/**
- * The test scripts' client certificate of a stack, as {@link healthyDataAccess} describes it. The
- * exported one is `webarchi-smoke`'s, so it goes with that client only: beside the credential of
- * another client (`WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID`), HealthyData would refuse both
- * (`conflicting-credentials`); such a client brings its own files or none.
- */
-function scriptsClientCertificate(stackName, env, cacheDir, caFile) {
   const certFile =
     stackName === 'preview' ? '' : (env.WEBARCHI_SMOKE_CLIENT_CERT_FILE?.trim() ?? '');
   const keyFile = stackName === 'preview' ? '' : (env.WEBARCHI_SMOKE_CLIENT_KEY_FILE?.trim() ?? '');
@@ -112,19 +70,33 @@ function scriptsClientCertificate(stackName, env, cacheDir, caFile) {
     );
   }
   if (certFile !== '') {
-    return { certFile, keyFile, caFile };
+    const clientCertificate = { certFile, keyFile, caFile };
+    return {
+      url,
+      caFile,
+      clientCertificate,
+      exported: false,
+      problem: undefined,
+      openCertificate: () => new ClientCertificate(clientCertificate),
+    };
   }
-  const clientId =
-    stackName === 'preview'
-      ? SCRIPTS_CLIENT_ID
-      : env.WEBARCHI_SMOKE_HEALTHYDATA_CLIENT_ID?.trim() || SCRIPTS_CLIENT_ID;
-  if (clientId !== SCRIPTS_CLIENT_ID) {
-    return undefined;
-  }
+  const result = refresh({ cacheDir, stackName });
   const exported = clientCertificateFiles(cacheDir, stackName);
-  return existsSync(exported.certFile) && existsSync(exported.keyFile)
-    ? { certFile: exported.certFile, keyFile: exported.keyFile, caFile }
-    : undefined;
+  const clientCertificate =
+    existsSync(exported.certFile) && existsSync(exported.keyFile)
+      ? { certFile: exported.certFile, keyFile: exported.keyFile, caFile }
+      : undefined;
+  return {
+    url,
+    caFile,
+    clientCertificate,
+    exported: true,
+    problem: result.problem,
+    openCertificate: () =>
+      clientCertificate === undefined
+        ? undefined
+        : new ScriptsCertificate(clientCertificate, { cacheDir, stackName, refresh }),
+  };
 }
 
 /**
@@ -288,35 +260,157 @@ export function expectStatus(result, status, what) {
 }
 
 /**
- * HealthyData refuses a call without a credential and with a wrong one (`401`, `WWW-Authenticate:
- * Bearer`), and answers the test scripts' own. For a HealthyData that reports
- * `authentication.mode = enforced`.
+ * A caller of HealthyData for the checks: `(path, { method, body, authorization }) => { status,
+ * headers, json }`, from this machine with the given `dispatcher` (a client certificate), or none.
  */
-export async function checkCredentialsEnforced({ url, authorization, fetch: doFetch = fetch }) {
+export function hostCaller(url, { dispatcher, fetch: doFetch = fetch } = {}) {
+  return (path, options = {}) =>
+    callHealthyData(doFetch, `${url}${path}`, {
+      ...options,
+      ...(dispatcher === undefined ? {} : { dispatcher }),
+    });
+}
+
+/**
+ * The script that {@link containerCaller} runs with `node -e` inside a caller's container: one
+ * call to HealthyData with the container's own configuration, as the caller makes it (the URL of
+ * `HEALTHYDATA_API_BASE_URL`, the client certificate of `<prefix>_CERT_FILE` and `_KEY_FILE`, the
+ * root of `NODE_EXTRA_CA_CERTS`). It reads the call from its standard input and writes the answer
+ * as JSON; the key never leaves the container.
+ */
+const CONTAINER_CALL = `
+const fs = require('node:fs');
+const https = require('node:https');
+const input = JSON.parse(fs.readFileSync(0, 'utf8'));
+const base = new URL(process.env.HEALTHYDATA_API_BASE_URL);
+const file = (name) => fs.readFileSync(process.env[name]);
+const body = input.body === undefined ? undefined : JSON.stringify(input.body);
+const request = https.request(
+  {
+    host: base.hostname,
+    port: Number(base.port || 443),
+    path: input.path,
+    method: input.method,
+    cert: file(input.prefix + '_CERT_FILE'),
+    key: file(input.prefix + '_KEY_FILE'),
+    ca: file('NODE_EXTRA_CA_CERTS'),
+    headers: {
+      accept: 'application/json',
+      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+    },
+    timeout: 30000,
+  },
+  (response) => {
+    let text = '';
+    response.setEncoding('utf8');
+    response.on('data', (chunk) => (text += chunk));
+    response.on('end', () =>
+      process.stdout.write(JSON.stringify({ status: response.statusCode, body: text })),
+    );
+  },
+);
+request.on('timeout', () => request.destroy(new Error('no answer within 30 s')));
+request.on('error', (error) => {
+  process.stderr.write(error.message);
+  process.exit(1);
+});
+request.end(body);
+`;
+
+/**
+ * A caller of HealthyData from inside a service of a stack, with that service's own client
+ * certificate (`docker exec … node`): for the checks of what another client may do, such as the
+ * app-api's scopes, which the scripts on this machine cannot make with their own certificate. The
+ * certificate variables are the app-api's (`HEALTHYDATA_CLIENT`) or the installer's
+ * (`HEALTHYDATA_INSTALL_CLIENT`).
+ */
+export function containerCaller(
+  stackName,
+  service,
+  { prefix = 'HEALTHYDATA_CLIENT', exec = execFileSync, findContainer = serviceContainer } = {},
+) {
+  return async (path, { method = 'GET', body } = {}) => {
+    const container = findContainer(stackName, service);
+    if (container === null) {
+      throw new Error(`the stack runs no ${service}`);
+    }
+    const output = exec('docker', ['exec', '-i', container, 'node', '-e', CONTAINER_CALL], {
+      input: JSON.stringify({ path, method, body, prefix }),
+      encoding: 'utf8',
+      stdio: ['pipe', 'pipe', 'pipe'],
+      timeout: 60_000,
+    });
+    const { status, body: text } = JSON.parse(output);
+    let json;
+    try {
+      json = text === '' ? undefined : JSON.parse(text);
+    } catch {
+      json = undefined;
+    }
+    return { status, headers: new Headers(), json };
+  };
+}
+
+/**
+ * HealthyData under `TLS_CLIENT_CERT=required` takes nothing but a client certificate of the
+ * stack's CA: without anything, with a bearer credential alone, and with a certificate of another
+ * CA (`foreign`, a stand-in for a stolen name; alone and with a bearer credential) a read answers
+ * the same `401` (`WWW-Authenticate: Bearer`), while the scripts' own certificate answers `200`.
+ * The bearer credentials are made up: since W5d HealthyData holds no secret to check them against,
+ * and must not get as far as trying.
+ * @param {{ url: string, dispatcher: unknown, foreign?: unknown, fetch?: typeof fetch }} options
+ */
+export async function checkCertificateRequired({
+  url,
+  dispatcher,
+  foreign,
+  fetch: doFetch = fetch,
+}) {
   const read = `${url}/triples?limit=1`;
   const without = await callHealthyData(doFetch, read);
-  expectStatus(without, 401, 'GET /triples without a credential');
+  expectStatus(without, 401, 'GET /triples without a certificate');
   const challenge = without.headers.get('www-authenticate') ?? '';
   if (!/^Bearer\b/i.test(challenge)) {
     throw new Error(`the 401 has WWW-Authenticate "${challenge}", expected Bearer`);
   }
-  const wrong = await callHealthyData(doFetch, read, {
-    authorization: bearer(SCRIPTS_CLIENT_ID, 'not-the-secret-of-this-client'),
-  });
-  expectStatus(wrong, 401, 'GET /triples with a wrong secret');
-  // The same answer, so that a caller cannot tell an unknown client from a wrong secret; the
-  // error shape's timestamp and path may differ.
+  // The same answer for every refusal, so that a caller cannot tell why; the error shape's
+  // timestamp and path may differ.
   const essence = (result) =>
     JSON.stringify([result.json?.statusCode, result.json?.code, result.json?.message]);
-  if (essence(wrong) !== essence(without)) {
-    throw new Error('the 401 for a wrong secret differs from the one without a credential');
+  const refused = [
+    [
+      'with a bearer credential alone',
+      { authorization: bearer(SCRIPTS_CLIENT_ID, 'no-secret-is-accepted-any-more') },
+    ],
+    ...(foreign === undefined
+      ? []
+      : [
+          ['with a certificate of another CA (CN webarchi-smoke)', { dispatcher: foreign }],
+          [
+            'with a certificate of another CA and a bearer credential',
+            {
+              dispatcher: foreign,
+              authorization: bearer(SCRIPTS_CLIENT_ID, 'no-secret-is-accepted-any-more'),
+            },
+          ],
+        ]),
+  ];
+  for (const [what, options] of refused) {
+    const result = await callHealthyData(doFetch, read, options);
+    expectStatus(result, 401, `GET /triples ${what}`);
+    if (essence(result) !== essence(without)) {
+      throw new Error(`the 401 ${what} differs from the one without a certificate`);
+    }
   }
   expectStatus(
-    await callHealthyData(doFetch, read, { authorization }),
+    await callHealthyData(doFetch, read, { dispatcher }),
     200,
-    'GET /triples with the scripts',
+    "GET /triples with the scripts' certificate",
   );
-  return 'GET /triples: 401 without a credential and with a wrong secret, 200 with the scripts';
+  return (
+    `GET /triples: 401 without a certificate, ${refused.map(([what]) => what).join(', ')}; ` +
+    "200 with the scripts' certificate"
+  );
 }
 
 /** The subject of the shape that the app-api's client must not be able to write. */
@@ -325,17 +419,13 @@ export const FORBIDDEN_SHAPE = 'https://synarch.nl/ns/smoke#ForbiddenShape';
 /**
  * The app-api's client cannot change the shapes or audit the dataset (decision 6.1): a shape
  * insert and `POST /validation/dataset` answer `403` naming the scope, and nothing is written; a
- * read and the capabilities answer `200`. For a HealthyData that enforces credentials.
+ * read and the capabilities answer `200`. `appApi` calls as the app-api (from its container, with
+ * its certificate: {@link containerCaller}), `scripts` as the test scripts, which look whether the
+ * shape was written. For a HealthyData that enforces client authentication.
+ * @param {{ appApi: ReturnType<typeof hostCaller>, scripts: ReturnType<typeof hostCaller> }} callers
  */
-export async function checkAppApiScopes({
-  url,
-  appApiAuthorization,
-  authorization,
-  fetch: doFetch = fetch,
-}) {
-  const capabilities = await callHealthyData(doFetch, `${url}/validation/capabilities`, {
-    authorization: appApiAuthorization,
-  });
+export async function checkAppApiScopes({ appApi, scripts }) {
+  const capabilities = await appApi('/validation/capabilities');
   expectStatus(capabilities, 200, `GET /validation/capabilities as ${APP_API_CLIENT_ID}`);
 
   const shape = {
@@ -343,9 +433,8 @@ export async function checkAppApiScopes({
     predicate: { termType: 'iri', value: 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type' },
     object: { termType: 'iri', value: `${SHACL}NodeShape` },
   };
-  const insert = await callHealthyData(doFetch, `${url}/triples/batch`, {
+  const insert = await appApi('/triples/batch', {
     method: 'POST',
-    authorization: appApiAuthorization,
     body: { mode: 'all-or-nothing', includeItems: false, items: [shape] },
   });
   expectStatus(insert, 403, `a shape insert as ${APP_API_CLIENT_ID}`);
@@ -354,25 +443,20 @@ export async function checkAppApiScopes({
       `the 403 of the shape insert does not name shapes:write: ${insert.json?.message}`,
     );
   }
-  const stored = await callHealthyData(
-    doFetch,
-    `${url}/triples?${new URLSearchParams({ subjectType: 'uri', subjectValue: FORBIDDEN_SHAPE, limit: '10' })}`,
-    { authorization },
+  const stored = await scripts(
+    `/triples?${new URLSearchParams({ subjectType: 'uri', subjectValue: FORBIDDEN_SHAPE, limit: '10' })}`,
   );
   expectStatus(stored, 200, 'GET /triples of the refused shape');
   if ((stored.json?.items ?? []).length !== 0) {
     throw new Error(`the refused shape was written: ${stored.json.items.length} triples`);
   }
 
-  const audit = await callHealthyData(doFetch, `${url}/validation/dataset`, {
-    method: 'POST',
-    authorization: appApiAuthorization,
-  });
+  const audit = await appApi('/validation/dataset', { method: 'POST' });
   expectStatus(audit, 403, `POST /validation/dataset as ${APP_API_CLIENT_ID}`);
   if (!String(audit.json?.message ?? '').includes('validation:audit')) {
     throw new Error(`the 403 of the audit does not name validation:audit: ${audit.json?.message}`);
   }
-  return `${APP_API_CLIENT_ID}: 403 shapes:write on a shape insert (nothing written), 403 validation:audit on the audit, 200 on the capabilities`;
+  return `${APP_API_CLIENT_ID} with its certificate: 403 shapes:write on a shape insert (nothing written), 403 validation:audit on the audit, 200 on the capabilities`;
 }
 
 /**

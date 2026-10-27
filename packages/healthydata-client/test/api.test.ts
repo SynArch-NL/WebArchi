@@ -1,15 +1,12 @@
 import { readFileSync } from 'node:fs';
-import { inspect } from 'node:util';
 
 import { describe, expect, it, vi } from 'vitest';
 
 import {
-  ClientCredential,
   HealthyDataError,
   MAX_PAGE_SIZE,
   allPages,
   createHealthyDataApi,
-  credentialProblem,
   isOnBehalfOf,
   send,
 } from '../src/index.ts';
@@ -166,63 +163,8 @@ describe('allPages', () => {
   });
 });
 
-describe('the client credential', () => {
-  const SECRET = 'Zm9vYmFyLXNlY3JldC12YWx1ZS0wMTIzNDU2Nzg5YWJj';
-
-  it('is the bearer header HealthyData expects: the ID, a dot, and the secret', () => {
-    expect(new ClientCredential('webarchi-app-api', SECRET).authorization()).toBe(
-      `Bearer webarchi-app-api.${SECRET}`,
-    );
-  });
-
-  it('never shows its secret in JSON, inspection, or text', () => {
-    const credential = new ClientCredential('webarchi-app-api', SECRET);
-    const shown = [
-      JSON.stringify({ credential }),
-      inspect(credential),
-      inspect({ nested: { credential } }, { depth: 5 }),
-      String(credential),
-      credential.toString(),
-    ];
-    for (const text of shown) {
-      expect(text).toContain('webarchi-app-api');
-      expect(text).not.toContain(SECRET);
-    }
-  });
-
-  it('refuses an ID that HealthyData refuses, and a secret that is no bearer token, without showing the secret', () => {
-    expect(credentialProblem('webarchi-app-api', SECRET)).toBeUndefined();
-    expect(credentialProblem('a', 'b')).toBeUndefined();
-    for (const clientId of ['', 'WebArchi', 'webarchi.app-api', '-webarchi', 'a'.repeat(65)]) {
-      expect(() => new ClientCredential(clientId, SECRET)).toThrow(/client ID/);
-    }
-    // The whole header value given as the ID: the secret after the dot is not shown.
-    const problem = credentialProblem(`webarchi-app-api.${SECRET}`, SECRET) ?? '';
-    expect(problem).toMatch(/contains a "\."/);
-    expect(problem).not.toContain(SECRET);
-    expect(problem).not.toContain('webarchi-app-api');
-    expect(credentialProblem('WebArchi', SECRET)).toMatch(
-      /does not match .* \(8 characters; it is not shown\)/,
-    );
-    for (const secret of ['', 'with space', 'line\nbreak', 'tab\t', 'é', 'a=b', 'x'.repeat(513)]) {
-      let message = '';
-      try {
-        new ClientCredential('webarchi-app-api', secret);
-      } catch (error: unknown) {
-        message = (error as Error).message;
-      }
-      expect(message).toMatch(/secret of client webarchi-app-api/);
-      if (secret.length > 1) {
-        expect(message).not.toContain(secret);
-      }
-    }
-  });
-});
-
 describe('the headers of every call', () => {
-  const credential = new ClientCredential('webarchi-smoke', 'not-secret-smoke-value');
-
-  async function headersOf(options: { credential?: ClientCredential; onBehalfOf?: string }) {
+  async function headersOf(options: { onBehalfOf?: string }) {
     const seen: Request[] = [];
     const api = createHealthyDataApi({
       baseUrl: 'http://healthydata.test:3000',
@@ -246,8 +188,8 @@ describe('the headers of every call', () => {
     }));
   }
 
-  it('carry the bearer credential and x-on-behalf-of, the health probe included', async () => {
-    const calls = await headersOf({ credential, onBehalfOf: 'https://synarch.nl/id/actor/local' });
+  it('carry x-on-behalf-of and never an Authorization header, the health probe included', async () => {
+    const calls = await headersOf({ onBehalfOf: 'https://synarch.nl/id/actor/local' });
     expect(calls.map((call) => call.route)).toEqual([
       'GET /health',
       'GET /triples',
@@ -255,14 +197,15 @@ describe('the headers of every call', () => {
       'POST /triples/transaction',
     ]);
     for (const call of calls) {
-      expect(call.authorization).toBe('Bearer webarchi-smoke.not-secret-smoke-value');
+      // Since W5d HealthyData authenticates a caller by its client certificate alone.
+      expect(call.authorization).toBeNull();
       expect(call.onBehalfOf).toBe('https://synarch.nl/id/actor/local');
     }
-    // HealthyData removed the mutation token: the bearer credential authorises the transaction.
+    // HealthyData removed the mutation token: the client certificate authorises the transaction.
     expect(calls.at(-1)?.token).toBeNull();
   });
 
-  it('carry neither header without a credential or an actor', async () => {
+  it('carry neither header without an actor', async () => {
     for (const call of await headersOf({})) {
       expect(call.authorization).toBeNull();
       expect(call.onBehalfOf).toBeNull();
@@ -280,10 +223,9 @@ describe('the headers of every call', () => {
     }
   });
 
-  it('turn a 401 into an error that names the credential and never its secret', async () => {
+  it('turn a 401 into an error that names the client certificate', async () => {
     const api = createHealthyDataApi({
       baseUrl: 'http://healthydata.test:3000',
-      credential,
       fetch: () =>
         Promise.resolve(
           new Response(JSON.stringify({ statusCode: 401, message: 'Unauthorized' }), {
@@ -300,15 +242,13 @@ describe('the headers of every call', () => {
     expect(error).toBeInstanceOf(HealthyDataError);
     expect(error).toMatchObject({ status: 401 });
     expect((error as Error).message).toBe(
-      'HealthyData GET /triples answered HTTP 401: Unauthorized (the client credential is missing or not accepted)',
+      'HealthyData GET /triples answered HTTP 401: Unauthorized (the client certificate is missing or not accepted)',
     );
-    expect(JSON.stringify(error)).not.toContain('not-secret-smoke-value');
   });
 
   it('keep the message of a 403 that names the missing scope', async () => {
     const api = createHealthyDataApi({
       baseUrl: 'http://healthydata.test:3000',
-      credential,
       fetch: () =>
         Promise.resolve(
           json(
