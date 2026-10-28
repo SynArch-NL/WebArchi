@@ -19,6 +19,7 @@ describe('loadConfig', () => {
     expect(config.revision).toBe('dev');
     expect(config.healthyDataClientCertificate).toBeUndefined();
     expect(config.healthyDataOnBehalfOf).toBe('https://synarch.nl/id/actor/local');
+    expect(config.corsOrigins).toEqual([]);
   });
 
   it('reads values from the environment', () => {
@@ -137,6 +138,29 @@ describe('loadConfig', () => {
         loadConfig({ HEALTHYDATA_CLIENT_ID: ' ', HEALTHYDATA_CLIENT_SECRET: '' })
           .healthyDataClientCertificate,
       ).toBeUndefined();
+    });
+  });
+
+  describe('the origins of other shells (WEBARCHI_APP_API_CORS_ORIGINS)', () => {
+    it('reads a comma-separated list of origins, each once, and none from an empty variable', () => {
+      expect(
+        loadConfig({
+          WEBARCHI_APP_API_CORS_ORIGINS:
+            ' https://shell.example, http://localhost:5173 ,,https://shell.example',
+        }).corsOrigins,
+      ).toEqual(['https://shell.example', 'http://localhost:5173']);
+      expect(loadConfig({ WEBARCHI_APP_API_CORS_ORIGINS: ' , ' }).corsOrigins).toEqual([]);
+    });
+
+    it.each([
+      'shell.example',
+      'https://shell.example/',
+      'https://shell.example/api',
+      'https://user:secret@shell.example',
+      'ftp://shell.example',
+      '*',
+    ])('refuses what is not an origin: %s', (value) => {
+      expect(() => loadConfig({ WEBARCHI_APP_API_CORS_ORIGINS: value })).toThrow(ConfigError);
     });
   });
 

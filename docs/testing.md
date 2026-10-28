@@ -412,7 +412,8 @@ The app-api only reads variables with their own names:
 - `HEALTHYDATA_WRITE_TIMEOUT_MS` (an import or a change, with its validation; 120 s by default) and `HEALTHYDATA_BODY_LIMIT_BYTES`;
 - `HEALTHYDATA_CLIENT_CERT_FILE` and `HEALTHYDATA_CLIENT_KEY_FILE`, the app-api's client certificate for HealthyData (W5c; its only credential since W5d, ADR-0015), both or neither, without a default; presented on every connection and read again when the files change. The app-api sends its actor (`<WEBARCHI_SEMANTIC_BASE_IRI>actor/local`) as `x-on-behalf-of`. HealthyData answers `401` without a certificate, which `GET /api/health` reports as HealthyData `down` with the reason, and edits as `WritesDisabled`. For `pnpm dev`, give the scripts' copy (above). `HEALTHYDATA_CLIENT_ID` and `HEALTHYDATA_CLIENT_SECRET` were removed with W5d; the app-api refuses to start while one is set;
 - `WEBARCHI_SEMANTIC_BASE_IRI`, `WEBARCHI_IMPORT_MAX_BYTES`, and `WEBARCHI_DATASET_TRIPLE_BUDGET`;
-- `WEBARCHI_REVISION`.
+- `WEBARCHI_REVISION`;
+- `WEBARCHI_APP_API_CORS_ORIGINS`, the origins of other shells that call the app-api from a browser, comma-separated (`https://shell.example,http://localhost:5173`); empty by default, as the web app reaches the app-api through its own origin's `/api` proxy. With origins, the app-api answers their cross-origin requests and preflights with the CORS headers (`GET`, `POST`, `PATCH`, `DELETE`; the headers `content-type` and `if-none-match`; `content-disposition`, `etag`, `location`, and `server-timing` exposed), without credentials.
 
 It deliberately ignores generic names such as `PORT` or `LOG_LEVEL`. Dev runners set those for other processes, and `pnpm --parallel` passes them on to every app.
 
