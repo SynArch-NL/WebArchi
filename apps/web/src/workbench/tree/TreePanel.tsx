@@ -5,12 +5,12 @@
 // that another panel reveals shows in the tree in sight.
 
 import type { SearchNode } from '@webarchi/app-api-client';
+import { isFiltering, NO_FILTER, searchParams, type TreeFilter } from '@webarchi/editing';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import { FilteredTree } from './FilteredTree.tsx';
-import { isFiltering, NO_FILTER, searchParams, type TreeFilter } from './filter.ts';
 import { ModelTree } from './ModelTree.tsx';
 import { TreeClipboardProvider } from './move.tsx';
 import { SearchBar } from './SearchBar.tsx';

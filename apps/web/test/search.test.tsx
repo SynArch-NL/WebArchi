@@ -2,12 +2,12 @@
 
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { SearchResponse, TreeNode } from '@webarchi/app-api-client';
+import { isFiltering, NO_FILTER, searchParams } from '@webarchi/editing';
 import { http, HttpResponse } from 'msw';
 import { useEffect } from 'react';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { useEditing } from '../src/editing/EditingContext.tsx';
-import { isFiltering, NO_FILTER, searchParams } from '../src/workbench/tree/filter.ts';
 import { ModelTree } from '../src/workbench/tree/ModelTree.tsx';
 import { TreePanel } from '../src/workbench/tree/TreePanel.tsx';
 import {

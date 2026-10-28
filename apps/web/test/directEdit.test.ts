@@ -1,6 +1,7 @@
 // Direct editing of labels (iteration 11): what the edit of an object or connection changes, as
 // Archi's edit parts decide it, on the scene of the fixtures.
 
+import { labelEditOf, labelEditOperation } from '@webarchi/editing';
 import {
   buildScene,
   type SceneConcept,
@@ -10,7 +11,6 @@ import {
 } from '@webarchi/notation';
 import { describe, expect, it } from 'vitest';
 
-import { labelEditOf, labelEditOperation } from '../src/workbench/views/directEdit.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 
 const LAYERED = '4056';

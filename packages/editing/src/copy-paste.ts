@@ -1,7 +1,8 @@
 // Copy, Cut, Paste, and Paste Special of a view (Archi: CopyAction, CutAction, PasteAction, and
 // PasteSpecialAction of diagram/actions, with CopySnapshot), on the rules of core
-// (copy-snapshot.ts) and the clipboard of clipboard.ts. The app-api reads the snapshot of a copy and
-// pastes it with one operation; this decides what the view asks it for.
+// (copy-snapshot.ts) and a clipboard that holds a copy. The app-api reads the snapshot of a copy
+// and pastes it with one operation; this decides what the view asks it for. The clipboard itself,
+// and the answer that Paste Special keeps, are the shell's.
 
 import type { CopySnapshot, Operation } from '@webarchi/app-api-client';
 import {
@@ -12,8 +13,18 @@ import {
   type CopySnapshot as CoreSnapshot,
   type PasteSpecialBehaviour,
 } from '@webarchi/core';
+import type { Point } from '@webarchi/notation';
 
-import type { HeldCopy, Point } from '../clipboard.ts';
+/** A copy of components, with the offset of its last paste: 0, 0 before the first. */
+export interface HeldCopy {
+  readonly snapshot: CopySnapshot;
+  readonly offset: Point;
+  /**
+   * The mark of the copy, the same for every paste of it: another tab's copy has another one (a
+   * copy kept before marks has none).
+   */
+  readonly copy?: string;
+}
 
 /** Whether the selection of a view can be copied or cut: it holds an object (CopyAction). */
 export function canCopySelection(view: unknown, selected: readonly string[]): boolean {
@@ -75,24 +86,4 @@ export function cutTargets(
   isObject: (id: string) => boolean,
 ): readonly string[] {
   return selected.filter(isObject);
-}
-
-const SPECIAL_KEY = 'webarchi.pasteSpecial';
-
-/** The answer that Paste Special chose last, a reference at first (Archi's default). */
-export function lastPasteSpecial(): PasteSpecialBehaviour {
-  try {
-    return window.localStorage.getItem(SPECIAL_KEY) === 'duplicate' ? 'duplicate' : 'reference';
-  } catch {
-    return 'reference';
-  }
-}
-
-/** Keeps the answer of Paste Special for the next time. */
-export function rememberPasteSpecial(choice: PasteSpecialBehaviour): void {
-  try {
-    window.localStorage.setItem(SPECIAL_KEY, choice);
-  } catch {
-    // The choice is not kept: the next Paste Special offers a reference again.
-  }
 }

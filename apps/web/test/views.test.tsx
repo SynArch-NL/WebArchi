@@ -2,13 +2,13 @@
 
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { CopySnapshot, OperationRequest, OperationResult } from '@webarchi/app-api-client';
+import { TREE_DRAG_FORMAT } from '@webarchi/editing';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { IMAGE_LOAD_LIMIT_MS, imageUrl, viewImagesQuery } from '../src/api/queries.ts';
 import { clearCopy, heldCopy } from '../src/workbench/clipboard.ts';
 import { imageFileName } from '../src/workbench/views/exportView.ts';
-import { TREE_DRAG_FORMAT } from '../src/workbench/views/treeDrop.ts';
 import { Workbench } from '../src/workbench/Workbench.tsx';
 import * as fixtures from './fixtures/archisurance.ts';
 import * as recorded from './fixtures/operations.ts';

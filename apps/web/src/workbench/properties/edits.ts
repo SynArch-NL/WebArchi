@@ -6,12 +6,12 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import type { Operation } from '@webarchi/app-api-client';
+import { targetOf } from '@webarchi/editing';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useEditing } from '../../editing/EditingContext.tsx';
 import { readExpected, type Expected } from '../../editing/operations.ts';
-import { targetOf } from '../../editing/targets.ts';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 
 /** Whether a selected object keeps its name: a top-level folder (FolderSection.isNameEditable). */

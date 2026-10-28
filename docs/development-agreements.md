@@ -35,8 +35,8 @@ What this document says about HealthyData describes the state of `main` at the t
 | --- | --- | --- |
 | HealthyData core API | generic triples, typed values, SHACL Core validation, transactions, subject-graph retrieval | no ArchiMate- or WebArchi-specific endpoints, tables, exceptions, or default content |
 | WebArchi `app-api` | ArchiMate semantics, model edits as process actions, enforcing relationship rules, deletion impact, import/export, read models (model tree, view content, properties), audit/provenance | no database connection, SQL, or knowledge of OneDB tables; no public proxy of `/triples` or `/validation` |
-| WebArchi `web` | model tree, properties panel, diagram editor, palette, rendering of the ArchiMate notation, client-side command stack | no truth of its own about relationship rules, validation, or deletion impact; never writes triples directly |
-| Shared packages | metamodel, rules, commands, notation, `.archimate` and exchange format I/O; isomorphic, so usable in the browser and the app-api | no HTTP calls to HealthyData outside the app-api or the install tooling |
+| WebArchi `web` | model tree, properties panel, diagram editor, palette, rendering of the ArchiMate notation, on the client-side command stack and editing logic of `packages/editing` | no truth of its own about relationship rules, validation, or deletion impact; never writes triples directly |
+| Shared packages | metamodel, rules, commands, notation, `.archimate` and exchange format I/O; isomorphic, so usable in the browser and the app-api. The client side of editing (`packages/editing`: the operations protocol of ADR-0014, the command stack, the own versions, and the plans of the editor's gestures) is framework-independent, so that any shell builds on it | no HTTP calls to HealthyData outside the app-api or the install tooling; no UI framework, query library, or i18n in the editing package |
 
 Additional rules:
 
@@ -137,7 +137,11 @@ packages/
   archimate-io/         isomorphic: .archimate and Open Group exchange format parse/serialize
   model-rdf/            isomorphic: models to the triples that OneDB stores and back (ADR-0007)
   notation/             isomorphic: ArchiMate figures as SVG geometry (port of the draw2d figures)
-  diagram-engine/       browser: rendering and interaction, framework-independent
+  exchange/             isomorphic: the Open Group Exchange Format, CSV, and templates
+  diagram/              browser: rendering and interaction, framework-independent
+  editing/              any client: the operations protocol of the app-api, the command stack, the own versions, and the plans of the editor's gestures; framework-independent
+  app-api-client/       any client: the typed client of the app-api, generated from its OpenAPI contract
+  healthydata-client/   Node: the typed HealthyData client, for server-side code only
   semantic-install/     Node: TTL assets, skolemization, installation profiles, batch writes
 infra/docker/           preview and smoke stacks
 scripts/                generators (Archi metamodel → TS tables and TTL), HealthyData sync and check, fixture management

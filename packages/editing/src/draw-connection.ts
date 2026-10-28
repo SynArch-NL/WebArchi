@@ -25,7 +25,6 @@ import {
   type RelationshipGraph,
   type RelationshipsMatrix,
 } from '@webarchi/core';
-import type { ConnectRules } from '@webarchi/diagram';
 import type { Scene } from '@webarchi/notation';
 
 /** The concept that a component of the scene shows: an object's element, a connection's relationship. */
@@ -50,6 +49,21 @@ export function endIn(scene: Scene, id: string): ConnectionEnd {
   return component === undefined
     ? { kind: 'other' }
     : connectionEndOf(component.eClass, conceptIn(scene, id));
+}
+
+/**
+ * The rules of drawing a connection, as the diagram engine of `@webarchi/diagram` takes them
+ * (its `ConnectRules`, structurally the same): defined here so that the package depends on no
+ * engine, and a shell hands them to the engine it uses.
+ */
+export interface ConnectRules {
+  readonly canStart: (sourceId: string) => boolean;
+  readonly canConnect: (sourceId: string, targetId: string) => boolean;
+  /**
+   * Whether the connection may also end where no component takes it, as the Magic Connector ends
+   * on empty space, a group, or a note (MagicConnectionCreationTool).
+   */
+  readonly endsAnywhere?: boolean;
 }
 
 /**

@@ -11,12 +11,14 @@ COPY packages/app-api-client/package.json packages/app-api-client/
 COPY packages/core/package.json packages/core/
 COPY packages/notation/package.json packages/notation/
 COPY packages/diagram/package.json packages/diagram/
+COPY packages/editing/package.json packages/editing/
 RUN pnpm install --frozen-lockfile --filter @webarchi/web...
 
 COPY packages/app-api-client/src packages/app-api-client/src
 COPY packages/core/src packages/core/src
 COPY packages/notation/src packages/notation/src
 COPY packages/diagram/src packages/diagram/src
+COPY packages/editing/src packages/editing/src
 COPY apps/web apps/web
 RUN pnpm --filter @webarchi/web build
 

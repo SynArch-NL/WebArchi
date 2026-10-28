@@ -1,10 +1,10 @@
 // Order and position in a view (iteration 11): Archi's ObjectPositionAction on the children of a
 // container, and GEF's alignment and matching, as pure geometry on the scene of the fixtures.
 
+import { alignedBounds, matchedBounds, reordered } from '@webarchi/editing';
 import { buildScene, type SceneConcept, type TextMeasure } from '@webarchi/notation';
 import { describe, expect, it } from 'vitest';
 
-import { alignedBounds, matchedBounds, reordered } from '../src/workbench/views/position.ts';
 import * as fixtures from './fixtures/archisurance.ts';
 
 const LAYERED = '4056';

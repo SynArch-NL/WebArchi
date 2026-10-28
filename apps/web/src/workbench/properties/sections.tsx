@@ -6,12 +6,12 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ConceptViewsResponse, RelationsResponse } from '@webarchi/app-api-client';
+import { nameText, xmlText } from '@webarchi/editing';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { treePathQuery, uncancelled } from '../../api/queries.ts';
 import { useEditing } from '../../editing/EditingContext.tsx';
-import { nameText, xmlText } from '../../editing/text.ts';
 import { ClassIcon } from '../../icons.tsx';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import styles from './PropertiesPanel.module.css';

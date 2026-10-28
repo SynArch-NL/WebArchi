@@ -5,12 +5,12 @@
 // edit. The version that the rename expects is read when the rename starts.
 
 import { useQueryClient } from '@tanstack/react-query';
+import { nameText } from '@webarchi/editing';
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useEditing } from '../../editing/EditingContext.tsx';
 import { readExpected, type Expected } from '../../editing/operations.ts';
-import { nameText } from '../../editing/text.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
 import { canRename, nameOf, type TreeItem } from './items.ts';
 

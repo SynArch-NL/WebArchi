@@ -5,13 +5,13 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { compareLabels, isRelationshipType } from '@webarchi/core';
+import { toggled, TYPE_MENUS, typeName, type TreeFilter } from '@webarchi/editing';
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { propertyKeysQuery, useModel } from '../../api/queries.ts';
 import { ClassIcon } from '../../icons.tsx';
 import { useWorkbench } from '../WorkbenchContext.tsx';
-import { toggled, TYPE_MENUS, typeName, type TreeFilter } from './filter.ts';
 import styles from './TreePanel.module.css';
 
 /** The options that are switched on or off. */

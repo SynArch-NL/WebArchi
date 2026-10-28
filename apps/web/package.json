@@ -18,6 +18,7 @@
     "@webarchi/app-api-client": "workspace:*",
     "@webarchi/core": "workspace:*",
     "@webarchi/diagram": "workspace:*",
+    "@webarchi/editing": "workspace:*",
     "@webarchi/notation": "workspace:*",
     "dockview-react": "^8.4.1",
     "dompurify": "^3.4.16",

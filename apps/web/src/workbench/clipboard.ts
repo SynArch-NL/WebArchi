@@ -9,23 +9,9 @@
 // is copied to the system's clipboard; this one lasts until the next copy or cut in WebArchi.
 
 import type { CopySnapshot } from '@webarchi/app-api-client';
+import type { HeldCopy } from '@webarchi/editing';
+import type { Point } from '@webarchi/notation';
 import { useSyncExternalStore } from 'react';
-
-export interface Point {
-  readonly x: number;
-  readonly y: number;
-}
-
-/** A copy of components, with the offset of its last paste: 0, 0 before the first. */
-export interface HeldCopy {
-  readonly snapshot: CopySnapshot;
-  readonly offset: Point;
-  /**
-   * The mark of the copy, the same for every paste of it: another tab's copy has another one (a
-   * copy kept before marks has none).
-   */
-  readonly copy?: string;
-}
 
 /** A new mark of a copy, unique enough between the tabs of a browser. */
 const newMark = () => `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;

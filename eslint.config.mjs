@@ -40,6 +40,36 @@ export default defineConfig(
     rules: { '@typescript-eslint/consistent-indexed-object-style': 'off' },
   },
   {
+    // The editing package runs in any shell: its own code names no browser global and no type of
+    // the DOM (its tsconfig keeps the DOM library only for the fetch types that the app-api client
+    // needs, as packages/app-api-client does), and a shell hands it what it reads from the browser.
+    files: ['packages/editing/src/**/*.ts'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        'window',
+        'self',
+        'globalThis',
+        'document',
+        'navigator',
+        'location',
+        'history',
+        'localStorage',
+        'sessionStorage',
+        'fetch',
+        'XMLHttpRequest',
+        'WebSocket',
+        'DOMParser',
+        'XMLSerializer',
+        'FileReader',
+        'Image',
+        'alert',
+        'confirm',
+        'prompt',
+      ],
+    },
+  },
+  {
     files: ['apps/web/src/**/*.{ts,tsx}'],
     plugins: { 'react-hooks': reactHooks },
     languageOptions: { globals: globals.browser },

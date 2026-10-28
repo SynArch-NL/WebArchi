@@ -1,4 +1,4 @@
-// The rows and the operations of the properties table (properties/propertyRows.ts), as Archi's
+// The rows and the operations of the properties table (property-rows.ts), as Archi's
 // UserPropertiesSection lists and edits user properties.
 
 import { describe, expect, it } from 'vitest';
@@ -13,7 +13,7 @@ import {
   setRow,
   sortRows,
   type Owner,
-} from '../src/workbench/properties/propertyRows.ts';
+} from '../src/property-rows.ts';
 
 const owner = (id: string, properties: [string, string][]): Owner => ({
   target: { kind: 'concept', id },

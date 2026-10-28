@@ -10,10 +10,11 @@
 // These rules give the feedback of the drag; the app-api checks them again for the move.
 // The same drag carries the objects to an open view as well (ArchimateDiagramTransferDropTargetListener):
 // the browser's drag data holds them under the app's own type, and the view editor adds them
-// (`treeDrop.ts`).
+// (`tree-drop.ts` of `@webarchi/editing`).
 
 import type { DragTarget, ItemInstance } from '@headless-tree/core';
 import { useQueryClient } from '@tanstack/react-query';
+import { TREE_DRAG_FORMAT, type DraggedObjects } from '@webarchi/editing';
 import {
   createContext,
   useCallback,
@@ -29,7 +30,6 @@ import { useEditing } from '../../editing/EditingContext.tsx';
 import { readExpected } from '../../editing/operations.ts';
 import { clearCopy, heldCopy, onCopyChange } from '../clipboard.ts';
 import { useWorkbench } from '../WorkbenchContext.tsx';
-import { TREE_DRAG_FORMAT, type DraggedObjects } from '../views/treeDrop.ts';
 import { MODEL_ITEM, ROOT_ITEM, type TreeItem } from './items.ts';
 
 /** An item of the tree where it is: its data, and the folders above it, top-level first. */
