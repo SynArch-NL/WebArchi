@@ -41,8 +41,17 @@ export interface DraggedObjects {
   }[];
 }
 
+/**
+ * What a drop's data offers, as the browser's `DataTransfer` does: the formats it holds, and the
+ * text of one. Named here so that the package needs no type of the DOM.
+ */
+export interface DragData {
+  readonly types: readonly string[];
+  getData(format: string): string;
+}
+
 /** The dragged objects in a drop's data, or nothing when the drag is not the tree's. */
-export function draggedObjects(dataTransfer: DataTransfer): DraggedObjects | undefined {
+export function draggedObjects(dataTransfer: DragData): DraggedObjects | undefined {
   if (!dataTransfer.types.includes(TREE_DRAG_FORMAT)) {
     return undefined;
   }

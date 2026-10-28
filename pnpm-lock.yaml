@@ -456,9 +456,6 @@ importers:
       '@webarchi/core':
         specifier: workspace:*
         version: link:../core
-      '@webarchi/diagram':
-        specifier: workspace:*
-        version: link:../diagram
       '@webarchi/notation':
         specifier: workspace:*
         version: link:../notation

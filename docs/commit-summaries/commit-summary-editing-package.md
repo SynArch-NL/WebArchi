@@ -8,7 +8,7 @@ This workset moves that logic into the new package `packages/editing` (`@webarch
 
 ## Changes
 
-- **`packages/editing`** (new): `package.json` (depends on `app-api-client`, `core`, `diagram`, and `notation`; dev `fast-check`, `vitest`), the TypeScript project references as `packages/diagram` has them (the DOM library for the types of the diagram engine, no Node types in `src`), and `src/index.ts`, which exports every module:
+- **`packages/editing`** (new): `package.json` (depends on `app-api-client`, `core`, `diagram`, and `notation`; dev `fast-check`, `vitest`), the TypeScript project references as `packages/diagram` has them (the DOM library, as `packages/app-api-client` has it, for the fetch types of the app-api client that the package's program includes; no Node types in `src`; corrected by the review fixes, which also take the only type of the DOM out of the package's own code), and `src/index.ts`, which exports every module:
   - `operations.ts` (from `apps/web/src/editing/operations.ts`): `OperationFailure`, `applyOperation`, `readVersions`, `readExpected`, and `readCurrent`. The app-api client (`AppApi` of `@webarchi/app-api-client`) is passed in, and the model's details come through `EditingReads.model`, a read that the shell makes through its own cache; before, the module imported the web's client and TanStack query client directly.
   - `command-stack.ts`, `own-versions.ts`, `targets.ts`, and `text.ts` (from `apps/web/src/editing/`), unchanged.
   - `arm.ts`, `tree-drop.ts`, `draw-connection.ts`, `connection-rules.ts`, `direct-edit.ts`, and `position.ts` (from `apps/web/src/workbench/views/`), unchanged.
