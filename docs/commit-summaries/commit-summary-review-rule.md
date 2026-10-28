@@ -14,9 +14,7 @@ Where HealthyData names "the commit note (Verification or Remarks)", this reposi
 
 ## Validation
 
-Documentation only; no code, tests, or fixtures change. The checks of `pnpm check` are not affected (Markdown is outside Prettier's scope here). Under the new rule this change makes a design decision about the agreements and gets one lighter review of the same kind, posted on the pull request; its outcome is named here by the commit that follows the review (see below).
-
-## The review
+Documentation only; no code, tests, or fixtures change. The checks of `pnpm check` are not affected (Markdown is outside Prettier's scope here); `git diff --check` is clean and the files named here exist. Under the new rule this change makes a design decision about the agreements and gets one lighter review of the same kind, posted on the pull request; its outcome is in `commit-summary-review-rule-review-fixes.md` (this sentence replaced an empty heading that the first commit had left as a placeholder, which that review found as incomplete).
 
 ## Known limitations
 
