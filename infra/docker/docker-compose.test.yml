@@ -18,19 +18,24 @@
 #   web                                                 nginx (net-web)
 #
 # The CA is a new one after every `pnpm stack:test:down`, which removes the volumes. Its
-# provisioner password is fixed and not secret (scripts/lib/pki.mjs). HealthyData's callers
-# authenticate by their sidecars' client certificates alone (W5d); none has a secret.
+# provisioner password is fixed and not secret (scripts/lib/pki.mjs), and so is the password of
+# PostgreSQL's bootstrap superuser (scripts/lib/healthydata-database.mjs, W6). HealthyData's callers
+# authenticate by their sidecars' client certificates alone (W5d); none has a secret. HealthyData
+# logs in to PostgreSQL as onedb_api and the schema service as onedb_owner, the database roles of
+# HealthyData's phase 2, each by its client certificate alone (W6).
 name: webarchi-smoke
 
 x-healthydata-db-env: &healthydata-db-env
   DB_HOST: postgres.webarchi-smoke.test
   DB_PORT: 5432
   DB_NAME: onedb
-  DB_USER: onedb
+  # HealthyData's role of its phase 2 (W6): rows only, no DDL, no TRUNCATE, the datatype catalog
+  # read-only (HealthyData's sql/OneDB API Role.sql).
+  DB_USER: onedb_api
   # HealthyData (from its phase 1b.1) verifies PostgreSQL's certificate by DB_HOST against the root
-  # of its host group and logs in with the client certificate of healthydata-db-cert (CN onedb, the
-  # role it logs in as), which pg_hba.conf asks for; it has no database password
-  # (docs/healthydata-authentication-plan.md, W5).
+  # of its host group and logs in with the client certificate of healthydata-db-cert (CN onedb_api,
+  # the role it logs in as), which pg_hba.conf asks for; it has no database password
+  # (docs/healthydata-authentication-plan.md, W5 and W6).
   DB_SSL_MODE: verify-full
   DB_SSL_CA: /certs/root_ca.crt
   DB_SSL_CERT: /certs/db-client.crt
@@ -92,11 +97,11 @@ services:
       # client certificate carries it bare: each has a SAN in the stack's domain, so the policy
       # allows no single label but the service names of the server certificates.
       CA_POLICY_ALLOW_CN: >-
-        postgres.webarchi-smoke.test, onedb, healthydata.webarchi-smoke.test,
+        postgres.webarchi-smoke.test, onedb_owner, onedb_api, healthydata.webarchi-smoke.test,
         webarchi-installer, webarchi-app-api, webarchi-smoke
       CA_POLICY_ALLOW_DNS: >-
-        postgres.webarchi-smoke.test, healthydata-postgres, onedb.webarchi-smoke.test,
-        healthydata.webarchi-smoke.test, healthydata-api, localhost,
+        postgres.webarchi-smoke.test, healthydata-postgres, onedb-owner.webarchi-smoke.test,
+        onedb-api.webarchi-smoke.test, healthydata.webarchi-smoke.test, healthydata-api, localhost,
         webarchi-installer.webarchi-smoke.test, webarchi-app-api.webarchi-smoke.test,
         webarchi-smoke.webarchi-smoke.test
     secrets:
@@ -153,16 +158,24 @@ services:
       dockerfile: ../postgres.Dockerfile
     environment:
       POSTGRES_DB: onedb
+      # The bootstrap superuser: it runs the init scripts and `docker exec … psql` over the local
+      # socket, owns nothing of OneDB's (W6), and has no pg_hba.conf line over TCP. Its password is
+      # used by initdb only; scripts/stack.mjs passes it, fixed and not secret in the smoke stack.
       POSTGRES_USER: onedb
-      # The bootstrap superuser's password; no TCP connection uses it (pg_hba.conf below).
-      POSTGRES_PASSWORD: webarchi-smoke
+      POSTGRES_PASSWORD: ${WEBARCHI_POSTGRES_PASSWORD:?start via pnpm stack:test:up}
       # Read by the init script 30-pg-hba.sh (HealthyData's pki/pg-hba.sh) on an empty volume only:
-      # TCP over TLS only, from net-db only, and the role onedb (HealthyData and the schema service)
-      # only with a client certificate whose CN is onedb. The local socket trusts, for `docker exec
-      # … psql` inside the container. The subnet is net-db's below; they restrict the same hop.
+      # TCP over TLS only, from net-db only, and only the roles of HealthyData's phase 2 (W6), each
+      # only with a client certificate whose CN is the role: onedb_api (HealthyData) and onedb_owner
+      # (the schema service, the migration host). Both connect from net-db, so ADMIN_HOST_CIDR is
+      # API_HOST_CIDR; the role in the certificate keeps them apart. The local socket trusts, for
+      # `docker exec … psql` inside the container. The subnet is net-db's below; they restrict the
+      # same hop.
       API_HOST_CIDR: 10.231.11.0/24
-      PG_HBA_API_USER: onedb
+      PG_HBA_API_USER: onedb_api
       PG_HBA_API_METHOD: cert
+      ADMIN_HOST_CIDR: 10.231.11.0/24
+      PG_HBA_OWNER_USER: onedb_owner
+      PG_HBA_OWNER_METHOD: cert
       PG_HBA_LOCAL_METHOD: trust
     init: true
     entrypoint:
@@ -190,11 +203,23 @@ services:
     volumes:
       - healthydata_postgres_data:/var/lib/postgresql/data
       - healthydata_postgres_certs:/certs:ro
+      # HealthyData's SQL files, for the init scripts 10-onedb-schema.sh and 20-onedb-roles.sh on an
+      # empty volume (infra/docker/postgres.Dockerfile, W6).
+      - ../../.cache/healthydata/sql:/workspace/sql:ro
     networks:
       net-db:
         aliases: [postgres.webarchi-smoke.test]
+    # Healthy once PostgreSQL listens on TCP. On a new volume the image runs the init scripts on a
+    # temporary server that answers on the local socket only (listen_addresses ''), where
+    # pg_isready alone would pass, and the schema service, which connects over TCP, would start
+    # too early (W6 made the init scripts longer: the schema and the roles). Over the socket, so
+    # that the check leaves no refused login in the log every five seconds.
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U onedb -d onedb']
+      test:
+        [
+          'CMD-SHELL',
+          'pg_isready -U onedb -d onedb && test -n "$$(psql -U onedb -d onedb -XAtc ''SHOW listen_addresses'')"',
+        ]
       interval: 5s
       timeout: 5s
       retries: 30
@@ -215,12 +240,19 @@ services:
       - healthydata_postgres_certs:/certs
       - ca_fingerprint:/run/ca-fingerprint:ro
 
-  # Applies the idempotent OneDB schema of HealthyData main on every start, and then refreshes the
-  # planner statistics. Until HealthyData#30 the schema's ALTER COLUMN ... TYPE cleared those of the
-  # value columns on every run, after which every lookup of a stored value scanned all values until
-  # the next autoanalyze (reads of seconds, and 503 answers, on a stack with many values; iteration
-  # 10). The ANALYZE stays as a cheap guard. psql verifies PostgreSQL's certificate and name
-  # against the root that its own sidecar bootstrapped.
+  # The migration host: applies the idempotent OneDB schema of HealthyData main on every start as
+  # onedb_owner, the owner of the database and of every OneDB object (HealthyData's phase 2, W6),
+  # and then refreshes the planner statistics. Until HealthyData#30 the schema's ALTER COLUMN ...
+  # TYPE cleared those of the value columns on every run, after which every lookup of a stored value
+  # scanned all values until the next autoanalyze (reads of seconds, and 503 answers, on a stack
+  # with many values; iteration 10). The ANALYZE stays as a cheap guard, for the public schema only
+  # (vacuumdb --schema, as HealthyData's docs/operations/pki.md advises): a database-wide ANALYZE
+  # as the database's owner warns for every shared catalog, which only a superuser may analyze. The
+  # line it prints after the schema names the role and the certificate it applied the schema with,
+  # which the smoke suite checks. psql and vacuumdb verify PostgreSQL's certificate and name
+  # against the root that its own sidecar bootstrapped. onedb_owner cannot create roles: the roles
+  # come from PostgreSQL's init script on a new volume, and from a one-time step on an existing one
+  # (infra/docker/README.md, "PostgreSQL").
   healthydata-schema:
     image: postgres:16-alpine
     depends_on:
@@ -230,7 +262,7 @@ services:
         condition: service_healthy
     environment:
       PGHOST: postgres.webarchi-smoke.test
-      PGUSER: onedb
+      PGUSER: onedb_owner
       PGDATABASE: onedb
       PGSSLMODE: verify-full
       PGSSLROOTCERT: /certs/root_ca.crt
@@ -244,29 +276,26 @@ services:
     networks:
       - net-db
     command:
-      [
-        'psql',
-        '-v',
-        'ON_ERROR_STOP=1',
-        '-q',
-        '-f',
-        '/healthydata-sql/OneDB Postgres.sql',
-        '-c',
-        'ANALYZE',
-      ]
+      - sh
+      - -c
+      - >-
+        psql -v ON_ERROR_STOP=1 -q -A -t -f '/healthydata-sql/OneDB Postgres.sql'
+        -c "SELECT format('schema applied as %s with %s', current_user, coalesce(client_dn,
+        'no client certificate')) FROM pg_stat_ssl WHERE pid = pg_backend_pid()"
+        && vacuumdb --analyze-only --schema=public --quiet
     restart: 'no'
 
   # The migration host's client certificate towards PostgreSQL. Its CN is the role the schema
-  # service logs in as: onedb, the owner, which HealthyData uses as well until its phase 2; W6 makes
-  # it onedb_owner. pg_hba.conf asks both of them for a client certificate from net-db (W5). The
-  # DNS SAN lets a certificate policy of the CA allow it, as HealthyData's
+  # service logs in as, onedb_owner (W6; onedb from W5 until then), which pg_hba.conf asks for from
+  # net-db. A role name is no DNS name (it has an underscore), so the certificate carries an
+  # explicit DNS SAN that the CA's certificate policy allows
   # (docs/healthydata-authentication-plan.md, W5).
   healthydata-schema-cert:
     <<: *cert-sidecar
     environment:
       <<: *cert-env
-      CERT_SUBJECT: onedb
-      CERT_SANS: onedb.webarchi-smoke.test
+      CERT_SUBJECT: onedb_owner
+      CERT_SANS: onedb-owner.webarchi-smoke.test
     volumes:
       - healthydata_schema_certs:/certs
       - ca_fingerprint:/run/ca-fingerprint:ro
@@ -357,16 +386,16 @@ services:
 
   # HealthyData's client certificate towards PostgreSQL, in HealthyData's host group: the same
   # volume as its server certificate, as db-client.crt and db-client.key next to tls.crt. The CN
-  # is the role HealthyData logs in as (DB_USER): onedb until HealthyData's phase 2, onedb_api then
-  # (W6). A role name is no DNS name (onedb_api has an underscore), so the certificate carries an
-  # explicit DNS SAN that a certificate policy of the CA can allow. HealthyData watches the files
-  # and moves its connections to the renewed certificate (from its phase 1b.1).
+  # is the role HealthyData logs in as (DB_USER): onedb_api since HealthyData's phase 2 (W6; onedb
+  # from W5 until then). A role name is no DNS name (onedb_api has an underscore), so the
+  # certificate carries an explicit DNS SAN that the CA's certificate policy allows. HealthyData
+  # watches the files and moves its connections to the renewed certificate (from its phase 1b.1).
   healthydata-db-cert:
     <<: *cert-sidecar
     environment:
       <<: *cert-env
-      CERT_SUBJECT: onedb
-      CERT_SANS: onedb.webarchi-smoke.test
+      CERT_SUBJECT: onedb_api
+      CERT_SANS: onedb-api.webarchi-smoke.test
       CERT_NAME: db-client
       # An optional shorter lifetime for this certificate alone, to watch HealthyData rotate its
       # database connections on a renewal (infra/docker/README.md); else as the other sidecars.
@@ -519,8 +548,9 @@ networks:
     ipam:
       config:
         - subnet: 10.231.13.0/24
-  # HealthyData and the schema service to PostgreSQL. The subnet is API_HOST_CIDR of PostgreSQL's
-  # pg_hba.conf (W5), so that the network and the database rule restrict the same hop.
+  # HealthyData and the schema service to PostgreSQL. The subnet is API_HOST_CIDR and
+  # ADMIN_HOST_CIDR of PostgreSQL's pg_hba.conf (W5, W6), so that the network and the database rule
+  # restrict the same hop.
   net-db:
     internal: true
     ipam:

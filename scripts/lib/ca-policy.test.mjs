@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
 import { CLIENT_IDS } from './healthydata-clients.mjs';
+import { BOOTSTRAP_ROLE, TCP_ROLES } from './healthydata-database.mjs';
 import { REPO_ROOT } from './healthydata.mjs';
 
 const STACKS = [
@@ -102,9 +103,17 @@ describe.each(STACKS)('the CA of the $name stack', ({ name, file }) => {
         `${sidecar.subject.replace(/_/g, '-')}${domain}`,
       ]);
     }
-    for (const id of [...CLIENT_IDS, 'onedb']) {
+    for (const id of [...CLIENT_IDS, ...TCP_ROLES, BOOTSTRAP_ROLE]) {
       expect(allowedDns).not.toContain(id);
     }
+  });
+
+  it("issues the database roles' certificates of W6, and none for the bootstrap superuser", () => {
+    const subjects = certificates.map((sidecar) => sidecar.subject);
+    expect(subjects).toEqual(expect.arrayContaining(TCP_ROLES));
+    expect(allowedCn).toEqual(expect.arrayContaining(TCP_ROLES));
+    expect(allowedCn).not.toContain(BOOTSTRAP_ROLE);
+    expect(allowedDns).not.toContain(`${BOOTSTRAP_ROLE}${domain}`);
   });
 
   it("issues a certificate for every one of WebArchi's clients of HealthyData", () => {

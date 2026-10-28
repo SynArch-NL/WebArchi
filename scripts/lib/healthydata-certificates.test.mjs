@@ -286,10 +286,13 @@ describe("the check of the CA's policy", () => {
     expect(requests).toEqual([
       { subject: 'webarchi-intruder', sans: ['webarchi-smoke.webarchi-smoke.test'] },
       { subject: SCRIPTS_CLIENT_ID, sans: [] },
+      // PostgreSQL's bootstrap superuser, with the SAN of HealthyData's database certificate (W6).
+      { subject: 'onedb', sans: ['onedb-api.webarchi-smoke.test'] },
     ]);
     expect(summary).toBe(
       'webarchi-intruder (SAN webarchi-smoke.webarchi-smoke.test): cn name "webarchi-intruder" not allowed; ' +
-        'webarchi-smoke (no SAN): dns name "webarchi-smoke" not allowed',
+        'webarchi-smoke (no SAN): dns name "webarchi-smoke" not allowed; ' +
+        'onedb (SAN onedb-api.webarchi-smoke.test): cn name "onedb" not allowed',
     );
   });
 
@@ -302,6 +305,12 @@ describe("the check of the CA's policy", () => {
           : policyCa(stack, probe),
       ),
     ).toThrow('the CA issued a certificate for webarchi-intruder');
+    // The policy of W5, which still names the bootstrap superuser.
+    expect(() =>
+      checkCaPolicyRefusals('test', (stack, probe) =>
+        probe.subject === 'onedb' ? { issued: true, output: '' } : policyCa(stack, probe),
+      ),
+    ).toThrow('the CA issued a certificate for onedb (SAN onedb-api.webarchi-smoke.test)');
     expect(() =>
       checkCaPolicyRefusals('test', () => ({
         issued: false,

@@ -172,13 +172,17 @@ export function remoteRevision({
   return parseLsRemote(output, ref);
 }
 
-/** The ID of the running container of a service of a stack, or null. */
-export function serviceContainer(stackName, service) {
+/**
+ * The ID of the running container of a service of a stack, or null; with `all`, also of a
+ * container that has exited (a one-shot service's).
+ */
+export function serviceContainer(stackName, service, { all = false } = {}) {
   const stack = STACKS[stackName];
   const containerId = execFileSync(
     'docker',
     [
       'ps',
+      ...(all ? ['--all'] : []),
       '--quiet',
       '--filter',
       `label=com.docker.compose.project=${stack.project}`,
