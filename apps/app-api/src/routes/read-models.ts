@@ -3,11 +3,11 @@
 
 import { createHash } from 'node:crypto';
 
+import { safeFileName } from '@webarchi/core';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import type { AppInstance } from '../app-instance.ts';
 import { ErrorResponse, errorBody } from '../errors.ts';
-import { safeFileName } from '../models/file-names.ts';
 import { imageContentType } from '../models/image-types.ts';
 import { CopySnapshot, SnapshotRequest } from '../models/operations-contract.ts';
 import {
@@ -267,8 +267,12 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
         tags: ['views'],
         params: ViewParams,
         querystring: ViewImageQuery,
-        produces: ['image/svg+xml'],
-        response: { 200: ViewImageResponse, 400: ErrorResponse, ...ERRORS },
+        // The document as SVG; the errors in the app-api's JSON shape, as every route answers them.
+        response: {
+          200: { content: { 'image/svg+xml': { schema: ViewImageResponse } } },
+          400: ErrorResponse,
+          ...ERRORS,
+        },
       },
     },
     async (request, reply) => {
@@ -283,10 +287,11 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
           .code(200)
           .header('content-type', 'image/svg+xml; charset=utf-8')
           .header('content-disposition', attachment(`${safeFileName(image.name, 'view')}.svg`))
-          // The document is the model's content, not the app's: opened on its own it runs nothing.
+          // The document is the model's content, not the app's: opened on its own it runs nothing,
+          // and shows the images that it holds as data URLs.
           .header(
             'content-security-policy',
-            "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+            "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox",
           )
           .header('x-content-type-options', 'nosniff')
           .send(image.markup)

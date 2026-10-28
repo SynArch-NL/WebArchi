@@ -290,9 +290,51 @@ describe('the natural size of an image (imageSize)', () => {
     ).toEqual({ width: 6, height: 7 });
     const bmp = new Uint8Array(30);
     bmp.set([0x42, 0x4d]);
+    new DataView(bmp.buffer).setUint32(14, 40, true);
     new DataView(bmp.buffer).setInt32(18, 9, true);
     new DataView(bmp.buffer).setInt32(22, -8, true);
     expect(imageSize(bmp)).toEqual({ width: 9, height: 8 });
+    // The 12-byte core header of OS/2 holds the size as 16 bits.
+    const core = new Uint8Array(30);
+    core.set([0x42, 0x4d]);
+    new DataView(core.buffer).setUint32(14, 12, true);
+    new DataView(core.buffer).setUint16(18, 9, true);
+    new DataView(core.buffer).setUint16(20, 8, true);
+    expect(imageSize(core)).toEqual({ width: 9, height: 8 });
+  });
+
+  it('reads an SVG size in absolute units, and one dimension with the ratio of the viewBox', () => {
+    expect(
+      imageSize(
+        text(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="16pt" height="12pt" viewBox="0 0 400 300"/>',
+        ),
+      ),
+    ).toEqual({ width: 21, height: 16 });
+    expect(
+      imageSize(text('<svg xmlns="http://www.w3.org/2000/svg" width="2in" height="1cm"/>')),
+    ).toEqual({
+      width: 192,
+      height: 38,
+    });
+    expect(
+      imageSize(text('<svg xmlns="http://www.w3.org/2000/svg" width="200" viewBox="0 0 100 50"/>')),
+    ).toEqual({ width: 200, height: 100 });
+    expect(
+      imageSize(text('<svg xmlns="http://www.w3.org/2000/svg" height="30" viewBox="0 0 100 50"/>')),
+    ).toEqual({ width: 60, height: 30 });
+    expect(
+      imageSize(text('<svg xmlns="http://www.w3.org/2000/svg" height="30mm"/>')),
+    ).toBeUndefined();
+    expect(
+      imageSize(text('<svg xmlns="http://www.w3.org/2000/svg" width="10em" height="2em"/>')),
+    ).toBeUndefined();
+  });
+
+  it('takes the format of the bytes from the caller when it knows it', () => {
+    expect(imageSize(png(3, 2), 'png')).toEqual({ width: 3, height: 2 });
+    // A format that the bytes are not: read as that format, which gives no size here.
+    expect(imageSize(png(3, 2), 'gif')).toBeUndefined();
   });
 
   it("reads an SVG image's width and height in pixels, or its viewBox", () => {

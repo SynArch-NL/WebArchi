@@ -48,6 +48,12 @@ export function fontPixels(font: Font): number {
   return (font.size * 96) / 72;
 }
 
+/** The ascent and the height of a line of a font, in pixels. */
+export interface LineMetrics {
+  readonly ascent: number;
+  readonly height: number;
+}
+
 /** Measures text; the engine provides it, a browser with a canvas for example. */
 export interface TextMeasure {
   width(text: string, font: Font): number;
@@ -97,8 +103,8 @@ export const ESTIMATED_MEASURE: TextMeasure = {
   ascent: (font) => estimatedMetrics(font).ascent,
 };
 
-function estimatedMetrics(font: Font): { readonly ascent: number; readonly height: number } {
-  const archi = ARCHI_LINE_METRICS.get(`${font.family}|${String(font.size)}`);
+function estimatedMetrics(font: Font): LineMetrics {
+  const archi = archiLineMetrics(font);
   if (archi !== undefined) {
     return archi;
   }
@@ -279,15 +285,19 @@ export function cssFontFamily(font: Font): string {
  * gives Segoe UI at 9 points, Archi's default font of views, an ascent of 12 and a line of 15
  * pixels (measured in Archi's images), where the browser rounds its ascent of 12.95 to 13.
  */
-const ARCHI_LINE_METRICS: ReadonlyMap<
-  string,
-  { readonly ascent: number; readonly height: number }
-> = new Map([['Segoe UI|9', { ascent: 12, height: 15 }]]);
+const ARCHI_LINE_METRICS: ReadonlyMap<string, LineMetrics> = new Map([
+  ['Segoe UI|9', { ascent: 12, height: 15 }],
+]);
+
+/** The line metrics that Archi gets for a font, where they are known, by family and size. */
+function archiLineMetrics(font: Font): LineMetrics | undefined {
+  return ARCHI_LINE_METRICS.get(`${font.family}|${String(font.size)}`);
+}
 
 /** A measure with a canvas: the browser's own font metrics, or Archi's where they are known. */
 export function canvasMeasure(context: TextContext): TextMeasure {
-  const metrics = (font: Font) => {
-    const archi = ARCHI_LINE_METRICS.get(`${font.family}|${String(font.size)}`);
+  const metrics = (font: Font): LineMetrics => {
+    const archi = archiLineMetrics(font);
     if (archi !== undefined) {
       return archi;
     }

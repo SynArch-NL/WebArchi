@@ -11179,7 +11179,7 @@ export interface paths {
       };
       requestBody?: never;
       responses: {
-        /** @description The view as a standalone SVG document, as Archi's SVG export makes it: the whole view with a margin, without a background, its text measured approximately (the app-api has no canvas), and the images it shows as data URLs at their natural size. */
+        /** @description Default Response */
         200: {
           headers: {
             [name: string]: unknown;
@@ -11194,7 +11194,7 @@ export interface paths {
             [name: string]: unknown;
           };
           content: {
-            'image/svg+xml': {
+            'application/json': {
               /** @description Machine-readable reason, for example MetamodelNotInstalled. */
               code?: string;
               message: string;
@@ -11212,7 +11212,7 @@ export interface paths {
             [name: string]: unknown;
           };
           content: {
-            'image/svg+xml': {
+            'application/json': {
               /** @description Machine-readable reason, for example MetamodelNotInstalled. */
               code?: string;
               message: string;
@@ -11230,7 +11230,7 @@ export interface paths {
             [name: string]: unknown;
           };
           content: {
-            'image/svg+xml': {
+            'application/json': {
               /** @description Machine-readable reason, for example MetamodelNotInstalled. */
               code?: string;
               message: string;
@@ -11248,7 +11248,7 @@ export interface paths {
             [name: string]: unknown;
           };
           content: {
-            'image/svg+xml': {
+            'application/json': {
               /** @description Machine-readable reason, for example MetamodelNotInstalled. */
               code?: string;
               message: string;

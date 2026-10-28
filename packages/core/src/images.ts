@@ -257,12 +257,18 @@ function gifSize(bytes: Uint8Array): ImageSize | undefined {
   return sized(data.getUint16(6, true), data.getUint16(8, true));
 }
 
-/** The width and height of the info header; a negative height means a top-down image. */
+/**
+ * The width and height of the info header (a negative height means a top-down image), or of the
+ * 12-byte core header of OS/2, which holds them as 16 bits.
+ */
 function bmpSize(bytes: Uint8Array): ImageSize | undefined {
   if (bytes.length < 26) {
     return undefined;
   }
   const data = dataViewOf(bytes);
+  if (data.getUint32(14, true) === 12) {
+    return sized(data.getUint16(18, true), data.getUint16(20, true));
+  }
   return sized(data.getInt32(18, true), Math.abs(data.getInt32(22, true)));
 }
 
@@ -272,15 +278,35 @@ function rootAttribute(startTag: string, name: string): string | undefined {
   return match === null ? undefined : (match[1] ?? match[2]);
 }
 
-/** A length in pixels: a number with no unit or `px`; nothing for a percentage or another unit. */
+/** The CSS absolute units in pixels at 96 dots per inch; a length without a unit is in pixels. */
+const CSS_UNITS: Readonly<Record<string, number>> = {
+  '': 1,
+  px: 1,
+  pt: 96 / 72,
+  pc: 16,
+  in: 96,
+  cm: 96 / 2.54,
+  mm: 96 / 25.4,
+  q: 96 / 25.4 / 4,
+};
+
+/**
+ * A length in pixels: a number with no unit or an absolute unit. Nothing for a percentage or a
+ * relative unit, which a browser resolves against a context that an image has not.
+ */
 function pixels(value: string | undefined): number | undefined {
-  const match = /^\s*([0-9]*\.?[0-9]+)\s*(?:px)?\s*$/.exec(value ?? '');
-  return match === null ? undefined : Number(match[1]);
+  const match = /^\s*([0-9]*\.?[0-9]+)\s*([a-z%]*)\s*$/i.exec(value ?? '');
+  if (match === null) {
+    return undefined;
+  }
+  const unit = CSS_UNITS[(match[2] ?? '').toLowerCase()];
+  return unit === undefined ? undefined : Number(match[1]) * unit;
 }
 
 /**
  * The size of an SVG image as a browser reports it: its root element's width and height in
- * pixels, or, without both, the size of its viewBox. Nothing for other units and without either.
+ * absolute units; one of them with the other from the viewBox's ratio; or, without both, the
+ * size of its viewBox. Nothing without either.
  */
 function svgSize(bytes: Uint8Array): ImageSize | undefined {
   const text = new TextDecoder('utf-8').decode(bytes);
@@ -291,17 +317,30 @@ function svgSize(bytes: Uint8Array): ImageSize | undefined {
   }
   const width = pixels(rootAttribute(startTag, 'width'));
   const height = pixels(rootAttribute(startTag, 'height'));
-  if (width !== undefined && height !== undefined) {
-    return sized(Math.round(width), Math.round(height));
-  }
   const viewBox = (rootAttribute(startTag, 'viewBox') ?? '')
     .trim()
     .split(/[\s,]+/)
     .map(Number);
   const [, , boxWidth, boxHeight] = viewBox;
-  return viewBox.length === 4 && boxWidth !== undefined && boxHeight !== undefined
-    ? sized(Math.round(boxWidth), Math.round(boxHeight))
-    : undefined;
+  const box =
+    viewBox.length === 4 &&
+    boxWidth !== undefined &&
+    boxHeight !== undefined &&
+    boxWidth > 0 &&
+    boxHeight > 0
+      ? { width: boxWidth, height: boxHeight }
+      : undefined;
+  const size =
+    width !== undefined && height !== undefined
+      ? { width, height }
+      : box === undefined
+        ? undefined
+        : width !== undefined
+          ? { width, height: (width * box.height) / box.width }
+          : height !== undefined
+            ? { width: (height * box.width) / box.height, height }
+            : box;
+  return size === undefined ? undefined : sized(Math.round(size.width), Math.round(size.height));
 }
 
 /**
@@ -310,8 +349,12 @@ function svgSize(bytes: Uint8Array): ImageSize | undefined {
  * them. Nothing for the other formats that Archi shows (TIFF, ICO), and for bytes without a size:
  * such an image is not drawn, as the web draws none that it cannot load.
  */
-export function imageSize(bytes: Uint8Array): ImageSize | undefined {
-  switch (imageFormat(bytes)) {
+export function imageSize(
+  bytes: Uint8Array,
+  /** The format of the bytes when the caller knows it already; read from them otherwise. */
+  format: ImageFormat | undefined = imageFormat(bytes),
+): ImageSize | undefined {
+  switch (format) {
     case 'png':
       return pngSize(bytes);
     case 'jpeg':

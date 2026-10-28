@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest';
 
-import { en, escapeHtml, interpolate, textOf, translator } from '../src/index.ts';
+import { en, escapeHtml, interpolate, textOf, translator, type Translate } from '../src/index.ts';
 
 describe('texts by key', () => {
   it('finds a text by its dotted key, and nothing for a key that is not a text', () => {
@@ -29,7 +29,16 @@ describe('texts by key', () => {
       'Warnings (1 item)',
     );
     expect(t('views.magic.forward.CompositionRelationship')).toBe('Composed of');
-    expect(t('no.such.key')).toBe('no.such.key');
+    // A key outside the catalogue is refused by the typecheck; at run time it answers itself.
+    expect((t as Translate<string>)('no.such.key')).toBe('no.such.key');
+  });
+
+  it("types the keys from the catalogue, so that a shell's keys are checked", () => {
+    const small = translator({ greeting: { hello: 'Hello {{name}}' }, bye: 'Bye' });
+    expect(small('greeting.hello', { name: 'Ada' })).toBe('Hello Ada');
+    expect(small('bye')).toBe('Bye');
+    // @ts-expect-error -- not a text of the catalogue
+    expect(small('greeting')).toBe('greeting');
   });
 
   it('escapes a value for HTML as i18next does', () => {

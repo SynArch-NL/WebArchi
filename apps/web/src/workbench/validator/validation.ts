@@ -7,14 +7,14 @@
 // them again, and Archi validates only when asked.
 
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
-import type { ValidationCheckName, ValidationIssue } from '@webarchi/app-api-client';
+import type { ValidationCheckName } from '@webarchi/app-api-client';
 import { expectData } from '@webarchi/app-api-client';
 import type { Translate } from '@webarchi/texts';
 import type { TFunction } from 'i18next';
 
 import { api, readAgain } from '../../api/queries.ts';
 
-export type IssueLevel = ValidationIssue['level'];
+export type { IssueLevel } from '@webarchi/editing';
 
 export const validationKey = (modelId: string) => ['validation', modelId] as const;
 

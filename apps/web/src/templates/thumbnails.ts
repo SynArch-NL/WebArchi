@@ -5,14 +5,13 @@
 // the scene of the view, as the export of a view as an image does.
 
 import type { QueryClient } from '@tanstack/react-query';
-import { DEFAULT_ARM_SETTINGS } from '@webarchi/core';
 import {
   buildScene,
+  sceneConceptsOf,
+  sceneResourcesOf,
   sceneSvgDocument,
   viewImagePaths,
   type Scene,
-  type SceneConcept,
-  type SceneView,
   type ViewInput,
 } from '@webarchi/notation';
 
@@ -34,25 +33,12 @@ export async function viewScene(
     readView(modelId, viewId),
     client.query(modelQuery(modelId)).catch(() => undefined),
   ]);
-  const concepts: ReadonlyMap<string, SceneConcept> = new Map(
-    content.concepts.map((each) => [each.id, each as unknown as SceneConcept]),
-  );
-  const views = new Map<string, SceneView>(
-    content.views.map((each) => [each.id, { type: each.type, name: each.name }]),
-  );
+  const concepts = sceneConceptsOf(content);
   const view = content.view as unknown as ViewInput;
   const paths = viewImagePaths(view, concepts);
   const images =
     paths.length === 0 ? new Map() : await client.query(viewImagesQuery(modelId, paths));
-  return buildScene(view, concepts, textMeasure(), {
-    images,
-    views,
-    labels: new Map(Object.entries(content.labels)),
-    arm: model?.arm ?? DEFAULT_ARM_SETTINGS,
-    ...(model?.appearance.fillColours === undefined
-      ? {}
-      : { fillColours: model.appearance.fillColours }),
-  });
+  return buildScene(view, concepts, textMeasure(), sceneResourcesOf(content, model, images));
 }
 
 /** The scale that fits the image into `size` by `size` without making it larger. */

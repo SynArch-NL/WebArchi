@@ -7,15 +7,15 @@
 // model lacks, or whose size its bytes do not give, is left out, as the web draws none that it
 // cannot load. The route serves every client of the app-api; the web keeps its own export.
 
-import { imageSize } from '@webarchi/core';
+import { imageFormat, imageSize } from '@webarchi/core';
 import {
   buildScene,
   ESTIMATED_MEASURE,
+  sceneConceptsOf,
+  sceneResourcesOf,
   sceneSvgDocument,
   viewImagePaths,
-  type SceneConcept,
   type SceneImage,
-  type SceneView,
   type ViewInput,
 } from '@webarchi/notation';
 
@@ -46,11 +46,12 @@ async function sceneImage(
     }
     throw error;
   }
-  const size = imageSize(bytes);
+  const format = imageFormat(bytes);
+  const size = imageSize(bytes, format);
   if (size === undefined) {
     return undefined;
   }
-  const type = imageContentType(path, bytes);
+  const type = imageContentType(path, bytes, format);
   return { href: `data:${type};base64,${Buffer.from(bytes).toString('base64')}`, ...size };
 }
 
@@ -61,12 +62,7 @@ export async function viewSvg(
   viewId: string,
 ): Promise<ViewImage> {
   const [content, model] = await Promise.all([reader.view(modelId, viewId), reader.model(modelId)]);
-  const concepts = new Map<string, SceneConcept>(
-    content.concepts.map((each) => [each.id, each as unknown as SceneConcept]),
-  );
-  const views = new Map<string, SceneView>(
-    content.views.map((each) => [each.id, { type: each.type, name: each.name }]),
-  );
+  const concepts = sceneConceptsOf(content);
   const view = content.view as unknown as ViewInput;
   const loaded = await Promise.all(
     viewImagePaths(view, concepts).map(
@@ -76,13 +72,12 @@ export async function viewSvg(
   const images = new Map<string, SceneImage>(
     loaded.flatMap(([path, image]) => (image === undefined ? [] : [[path, image] as const])),
   );
-  const scene = buildScene(view, concepts, ESTIMATED_MEASURE, {
-    images,
-    views,
-    labels: new Map(Object.entries(content.labels)),
-    arm: model.arm,
-    fillColours: model.appearance.fillColours,
-  });
+  const scene = buildScene(
+    view,
+    concepts,
+    ESTIMATED_MEASURE,
+    sceneResourcesOf(content, model, images),
+  );
   const { markup, bounds } = sceneSvgDocument(scene);
   const name = content.view.name;
   return {

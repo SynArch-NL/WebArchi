@@ -66,6 +66,10 @@ describe('a view as an SVG image', () => {
     expect(response.headers['content-type']).toBe('image/svg+xml; charset=utf-8');
     expect(response.headers['content-disposition']).toContain('filename="Layered View.svg"');
     expect(response.headers['x-content-type-options']).toBe('nosniff');
+    // The document runs nothing on its own, and shows the images it holds as data URLs.
+    expect(response.headers['content-security-policy']).toBe(
+      "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox",
+    );
     expect(response.body.startsWith('<?xml version="1.0" encoding="UTF-8"?>\n<svg ')).toBe(true);
     expect(response.body.endsWith('</svg>')).toBe(true);
     expect(response.body).toContain('viewBox="');

@@ -207,8 +207,10 @@ function parseOnBehalfOf(actor: string): string {
 }
 
 /**
- * A list of origins, comma-separated: each the origin of an http or https URL and nothing more
- * (no path, query, or credentials), each once, in their order. An empty variable is no origin.
+ * A list of origins, comma-separated: each an http or https URL with a host and nothing more (no
+ * path beyond `/`, query, fragment, or credentials), taken in the form a browser sends as
+ * `Origin` (a lower-case host, the default port left out), each once, in their order. An empty
+ * variable is no origin.
  */
 function parseOrigins(name: string, raw: string | undefined): readonly string[] {
   const origins: string[] = [];
@@ -226,14 +228,18 @@ function parseOrigins(name: string, raw: string | undefined): readonly string[] 
     if (
       url === undefined ||
       (url.protocol !== 'http:' && url.protocol !== 'https:') ||
-      url.origin !== value
+      url.username !== '' ||
+      url.password !== '' ||
+      url.pathname !== '/' ||
+      value.includes('?') ||
+      value.includes('#')
     ) {
       throw new ConfigError(
         `${name} must be a comma-separated list of origins such as https://shell.example, got "${value}"`,
       );
     }
-    if (!origins.includes(value)) {
-      origins.push(value);
+    if (!origins.includes(url.origin)) {
+      origins.push(url.origin);
     }
   }
   return origins;

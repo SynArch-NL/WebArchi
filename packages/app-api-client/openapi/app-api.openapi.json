@@ -23960,11 +23960,11 @@
                 }
               }
             },
-            "description": "The view as a standalone SVG document, as Archi's SVG export makes it: the whole view with a margin, without a background, its text measured approximately (the app-api has no canvas), and the images it shows as data URLs at their natural size."
+            "description": "Default Response"
           },
           "400": {
             "content": {
-              "image/svg+xml": {
+              "application/json": {
                 "schema": {
                   "properties": {
                     "code": {
@@ -23986,7 +23986,7 @@
           },
           "404": {
             "content": {
-              "image/svg+xml": {
+              "application/json": {
                 "schema": {
                   "properties": {
                     "code": {
@@ -24008,7 +24008,7 @@
           },
           "500": {
             "content": {
-              "image/svg+xml": {
+              "application/json": {
                 "schema": {
                   "properties": {
                     "code": {
@@ -24030,7 +24030,7 @@
           },
           "503": {
             "content": {
-              "image/svg+xml": {
+              "application/json": {
                 "schema": {
                   "properties": {
                     "code": {

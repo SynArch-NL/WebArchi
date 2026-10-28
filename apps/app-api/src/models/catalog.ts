@@ -24,6 +24,7 @@ import {
   type RelationshipsMatrix,
   type ValidationCheck,
   type ValidationIssue,
+  safeFileName,
 } from '@webarchi/core';
 import {
   ModelRdfError,
@@ -47,7 +48,6 @@ import {
   type HealthyDataClient,
   type StoredTriple,
 } from '../healthydata/client.ts';
-import { safeFileName } from './file-names.ts';
 import { lastChangeFrom } from './last-change.ts';
 import { ModelStoreError, type ModelStore } from './model-store.ts';
 import type { LastChange } from './read-contract.ts';

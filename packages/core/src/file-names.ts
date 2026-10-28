@@ -1,4 +1,4 @@
-// The file names of the app-api's downloads.
+// The file names of downloads, the same in the app-api and in a shell.
 
 /**
  * A file name without the characters that file systems or headers do not take, or `fallback`

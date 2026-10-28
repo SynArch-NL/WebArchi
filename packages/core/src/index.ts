@@ -3,6 +3,7 @@ export type * from './generated/model-types.ts';
 export * from './generated/rdf-mapping.ts';
 export * from './compare.ts';
 export * from './features.ts';
+export * from './file-names.ts';
 export * from './ids.ts';
 export * from './metamodel.ts';
 export * from './model-checker.ts';

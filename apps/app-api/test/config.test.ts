@@ -152,10 +152,20 @@ describe('loadConfig', () => {
       expect(loadConfig({ WEBARCHI_APP_API_CORS_ORIGINS: ' , ' }).corsOrigins).toEqual([]);
     });
 
+    it('takes an origin in the form a browser sends it: a lower-case host, no default port', () => {
+      expect(
+        loadConfig({
+          WEBARCHI_APP_API_CORS_ORIGINS:
+            'https://Shell.Example,https://shell.example:443/,http://localhost:80,http://LOCALHOST:5173',
+        }).corsOrigins,
+      ).toEqual(['https://shell.example', 'http://localhost', 'http://localhost:5173']);
+    });
+
     it.each([
       'shell.example',
-      'https://shell.example/',
       'https://shell.example/api',
+      'https://shell.example/?x=1',
+      'https://shell.example/#top',
       'https://user:secret@shell.example',
       'ftp://shell.example',
       '*',

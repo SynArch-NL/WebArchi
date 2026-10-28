@@ -20,7 +20,13 @@ import {
   loadArchimateFile,
   writeArchimateFile,
 } from '@webarchi/archimate-io';
-import { RDF_TERMS, checkModel, withNewIds, type ArchimateModel } from '@webarchi/core';
+import {
+  RDF_TERMS,
+  checkModel,
+  safeFileName,
+  withNewIds,
+  type ArchimateModel,
+} from '@webarchi/core';
 import {
   KEY_THUMBNAIL_NUMBER,
   MAX_TEMPLATE_THUMBNAILS,
@@ -61,7 +67,6 @@ import {
   type StoredTriple,
 } from '../healthydata/client.ts';
 import { ModelCatalogError, storedExtra, type ModelCatalog } from './catalog.ts';
-import { safeFileName } from './file-names.ts';
 import { localActorIri } from './import.ts';
 import {
   ModelStoreError,
