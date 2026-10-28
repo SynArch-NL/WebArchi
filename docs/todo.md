@@ -74,7 +74,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Exchanging m
 
 ## Next step
 
-The pull request of `refactor/editing-package`: the Claude review, then the merge by the user after green CI. The preview rollouts of W5d and W6 wait for the user's approval (their steps in `commit-summary-healthydata-auth-w5d.md` and `commit-summary-healthydata-auth-w6.md`). Then, as the user decided on 2026-10-28, end-user authentication (iteration 20, decision H) comes before a second shell; the refinement of iteration 18 (visualiser, navigator, and sharing) waits for a branch that the user asks for.
+The pull request of `refactor/editing-package` (#39): the Claude review is posted and its seven findings are fixed (`commit-summary-editing-package-review-fixes.md`, every thread resolved); then the merge by the user after green CI. The preview rollouts of W5d and W6 wait for the user's approval (their steps in `commit-summary-healthydata-auth-w5d.md` and `commit-summary-healthydata-auth-w6.md`). Then, as the user decided on 2026-10-28, end-user authentication (iteration 20, decision H) comes before a second shell; the refinement of iteration 18 (visualiser, navigator, and sharing) waits for a branch that the user asks for.
 
 ## Decisions taken
 
