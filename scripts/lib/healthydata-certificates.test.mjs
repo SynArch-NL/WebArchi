@@ -182,6 +182,24 @@ describe("HealthyData's audit log", () => {
     );
   });
 
+  it('excludes only the deliberate certificate, whatever form either side has', () => {
+    const entries = parseAuditLines(
+      [
+        auditLine({ client: APP_API_CLIENT_ID, credential: 'certificate', ...WRITE }),
+        auditLine({ client: INSTALLER_CLIENT_ID, credential: 'certificate', ...WRITE }),
+        auditLine({ client: SCRIPTS_CLIENT_ID, credential: 'certificate', ...WRITE }),
+        '[Nest] 1  - WARN [Audit] {"event":"refused","status":401,"reason":"certificate-not-verified","certificate":{"subject":"webarchi-smoke","fingerprint":"f00d"}}',
+        // A near miss: another certificate, whose refusal must still count.
+        '[Nest] 1  - WARN [Audit] {"event":"refused","status":401,"reason":"certificate-not-verified","certificate":{"subject":"webarchi-smoke","fingerprint":"F0:0E"}}',
+      ].join('\n'),
+    );
+
+    // The deliberate fingerprint given as Node shows it matches the logged lowercase form.
+    expect(() => checkAuditCredentials({ entries, deliberate: ['F0:0D'] })).toThrow(
+      'HealthyData refused the certificate of webarchi-smoke 1 times (certificate-not-verified: no error given)',
+    );
+  });
+
   it("counts the app-api's and the scripts' lines from the suite's start, the installer's all", () => {
     const log = [
       `2026-10-24T09:00:00.123456789Z ${auditLine({ client: APP_API_CLIENT_ID, credential: 'bearer', ...WRITE })}`,
