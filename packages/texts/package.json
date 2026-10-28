@@ -1,0 +1,18 @@
+{
+  "name": "@webarchi/texts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The English texts of WebArchi, Archi's included, as a catalogue for any shell, with a plain interpolation; isomorphic and without an i18n library.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -b"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "~6.0.2",
+    "vitest": "^5.0.0"
+  }
+}

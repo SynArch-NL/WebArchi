@@ -3,7 +3,7 @@
 // (`imageFormat` of `core`, SVG by its text), so that a file with a misleading extension is not
 // served as something else. An SVG file that is not one by its text keeps its type by its path.
 
-import { IMAGE_MEDIA_TYPES, imageFormat } from '@webarchi/core';
+import { IMAGE_MEDIA_TYPES, imageFormat, type ImageFormat } from '@webarchi/core';
 
 const SVG_PATH = /\.svg$/i;
 
@@ -11,8 +11,12 @@ const SVG_PATH = /\.svg$/i;
  * The media type of an image: by its first bytes or as SVG text; an SVG file by its extension;
  * anything else as bytes without a type.
  */
-export function imageContentType(path: string, bytes: Uint8Array): string {
-  const format = imageFormat(bytes);
+export function imageContentType(
+  path: string,
+  bytes: Uint8Array,
+  /** The format of the bytes when the caller knows it already; read from them otherwise. */
+  format: ImageFormat | undefined = imageFormat(bytes),
+): string {
   if (format !== undefined) {
     return IMAGE_MEDIA_TYPES[format];
   }

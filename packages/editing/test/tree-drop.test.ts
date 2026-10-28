@@ -1,17 +1,17 @@
 // Dropping objects of the model tree on a view (iteration 11): the plan of the drop as Archi's
 // ArchimateDNDEditPolicy adds the objects, as a pure function of the drag, the scene, and the point.
 
+import { buildScene, defaultSize, type SceneConcept, type TextMeasure } from '@webarchi/notation';
+import { describe, expect, it } from 'vitest';
+
 import {
   draggedObjects,
   dropPlan,
   TREE_DRAG_FORMAT,
   type DropInput,
   type KnownRelationship,
-} from '@webarchi/editing';
-import { buildScene, defaultSize, type SceneConcept, type TextMeasure } from '@webarchi/notation';
-import { describe, expect, it } from 'vitest';
-
-import * as fixtures from './fixtures/archisurance.ts';
+} from '../src/tree-drop.ts';
+import * as fixtures from './fixtures/archisurance-views.ts';
 
 const LAYERED = '4056';
 const MONO: TextMeasure = { width: (text) => text.length, lineHeight: () => 10, ascent: () => 8 };

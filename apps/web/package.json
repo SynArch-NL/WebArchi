@@ -20,6 +20,7 @@
     "@webarchi/diagram": "workspace:*",
     "@webarchi/editing": "workspace:*",
     "@webarchi/notation": "workspace:*",
+    "@webarchi/texts": "workspace:*",
     "dockview-react": "^8.4.1",
     "dompurify": "^3.4.16",
     "i18next": "^26.4.2",

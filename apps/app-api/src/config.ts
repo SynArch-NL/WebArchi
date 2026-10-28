@@ -44,6 +44,13 @@ export interface AppConfig {
   readonly datasetTripleBudget: number;
   /** Git revision of this WebArchi build, reported by the health endpoint. */
   readonly revision: string;
+  /**
+   * The origins of other shells that may call the app-api from a browser
+   * (`WEBARCHI_APP_API_CORS_ORIGINS`, a comma-separated list such as `https://shell.example`):
+   * the app-api then answers their cross-origin requests with the CORS headers. Empty by default:
+   * the web app reaches the app-api through its own origin's `/api` proxy and needs none.
+   */
+  readonly corsOrigins: readonly string[];
 }
 
 export type Environment = Readonly<Record<string, string | undefined>>;
@@ -150,6 +157,7 @@ export function loadConfig(env: Environment = process.env): AppConfig {
       10_000_000,
     ),
     revision: nonEmpty(env.WEBARCHI_REVISION) ?? DEFAULTS.revision,
+    corsOrigins: parseOrigins('WEBARCHI_APP_API_CORS_ORIGINS', env.WEBARCHI_APP_API_CORS_ORIGINS),
     // No default, so that a certificate is only ever presented when given on purpose.
     healthyDataClientCertificate: parseClientCertificate(
       nonEmpty(env.HEALTHYDATA_CLIENT_CERT_FILE),
@@ -196,6 +204,45 @@ function parseOnBehalfOf(actor: string): string {
     );
   }
   return uri;
+}
+
+/**
+ * A list of origins, comma-separated: each an http or https URL with a host and nothing more (no
+ * path beyond `/`, query, fragment, or credentials), taken in the form a browser sends as
+ * `Origin` (a lower-case host, the default port left out), each once, in their order. An empty
+ * variable is no origin.
+ */
+function parseOrigins(name: string, raw: string | undefined): readonly string[] {
+  const origins: string[] = [];
+  for (const item of (nonEmpty(raw) ?? '').split(',')) {
+    const value = item.trim();
+    if (value === '') {
+      continue;
+    }
+    let url: URL | undefined;
+    try {
+      url = new URL(value);
+    } catch {
+      url = undefined;
+    }
+    if (
+      url === undefined ||
+      (url.protocol !== 'http:' && url.protocol !== 'https:') ||
+      url.username !== '' ||
+      url.password !== '' ||
+      url.pathname !== '/' ||
+      value.includes('?') ||
+      value.includes('#')
+    ) {
+      throw new ConfigError(
+        `${name} must be a comma-separated list of origins such as https://shell.example, got "${value}"`,
+      );
+    }
+    if (!origins.includes(url.origin)) {
+      origins.push(url.origin);
+    }
+  }
+  return origins;
 }
 
 function nonEmpty(value: string | undefined): string | undefined {

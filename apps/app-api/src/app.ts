@@ -1,3 +1,4 @@
+import cors from '@fastify/cors';
 import swagger from '@fastify/swagger';
 import type { TypeBoxTypeProvider } from '@fastify/type-provider-typebox';
 import Fastify, { type FastifyError } from 'fastify';
@@ -21,7 +22,8 @@ import { registerReadModelRoutes } from './routes/read-models.ts';
 import { registerTemplateRoutes } from './routes/templates.ts';
 
 export interface AppDependencies {
-  readonly config: Pick<AppConfig, 'logLevel' | 'revision' | 'importMaxBytes'>;
+  readonly config: Pick<AppConfig, 'logLevel' | 'revision' | 'importMaxBytes'> &
+    Partial<Pick<AppConfig, 'corsOrigins'>>;
   readonly healthyData: HealthyDataClient;
   readonly metamodel: MetamodelService;
   readonly models: ModelImporter;
@@ -43,6 +45,21 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
   const app = Fastify({
     logger: { level: deps.config.logLevel },
   }).withTypeProvider<TypeBoxTypeProvider>();
+
+  // Another shell on another origin calls the app-api from a browser only when its origin is
+  // configured (`WEBARCHI_APP_API_CORS_ORIGINS`); the web app needs no CORS through its proxy. No
+  // credentials: the app-api has no cookies or user sessions yet (decision H).
+  const corsOrigins = deps.config.corsOrigins ?? [];
+  if (corsOrigins.length > 0) {
+    await app.register(cors, {
+      origin: [...corsOrigins],
+      methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+      allowedHeaders: ['content-type', 'if-none-match'],
+      exposedHeaders: ['content-disposition', 'etag', 'location', 'server-timing'],
+      credentials: false,
+      maxAge: 600,
+    });
+  }
 
   await app.register(swagger, {
     openapi: {

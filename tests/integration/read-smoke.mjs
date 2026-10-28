@@ -5,6 +5,8 @@
 
 import { createHash } from 'node:crypto';
 
+import { SaxesParser } from 'saxes';
+
 import {
   ancestorFolderExpression,
   indexModel,
@@ -622,6 +624,55 @@ export async function readSmoke({
         'a missing image is not ImageNotFound',
       );
       return `${images.size} images, at most ${maxCalls} call each`;
+    });
+
+    await step(`every view of ${label} draws as an SVG image`, async () => {
+      let slowest = 0;
+      let maxCalls = 0;
+      await mapLimit(views, 4, async (view) => {
+        const started = performance.now();
+        const response = await fetch(
+          `${appApiUrl}/api/models/${id}/views/${encodeURIComponent(view.id)}/image`,
+          { signal: AbortSignal.timeout(readBudgetMs) },
+        );
+        const durationMs = performance.now() - started;
+        assert(response.ok, `the image of view ${view.name} answered HTTP ${response.status}`);
+        const type = response.headers.get('content-type') ?? '';
+        assert(
+          type.startsWith('image/svg+xml'),
+          `the image of view ${view.name} is served as ${type}`,
+        );
+        const markup = await response.text();
+        assert(
+          markup.startsWith('<?xml version="1.0" encoding="UTF-8"?>\n<svg ') &&
+            markup.endsWith('</svg>'),
+          `the image of view ${view.name} is not an SVG document`,
+        );
+        const parser = new SaxesParser();
+        let malformed;
+        parser.on('error', (error) => {
+          malformed ??= error;
+        });
+        parser.write(markup).close();
+        assert(
+          malformed === undefined,
+          `the image of view ${view.name} is not well-formed: ${malformed}`,
+        );
+        for (const [, href] of markup.matchAll(/<image\b[^>]*\bhref="([^"]*)"/g)) {
+          assert(
+            href.startsWith('data:'),
+            `the image of view ${view.name} refers outside: ${href}`,
+          );
+        }
+        assert(
+          durationMs <= readBudgetMs,
+          `the image of view ${view.name} took ${Math.round(durationMs)} ms`,
+        );
+        const calls = reportedCalls(response);
+        slowest = Math.max(slowest, durationMs);
+        maxCalls = Math.max(maxCalls, calls);
+      });
+      return `${views.length} views, at most ${maxCalls} calls, slowest ${Math.round(slowest)} ms`;
     });
 
     await step(

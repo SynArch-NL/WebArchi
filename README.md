@@ -57,6 +57,7 @@ packages/
   notation/       isomorphic ArchiMate figures as SVG geometry
   diagram/        browser SVG diagram engine, framework-independent
   editing/        client side of editing through the app-api, framework-independent, for any shell
+  texts/          the English texts, Archi's included, as a catalogue for any shell
   app-api-client/ typed client of the app-api, generated from its OpenAPI contract
   healthydata-client/  typed HealthyData client, for server-side code only
   semantic-install/  RDF vocabularies, rules, viewpoints, and shapes for OneDB

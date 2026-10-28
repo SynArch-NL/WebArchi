@@ -1,6 +1,7 @@
-// The English texts of the web app (decision G, proposed: English with an i18n structure). Every
-// visible text is here; components look texts up by key, so another language is a catalogue of
-// its own, not a rebuild.
+// The English texts of WebArchi (decision G, ADR-0013: English with an i18n structure), Archi's
+// texts included, for any shell. Every visible text of the web app is here; components look texts
+// up by key, so another language is a catalogue of its own, not a rebuild. The values of a text
+// are `{{name}}`, as i18next fills them in the web app and `translator` fills them elsewhere.
 
 export const en = {
   app: {

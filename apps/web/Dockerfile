@@ -12,6 +12,7 @@ COPY packages/core/package.json packages/core/
 COPY packages/notation/package.json packages/notation/
 COPY packages/diagram/package.json packages/diagram/
 COPY packages/editing/package.json packages/editing/
+COPY packages/texts/package.json packages/texts/
 RUN pnpm install --frozen-lockfile --filter @webarchi/web...
 
 COPY packages/app-api-client/src packages/app-api-client/src
@@ -19,6 +20,7 @@ COPY packages/core/src packages/core/src
 COPY packages/notation/src packages/notation/src
 COPY packages/diagram/src packages/diagram/src
 COPY packages/editing/src packages/editing/src
+COPY packages/texts/src packages/texts/src
 COPY apps/web apps/web
 RUN pnpm --filter @webarchi/web build
 

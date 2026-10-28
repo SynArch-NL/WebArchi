@@ -48,6 +48,12 @@ export function fontPixels(font: Font): number {
   return (font.size * 96) / 72;
 }
 
+/** The ascent and the height of a line of a font, in pixels. */
+export interface LineMetrics {
+  readonly ascent: number;
+  readonly height: number;
+}
+
 /** Measures text; the engine provides it, a browser with a canvas for example. */
 export interface TextMeasure {
   width(text: string, font: Font): number;
@@ -62,6 +68,49 @@ export const APPROXIMATE_MEASURE: TextMeasure = {
   width: (text, font) => text.length * fontPixels(font) * 0.55,
   lineHeight: (font) => Math.ceil(fontPixels(font) * 1.33),
 };
+
+/**
+ * The advance widths of the printable ASCII characters of Helvetica, in thousandths of the font
+ * size (Adobe's Helvetica metrics), from the space to the tilde: a sans-serif font close to
+ * Segoe UI, Archi's default font of views.
+ */
+const SANS_WIDTHS = [
+  278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556,
+  556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667,
+  611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667,
+  667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500,
+  222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
+];
+/** The width of a character outside that range: the average of a lowercase letter. */
+const SANS_OTHER_WIDTH = 556;
+
+/**
+ * A measure without a browser that estimates each character's width from the metrics of a
+ * sans-serif font, bold a tenth wider, and lines of about 1.2 of the font size, with Archi's line
+ * metrics for its default font: for a server that draws a view, so that words break about where
+ * a browser breaks them. The browser's own measure stays the reference.
+ */
+export const ESTIMATED_MEASURE: TextMeasure = {
+  width(text, font) {
+    let units = 0;
+    for (const character of text) {
+      const code = character.codePointAt(0) ?? 0;
+      units += (code >= 32 && code <= 126 ? SANS_WIDTHS[code - 32] : undefined) ?? SANS_OTHER_WIDTH;
+    }
+    return (units / 1000) * fontPixels(font) * (font.bold ? 1.1 : 1);
+  },
+  lineHeight: (font) => estimatedMetrics(font).height,
+  ascent: (font) => estimatedMetrics(font).ascent,
+};
+
+function estimatedMetrics(font: Font): LineMetrics {
+  const archi = archiLineMetrics(font);
+  if (archi !== undefined) {
+    return archi;
+  }
+  const pixels = fontPixels(font);
+  return { ascent: Math.round(pixels * 0.95), height: Math.ceil(pixels * 1.22) };
+}
 
 /**
  * Breaks text into lines of at most `maxWidth`, at spaces where possible and at line breaks. A
@@ -236,15 +285,19 @@ export function cssFontFamily(font: Font): string {
  * gives Segoe UI at 9 points, Archi's default font of views, an ascent of 12 and a line of 15
  * pixels (measured in Archi's images), where the browser rounds its ascent of 12.95 to 13.
  */
-const ARCHI_LINE_METRICS: ReadonlyMap<
-  string,
-  { readonly ascent: number; readonly height: number }
-> = new Map([['Segoe UI|9', { ascent: 12, height: 15 }]]);
+const ARCHI_LINE_METRICS: ReadonlyMap<string, LineMetrics> = new Map([
+  ['Segoe UI|9', { ascent: 12, height: 15 }],
+]);
+
+/** The line metrics that Archi gets for a font, where they are known, by family and size. */
+function archiLineMetrics(font: Font): LineMetrics | undefined {
+  return ARCHI_LINE_METRICS.get(`${font.family}|${String(font.size)}`);
+}
 
 /** A measure with a canvas: the browser's own font metrics, or Archi's where they are known. */
 export function canvasMeasure(context: TextContext): TextMeasure {
-  const metrics = (font: Font) => {
-    const archi = ARCHI_LINE_METRICS.get(`${font.family}|${String(font.size)}`);
+  const metrics = (font: Font): LineMetrics => {
+    const archi = archiLineMetrics(font);
     if (archi !== undefined) {
       return archi;
     }

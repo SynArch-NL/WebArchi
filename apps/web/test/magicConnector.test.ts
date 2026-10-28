@@ -1,6 +1,6 @@
-// The Magic Connector (iteration 12): its menus with Archi's phrases, the choice an item names, the
-// container of a new element, and the operation of a new element with its relationship
-// (MagicConnectionCreationTool, MagicConnectionModelFactory).
+// The Magic Connector (iteration 12): its menus with Archi's phrases, the choice an item names, and
+// the container of a new element (MagicConnectionCreationTool); the operation of a new element is
+// tested with `@webarchi/editing`.
 
 import { createRelationshipGraph, magicConnectorRelationshipsFirst } from '@webarchi/core';
 import { APPROXIMATE_MEASURE, buildScene, type SceneConcept } from '@webarchi/notation';
@@ -11,7 +11,6 @@ import {
   elementsFirstEntries,
   magicChoiceOf,
   magicContainerAt,
-  magicElementOperation,
   relationshipsFirstEntries,
   targetMenuEntries,
   type MagicLabels,
@@ -180,105 +179,5 @@ describe('a new element of the Magic Connector', () => {
     expect(magicContainerAt(scene, { x: 240, y: 60 })).toBe('g');
     expect(magicContainerAt(scene, { x: 50, y: 330 })).toBeUndefined();
     expect(magicContainerAt(scene, { x: 900, y: 900 })).toBeUndefined();
-  });
-
-  it('is created with its object at the click and a relationship from the source to it', () => {
-    const operation = magicElementOperation(scene, {
-      sourceId: 'a',
-      containerId: 'g',
-      viewId: 'v',
-      at: { x: 450, y: 120 },
-      size: { width: 120, height: 55 },
-      folder: 'business-folder',
-      elementType: 'BusinessRole',
-      relationshipType: 'AssignmentRelationship',
-      ids: { element: 'e', object: 'o', relationship: 'rel', connection: 'c' },
-    });
-    expect(operation).toEqual({
-      type: 'compound',
-      operations: [
-        { type: 'createElement', folder: 'business-folder', elementType: 'BusinessRole', id: 'e' },
-        {
-          type: 'addComponents',
-          components: [
-            {
-              container: { kind: 'component', id: 'g' },
-              object: {
-                eClass: 'DiagramModelArchimateObject',
-                id: 'o',
-                archimateElement: 'e',
-                bounds: { x: 250, y: 120, width: 120, height: 55 },
-              },
-            },
-          ],
-        },
-        {
-          type: 'createRelationship',
-          relationshipType: 'AssignmentRelationship',
-          source: 'actor',
-          target: 'e',
-          id: 'rel',
-        },
-        {
-          type: 'addComponents',
-          components: [
-            {
-              container: { kind: 'component', id: 'a' },
-              object: {
-                eClass: 'DiagramModelArchimateConnection',
-                id: 'c',
-                archimateRelationship: 'rel',
-                source: 'a',
-                target: 'o',
-              },
-            },
-          ],
-        },
-      ],
-    });
-  });
-});
-
-describe('the appearance defaults of the Magic Connector (ArchimateDiagramModelFactory)', () => {
-  it('gives the new object and connection the model’s figure and colours', () => {
-    const operation = magicElementOperation(
-      scene,
-      {
-        sourceId: 'a',
-        containerId: undefined,
-        viewId: 'v',
-        at: { x: 900, y: 900 },
-        size: { width: 55, height: 55 },
-        folder: 'business-folder',
-        elementType: 'BusinessFunction',
-        relationshipType: 'AssignmentRelationship',
-        ids: { element: 'e', object: 'o', relationship: 'rel', connection: 'c' },
-      },
-      {
-        fillColours: { BusinessFunction: '#abcdef' },
-        elementLineColour: null,
-        connectionLineColour: '#0000ff',
-        deriveElementLineColours: false,
-        figures: { BusinessFunction: 1 },
-      },
-    );
-    expect(operation).toMatchObject({
-      operations: [
-        {},
-        {
-          components: [
-            {
-              object: {
-                type: 1,
-                fillColor: '#abcdef',
-                features: [{ name: 'deriveElementLineColor', value: 'false' }],
-              },
-            },
-          ],
-        },
-        {},
-        { components: [{ object: { lineColor: '#0000ff' } }] },
-      ],
-    });
   });
 });
