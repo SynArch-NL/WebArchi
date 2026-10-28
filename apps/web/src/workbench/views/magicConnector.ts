@@ -22,10 +22,10 @@ import {
   type RelationshipType,
 } from '@webarchi/core';
 import { connectionAt, objectAt } from '@webarchi/diagram';
+import { conceptIn } from '@webarchi/editing';
 import type { Point, Scene } from '@webarchi/notation';
 
 import type { MenuEntry } from '../../menu/ContextMenu.tsx';
-import { conceptIn } from './drawConnection.ts';
 
 /** What a choice of the Magic Connector's menus makes. */
 export type MagicChoice =

@@ -51,6 +51,14 @@ apps/
   web/            React + Vite; production via nginx with an /api proxy
 packages/
   core/           isomorphic ArchiMate metamodel and rules, partly generated from Archi
+  archimate-io/   isomorphic .archimate parse and serialize
+  exchange/       isomorphic Open Group Exchange Format, CSV, and templates
+  model-rdf/      isomorphic models to the triples that OneDB stores and back
+  notation/       isomorphic ArchiMate figures as SVG geometry
+  diagram/        browser SVG diagram engine, framework-independent
+  editing/        client side of editing through the app-api, framework-independent, for any shell
+  app-api-client/ typed client of the app-api, generated from its OpenAPI contract
+  healthydata-client/  typed HealthyData client, for server-side code only
   semantic-install/  RDF vocabularies, rules, viewpoints, and shapes for OneDB
 infra/docker/     preview and smoke stacks, HealthyData image
 scripts/          metamodel generator, stack management, HealthyData sync and check

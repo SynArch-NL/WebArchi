@@ -2,16 +2,16 @@
 
 The single source for the current state of work. Updated at the start and end of every workset (see `AGENTS.md`). To resume after an interruption: read this file, check `git status`, and continue with the next step.
 
-Last updated: 2026-10-27
+Last updated: 2026-10-28
 
 ## Current
 
-- **Workset:** HealthyData authentication W6, the database roles of HealthyData's phase 2 (`commit-summary-healthydata-auth-w6.md`), started on 2026-10-27: HealthyData logs in to PostgreSQL as `onedb_api` (rows only) and the schema service as `onedb_owner` (the owner), each by a client certificate of that CN; `pg_hba.conf` has a `cert` line for each and none for the bootstrap superuser `onedb`; PostgreSQL's init scripts apply the schema and HealthyData's role files on a new volume; `POSTGRES_PASSWORD` comes from `scripts/stack.mjs` (fixed in the smoke stack, generated into `.cache/preview-postgres-password` for the preview); `scripts/stack.mjs` refuses to update a running PostgreSQL without the roles. A draft pull request, built against HealthyData's branch `feat/database-roles` (#45); it merges after HealthyData #45, and the preview follows with a one-time step after the user's approval. The readiness of WebArchi `main` (unchanged) against that branch was confirmed first
-- **Branch:** `feat/healthydata-database-roles`, from `main` at `a463915`
-- **Branches of W1 to W5d:** `feat/healthydata-auth-clients` (#25), `feat/healthydata-auth-contract` (#27), `feat/healthydata-db-cert` (#30), `feat/healthydata-db-mtls` (#31), `feat/healthydata-client-certificates` (#33) and `feat/healthydata-client-certificates-required` (#37), merged; the term-kind tables (#36) merged
+- **Workset:** the editing package (`commit-summary-editing-package.md`), started on 2026-10-28: the client side of editing moves from `apps/web` to the framework-independent package `packages/editing` (`@webarchi/editing`), so that a second shell can share it: the operations protocol of ADR-0014, the command stack, the own versions, and the plans of the editor's gestures (ARM, drops from the model tree, drawing connections, direct editing, order and position, copy and paste), with the search filter, the property rows, and the text filters. A refactor without a change of behaviour; the preparation for a second shell, which the user decided on 2026-10-28 to build after HealthyData's security worksets and end-user authentication (iteration 20)
+- **Branch:** `refactor/editing-package`, from `main` at `e318651`
+- **Branches of W1 to W6:** `feat/healthydata-auth-clients` (#25), `feat/healthydata-auth-contract` (#27), `feat/healthydata-db-cert` (#30), `feat/healthydata-db-mtls` (#31), `feat/healthydata-client-certificates` (#33), `feat/healthydata-client-certificates-required` (#37) and `feat/healthydata-database-roles` (#38), merged; the term-kind tables (#36) merged
 - **Iteration:** 17, exchange (phase D, milestone M3), started on 2026-10-17 ([development-plan.md](development-plan.md), the refinement of iteration 17)
 - **Branch of iteration 17:** `iteration17`, from `main` at `8dccc59` (2026-10-17), merged through pull request [#21](https://github.com/SynArch-NL/WebArchi/pull/21)
-- **HealthyData:** `main` `d36e4bc` (with its phase 1b.2, #39, and the `certificate-ignored` warning under `optional`, #44); its phase 2, the database roles, on the branch `feat/database-roles` at `ef94281` (#45, a draft), which W6 follows through `WEBARCHI_HEALTHYDATA_REF`
+- **HealthyData:** `main` `1c25f37` (the merge of its phase 2, the database roles, #45, on 2026-10-28)
 - **Preview:** install profile `demo` (Archisurance), kept in `.cache/preview-install-profile` since 2026-10-19; its web is reachable on the local network at `http://<machine-ip>:5273` since 2026-10-15, at the user's request (`commit-summary-preview-on-lan.md`)
 
 Iteration 16 is merged through pull request [#20](https://github.com/SynArch-NL/WebArchi/pull/20) (`8dccc59`), with green CI, by the user. Its worksets are described in the development plan and in `commit-summaries/commit-summary-iteration16-*.md`.
@@ -73,7 +73,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Exchanging m
 
 ## Next step
 
-The draft pull request of `feat/healthydata-client-certificates-required` (W5d): the Claude review, then the merge by the user after green CI; then the preview's rollout after the user's approval, once its precondition holds (`commit-summary-healthydata-auth-w5d.md`). The refinement of iteration 18 (visualiser, navigator, and sharing) waits for a branch that the user asks for.
+The pull request of `refactor/editing-package`: the Claude review, then the merge by the user after green CI. The preview rollouts of W5d and W6 wait for the user's approval (their steps in `commit-summary-healthydata-auth-w5d.md` and `commit-summary-healthydata-auth-w6.md`). Then, as the user decided on 2026-10-28, end-user authentication (iteration 20, decision H) comes before a second shell; the refinement of iteration 18 (visualiser, navigator, and sharing) waits for a branch that the user asks for.
 
 ## Decisions taken
 
@@ -98,6 +98,7 @@ The draft pull request of `feat/healthydata-client-certificates-required` (W5d):
 | — | Iteration 14: a paste of a whole view may stay over the mutation budget, as the duplicate of a view does (1.4 to 2.8 s; one object 0.34 to 0.46 s); `elkjs` 0.12.0 is added for Generate View; Paste Special keeps its question; Whole Word applies to Replace too (decided by the user, 2026-10-16) | [measurements/iteration14-mutations.md](measurements/iteration14-mutations.md), the refinement of iteration 14 |
 | — | The XSDs of the Open Exchange Format (The Open Group) are copied from Archi's plug-in `org.opengroup.archimate.xmlexchange` and redistributed in the repository and the build under its MIT licence, which names The Open Group as a copyright holder; no separate permission is asked (decided by the user, 2026-10-18) | `THIRD_PARTY_NOTICES.md`, `commit-summary-iteration17-xsd-licence.md` |
 | — | The import of a model into a model may stay over the import budget, as the other large writes of a transaction do: Archisurance into an empty model takes 6.0 to 7.5 s of the 5 s, nearly all in HealthyData's validation of the change in the dry run and again in the commit (decided by the user, 2026-10-18) | [measurements/iteration17-exchange.md](measurements/iteration17-exchange.md) |
+| — | A second shell on the app-api is possible and comes after HealthyData's security worksets and end-user authentication (iteration 20); the client side of editing is shared through `packages/editing`, framework-independent (decided by the user, 2026-10-28) | `commit-summary-editing-package.md` |
 
 ## Backlog
 
@@ -107,6 +108,7 @@ Known follow-up work from earlier commit summaries, not yet scheduled in an iter
 - **Set Concept Type** in the model tree (`SetConceptTypeCommandFactory`, `SetConceptTypeExtensionContributionFactory`): changes the class of elements or relationships, and turns relationships that become invalid into associations after a question. No iteration of the plan names it yet; it needs an operation of its own (refinement of iteration 10).
 - **A preferences dialog** with Archi's connection preferences that are not the model's ARM settings (`ConnectionsPreferencePage`: orthogonal anchors, line curves and jumps, the label background, the Magic Connector's polarity, the reconnect warning, the highlight of selected connections) and Archi's appearance preferences that are not the model's appearance defaults (the default view font, gradient, size, text alignment and position of new objects, the word wrap of figures, and the custom labels of legends), kept per browser as the grid is; WebArchi follows Archi's defaults until then (refinements of iterations 12 and 13).
 - **The model tree's drill-down** (Go Into, Go Back, Go Home) and **dropping `.archimate` files on the tree** (Archi opens them as models; WebArchi imports in the model library). Not planned yet (refinement of iteration 10).
+- **A second shell** (decided on 2026-10-28, after iteration 20). What the web app keeps that a shell would need too, left in it by the editing package (`commit-summary-editing-package.md`): the labels of the Magic Connector's menus (`magicConnector.ts`, on the web's `MenuEntry`); the texts of the Validator's issues (`validation.ts`, on the web's i18n catalogue); the URL builders and remembered options of the exports and imports (`exchange/`); the export of a view as an image and the template thumbnails, drawn in the browser (a `GET /api/models/:modelId/views/:viewId/image` route on the notation's `sceneSvgDocument` would serve every shell, with the approximate text measure); a CORS setting of the app-api for a shell on another origin; and recorded answers of the app-api for the package's own tests of the drop plan, direct editing, and positions, which run from the web app's tests now.
 
 - Branch protection for `main` in GitHub (pull request required, CI green).
 - Switch to Node 26 LTS once it is available; Node 25+ no longer ships corepack (ADR-0002).

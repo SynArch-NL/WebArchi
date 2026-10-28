@@ -92,7 +92,6 @@ import {
   type ComponentKind,
   type QuickAddEntry,
 } from '@webarchi/core';
-import { labelEditOf, labelEditOperation, type LabelEdit } from './directEdit.ts';
 import { textMeasure } from './textMeasure.ts';
 import {
   painterCursor,
@@ -101,7 +100,6 @@ import {
   setPainterSource,
   usePainterSource,
 } from './formatPainter.ts';
-import { alignedBounds, matchedBounds, reordered, type Alignment, type Match } from './position.ts';
 import type { Operation, ViewContent } from '@webarchi/app-api-client';
 import {
   DEFAULT_GRID,
@@ -117,6 +115,37 @@ import {
   type GridSettings,
   type Selection,
 } from '@webarchi/diagram';
+import {
+  alignedBounds,
+  armOperations,
+  armPlan,
+  canCopySelection,
+  canPasteInto,
+  componentIn,
+  conceptIn,
+  connectRulesFor,
+  cutTargets,
+  draggedObjects,
+  drawnConnectionOperation,
+  dropPlan,
+  endIn,
+  graphOf,
+  labelEditOf,
+  labelEditOperation,
+  matchedBounds,
+  matrixOf,
+  nameText,
+  pasteOf,
+  reordered,
+  TREE_DRAG_FORMAT,
+  type Alignment,
+  type ArmInput,
+  type ArmObject,
+  type ArmPlan,
+  type KnownRelationship,
+  type LabelEdit,
+  type Match,
+} from '@webarchi/editing';
 import {
   buildScene,
   defaultFillColour,
@@ -162,30 +191,17 @@ import {
 } from '../../api/queries.ts';
 import { invalidateModel, useEditing } from '../../editing/EditingContext.tsx';
 import { applyOperation, OperationFailure } from '../../editing/operations.ts';
-import { nameText } from '../../editing/text.ts';
 import { ConfirmDialog } from '../../dialog/ConfirmDialog.tsx';
 import { ClassIcon, MenuIcon } from '../../icons.tsx';
 import { ContextMenu, type MenuEntry } from '../../menu/ContextMenu.tsx';
 import { useRevealInTree } from '../properties/sections.tsx';
 import { useDelete } from '../tree/removeAndDuplicate.tsx';
 import { heldCopy, holdCopyOf, setPasteOffset, useHeldCopy, whenCopied } from '../clipboard.ts';
-import { componentIn } from '../componentIn.ts';
 import { openFindReplace } from '../findReplace.ts';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import type { ActiveDiagram } from '../diagrams.ts';
 import { menuProfiles, type MenuProfile } from '../tree/treeMenu.ts';
 import { ArmDialog } from './ArmDialog.tsx';
-import { armOperations, armPlan, type ArmInput, type ArmObject, type ArmPlan } from './arm.ts';
-import { graphOf, matrixOf } from './connectionRules.ts';
-import {
-  canCopySelection,
-  canPasteInto,
-  cutTargets,
-  lastPasteSpecial,
-  pasteOf,
-  rememberPasteSpecial,
-} from './copyPaste.ts';
-import { conceptIn, connectRulesFor, drawnConnectionOperation, endIn } from './drawConnection.ts';
 import { ExportMenu } from './ExportMenu.tsx';
 import { canCopyImage, copyPngToClipboard } from './exportView.ts';
 import { useGenerateView, type GenerateElement } from './GenerateView.tsx';
@@ -200,8 +216,8 @@ import {
   type MagicLabels,
 } from './magicConnector.ts';
 import { Palette, SELECT_TOOL, type PaletteTool } from './Palette.tsx';
+import { lastPasteSpecial, rememberPasteSpecial } from './pasteSpecial.ts';
 import { QuickAdd } from './QuickAdd.tsx';
-import { draggedObjects, dropPlan, TREE_DRAG_FORMAT, type KnownRelationship } from './treeDrop.ts';
 import styles from './ViewEditor.module.css';
 import { findSourceOf, useViewFind } from './viewFind.ts';
 import { viewMenu, type ViewActionId, type ViewMenuState } from './viewMenu.ts';

@@ -1,4 +1,4 @@
-// The editing of the open model: its command stack (commandStack.ts) over the operations route,
+// The editing of the open model: its command stack (`@webarchi/editing`) over the operations route,
 // what the panels read again after an edit, and the messages of refused edits. Every panel edits
 // through `run`, so that Undo and Redo of the workbench apply to every edit of the model, as
 // Archi's one command stack per model does for its tree, properties, and views. The history lives
@@ -6,6 +6,13 @@
 
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type { Operation, OperationResult } from '@webarchi/app-api-client';
+import {
+  CommandStack,
+  HistoryStepFailed,
+  OwnVersions,
+  type CommandHooks,
+  type StackState,
+} from '@webarchi/editing';
 import type { TFunction } from 'i18next';
 import {
   createContext,
@@ -21,14 +28,7 @@ import {
 import { useTranslation } from 'react-i18next';
 
 import { readAgain } from '../api/queries.ts';
-import {
-  CommandStack,
-  HistoryStepFailed,
-  type CommandHooks,
-  type StackState,
-} from './commandStack.ts';
 import { applyOperation, OperationFailure } from './operations.ts';
-import { OwnVersions } from './ownVersions.ts';
 
 /** A message about an edit that was not made. */
 export interface Notice {

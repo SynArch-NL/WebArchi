@@ -1,0 +1,25 @@
+{
+  "name": "@webarchi/editing",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The client side of editing a model through the app-api, for any shell: the operations protocol of ADR-0014, the command stack, the own versions, and the plans of the editor's gestures; framework-independent.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -b"
+  },
+  "dependencies": {
+    "@webarchi/app-api-client": "workspace:*",
+    "@webarchi/core": "workspace:*",
+    "@webarchi/diagram": "workspace:*",
+    "@webarchi/notation": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "fast-check": "^4.10.2",
+    "typescript": "~6.0.2",
+    "vitest": "^5.0.0"
+  }
+}

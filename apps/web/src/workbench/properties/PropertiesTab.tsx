@@ -10,13 +10,29 @@
 //   below the rows does the same; New Multiple... adds keys of the model with empty values;
 //   Remove removes the selected rows;
 // - rows are moved by dragging them, and sorted by the Name header, for one object;
-// - several selected objects show the keys that all have (propertyRows.ts).
+// - several selected objects show the keys that all have (`property-rows.ts` of
+//   `@webarchi/editing`).
 // The table, its tools, and its context menu are one with Archi's; Manage... opens the Properties
 // Manager (iteration 15). It edits the properties of the model, folders, concepts, views, and the
 // diagram components with properties of their own (a group, a note, an image, a plain connection).
 
 import { queryOptions, useQueries, useQuery, type UseQueryOptions } from '@tanstack/react-query';
 import type { Operation } from '@webarchi/app-api-client';
+import {
+  addKeys,
+  addRow,
+  componentIn,
+  linkOf,
+  moveRows,
+  nameText,
+  propertyRows,
+  removeRows,
+  setRow,
+  sortRows,
+  targetOf,
+  type Owner,
+  type PropertyRow,
+} from '@webarchi/editing';
 import {
   useEffect,
   useId,
@@ -37,25 +53,10 @@ import {
   viewQuery,
 } from '../../api/queries.ts';
 import { useEditing } from '../../editing/EditingContext.tsx';
-import { targetOf } from '../../editing/targets.ts';
-import { nameText } from '../../editing/text.ts';
 import { ContextMenu } from '../../menu/ContextMenu.tsx';
-import { componentIn } from '../componentIn.ts';
 import { openPropertiesManager } from '../managers.ts';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import styles from './PropertiesPanel.module.css';
-import {
-  addKeys,
-  addRow,
-  linkOf,
-  moveRows,
-  propertyRows,
-  removeRows,
-  setRow,
-  sortRows,
-  type Owner,
-  type PropertyRow,
-} from './propertyRows.ts';
 
 const textOf = (object: Record<string, unknown>, key: string): string => {
   const value = object[key];

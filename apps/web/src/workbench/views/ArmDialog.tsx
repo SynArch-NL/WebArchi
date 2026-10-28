@@ -9,12 +9,12 @@
 // <sentence>" (ArchiLabelProvider.getRelationshipSentence).
 
 import { DEFAULT_NAMES, type NestedRelationshipOption } from '@webarchi/core';
+import { sameChoice, type ArmPlan } from '@webarchi/editing';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ConfirmDialog } from '../../dialog/ConfirmDialog.tsx';
 import { ClassIcon } from '../../icons.tsx';
-import { sameChoice, type ArmPlan } from './arm.ts';
 import styles from './ViewEditor.module.css';
 
 export interface ArmDialogProps {

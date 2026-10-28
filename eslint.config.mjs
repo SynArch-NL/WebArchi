@@ -40,6 +40,22 @@ export default defineConfig(
     rules: { '@typescript-eslint/consistent-indexed-object-style': 'off' },
   },
   {
+    // The editing package runs in any shell: no browser globals, so that it stays free of the DOM.
+    files: ['packages/editing/src/**/*.ts'],
+    rules: {
+      'no-restricted-globals': [
+        'error',
+        'window',
+        'document',
+        'navigator',
+        'localStorage',
+        'sessionStorage',
+        'location',
+        'history',
+      ],
+    },
+  },
+  {
     files: ['apps/web/src/**/*.{ts,tsx}'],
     plugins: { 'react-hooks': reactHooks },
     languageOptions: { globals: globals.browser },

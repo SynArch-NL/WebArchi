@@ -24,11 +24,11 @@ import {
   type ViewFindCandidate,
   type ViewFindSource,
 } from '@webarchi/core';
+import { componentIn } from '@webarchi/editing';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { readVersions } from '../../editing/operations.ts';
-import { componentIn } from '../componentIn.ts';
 import {
   MAX_REPLACE_ALL,
   setFindProvider,

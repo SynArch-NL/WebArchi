@@ -12,17 +12,13 @@ import {
 import { APPROXIMATE_MEASURE, buildScene, type SceneConcept } from '@webarchi/notation';
 import { describe, expect, it } from 'vitest';
 
-import {
-  graphOf,
-  matrixOf,
-  type MetamodelResponse,
-} from '../src/workbench/views/connectionRules.ts';
+import { graphOf, matrixOf, type MetamodelResponse } from '../src/connection-rules.ts';
 import {
   conceptIn,
   connectRulesFor,
   drawnConnectionOperation,
   endIn,
-} from '../src/workbench/views/drawConnection.ts';
+} from '../src/draw-connection.ts';
 
 const at = (x: number, y: number) => ({ x, y, width: 120, height: 55 });
 

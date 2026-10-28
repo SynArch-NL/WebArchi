@@ -18,7 +18,7 @@
 import type { Operation } from '@webarchi/app-api-client';
 import { compareLabels } from '@webarchi/core';
 
-import type { Target } from '../../editing/targets.ts';
+import type { Target } from './targets.ts';
 
 export interface KeyValue {
   readonly key: string;

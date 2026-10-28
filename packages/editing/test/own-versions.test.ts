@@ -1,11 +1,11 @@
-// The versions of this client's own edits (editing/ownVersions.ts): an edit that expects a version
+// The versions of this client's own edits (own-versions.ts): an edit that expects a version
 // that the client's own edit replaced expects the version after it; an undo or redo makes the
 // object's own changes forgotten.
 
 import type { Operation } from '@webarchi/app-api-client';
 import { describe, expect, it } from 'vitest';
 
-import { expectations, OwnVersions } from '../src/editing/ownVersions.ts';
+import { expectations, OwnVersions } from '../src/own-versions.ts';
 
 const actor = { kind: 'concept', id: 'a' } as const;
 const role = { kind: 'concept', id: 'r' } as const;

@@ -53,10 +53,20 @@ module.exports = {
     {
       name: 'web-no-node-builtins',
       comment:
-        'Browser code (the web app, the diagram engine, and the app-api client) does not use Node built-ins.',
+        'Browser code (the web app, the diagram engine, the editing package, and the app-api client) does not use Node built-ins.',
       severity: 'error',
-      from: { path: '^(apps/web|packages/(diagram|app-api-client))/src/' },
+      from: { path: '^(apps/web|packages/(diagram|editing|app-api-client))/src/' },
       to: { dependencyTypes: ['core'] },
+    },
+    {
+      name: 'editing-framework-free',
+      comment:
+        'The editing package serves any shell: no UI framework, query library, or i18n in it (its shell brings them).',
+      severity: 'error',
+      from: { path: '^packages/editing/' },
+      to: {
+        path: 'node_modules/(react|react-dom|react-i18next|i18next|@tanstack|dockview-react)/',
+      },
     },
     {
       name: 'isomorphic-packages-no-node-builtins',

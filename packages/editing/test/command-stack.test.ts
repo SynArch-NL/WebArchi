@@ -6,7 +6,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 
-import { CommandStack, HistoryStepFailed, type StackState } from '../src/editing/commandStack.ts';
+import { CommandStack, HistoryStepFailed, type StackState } from '../src/command-stack.ts';
 
 interface SetOperation {
   readonly key: string;
