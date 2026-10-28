@@ -14,6 +14,15 @@
 // rebuilt as a tree grid.
 
 import type { ValidationIssue } from '@webarchi/app-api-client';
+import {
+  categoryRows,
+  placeOf,
+  selectedKind,
+  type CategoryRows,
+  type IssueColumn,
+  type IssueRow,
+  type IssueSort,
+} from '@webarchi/editing';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   useEffect,
@@ -33,16 +42,10 @@ import { useRevealInTree } from '../properties/sections.tsx';
 import { useWorkbench, type Selected } from '../WorkbenchContext.tsx';
 import { enabledRules, subscribeRules } from './rules.ts';
 import {
-  categoryRows,
-  placeOf,
   requestValidation,
-  selectedKind,
+  translateWith,
   validationQuery,
-  type CategoryRows,
-  type IssueColumn,
   type IssueLevel,
-  type IssueRow,
-  type IssueSort,
 } from './validation.ts';
 import styles from './ValidatorPanel.module.css';
 import { ValidatorPreferences } from './ValidatorPreferences.tsx';
@@ -110,7 +113,8 @@ export function ValidatorPanel() {
   }, [validatedAt]);
 
   const categories = useMemo(
-    () => (validation.data === undefined ? [] : categoryRows(validation.data, sort, t)),
+    () =>
+      validation.data === undefined ? [] : categoryRows(validation.data, sort, translateWith(t)),
     // The texts follow the language.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [validation.data, sort, t, i18n.language],

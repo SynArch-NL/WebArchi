@@ -1,9 +1,9 @@
-// The i18n structure of the web app: i18next with the English catalogue (decision G, proposed).
+// The i18n structure of the web app: i18next with the English catalogue of `@webarchi/texts`
+// (decision G, ADR-0013).
 
+import { en } from '@webarchi/texts';
 import i18next from 'i18next';
 import { initReactI18next } from 'react-i18next';
-
-import { en } from './en.ts';
 
 declare module 'i18next' {
   interface CustomTypeOptions {

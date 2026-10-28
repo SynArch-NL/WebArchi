@@ -1,0 +1,41 @@
+// Texts by key without an i18n library: the lookup by a dotted key, the `{{name}}` values as
+// i18next fills them, the catalogue's own texts, and the escaping that an HTML text needs.
+
+import { describe, expect, it } from 'vitest';
+
+import { en, escapeHtml, interpolate, textOf, translator } from '../src/index.ts';
+
+describe('texts by key', () => {
+  it('finds a text by its dotted key, and nothing for a key that is not a text', () => {
+    expect(textOf(en, 'validator.item')).toBe('item');
+    expect(textOf(en, 'validator.categories.error')).toBe('Errors');
+    expect(textOf(en, 'validator')).toBeUndefined();
+    expect(textOf(en, 'validator.categories.none')).toBeUndefined();
+    expect(textOf(en, 'validator.item.deeper')).toBeUndefined();
+  });
+
+  it('fills in the values as i18next does, and leaves a value the call lacks', () => {
+    expect(
+      interpolate('{{name}} ({{count}} {{unit}})', { name: 'Errors', count: 3, unit: 'items' }),
+    ).toBe('Errors (3 items)');
+    expect(interpolate('{{ name }} is {{name}}', { name: 'x' })).toBe('x is x');
+    expect(interpolate('{{name}} stays', {})).toBe('{{name}} stays');
+    expect(interpolate('no values')).toBe('no values');
+  });
+
+  it("translates the catalogue's texts, and answers the key for a text it lacks", () => {
+    const t = translator(en);
+    expect(t('validator.category', { name: 'Warnings', count: 1, unit: t('validator.item') })).toBe(
+      'Warnings (1 item)',
+    );
+    expect(t('views.magic.forward.CompositionRelationship')).toBe('Composed of');
+    expect(t('no.such.key')).toBe('no.such.key');
+  });
+
+  it('escapes a value for HTML as i18next does', () => {
+    expect(escapeHtml('<i>x</i> & "y" / \'z\'')).toBe(
+      '&lt;i&gt;x&lt;&#x2F;i&gt; &amp; &quot;y&quot; &#x2F; &#39;z&#39;',
+    );
+    expect(escapeHtml('plain')).toBe('plain');
+  });
+});
