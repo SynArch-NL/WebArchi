@@ -11151,6 +11151,125 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/models/{modelId}/views/{viewId}/image': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A view as an image
+     * @description The view drawn as Archi's "Export View As Image…" draws it, as a standalone SVG document: the whole view with a margin, without a background, with the images it shows as data URLs at their natural size, and the model's ARM settings and appearance defaults applied. The app-api has no canvas: its text is measured approximately, so a label may break into lines differently from the browser. For a download, as a file named after the view. The only format is SVG.
+     */
+    get: {
+      parameters: {
+        query?: {
+          /** @description The format of the image: SVG, the only one the app-api draws. A PNG needs a rasterizer with fonts, which the app-api does not have; the web app draws its PNG export in the browser. */
+          format?: 'svg';
+        };
+        header?: never;
+        path: {
+          /** @description The ID of a stored model, as the import answered it. */
+          modelId: string;
+          /** @description An Archi ID, unique within its model. */
+          viewId: string;
+        };
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description The view as a standalone SVG document, as Archi's SVG export makes it: the whole view with a margin, without a background, its text measured approximately (the app-api has no canvas), and the images it shows as data URLs at their natural size. */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'image/svg+xml': string;
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'image/svg+xml': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'image/svg+xml': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        500: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'image/svg+xml': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'image/svg+xml': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/models/{modelId}/views/{viewId}/label-preview': {
     parameters: {
       query?: never;

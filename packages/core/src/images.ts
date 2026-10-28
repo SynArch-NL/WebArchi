@@ -197,3 +197,132 @@ export function scaledSize(width: number, height: number, maxSize: number): Imag
   const round = (value: number) => Math.floor(f(value) + 0.5);
   return { width: round(f(width * ratio)), height: round(f(height * ratio)) };
 }
+
+/** The markers of a JPEG frame header (SOF0 to SOF15, without the DHT, JPG, and DAC markers). */
+const JPEG_FRAME_MARKERS = new Set([
+  0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf,
+]);
+
+const dataViewOf = (bytes: Uint8Array) =>
+  new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+
+const sized = (width: number, height: number): ImageSize | undefined =>
+  Number.isInteger(width) && width > 0 && Number.isInteger(height) && height > 0
+    ? { width, height }
+    : undefined;
+
+/** The width and height of the IHDR chunk, which follows the signature. */
+function pngSize(bytes: Uint8Array): ImageSize | undefined {
+  if (bytes.length < 24 || String.fromCharCode(...bytes.subarray(12, 16)) !== 'IHDR') {
+    return undefined;
+  }
+  const data = dataViewOf(bytes);
+  return sized(data.getUint32(16), data.getUint32(20));
+}
+
+/** The height and width of the first frame header, past the segments before it. */
+function jpegSize(bytes: Uint8Array): ImageSize | undefined {
+  const data = dataViewOf(bytes);
+  let offset = 2;
+  while (offset + 9 <= bytes.length) {
+    if (bytes[offset] !== 0xff) {
+      return undefined;
+    }
+    const marker = bytes[offset + 1] ?? 0;
+    if (marker === 0xff) {
+      // A fill byte before a marker.
+      offset += 1;
+      continue;
+    }
+    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) {
+      // A marker without a segment.
+      offset += 2;
+      continue;
+    }
+    if (JPEG_FRAME_MARKERS.has(marker)) {
+      // The segment: its length, the sample precision, the height, and the width.
+      return sized(data.getUint16(offset + 7), data.getUint16(offset + 5));
+    }
+    offset += 2 + data.getUint16(offset + 2);
+  }
+  return undefined;
+}
+
+/** The logical screen size of the header, little-endian. */
+function gifSize(bytes: Uint8Array): ImageSize | undefined {
+  if (bytes.length < 10) {
+    return undefined;
+  }
+  const data = dataViewOf(bytes);
+  return sized(data.getUint16(6, true), data.getUint16(8, true));
+}
+
+/** The width and height of the info header; a negative height means a top-down image. */
+function bmpSize(bytes: Uint8Array): ImageSize | undefined {
+  if (bytes.length < 26) {
+    return undefined;
+  }
+  const data = dataViewOf(bytes);
+  return sized(data.getInt32(18, true), Math.abs(data.getInt32(22, true)));
+}
+
+/** The value of an attribute of the root element's start tag, or nothing. */
+function rootAttribute(startTag: string, name: string): string | undefined {
+  const match = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`).exec(startTag);
+  return match === null ? undefined : (match[1] ?? match[2]);
+}
+
+/** A length in pixels: a number with no unit or `px`; nothing for a percentage or another unit. */
+function pixels(value: string | undefined): number | undefined {
+  const match = /^\s*([0-9]*\.?[0-9]+)\s*(?:px)?\s*$/.exec(value ?? '');
+  return match === null ? undefined : Number(match[1]);
+}
+
+/**
+ * The size of an SVG image as a browser reports it: its root element's width and height in
+ * pixels, or, without both, the size of its viewBox. Nothing for other units and without either.
+ */
+function svgSize(bytes: Uint8Array): ImageSize | undefined {
+  const text = new TextDecoder('utf-8').decode(bytes);
+  const prolog = XML_PROLOG.exec(text)?.[0] ?? '';
+  const startTag = /^<(?:[A-Za-z_][\w.-]*:)?svg\b([^>]*)>/.exec(text.slice(prolog.length))?.[1];
+  if (startTag === undefined) {
+    return undefined;
+  }
+  const width = pixels(rootAttribute(startTag, 'width'));
+  const height = pixels(rootAttribute(startTag, 'height'));
+  if (width !== undefined && height !== undefined) {
+    return sized(Math.round(width), Math.round(height));
+  }
+  const viewBox = (rootAttribute(startTag, 'viewBox') ?? '')
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number);
+  const [, , boxWidth, boxHeight] = viewBox;
+  return viewBox.length === 4 && boxWidth !== undefined && boxHeight !== undefined
+    ? sized(Math.round(boxWidth), Math.round(boxHeight))
+    : undefined;
+}
+
+/**
+ * The natural size of an image in pixels, read from its bytes: a PNG, JPEG, GIF, or BMP by its
+ * header, and an SVG by its root element's width and height or its viewBox, as a browser reports
+ * them. Nothing for the other formats that Archi shows (TIFF, ICO), and for bytes without a size:
+ * such an image is not drawn, as the web draws none that it cannot load.
+ */
+export function imageSize(bytes: Uint8Array): ImageSize | undefined {
+  switch (imageFormat(bytes)) {
+    case 'png':
+      return pngSize(bytes);
+    case 'jpeg':
+      return jpegSize(bytes);
+    case 'gif':
+      return gifSize(bytes);
+    case 'bmp':
+      return bmpSize(bytes);
+    case 'svg':
+      return svgSize(bytes);
+    default:
+      return undefined;
+  }
+}

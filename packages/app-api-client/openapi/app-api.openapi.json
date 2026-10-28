@@ -23924,6 +23924,137 @@
         "tags": ["views"]
       }
     },
+    "/api/models/{modelId}/views/{viewId}/image": {
+      "get": {
+        "description": "The view drawn as Archi's \"Export View As Image…\" draws it, as a standalone SVG document: the whole view with a margin, without a background, with the images it shows as data URLs at their natural size, and the model's ARM settings and appearance defaults applied. The app-api has no canvas: its text is measured approximately, so a label may break into lines differently from the browser. For a download, as a file named after the view. The only format is SVG.",
+        "parameters": [
+          {
+            "description": "The format of the image: SVG, the only one the app-api draws. A PNG needs a rasterizer with fonts, which the app-api does not have; the web app draws its PNG export in the browser.",
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": { "enum": ["svg"], "type": "string" }
+          },
+          {
+            "description": "The ID of a stored model, as the import answered it.",
+            "in": "path",
+            "name": "modelId",
+            "required": true,
+            "schema": { "maxLength": 200, "pattern": "^[A-Za-z0-9._~-]+$", "type": "string" }
+          },
+          {
+            "description": "An Archi ID, unique within its model.",
+            "in": "path",
+            "name": "viewId",
+            "required": true,
+            "schema": { "maxLength": 200, "minLength": 1, "type": "string" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/svg+xml": {
+                "schema": {
+                  "description": "The view as a standalone SVG document, as Archi's SVG export makes it: the whole view with a margin, without a background, its text measured approximately (the app-api has no canvas), and the images it shows as data URLs at their natural size.",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The view as a standalone SVG document, as Archi's SVG export makes it: the whole view with a margin, without a background, its text measured approximately (the app-api has no canvas), and the images it shows as data URLs at their natural size."
+          },
+          "400": {
+            "content": {
+              "image/svg+xml": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "404": {
+            "content": {
+              "image/svg+xml": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "500": {
+            "content": {
+              "image/svg+xml": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "image/svg+xml": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "A view as an image",
+        "tags": ["views"]
+      }
+    },
     "/api/models/{modelId}/views/{viewId}/label-preview": {
       "get": {
         "description": "The label that a component of the view would show with the expression, rendered as the view renders its labels (Archi: TextRenderer), for the preview of the Label tab. It reads what the view read reads, and what the expression reaches; it changes nothing.",

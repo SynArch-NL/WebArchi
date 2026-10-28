@@ -12,6 +12,7 @@ import {
   IMAGE_MEDIA_TYPES,
   imageFormat,
   imagePathsOf,
+  imageSize,
   isImageName,
   MAX_IMAGE_BYTES,
   scaledSize,
@@ -196,5 +197,127 @@ describe('scaled sizes (ImageFactoryTests)', () => {
     expect(scaledSize(41, 1312, 16)).toEqual({ width: 0, height: 16 });
     expect(scaledSize(1312, 41, 16)).toEqual({ width: 16, height: 0 });
     expect(scaledSize(47, 1504, 16)).toEqual({ width: 0, height: 16 });
+  });
+});
+
+describe('the natural size of an image (imageSize)', () => {
+  const png = (width: number, height: number) =>
+    Uint8Array.from([
+      0x89,
+      0x50,
+      0x4e,
+      0x47,
+      0x0d,
+      0x0a,
+      0x1a,
+      0x0a,
+      0,
+      0,
+      0,
+      13,
+      0x49,
+      0x48,
+      0x44,
+      0x52,
+      ...[width, height].flatMap((value) => [
+        value >>> 24,
+        (value >>> 16) & 255,
+        (value >>> 8) & 255,
+        value & 255,
+      ]),
+      8,
+      6,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+    ]);
+  const jpeg = (width: number, height: number) =>
+    Uint8Array.from([
+      0xff,
+      0xd8,
+      // An APP0 segment of 16 bytes, then the frame header.
+      0xff,
+      0xe0,
+      0,
+      16,
+      0x4a,
+      0x46,
+      0x49,
+      0x46,
+      0,
+      1,
+      1,
+      0,
+      0,
+      1,
+      0,
+      1,
+      0,
+      0,
+      0xff,
+      0xc0,
+      0,
+      17,
+      8,
+      height >>> 8,
+      height & 255,
+      width >>> 8,
+      width & 255,
+      3,
+      1,
+      0x22,
+      0,
+      2,
+      0x11,
+      1,
+      3,
+      0x11,
+      1,
+    ]);
+  const text = (svg: string) => new TextEncoder().encode(svg);
+
+  it('reads the headers of PNG, JPEG, GIF, and BMP images', () => {
+    expect(imageSize(png(3, 2))).toEqual({ width: 3, height: 2 });
+    expect(imageSize(png(640, 480))).toEqual({ width: 640, height: 480 });
+    expect(imageSize(jpeg(4, 5))).toEqual({ width: 4, height: 5 });
+    expect(imageSize(jpeg(1024, 768))).toEqual({ width: 1024, height: 768 });
+    expect(
+      imageSize(Uint8Array.from([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 6, 0, 7, 0, 0, 0, 0])),
+    ).toEqual({ width: 6, height: 7 });
+    const bmp = new Uint8Array(30);
+    bmp.set([0x42, 0x4d]);
+    new DataView(bmp.buffer).setInt32(18, 9, true);
+    new DataView(bmp.buffer).setInt32(22, -8, true);
+    expect(imageSize(bmp)).toEqual({ width: 9, height: 8 });
+  });
+
+  it("reads an SVG image's width and height in pixels, or its viewBox", () => {
+    expect(
+      imageSize(text('<svg xmlns="http://www.w3.org/2000/svg" width="16" height="12px"/>')),
+    ).toEqual({ width: 16, height: 12 });
+    expect(
+      imageSize(
+        text(
+          '<?xml version="1.0"?>\n<!-- a comment -->\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40.4 30"><rect/></svg>',
+        ),
+      ),
+    ).toEqual({ width: 40, height: 30 });
+    expect(
+      imageSize(text("<svg xmlns='http://www.w3.org/2000/svg' width='100%' viewBox='0,0,20,10'/>")),
+    ).toEqual({ width: 20, height: 10 });
+    expect(
+      imageSize(text('<svg xmlns="http://www.w3.org/2000/svg" width="100%"/>')),
+    ).toBeUndefined();
+  });
+
+  it('gives no size for the other formats, for bytes that are no image, and for an empty size', () => {
+    expect(imageSize(Uint8Array.from([0x00, 0x00, 0x01, 0x00, 1, 0]))).toBeUndefined();
+    expect(imageSize(Uint8Array.from([1, 2, 3]))).toBeUndefined();
+    expect(imageSize(png(0, 2))).toBeUndefined();
+    expect(imageSize(png(3, 2).subarray(0, 20))).toBeUndefined();
   });
 });

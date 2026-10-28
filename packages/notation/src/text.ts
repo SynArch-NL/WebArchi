@@ -64,6 +64,49 @@ export const APPROXIMATE_MEASURE: TextMeasure = {
 };
 
 /**
+ * The advance widths of the printable ASCII characters of Helvetica, in thousandths of the font
+ * size (Adobe's Helvetica metrics), from the space to the tilde: a sans-serif font close to
+ * Segoe UI, Archi's default font of views.
+ */
+const SANS_WIDTHS = [
+  278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556,
+  556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667,
+  611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667,
+  667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500,
+  222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
+];
+/** The width of a character outside that range: the average of a lowercase letter. */
+const SANS_OTHER_WIDTH = 556;
+
+/**
+ * A measure without a browser that estimates each character's width from the metrics of a
+ * sans-serif font, bold a tenth wider, and lines of about 1.2 of the font size, with Archi's line
+ * metrics for its default font: for a server that draws a view, so that words break about where
+ * a browser breaks them. The browser's own measure stays the reference.
+ */
+export const ESTIMATED_MEASURE: TextMeasure = {
+  width(text, font) {
+    let units = 0;
+    for (const character of text) {
+      const code = character.codePointAt(0) ?? 0;
+      units += (code >= 32 && code <= 126 ? SANS_WIDTHS[code - 32] : undefined) ?? SANS_OTHER_WIDTH;
+    }
+    return (units / 1000) * fontPixels(font) * (font.bold ? 1.1 : 1);
+  },
+  lineHeight: (font) => estimatedMetrics(font).height,
+  ascent: (font) => estimatedMetrics(font).ascent,
+};
+
+function estimatedMetrics(font: Font): { readonly ascent: number; readonly height: number } {
+  const archi = ARCHI_LINE_METRICS.get(`${font.family}|${String(font.size)}`);
+  if (archi !== undefined) {
+    return archi;
+  }
+  const pixels = fontPixels(font);
+  return { ascent: Math.round(pixels * 0.95), height: Math.ceil(pixels * 1.22) };
+}
+
+/**
  * Breaks text into lines of at most `maxWidth`, at spaces where possible and at line breaks. A
  * word wider than the line is broken by characters wherever it stands (Archi's default soft word
  * wrap); its last piece starts the next line.

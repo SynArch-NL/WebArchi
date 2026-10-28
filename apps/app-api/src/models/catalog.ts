@@ -47,6 +47,7 @@ import {
   type HealthyDataClient,
   type StoredTriple,
 } from '../healthydata/client.ts';
+import { safeFileName } from './file-names.ts';
 import { lastChangeFrom } from './last-change.ts';
 import { ModelStoreError, type ModelStore } from './model-store.ts';
 import type { LastChange } from './read-contract.ts';
@@ -190,13 +191,6 @@ const ARCHI_ID = (() => {
   return mapping.predicate;
 })();
 
-/** A file name without the characters that file systems or headers do not take. */
-function safeFileName(name: string): string {
-  // eslint-disable-next-line no-control-regex -- control characters are what it removes
-  const cleaned = name.replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, '_').trim();
-  return cleaned === '' ? 'model' : cleaned;
-}
-
 function unavailable(error: unknown): ModelCatalogError {
   const message = error instanceof Error ? error.message : String(error);
   return new ModelCatalogError('StorageUnavailable', message);
@@ -294,7 +288,7 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
       if (exportOptions.format === 'csv') {
         const files = writeCsv(stored.model, exportOptions.csv ?? {});
         return {
-          fileName: `${safeFileName(stored.model.name || 'model')}.zip`,
+          fileName: `${safeFileName(stored.model.name, 'model')}.zip`,
           bytes: zipCsv(files),
           contentType: 'application/zip',
         };
@@ -317,7 +311,7 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
         }
         // Archi's export dialog proposes the model's name, or "exported" for a model without one.
         return {
-          fileName: `${safeFileName(stored.model.name || 'exported')}.xml`,
+          fileName: `${safeFileName(stored.model.name, 'exported')}.xml`,
           bytes: new TextEncoder().encode(xml),
           contentType: 'application/xml',
         };
@@ -341,6 +335,7 @@ export function createModelCatalog(options: ModelCatalogOptions): ModelCatalog {
       const fileName = safeFileName(
         source?.replace(/\.(xml|architemplate)$/i, '') ??
           `${stored.model.name || 'model'}.archimate`,
+        'model',
       );
       return {
         fileName: /\.archimate$/i.test(fileName) ? fileName : `${fileName}.archimate`,

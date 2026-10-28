@@ -7,6 +7,7 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import type { AppInstance } from '../app-instance.ts';
 import { ErrorResponse, errorBody } from '../errors.ts';
+import { safeFileName } from '../models/file-names.ts';
 import { imageContentType } from '../models/image-types.ts';
 import { CopySnapshot, SnapshotRequest } from '../models/operations-contract.ts';
 import {
@@ -38,6 +39,8 @@ import {
   TreePathResponse,
   TreeResponse,
   ViewContent,
+  ViewImageQuery,
+  ViewImageResponse,
   ViewParams,
   VersionsQuery,
   VersionsResponse,
@@ -48,6 +51,8 @@ import {
   type ModelReader,
   type SearchCriteria,
 } from '../models/reader.ts';
+import { viewSvg } from '../models/view-image.ts';
+import { attachment } from './attachment.ts';
 
 export interface ReadModelRouteDependencies {
   readonly reader: ModelReader;
@@ -245,6 +250,48 @@ export function registerReadModelRoutes(app: AppInstance, deps: ReadModelRouteDe
     },
     (request, reply) =>
       answer(request, reply, () => reader.view(request.params.modelId, request.params.viewId)),
+  );
+
+  app.get(
+    '/api/models/:modelId/views/:viewId/image',
+    {
+      schema: {
+        summary: 'A view as an image',
+        description:
+          'The view drawn as Archi\'s "Export View As Image…" draws it, as a standalone SVG ' +
+          'document: the whole view with a margin, without a background, with the images it ' +
+          "shows as data URLs at their natural size, and the model's ARM settings and " +
+          'appearance defaults applied. The app-api has no canvas: its text is measured ' +
+          'approximately, so a label may break into lines differently from the browser. For a ' +
+          'download, as a file named after the view. The only format is SVG.',
+        tags: ['views'],
+        params: ViewParams,
+        querystring: ViewImageQuery,
+        produces: ['image/svg+xml'],
+        response: { 200: ViewImageResponse, 400: ErrorResponse, ...ERRORS },
+      },
+    },
+    async (request, reply) => {
+      const image = await answer(request, reply, () =>
+        viewSvg(reader, request.params.modelId, request.params.viewId),
+      );
+      if (image === undefined) {
+        return reply;
+      }
+      return (
+        reply
+          .code(200)
+          .header('content-type', 'image/svg+xml; charset=utf-8')
+          .header('content-disposition', attachment(`${safeFileName(image.name, 'view')}.svg`))
+          // The document is the model's content, not the app's: opened on its own it runs nothing.
+          .header(
+            'content-security-policy',
+            "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+          )
+          .header('x-content-type-options', 'nosniff')
+          .send(image.markup)
+      );
+    },
   );
 
   app.post(

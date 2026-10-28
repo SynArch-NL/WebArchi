@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   DEFAULT_FONT,
+  ESTIMATED_MEASURE,
   canvasMeasure,
   cssFont,
   drawLabel,
@@ -136,6 +137,38 @@ describe('disabled text', () => {
       [60, 16, undefined],
     ]);
     expect(drawLabel(lines, DEFAULT_FONT, '#000000').children).toHaveLength(1);
+  });
+});
+
+describe('estimating without a canvas (ESTIMATED_MEASURE)', () => {
+  it("estimates each character's width from a sans-serif font's metrics", () => {
+    const width = (text: string, font = DEFAULT_FONT) => ESTIMATED_MEASURE.width(text, font);
+    // Segoe UI at 9 points is 12 pixels: Helvetica's widths in thousandths of that.
+    expect(width('iii')).toBeLessThan(width('mmm'));
+    expect(width('Insurance')).toBeCloseTo(
+      ((278 + 556 + 500 + 556 + 333 + 556 + 556 + 500 + 556) / 1000) * 12,
+      5,
+    );
+    expect(width('Insurance')).toBeLessThan(60);
+    expect(width('Insurance', { ...DEFAULT_FONT, bold: true })).toBeCloseTo(
+      width('Insurance') * 1.1,
+      5,
+    );
+    expect(width('Insurance', { ...DEFAULT_FONT, size: 18 })).toBeCloseTo(
+      width('Insurance') * 2,
+      5,
+    );
+    // A character outside printable ASCII counts as an average lowercase letter.
+    expect(width('é')).toBeCloseTo(0.556 * 12, 5);
+    expect(width('')).toBe(0);
+  });
+
+  it("gives Archi's line metrics for its default font, and about 1.2 of the size otherwise", () => {
+    expect(ESTIMATED_MEASURE.lineHeight(DEFAULT_FONT)).toBe(15);
+    expect(ESTIMATED_MEASURE.ascent?.(DEFAULT_FONT)).toBe(12);
+    const arial = { family: 'Arial', size: 12, bold: false, italic: false };
+    expect(ESTIMATED_MEASURE.lineHeight(arial)).toBe(20);
+    expect(ESTIMATED_MEASURE.ascent?.(arial)).toBe(15);
   });
 });
 
