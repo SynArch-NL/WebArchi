@@ -5,7 +5,9 @@
 // language code (the browser's, else en), and the Dublin Core metadata. The app-api writes and
 // validates the file; the browser saves it under the name the dialog gives.
 
-import { download, safeFileName } from '../download.ts';
+import { safeFileName } from '@webarchi/core';
+
+import { download } from '../download.ts';
 import { ISO_LANGUAGES } from './languages.ts';
 
 /** The Dublin Core terms of the metadata, in the order of Archi's table. */

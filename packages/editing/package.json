@@ -13,7 +13,8 @@
   "dependencies": {
     "@webarchi/app-api-client": "workspace:*",
     "@webarchi/core": "workspace:*",
-    "@webarchi/notation": "workspace:*"
+    "@webarchi/notation": "workspace:*",
+    "@webarchi/texts": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

@@ -20,7 +20,13 @@ import {
   loadArchimateFile,
   writeArchimateFile,
 } from '@webarchi/archimate-io';
-import { RDF_TERMS, checkModel, withNewIds, type ArchimateModel } from '@webarchi/core';
+import {
+  RDF_TERMS,
+  checkModel,
+  safeFileName,
+  withNewIds,
+  type ArchimateModel,
+} from '@webarchi/core';
 import {
   KEY_THUMBNAIL_NUMBER,
   MAX_TEMPLATE_THUMBNAILS,
@@ -219,13 +225,6 @@ function usedImages(
     }
   }
   return used;
-}
-
-/** A file name without the characters that file systems or headers do not take. */
-function safeFileName(name: string): string {
-  // eslint-disable-next-line no-control-regex -- control characters are what it removes
-  const cleaned = name.replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, '_').trim();
-  return cleaned === '' ? 'template' : cleaned;
 }
 
 function checkText(code: 'InvalidName', label: string, text: string): void {
@@ -580,7 +579,7 @@ export function createTemplateService(options: TemplateServiceOptions): Template
       }
       const ordered = new Map([...thumbnails].sort(([a], [b]) => a - b));
       return {
-        fileName: `${safeFileName(mark.name)}${TEMPLATE_FILE_EXTENSION}`,
+        fileName: `${safeFileName(mark.name, 'template')}${TEMPLATE_FILE_EXTENSION}`,
         bytes: writeTemplate(
           { manifest: mark, modelFile, thumbnails: ordered },
           { timestamp: now().getTime() },

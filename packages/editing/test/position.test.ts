@@ -1,11 +1,11 @@
 // Order and position in a view (iteration 11): Archi's ObjectPositionAction on the children of a
 // container, and GEF's alignment and matching, as pure geometry on the scene of the fixtures.
 
-import { alignedBounds, matchedBounds, reordered } from '@webarchi/editing';
 import { buildScene, type SceneConcept, type TextMeasure } from '@webarchi/notation';
 import { describe, expect, it } from 'vitest';
 
-import * as fixtures from './fixtures/archisurance.ts';
+import { alignedBounds, matchedBounds, reordered } from '../src/position.ts';
+import * as fixtures from './fixtures/archisurance-views.ts';
 
 const LAYERED = '4056';
 const MONO: TextMeasure = { width: (text) => text.length, lineHeight: () => 10, ascent: () => 8 };

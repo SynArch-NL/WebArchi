@@ -70,9 +70,10 @@ module.exports = {
     },
     {
       name: 'isomorphic-packages-no-node-builtins',
-      comment: 'core, archimate-io, model-rdf, and notation run in the browser as well as in Node.',
+      comment:
+        'core, archimate-io, exchange, model-rdf, notation, and texts run in the browser as well as in Node.',
       severity: 'error',
-      from: { path: '^packages/(core|archimate-io|exchange|model-rdf|notation)/src/' },
+      from: { path: '^packages/(core|archimate-io|exchange|model-rdf|notation|texts)/src/' },
       to: { dependencyTypes: ['core'] },
     },
     {

@@ -3,7 +3,8 @@
 // demo model (Archisurance), written as a TypeScript module typed by @webarchi/app-api-client, so
 // that a contract change that the fixtures no longer fit fails the typecheck. The answers of
 // operations (ADR-0014) are recorded on a copy of Archisurance that is imported for them and
-// deleted afterwards: the demo model is never edited.
+// deleted afterwards: the demo model is never edited. The editing package gets the Layered View
+// from the same answers, for its tests of the plans of the editor on a stored view.
 //
 //   pnpm stack:test:up && node scripts/record-web-fixtures.mjs
 //
@@ -22,6 +23,7 @@ const TARGET = 'apps/web/test/fixtures/archisurance.ts';
 const OPERATIONS_TARGET = 'apps/web/test/fixtures/operations.ts';
 const METAMODEL_TARGET = 'apps/web/test/fixtures/metamodel.ts';
 const VALIDATION_TARGET = 'apps/web/test/fixtures/validation.ts';
+const EDITING_TARGET = 'packages/editing/test/fixtures/archisurance-views.ts';
 const ARCHISURANCE_FILE = join(
   REPO_ROOT,
   'archi-master/tests/com.archimatetool.testsupport/testdata/models/Archisurance.archimate',
@@ -146,6 +148,20 @@ const source = [
 const file = join(REPO_ROOT, TARGET);
 const config = (await resolveConfig(file)) ?? {};
 writeFileSync(file, await format(source, { ...config, filepath: file }));
+
+// The Layered View for the editing package, from the same answers.
+const editingSource = [
+  '// Recorded by scripts/record-web-fixtures.mjs from the app-api of the smoke stack: the Layered',
+  '// View of the demo model (Archisurance) as the app-api answers it, for the tests of the plans',
+  '// of the editor on a stored view. Frozen: record again only deliberately. Do not edit.',
+  '',
+  "import type { ViewContent } from '@webarchi/app-api-client';",
+  '',
+  `export const MODEL_ID = ${JSON.stringify(MODEL_ID)};`,
+  constant('views', 'Readonly<Record<string, ViewContent>>', views),
+].join('\n');
+const editingFile = join(REPO_ROOT, EDITING_TARGET);
+writeFileSync(editingFile, await format(editingSource, { ...config, filepath: editingFile }));
 
 // The answers of operations, on a copy of Archisurance.
 async function send(method, path, body) {
@@ -290,5 +306,5 @@ writeFileSync(
   await format(validationSource, { ...config, filepath: validationFile }),
 );
 console.log(
-  `Wrote ${TARGET}: ${String(Object.keys(folders).length)} folders, ${String(conceptIds.length)} concepts, 1 view, ${String(Object.keys(searches).length)} searches; ${OPERATIONS_TARGET}; ${METAMODEL_TARGET}; and ${VALIDATION_TARGET}.`,
+  `Wrote ${TARGET}: ${String(Object.keys(folders).length)} folders, ${String(conceptIds.length)} concepts, 1 view, ${String(Object.keys(searches).length)} searches; ${OPERATIONS_TARGET}; ${METAMODEL_TARGET}; ${VALIDATION_TARGET}; and ${EDITING_TARGET}.`,
 );

@@ -3,7 +3,9 @@
 // Archi keeps them in its preferences, the export as one zip, and Archi's rule by which the import
 // knows the three files by their names (CSVImporter.isElementsFileName and the others).
 
-import { download, safeFileName } from '../download.ts';
+import { safeFileName } from '@webarchi/core';
+
+import { download } from '../download.ts';
 
 export const CSV_DELIMITERS = ['comma', 'semicolon', 'tab'] as const;
 export type CsvDelimiterName = (typeof CSV_DELIMITERS)[number];

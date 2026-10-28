@@ -505,6 +505,26 @@ export const ImageNotModified = Type.Unsafe<undefined>({
   description: 'No body: the image has the bytes of the ETag that the request named.',
 });
 
+export const ViewImageQuery = Type.Object({
+  format: Type.Optional(
+    Type.Literal('svg', {
+      description:
+        'The format of the image: SVG, the only one the app-api draws. A PNG needs a rasterizer ' +
+        'with fonts, which the app-api does not have; the web app draws its PNG export in the ' +
+        'browser.',
+    }),
+  ),
+});
+export type ViewImageQuery = Static<typeof ViewImageQuery>;
+
+export const ViewImageResponse = Type.Unsafe<string>({
+  type: 'string',
+  description:
+    "The view as a standalone SVG document, as Archi's SVG export makes it: the whole view with " +
+    'a margin, without a background, its text measured approximately (the app-api has no ' +
+    'canvas), and the images it shows as data URLs at their natural size.',
+});
+
 const Flag = Type.Union([Type.Literal('true'), Type.Literal('false')]);
 const List = (description: string) => Type.String({ maxLength: 4000, description });
 

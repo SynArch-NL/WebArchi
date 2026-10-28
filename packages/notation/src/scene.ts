@@ -197,6 +197,49 @@ export interface SceneResources {
   readonly fillColours?: Readonly<Record<string, string>>;
 }
 
+/** A view's read model as the app-api answers it, as far as a scene is built from it. */
+export interface ViewReadModel {
+  /** The concepts that the view shows, each with its ID. */
+  readonly concepts: readonly (SceneConcept & { readonly id: string })[];
+  /** The views that the view refers to. */
+  readonly views: readonly { readonly id: string; readonly type: string; readonly name: string }[];
+  /** The rendered text of every component with a label expression, by component ID. */
+  readonly labels: Readonly<Record<string, string>>;
+}
+
+/** A model's read model as the app-api answers it, as far as a scene is built from it. */
+export interface ModelReadModel {
+  readonly arm: ArmSettings;
+  readonly appearance: { readonly fillColours?: Readonly<Record<string, string>> };
+}
+
+/** The concepts of a view's read model, by ID, as a scene takes them. */
+export function sceneConceptsOf(
+  content: Pick<ViewReadModel, 'concepts'>,
+): Map<string, SceneConcept> {
+  return new Map(content.concepts.map(({ id, ...concept }) => [id, concept]));
+}
+
+/**
+ * What a scene draws besides the view and its concepts, from the read models of the view and of
+ * the model: the views, the labels, the model's ARM settings (Archi's defaults without the
+ * model), its fill colours, and the images loaded. The same for every client that draws a view.
+ */
+export function sceneResourcesOf(
+  content: Pick<ViewReadModel, 'views' | 'labels'>,
+  model: ModelReadModel | undefined,
+  images?: ReadonlyMap<string, SceneImage>,
+): SceneResources {
+  const fillColours = model?.appearance.fillColours;
+  return {
+    ...(images === undefined ? {} : { images }),
+    views: new Map(content.views.map((each) => [each.id, { type: each.type, name: each.name }])),
+    labels: new Map(Object.entries(content.labels)),
+    arm: model?.arm ?? DEFAULT_ARM_SETTINGS,
+    ...(fillColours === undefined ? {} : { fillColours }),
+  };
+}
+
 /** What the objects of a scene are built from. */
 interface ObjectContext {
   readonly concepts: ReadonlyMap<string, SceneConcept>;
