@@ -201,8 +201,10 @@ export function parseAuditLines(log) {
 }
 
 /**
- * A SHA-256 fingerprint without colons, in lowercase: HealthyData logs it as Node shows it
- * (`AB:CD:…`), {@link makeForeignCertificate} gives it bare.
+ * A SHA-256 fingerprint without colons, in lowercase: the form HealthyData logs since its pull
+ * request #47 (2026-10-28), the form `step certificate fingerprint` prints. Before, HealthyData
+ * logged it as Node shows it (`AB:CD:…`); {@link makeForeignCertificate} gives it bare. Both forms
+ * compare equal after this.
  */
 function normalizeFingerprint(value) {
   return String(value).replaceAll(':', '').toLowerCase();
