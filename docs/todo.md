@@ -2,22 +2,42 @@
 
 The single source for the current state of work. Updated at the start and end of every workset (see `AGENTS.md`). To resume after an interruption: read this file, check `git status`, and continue with the next step.
 
-Last updated: 2026-10-28
+Last updated: 2026-10-29
 
 ## Current
 
-- **Workset:** HealthyData's fingerprint form in the audit check: the comment of `normalizeFingerprint` and its test for both forms, after HealthyData's #47 and the review in its #50 (`commit-summary-healthydata-fingerprint-form.md`, its review's fixes in `commit-summary-healthydata-fingerprint-form-review-fixes.md`), started on 2026-10-28
-- **Branch:** `fix/healthydata-fingerprint-form`, from `main` at `8b7a82e`
+- **Workset:** the plan of iteration 20, end-user authentication, authorization, and HTTPS ([end-user-authentication-plan.md](end-user-authentication-plan.md), `commit-summary-iteration20-plan.md`), written on 2026-10-29 at the user's request: local accounts first (username and password; levels admin, model admin, user; roles owner, editor, reader per model), single sign-on as iteration 20b, and HTTPS for the web in this iteration; its fourteen defaults (section 5) wait for the user and are taken in workset 1
+- **Branch:** `iteration20`, from `main` at `9615608` (the merge of #42, 2026-10-29)
+- **Earlier workset:** HealthyData's fingerprint form in the audit check: the comment of `normalizeFingerprint` and its test for both forms, after HealthyData's #47 and the review in its #50 (`commit-summary-healthydata-fingerprint-form.md`, `commit-summary-healthydata-fingerprint-form-review-fixes.md`), merged through pull request #42 on 2026-10-29
 - **Earlier workset:** the independent review before a pull request is ready, adopted from HealthyData's pull request #49 at the user's request (`commit-summary-review-rule.md`, `commit-summary-review-rule-review-fixes.md`), merged through pull request #41 on 2026-10-28
 - **Earlier workset:** the follow-ups of the second shell, one commit per workset (`commit-summary-view-image-route.md`, `commit-summary-app-api-cors.md`, `commit-summary-editing-fixtures.md`, `commit-summary-texts-package.md`, with `commit-summary-second-shell-followups-runs.md` and `commit-summary-second-shell-followups-review-fixes.md`), merged through pull request #40 on 2026-10-28: (1) the view image route `GET /api/models/:modelId/views/:viewId/image`, (2) a CORS setting of the app-api, (3) the editing package's own fixtures for the tests of the drop plan, direct editing, and positions, (4) Archi's texts in a package and the Magic Connector's operation in the editing package
 - **Earlier workset:** the editing package (`commit-summary-editing-package.md`), merged through pull request #39 on 2026-10-28: the client side of editing moves from `apps/web` to the framework-independent package `packages/editing` (`@webarchi/editing`), so that a second shell can share it: the operations protocol of ADR-0014, the command stack, the own versions, and the plans of the editor's gestures (ARM, drops from the model tree, drawing connections, direct editing, order and position, copy and paste), with the search filter, the property rows, and the text filters. A refactor without a change of behaviour; the preparation for a second shell, which the user decided on 2026-10-28 to build after HealthyData's security worksets and end-user authentication (iteration 20)
 - **Branches of W1 to W6:** `feat/healthydata-auth-clients` (#25), `feat/healthydata-auth-contract` (#27), `feat/healthydata-db-cert` (#30), `feat/healthydata-db-mtls` (#31), `feat/healthydata-client-certificates` (#33), `feat/healthydata-client-certificates-required` (#37) and `feat/healthydata-database-roles` (#38), merged; the term-kind tables (#36) merged
-- **Iteration:** 17, exchange (phase D, milestone M3), started on 2026-10-17 ([development-plan.md](development-plan.md), the refinement of iteration 17)
-- **Branch of iteration 17:** `iteration17`, from `main` at `8dccc59` (2026-10-17), merged through pull request [#21](https://github.com/SynArch-NL/WebArchi/pull/21)
+- **Iteration:** 20, users and permissions (phase E, milestone M4; decision H), started on 2026-10-29 with its plan; the refinement into the development plan and ADR-0016 are workset 1. Iterations 18 and 19 wait: the user decided on 2026-10-28 that end-user authentication comes before a second shell, and on 2026-10-29 asked for this plan
+- **Earlier iteration:** 17, exchange (phase D, milestone M3), started on 2026-10-17 on `iteration17` from `main` at `8dccc59`, merged through pull request [#21](https://github.com/SynArch-NL/WebArchi/pull/21) ([development-plan.md](development-plan.md), the refinement of iteration 17)
 - **HealthyData:** `main` `edf0f0c` (the merge of its pull request #50 on 2026-10-28: the certificate in the audit line with escaped and bounded caller texts, after #47 and the review rule #49); the preview was updated to it on 2026-10-28; WebArchi's last stack session ran on `a73c7ce` (`commit-summary-second-shell-followups-runs.md`)
 - **Preview:** install profile `demo` (Archisurance), kept in `.cache/preview-install-profile` since 2026-10-19; its web is reachable on the local network at `http://<machine-ip>:5273` since 2026-10-15, at the user's request (`commit-summary-preview-on-lan.md`)
 
 Iteration 16 is merged through pull request [#20](https://github.com/SynArch-NL/WebArchi/pull/20) (`8dccc59`), with green CI, by the user. Its worksets are described in the development plan and in `commit-summaries/commit-summary-iteration16-*.md`.
+
+## Worksets of iteration 20
+
+The contents of every workset are in [end-user-authentication-plan.md](end-user-authentication-plan.md), section 3; the order and what each must leave green in its section 4. The matrix of levels and roles is section 2.2, the HTTPS design section 2.7, single sign-on (iteration 20b) section 2.9.
+
+| # | Workset | Status | Commit summary |
+| --- | --- | --- | --- |
+| 0 | The plan: requirements, design, worksets, decisions, risks | done | `commit-summary-iteration20-plan.md` |
+| 1 | Refinement and ADR-0016: the decisions of section 5 with the user, the development plan's iteration 20, the agreements and `AGENTS.md` | next | |
+| 2 | HTTPS for the web: the `web-cert` sidecar, nginx on TLS, the CA policy, the preview's names, the host side on `https://` | planned | |
+| 3 | The access vocabulary and shapes (`access.ttl`, `access-shapes.ttl`) | planned | |
+| 4 | Identity and sessions in the app-api: scrypt, the signed token, the cookie and the bearer header, the actor per request, the bootstrap admin, the two secrets per stack | planned | |
+| 5 | Users: the admin's routes, the directory | planned | |
+| 6 | The access to models: grants, the requirement per route, the filtered listing, the 401/403 matrix | planned | |
+| 7 | GUI slice `session` | planned | |
+| 8 | GUI slice `model-access`: roles in the library, the Access dialog, the read-only workbench | planned | |
+| 9 | GUI slice `admin-users` | planned | |
+| 10 | Acceptance and close: the suites, the preview rollout with HTTPS and the first admin, the review | planned | |
+| 20b | Single sign-on (OIDC), as its own iteration | later | |
 
 ## Worksets of iteration 17
 
@@ -55,6 +75,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Exchanging m
 
 ## Waiting for the user
 
+- **The decisions of the iteration 20 plan** ([end-user-authentication-plan.md](end-user-authentication-plan.md), section 5): fourteen choices with a default each, among them users and grants as triples in OneDB (5.1), a stateless signed session cookie (5.2), every user may create and import models (5.3), the stack's own CA for the preview's certificate with the root installed on every device and HSTS of a day (5.4), scrypt (5.6), and `ignoreHTTPSErrors` for Chromium in the GUI tests (5.13). Taken in workset 1 and recorded in ADR-0016; the defaults hold until the user decides otherwise.
 - **The preview rollout of W5a** (`healthydata-db-cert`): the preview was not touched. The conservative steps, with the dataset fingerprint before and after, are in `commit-summaries/commit-summary-healthydata-auth-w5a.md`; they run after the user's approval, after the merge and before HealthyData merges its phase 1b.1 (or right after it, as W5a works with both).
 - **The preview rollout of W5b** (`healthydata-db-mtls`): after HealthyData merges its phase 1b.1 and after W5a's rollout, the one-time replacement of the preview's `pg_hba.conf` and then the update, with the dataset fingerprint before and after; the steps are in `commit-summaries/commit-summary-healthydata-auth-w5b.md` and need the user's approval.
 - **The preview rollout of W5d** (`healthydata-client-certificates-required`): after the merge, and only once `pnpm healthydata:certificates -- preview` reports every caller ready (each through a renewal and past the expiry of its earlier certificate, with `credential: certificate` and no `certificate-ignored`). The preview runs W5c and HealthyData `d36e4bc` since 2026-10-26. The steps, with the dataset fingerprint before and after and the way back, are in `commit-summaries/commit-summary-healthydata-auth-w5d.md` and need the user's approval.
@@ -77,7 +98,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Exchanging m
 
 ## Next step
 
-Pull request #41 (`docs/review-rule`): the lighter review is posted and its eight findings are fixed (`commit-summary-review-rule-review-fixes.md`, every thread resolved); marked ready, then the merge by the user after green CI. The follow-ups of the second shell are merged (#40). The preview rollouts of W5d and W6 wait for the user's approval (their steps in `commit-summary-healthydata-auth-w5d.md` and `commit-summary-healthydata-auth-w6.md`). Then, as the user decided on 2026-10-28, end-user authentication (iteration 20, decision H) comes before a second shell; the refinement of iteration 18 (visualiser, navigator, and sharing) waits for a branch that the user asks for.
+Iteration 20 on `iteration20`: the plan is committed (`commit-summary-iteration20-plan.md`); workset 1 is next (the decisions of section 5 with the user, ADR-0016, the development plan's iteration 20, the agreements and `AGENTS.md`), then workset 2 (HTTPS for the web), which must be on the stacks before workset 4 asks for a password. Pull requests #41 and #42 are merged. The preview rollouts of W5d and W6 wait for the user's approval (their steps in `commit-summary-healthydata-auth-w5d.md` and `commit-summary-healthydata-auth-w6.md`) and come before or with the preview rollout of this iteration (workset 10). A second shell follows iteration 20, as the user decided on 2026-10-28; the refinement of iteration 18 (visualiser, navigator, and sharing) waits for a branch that the user asks for.
 
 ## Decisions taken
 
