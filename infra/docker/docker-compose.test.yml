@@ -15,7 +15,8 @@
 #   app-api + app-api-cert                              the app-api (net-api, net-web)
 #   smoke-cert                                          the test scripts' client certificate,
 #                                                       copied out to .cache/pki/smoke/
-#   web                                                 nginx (net-web)
+#   web + web-cert                                      nginx over TLS (net-web), its server
+#                                                       certificate from the stack's CA (ADR-0016)
 #
 # The CA is a new one after every `pnpm stack:test:down`, which removes the volumes. Its
 # provisioner password is fixed and not secret (scripts/lib/pki.mjs), and so is the password of
@@ -98,12 +99,12 @@ services:
       # allows no single label but the service names of the server certificates.
       CA_POLICY_ALLOW_CN: >-
         postgres.webarchi-smoke.test, onedb_owner, onedb_api, healthydata.webarchi-smoke.test,
-        webarchi-installer, webarchi-app-api, webarchi-smoke
+        webarchi-installer, webarchi-app-api, webarchi-smoke, web.webarchi-smoke.test
       CA_POLICY_ALLOW_DNS: >-
         postgres.webarchi-smoke.test, healthydata-postgres, onedb-owner.webarchi-smoke.test,
         onedb-api.webarchi-smoke.test, healthydata.webarchi-smoke.test, healthydata-api, localhost,
         webarchi-installer.webarchi-smoke.test, webarchi-app-api.webarchi-smoke.test,
-        webarchi-smoke.webarchi-smoke.test
+        webarchi-smoke.webarchi-smoke.test, web.webarchi-smoke.test
     secrets:
       - ca_provisioner_password
     volumes:
@@ -465,6 +466,10 @@ services:
       HEALTHYDATA_API_BASE_URL: https://healthydata.webarchi-smoke.test:3000
       HEALTHYDATA_BODY_LIMIT_BYTES: 67108864
       WEBARCHI_REVISION: ${WEBARCHI_REVISION:-unknown}
+      # The web's nginx is the one proxy in front of the app-api: its address range (net-web) is
+      # trusted for X-Forwarded-For and X-Forwarded-Proto, which nginx overwrites, so that a client
+      # cannot choose the address the app-api sees (ADR-0016; apps/web/nginx.conf).
+      WEBARCHI_APP_API_TRUST_PROXY: 10.231.17.0/24
       # The app-api's client certificate (CN webarchi-app-api, the client without shapes:write and
       # validation:audit; ADR-0015), its only credential, presented on every connection to
       # HealthyData and read again when its sidecar renews it (plan W5). Edits change and delete
@@ -521,22 +526,47 @@ services:
       - smoke_certs:/certs
       - ca_fingerprint:/run/ca-fingerprint:ro
 
+  # nginx over TLS with the certificate of web-cert (ADR-0016). The web reloads nginx itself when
+  # the certificate changes (infra/docker/web-entrypoint.sh): the sidecar signals nothing, as
+  # BusyBox's pkill cannot find nginx by name (its argv is rewritten). init: true reaps the
+  # watcher's processes. No HSTS: the smoke web is localhost.
   web:
     build:
       context: ../..
       dockerfile: apps/web/Dockerfile
+    init: true
     depends_on:
       app-api:
         condition: service_healthy
+      web-cert:
+        condition: service_healthy
+    environment:
+      WEBARCHI_WEB_HSTS_HOST: ''
+    volumes:
+      - web_certs:/certs:ro
     networks:
       - net-web
     ports:
-      - '127.0.0.1:5274:80'
+      - '127.0.0.1:5274:443'
+    # The container's loopback listener (apps/web/nginx.conf), not the published TLS port.
     healthcheck:
       test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1/']
       interval: 5s
       timeout: 5s
-      retries: 20
+      retries: 30
+
+  # The web's server certificate from the stack's CA, for localhost and the stack's name of the web.
+  # No RELOAD_PROCESS: the web watches the file and reloads itself. The master reads the key as
+  # root: no CERT_OWNER.
+  web-cert:
+    <<: *cert-sidecar
+    environment:
+      <<: *cert-env
+      CERT_SUBJECT: web.webarchi-smoke.test
+      CERT_SANS: web.webarchi-smoke.test,localhost
+    volumes:
+      - web_certs:/certs
+      - ca_fingerprint:/run/ca-fingerprint:ro
 
 # One network per hop, with fixed subnets from WebArchi's range 10.231.10.0/24 to 10.231.19.0/24:
 # the odd ones for the smoke stack, the even ones for the preview. The internal networks stand for
@@ -583,3 +613,4 @@ volumes:
   semantic_install_certs:
   app_api_certs:
   smoke_certs:
+  web_certs:

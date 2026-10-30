@@ -24,7 +24,15 @@ COPY packages/texts/src packages/texts/src
 COPY apps/web apps/web
 RUN pnpm --filter @webarchi/web build
 
+# nginx serves over TLS with the certificate its sidecar writes into /certs (the stack's CA in the
+# smoke stack, ACME in the preview). The sidecar joins this container's PID namespace to reload
+# nginx with SIGHUP, so nginx waits for the files at start (infra/docker/web-entrypoint.sh) and the
+# container runs with init: true, as PostgreSQL does (infra/docker/README.md, "The web").
 FROM nginx:stable-alpine
 COPY apps/web/nginx.conf /etc/nginx/conf.d/default.conf
+COPY infra/docker/pki/wait-for-files.sh /pki/wait-for-files.sh
+COPY infra/docker/web-entrypoint.sh /pki/web-entrypoint.sh
 COPY --from=build /repo/apps/web/dist /usr/share/nginx/html
-EXPOSE 80
+EXPOSE 443
+ENTRYPOINT ["/bin/sh", "/pki/web-entrypoint.sh"]
+CMD ["nginx", "-g", "daemon off;"]

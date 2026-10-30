@@ -23,11 +23,14 @@ export const STACKS = {
     project: 'webarchi-preview',
     composeFile: join(REPO_ROOT, 'infra', 'docker', 'docker-compose.preview.yml'),
     appApiUrl: 'http://localhost:3200',
+    // The web over TLS (ADR-0016); on this machine by localhost, on the network by its DNS name.
+    webUrl: 'https://localhost:5273',
   },
   test: {
     project: 'webarchi-smoke',
     composeFile: join(REPO_ROOT, 'infra', 'docker', 'docker-compose.test.yml'),
     appApiUrl: 'http://localhost:3201',
+    webUrl: 'https://localhost:5274',
   },
 };
 

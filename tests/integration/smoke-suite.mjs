@@ -77,7 +77,7 @@ import {
 
 /** When the suite started: HealthyData's audit step counts the app-api's writes from here. */
 const SUITE_STARTED = Date.now();
-const WEB_URL = process.env.WEBARCHI_SMOKE_WEB_URL ?? 'http://localhost:5274';
+const WEB_URL = process.env.WEBARCHI_SMOKE_WEB_URL ?? 'https://localhost:5274';
 const APP_API_URL = process.env.WEBARCHI_SMOKE_APP_API_URL ?? 'http://localhost:3201';
 /**
  * HealthyData of the smoke stack, its root, and the test scripts' client `webarchi-smoke`
@@ -931,6 +931,53 @@ await step("web serves Archi's icons of the model tree", async () => {
 await step('web proxies /api to the app-api', async () => {
   const { json } = await getJson(`${WEB_URL}/api/health`);
   assert(json.service === 'webarchi-app-api', 'proxied response is not from the app-api');
+});
+
+// The web over TLS (ADR-0016): the certificate of its sidecar web-cert, from the stack's CA, for
+// the stack's name of the web and localhost, which the scripts on this machine use.
+await step("web serves TLS with its sidecar's certificate from the stack's CA", async () => {
+  if (!WEB_URL.startsWith('https:')) {
+    return skip(`${WEB_URL} is not https`);
+  }
+  const certificate = await checkServerCertificate({ url: WEB_URL, caFile: HEALTHYDATA.caFile });
+  assert(
+    certificate.subject.includes('CN=web.webarchi-smoke.test'),
+    `the web's certificate is for ${certificate.subject}`,
+  );
+  return `${certificate.subject}, ${certificate.hoursLeft} hours left`;
+});
+
+// A plain-HTTP request on the TLS port (nginx's 497) lands on the HTTPS page of the same host.
+await step('web redirects a plain-HTTP request on its TLS port to https', async () => {
+  if (!WEB_URL.startsWith('https:')) {
+    return skip(`${WEB_URL} is not https`);
+  }
+  const plain = new URL(WEB_URL);
+  plain.protocol = 'http:';
+  const response = await fetch(`${plain.origin}/#/models/x`, {
+    redirect: 'manual',
+    signal: AbortSignal.timeout(READ_BUDGET_MS),
+  });
+  assert(response.status === 301, `the plain request answered ${response.status}`);
+  const location = response.headers.get('location');
+  assert(location === `${new URL(WEB_URL).origin}/`, `the redirect goes to ${location}`);
+  return location;
+});
+
+// HSTS is for a DNS name only (the preview's); from localhost a browser would upgrade every other
+// local port for a day.
+await step('web sends no Strict-Transport-Security from localhost', async () => {
+  const response = await fetch(`${WEB_URL}/`, { signal: AbortSignal.timeout(READ_BUDGET_MS) });
+  assert(response.ok, `the web answered ${response.status}`);
+  const header = response.headers.get('strict-transport-security');
+  assert(header === null, `the web sends Strict-Transport-Security: ${header}`);
+  const proxied = await fetch(`${WEB_URL}/api/health`, {
+    signal: AbortSignal.timeout(READ_BUDGET_MS),
+  });
+  assert(
+    proxied.headers.get('strict-transport-security') === null,
+    'the proxied /api answer sends Strict-Transport-Security',
+  );
 });
 
 // The views load the images of a model through the web's own origin.

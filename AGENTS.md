@@ -39,7 +39,7 @@ The detailed agreements are in `docs/development-agreements.md`, and the rationa
 This repository has two local Docker environments, each with its own HealthyData and PostgreSQL instance. Never share a HealthyData instance or database with other applications: SHACL validates the entire graph, so shapes and data of other applications would affect each other.
 
 1. `webarchi-preview`
-   - Web: `http://localhost:5273`, and on the local network at `http://<machine-ip>:5273` (decided by the user on 2026-10-15; the other preview ports stay on `127.0.0.1`)
+   - Web: `https://webarchi-preview.synarch.nl:5273` on the local network (its A record points at this machine; a publicly trusted certificate from Let's Encrypt through the ACME sidecar, ADR-0016), and `https://localhost:5273` on this machine, where a browser warns because the certificate is for the DNS name (decided by the user on 2026-10-15 and 2026-10-30; the other preview ports stay on `127.0.0.1`)
    - App-api: `http://localhost:3200`
    - HealthyData: `https://localhost:3010` (TLS with the preview CA's root, `.cache/pki/preview/root_ca.crt`; every call but `/health` and the OpenAPI documents needs a client credential)
    - PostgreSQL: not published (since HealthyData authentication W0); `docker exec -it webarchi-preview-healthydata-postgres-1 psql -U onedb -d onedb`
@@ -48,7 +48,7 @@ This repository has two local Docker environments, each with its own HealthyData
    - Data: persistent; treat it conservatively.
 
 2. `webarchi-smoke`
-   - Web: `http://localhost:5274`
+   - Web: `https://localhost:5274` (TLS with the smoke CA's root, `.cache/pki/smoke/root_ca.crt`)
    - App-api: `http://localhost:3201`
    - HealthyData: `https://localhost:3011` (TLS with the smoke CA's root, `.cache/pki/smoke/root_ca.crt`; every call but `/health` and the OpenAPI documents needs a client credential)
    - PostgreSQL: not published (since HealthyData authentication W0); `docker exec -it webarchi-smoke-healthydata-postgres-1 psql -U onedb -d onedb`

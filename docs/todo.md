@@ -6,7 +6,8 @@ Last updated: 2026-10-30
 
 ## Current
 
-- **Workset:** 1 of iteration 20, the refinement and ADR-0016 (`commit-summary-iteration20-refinement.md`), done on 2026-10-30: the decisions of the plan's section 5 recorded in [ADR-0016](adr/0016-end-user-authentication-and-https.md), the development plan's iteration 20 rewritten to the plan with iteration 20b added and decision H decided, the development agreements (§2, §7, §10, §12) and `AGENTS.md` (the end-user boundary, the certificates instead of secrets) updated. The user decided on 2026-10-30 that the agent implements the iteration without approval per workset, merges the three pull requests after the review and green CI, updates the preview after each merge, and edits `AGENTS.md` where the iteration asks
+- **Workset:** 2 of iteration 20, HTTPS for the web (`commit-summary-iteration20-https.md`), built on 2026-10-30: nginx on TLS with one configuration, the smoke stack's `web-cert` from the stack's CA and the preview's `web-acme` (lego, Let's Encrypt, the DNS-01 challenge delegated to deSEC), `init: true` and the wait for the files on the web, HSTS for the preview's name only, the redirect of plain HTTP, `WEBARCHI_APP_API_TRUST_PROXY`, the host side on `https://localhost:5274`; pull request A opens with it
+- **Earlier workset:** 1 of iteration 20, the refinement and ADR-0016 (`commit-summary-iteration20-refinement.md`), done on 2026-10-30
 - **Earlier workset:** the plan of iteration 20 ([end-user-authentication-plan.md](end-user-authentication-plan.md), `commit-summary-iteration20-plan.md`), written on 2026-10-29, reviewed by three independent reviewer agents, and reworked on 2026-10-30 with the user's twenty decisions (`commit-summary-iteration20-plan-review-fixes.md`)
 - **Branch:** `iteration20`, from `main` at `9615608` (the merge of #42, 2026-10-29)
 - **Earlier workset:** HealthyData's fingerprint form in the audit check: the comment of `normalizeFingerprint` and its test for both forms, after HealthyData's #47 and the review in its #50 (`commit-summary-healthydata-fingerprint-form.md`, `commit-summary-healthydata-fingerprint-form-review-fixes.md`), merged through pull request #42 on 2026-10-29
@@ -30,8 +31,8 @@ The contents of every workset are in [end-user-authentication-plan.md](end-user-
 | 0 | The plan: requirements, design, worksets, decisions, risks | done | `commit-summary-iteration20-plan.md` |
 | 0b | The review of the plan (three lenses, the findings checked against the code) and the user's decisions of section 5, worked into the plan | done | `commit-summary-iteration20-plan-review-fixes.md` |
 | 1 | Refinement and ADR-0016: the decisions recorded, the development plan's iteration 20 and 20b, the agreements, `AGENTS.md` | done | `commit-summary-iteration20-refinement.md` |
-| 2 | HTTPS for the web: `init: true`, the smoke stack's `web-cert` sidecar, the preview's ACME sidecar (DNS-01 delegated to deSEC) with `WEBARCHI_PREVIEW_WEB_NAME`, nginx on TLS with the redirect and HSTS for the preview's name only, `trustProxy`, the host side on `https://`; **pull request A** and the first preview rollout | next | |
-| 3 | The access vocabulary and shapes (`access.ttl`, `access-shapes.ttl`, text as `sh:Literal`, the external identity and the tombstone included) | planned | |
+| 2 | HTTPS for the web: `init: true`, the smoke stack's `web-cert` sidecar, the preview's ACME sidecar (DNS-01 delegated to deSEC) with `WEBARCHI_PREVIEW_WEB_NAME`, nginx on TLS with the redirect and HSTS for the preview's name only, `trustProxy`, the host side on `https://`; **pull request A** and the first preview rollout | done (the rollout waits for the DNS records) | `commit-summary-iteration20-https.md` |
+| 3 | The access vocabulary and shapes (`access.ttl`, `access-shapes.ttl`, text as `sh:Literal`, the external identity and the tombstone included) | next | |
 | 4a | Identity and sessions, optional: the store and the registry, scrypt, the token with both expiries, the cookie per stack and the bearer header, the `Origin` check, the limits, the actor per request and `actor/system`, the bootstrap admin and the reset switch, the session routes, the two secrets per stack | planned | |
 | 4b | Authentication required on every route, with the login helper of every host-side caller and the GUI tests' storage states | planned | |
 | 5 | Users: the admin's routes, chosen or generated passwords, the tombstone with the admin's takeover, the directory, the orphan cleanup | planned | |
@@ -98,7 +99,7 @@ All commit summaries are in [commit-summaries/](commit-summaries/). Exchanging m
 
 ## Next step
 
-Iteration 20 on `iteration20`, implemented by the agent (decided 2026-10-30): workset 1 is done (ADR-0016, the development plan, the agreements, `AGENTS.md`); workset 2 (HTTPS for the web) is next, then pull request A with its review, its merge, and the first preview rollout, for which the user provides the deSEC token and the three STRATO records ("Waiting for the user"). Worksets 3 to 9 follow in pull request B, workset 10 in C. The routine preview update to HealthyData `7a96e79` comes with the first rollout at the latest.
+Iteration 20 on `iteration20`, implemented by the agent (decided 2026-10-30): worksets 1 and 2 are done; pull request A (worksets 1 and 2) is opened as a draft, reviewed, marked ready, merged after green CI, and then the first preview rollout runs `pnpm stack:preview:update`, which needs the deSEC token and the three STRATO records from the user ("Waiting for the user"); a rehearsal with `ACME_SERVER=staging` comes first. Workset 3 (the access vocabulary and shapes) follows on the branch; worksets 3 to 9 form pull request B, workset 10 pull request C.
 
 ## Decisions taken
 

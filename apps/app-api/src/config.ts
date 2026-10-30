@@ -1,3 +1,5 @@
+import { isIP } from 'node:net';
+
 import { DEFAULT_SEMANTIC_BASE_IRI, isSemanticBaseIri } from '@webarchi/core';
 import {
   ON_BEHALF_OF_MAX_LENGTH,
@@ -51,6 +53,14 @@ export interface AppConfig {
    * the web app reaches the app-api through its own origin's `/api` proxy and needs none.
    */
   readonly corsOrigins: readonly string[];
+  /**
+   * The proxies in front of the app-api whose `X-Forwarded-For` and `X-Forwarded-Proto` are
+   * trusted (`WEBARCHI_APP_API_TRUST_PROXY`, a comma-separated list of addresses or CIDR ranges,
+   * such as the network of the web's nginx): the client's address is then the one that proxy saw.
+   * Empty by default: a request's address is its socket's. The web's nginx overwrites
+   * `X-Forwarded-For` with the client's address, so a client cannot choose it (ADR-0016).
+   */
+  readonly trustProxy: readonly string[];
 }
 
 export type Environment = Readonly<Record<string, string | undefined>>;
@@ -158,6 +168,7 @@ export function loadConfig(env: Environment = process.env): AppConfig {
     ),
     revision: nonEmpty(env.WEBARCHI_REVISION) ?? DEFAULTS.revision,
     corsOrigins: parseOrigins('WEBARCHI_APP_API_CORS_ORIGINS', env.WEBARCHI_APP_API_CORS_ORIGINS),
+    trustProxy: parseTrustProxy('WEBARCHI_APP_API_TRUST_PROXY', env.WEBARCHI_APP_API_TRUST_PROXY),
     // No default, so that a certificate is only ever presented when given on purpose.
     healthyDataClientCertificate: parseClientCertificate(
       nonEmpty(env.HEALTHYDATA_CLIENT_CERT_FILE),
@@ -243,6 +254,30 @@ function parseOrigins(name: string, raw: string | undefined): readonly string[] 
     }
   }
   return origins;
+}
+
+/** Addresses or CIDR ranges (`10.231.17.0/24`, `127.0.0.1`, `::1`), each once. */
+function parseTrustProxy(name: string, raw: string | undefined): readonly string[] {
+  const ranges: string[] = [];
+  for (const item of (nonEmpty(raw) ?? '').split(',')) {
+    const value = item.trim();
+    if (value === '') {
+      continue;
+    }
+    const [address = '', prefix, ...rest] = value.split('/');
+    const family = isIP(address);
+    const validPrefix =
+      prefix === undefined || (/^\d+$/.test(prefix) && Number(prefix) <= (family === 4 ? 32 : 128));
+    if (rest.length > 0 || family === 0 || !validPrefix) {
+      throw new ConfigError(
+        `${name} must be a comma-separated list of addresses or CIDR ranges such as 10.231.17.0/24, got "${value}"`,
+      );
+    }
+    if (!ranges.includes(value)) {
+      ranges.push(value);
+    }
+  }
+  return ranges;
 }
 
 function nonEmpty(value: string | undefined): string | undefined {
