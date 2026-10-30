@@ -88,6 +88,16 @@ describe('previewWebEnv', () => {
     expect(() => previewWebEnv({ cacheDir, env: {}, required: true })).toThrow(/ACME_SERVER/);
   });
 
+  it('tolerates a malformed file when the action does not start the stack, and names the file otherwise', () => {
+    writeFileSync(dnsCredentialsFile(cacheDir), 'DESEC_TOKN=typo\n');
+    const env = previewWebEnv({ cacheDir, env: {}, required: false });
+    expect(env[PREVIEW_WEB_VARIABLES.token]).toBe('');
+    expect(env[PREVIEW_WEB_VARIABLES.name]).toBe(DEFAULT_PREVIEW_WEB_NAME);
+    expect(() => previewWebEnv({ cacheDir, env: {}, required: true })).toThrow(
+      /preview-dns-credentials: line 1/,
+    );
+  });
+
   it('passes the staging server through for a rehearsal', () => {
     writeFileSync(
       dnsCredentialsFile(cacheDir),

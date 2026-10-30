@@ -19,8 +19,11 @@
 #   ACME_DNS_PROVIDER     lego's DNS provider that holds the challenge record; default desec
 #   DESEC_TOKEN_FILE      the deSEC token; default /run/secrets/desec_token (lego reads *_FILE)
 #   ACME_RENEW_DAYS       renew when this many days are left; default 30
-#   CERT_DIR              default /certs
-#   ACME_STATE_DIR        where the health marker lives; default /tmp (a test sets it)
+#   CERT_DIR              where tls.crt and tls.key go for nginx; default /certs (the web's volume)
+#   ACME_STATE_DIR        lego's account and certificates, and the health marker; default /acme,
+#                         a volume of the sidecar alone: the web never sees the account key. Per
+#                         ACME server a folder of its own, so that a rehearsal against the staging
+#                         CA never leaves a staging certificate that production would renew.
 #
 # The sidecar signals nginx nothing: the web reloads itself when tls.crt changes
 # (infra/docker/web-entrypoint.sh).
@@ -28,10 +31,10 @@ set -eu
 
 SELF="$0"
 CERT_DIR="${CERT_DIR:-/certs}"
-LEGO_PATH="${LEGO_PATH:-$CERT_DIR/lego}"
+STATE_DIR="${ACME_STATE_DIR:-/acme}"
 CRT="$CERT_DIR/tls.crt"
 KEY="$CERT_DIR/tls.key"
-READY_MARKER="${ACME_STATE_DIR:-/tmp}/acme.installed"
+READY_MARKER="$STATE_DIR/acme.installed"
 RENEW_DAYS="${ACME_RENEW_DAYS:-30}"
 PRODUCTION="https://acme-v02.api.letsencrypt.org/directory"
 STAGING="https://acme-staging-v02.api.letsencrypt.org/directory"
@@ -55,6 +58,12 @@ server_url() {
     *) echo "$ACME_SERVER" ;;
   esac
 }
+
+# lego's --path: one folder per ACME server (its host, the path's characters made safe).
+lego_path() {
+  echo "$STATE_DIR/lego/$(server_url | sed -e 's|^https\?://||' -e 's|[^A-Za-z0-9.-]|_|g')"
+}
+LEGO_PATH="$(lego_path)"
 
 # The files lego wrote: the hook's variables when lego calls this script, else lego's folder.
 # <domain>.crt holds the leaf and the intermediate, which nginx's ssl_certificate takes as one.
@@ -94,7 +103,7 @@ run() {
   mkdir -p "$CERT_DIR" "$LEGO_PATH"
   rm -f "$READY_MARKER"
   rm -rf "$CERT_DIR"/.acme.*
-  log "ACME at $(server_url), DNS-01 through ${ACME_DNS_PROVIDER:-desec}"
+  log "ACME at $(server_url), DNS-01 through ${ACME_DNS_PROVIDER:-desec}; lego's state in $LEGO_PATH"
 
   if have_certificate; then
     # Renews only when due; the hook installs a renewed certificate. The current one is installed
@@ -110,14 +119,25 @@ run() {
   fi
   touch "$READY_MARKER"
 
-  trap 'log "stopping"; exit 0' TERM INT
+  sleeper=""
+  trap 'stop' TERM INT
   while :; do
     sleep 86400 &
-    wait $! || true
+    sleeper=$!
+    wait "$sleeper" || true
+    sleeper=""
     if ! lego_run renew --days "$RENEW_DAYS" --renew-hook "/bin/sh $SELF install"; then
       log "the renewal failed; the next attempt is in a day"
     fi
   done
+}
+
+# Ends the sleeper and waits for it, so that nothing is left behind (a test runs this on a host).
+stop() {
+  log "stopping"
+  [ -z "$sleeper" ] || kill "$sleeper" 2>/dev/null || true
+  wait
+  exit 0
 }
 
 case "${1:-run}" in

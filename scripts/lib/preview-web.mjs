@@ -89,7 +89,21 @@ export function previewWebEnv({ cacheDir, env = process.env, required }) {
       [PREVIEW_WEB_VARIABLES.server]: '',
     };
   }
-  const values = parseDnsCredentials(readFileSync(file, 'utf8'));
+  let values;
+  try {
+    values = parseDnsCredentials(readFileSync(file, 'utf8'));
+  } catch (error) {
+    if (required) {
+      throw new Error(`${file}: ${error instanceof Error ? error.message : String(error)}`, {
+        cause: error,
+      });
+    }
+    // An action that does not start the stack (stop, down) runs without the credentials.
+    console.warn(
+      `${file} could not be read; the preview's web variables stay empty for this action`,
+    );
+    values = {};
+  }
   const token = values.DESEC_TOKEN ?? '';
   const email = values.ACME_EMAIL ?? '';
   if (required && token === '') {
@@ -100,6 +114,7 @@ export function previewWebEnv({ cacheDir, env = process.env, required }) {
   }
   const server = values.ACME_SERVER ?? '';
   if (
+    required &&
     server !== '' &&
     server !== 'staging' &&
     server !== 'production' &&

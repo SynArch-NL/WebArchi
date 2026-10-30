@@ -466,10 +466,11 @@ services:
       HEALTHYDATA_API_BASE_URL: https://healthydata.webarchi-smoke.test:3000
       HEALTHYDATA_BODY_LIMIT_BYTES: 67108864
       WEBARCHI_REVISION: ${WEBARCHI_REVISION:-unknown}
-      # The web's nginx is the one proxy in front of the app-api: its address range (net-web) is
-      # trusted for X-Forwarded-For and X-Forwarded-Proto, which nginx overwrites, so that a client
-      # cannot choose the address the app-api sees (ADR-0016; apps/web/nginx.conf).
-      WEBARCHI_APP_API_TRUST_PROXY: 10.231.17.0/24
+      # The web's nginx is the one proxy in front of the app-api: its fixed address on net-web is
+      # trusted for X-Forwarded-For, -Proto and -Host, which nginx overwrites, so that a client
+      # cannot choose the address or the host the app-api sees (ADR-0016; apps/web/nginx.conf). Not
+      # the whole network: the host's requests to the published port come through its gateway.
+      WEBARCHI_APP_API_TRUST_PROXY: 10.231.17.10
       # The app-api's client certificate (CN webarchi-app-api, the client without shapes:write and
       # validation:audit; ADR-0015), its only credential, presented on every connection to
       # HealthyData and read again when its sidecar renews it (plan W5). Edits change and delete
@@ -545,7 +546,9 @@ services:
     volumes:
       - web_certs:/certs:ro
     networks:
-      - net-web
+      net-web:
+        # The address the app-api trusts as its proxy (WEBARCHI_APP_API_TRUST_PROXY).
+        ipv4_address: 10.231.17.10
     ports:
       - '127.0.0.1:5274:443'
     # The container's loopback listener (apps/web/nginx.conf), not the published TLS port.

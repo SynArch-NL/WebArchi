@@ -54,13 +54,13 @@ watch_certificate() {
     sleep "$interval"
     current="$(stat -c %Y "$CRT" 2>/dev/null || echo "$last")"
     if [ "$current" != "$last" ]; then
-      last="$current"
-      if [ -s /run/nginx.pid ] || [ -s /var/run/nginx.pid ]; then
-        if nginx -s reload 2>/dev/null; then
-          echo "web-entrypoint: $CRT changed; nginx reloads it" >&2
-        else
-          echo "web-entrypoint: $CRT changed, but nginx did not take the reload" >&2
-        fi
+      # Only a reload that nginx took counts; a failed one (nginx busy, no PID file yet) is
+      # tried again at the next check, not at the next renewal.
+      if { [ -s /run/nginx.pid ] || [ -s /var/run/nginx.pid ]; } && nginx -s reload 2>/dev/null; then
+        last="$current"
+        echo "web-entrypoint: $CRT changed; nginx reloads it" >&2
+      else
+        echo "web-entrypoint: $CRT changed, but nginx did not take the reload; trying again in $interval s" >&2
       fi
     fi
   done

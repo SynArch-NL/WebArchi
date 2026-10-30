@@ -475,10 +475,12 @@ services:
       HEALTHYDATA_API_BASE_URL: https://healthydata.webarchi-preview.test:3000
       HEALTHYDATA_BODY_LIMIT_BYTES: 67108864
       WEBARCHI_REVISION: ${WEBARCHI_REVISION:-unknown}
-      # The web's nginx is the one proxy in front of the app-api: its address range (net-web) is
-      # trusted for X-Forwarded-For and X-Forwarded-Proto, which nginx overwrites, so that a client
-      # cannot choose the address the app-api sees (ADR-0016; apps/web/nginx.conf).
-      WEBARCHI_APP_API_TRUST_PROXY: 10.231.18.0/24
+      # The web's nginx is the one proxy in front of the app-api: its fixed address on net-web is
+      # trusted for X-Forwarded-For, -Proto and -Host, which nginx overwrites, so that a client
+      # cannot choose the address or the host the app-api sees (ADR-0016; apps/web/nginx.conf). Not
+      # the whole network: web-acme is on it too, and the host's requests to the published port
+      # come through its gateway.
+      WEBARCHI_APP_API_TRUST_PROXY: 10.231.18.10
       # The app-api's client certificate (CN webarchi-app-api, the client without shapes:write and
       # validation:audit; ADR-0015), its only credential, presented on every connection to
       # HealthyData and read again when its sidecar renews it (plan W5). Edits change and delete
@@ -555,7 +557,9 @@ services:
     volumes:
       - web_certs:/certs:ro
     networks:
-      - net-web
+      net-web:
+        # The address the app-api trusts as its proxy (WEBARCHI_APP_API_TRUST_PROXY).
+        ipv4_address: 10.231.18.10
     # The preview web is reachable on the local network, at the same port, on the user's request
     # (2026-10-15), as https://<WEBARCHI_PREVIEW_WEB_NAME>:5273 whose A record points at this
     # machine. The app-api and HealthyData stay bound to the loopback interface, and PostgreSQL and
@@ -573,8 +577,9 @@ services:
   # The ACME sidecar of the web (infra/docker/pki/acme-issue-and-renew.sh): a Let's Encrypt
   # certificate for the preview's DNS name with the DNS-01 challenge, whose record is delegated by
   # a CNAME to a deSEC zone (the zone's provider, STRATO, has no API); renewed daily when 30 days
-  # are left; the web reloads nginx itself once the installed file changes. The account and the
-  # certificates persist in the web's certificate volume; the deSEC token is a Compose secret from
+  # are left; the web reloads nginx itself once the installed file changes. lego's account key and
+  # certificates persist in web_acme_state, a volume of this sidecar alone (the web sees only
+  # tls.crt and tls.key), per ACME server; the deSEC token is a Compose secret from
   # .cache/preview-dns-credentials, which scripts/stack.mjs reads. Reaches Let's Encrypt and
   # deSEC over net-web, which is not internal. WEBARCHI_ACME_SERVER=staging rehearses against
   # Let's Encrypt's staging CA.
@@ -593,6 +598,7 @@ services:
       - desec_token
     volumes:
       - web_certs:/certs
+      - web_acme_state:/acme
     networks:
       - net-web
     healthcheck:
@@ -651,3 +657,5 @@ volumes:
   app_api_certs:
   smoke_certs:
   web_certs:
+  # lego's account key and certificates, the ACME sidecar's alone; part of the preview's state.
+  web_acme_state:

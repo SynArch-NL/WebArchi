@@ -272,11 +272,11 @@ async function up() {
       `${stackName}: app-api loaded the metamodel (${Math.round(readiness.waitedMs / 1000)} s)`,
     );
     console.log(
-      `${stackName}: the web is at ${stack.webUrl}` +
-        (stackName === 'preview'
-          ? `, on the network at https://${env.WEBARCHI_PREVIEW_WEB_NAME}:5273 (its ACME sidecar ` +
-            'web-acme obtains the certificate; docker logs webarchi-preview-web-acme-1)'
-          : " (the stack's root: .cache/pki/smoke/root_ca.crt)"),
+      stackName === 'preview'
+        ? `${stackName}: the web is at https://${env.WEBARCHI_PREVIEW_WEB_NAME}:5273 (its ACME ` +
+            'sidecar web-acme obtains the certificate for that name: docker logs ' +
+            `webarchi-preview-web-acme-1); ${stack.webUrl} answers too, with a certificate warning`
+        : `${stackName}: the web is at ${stack.webUrl} (the stack's root: .cache/pki/smoke/root_ca.crt)`,
     );
   } else {
     console.warn(

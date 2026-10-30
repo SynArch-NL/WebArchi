@@ -86,6 +86,25 @@ describe('the ACME sidecar', () => {
       STUB_LOG: join(dir, 'lego.log'),
     };
   });
+  /** lego's folder for the staging CA, as the script derives it from the server's URL. */
+  const legoPath = () =>
+    join(dir, 'state', 'lego', 'acme-staging-v02.api.letsencrypt.org_directory');
+  /** Runs the sidecar until the predicate holds, then stops it and checks it ended cleanly. */
+  async function withSidecar(until, check) {
+    const sidecar = spawn('sh', [SCRIPT], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stderr = '';
+    sidecar.stderr.on('data', (chunk) => {
+      stderr += String(chunk);
+    });
+    const exit = new Promise((resolve) => sidecar.on('exit', resolve));
+    try {
+      await waitFor(until);
+      await check(() => stderr);
+    } finally {
+      sidecar.kill('SIGTERM');
+      expect(await exit).toBe(0);
+    }
+  }
   afterEach(() => {
     rmSync(dir, { recursive: true, force: true });
   });
@@ -94,50 +113,71 @@ describe('the ACME sidecar', () => {
     const health = () => spawnSync('sh', [SCRIPT, 'health'], { env }).status;
     expect(health()).not.toBe(0);
 
-    const sidecar = spawn('sh', [SCRIPT], { env, stdio: ['ignore', 'pipe', 'pipe'] });
-    let stderr = '';
-    sidecar.stderr.on('data', (chunk) => {
-      stderr += String(chunk);
-    });
-    await waitFor(() => existsSync(join(dir, 'state', 'acme.installed')));
+    await withSidecar(
+      () => existsSync(join(dir, 'state', 'acme.installed')),
+      async (stderr) => {
+        expect(readFileSync(join(dir, 'certs', 'tls.crt'), 'utf8')).toBe('LEAF\nINTERMEDIATE\n');
+        expect(readFileSync(join(dir, 'certs', 'tls.key'), 'utf8')).toBe('KEY\n');
+        expect(statSync(join(dir, 'certs', 'tls.key')).mode & 0o777).toBe(0o600);
+        expect(statSync(join(dir, 'certs', 'tls.crt')).mode & 0o777).toBe(0o644);
+        expect(health()).toBe(0);
+        // lego's state is the sidecar's, per ACME server, never in the web's certificate folder.
+        expect(existsSync(join(legoPath(), 'certificates', 'preview.example.org.crt'))).toBe(true);
+        expect(existsSync(join(dir, 'certs', 'lego'))).toBe(false);
 
-    expect(readFileSync(join(dir, 'certs', 'tls.crt'), 'utf8')).toBe('LEAF\nINTERMEDIATE\n');
-    expect(readFileSync(join(dir, 'certs', 'tls.key'), 'utf8')).toBe('KEY\n');
-    expect(statSync(join(dir, 'certs', 'tls.key')).mode & 0o777).toBe(0o600);
-    expect(statSync(join(dir, 'certs', 'tls.crt')).mode & 0o777).toBe(0o644);
-    expect(health()).toBe(0);
-
-    const log = readFileSync(join(dir, 'lego.log'), 'utf8');
-    expect(log).toContain('--server https://acme-staging-v02.api.letsencrypt.org/directory');
-    expect(log).toContain('--dns desec');
-    expect(log).toContain('--domains preview.example.org');
-    expect(log).toContain('--email me@example.org');
-    expect(log).toMatch(/ run --run-hook /);
-    expect(stderr).toContain('installed the certificate');
-    expect(stderr).not.toContain('a-desec-token');
-
-    const exit = new Promise((resolve) => sidecar.on('exit', resolve));
-    sidecar.kill('SIGTERM');
-    expect(await exit).toBe(0);
+        const log = readFileSync(join(dir, 'lego.log'), 'utf8');
+        expect(log).toContain('--server https://acme-staging-v02.api.letsencrypt.org/directory');
+        expect(log).toContain(`--path ${legoPath()}`);
+        expect(log).toContain('--dns desec');
+        expect(log).toContain('--domains preview.example.org');
+        expect(log).toContain('--email me@example.org');
+        expect(log).toMatch(/ run --run-hook /);
+        expect(stderr()).toContain('installed the certificate');
+        expect(stderr()).not.toContain('a-desec-token');
+      },
+    );
+    // Nothing of the sidecar is left behind: its sleeper went with it.
+    expect(spawnSync('pgrep', ['-f', `^sleep 86400$`], { encoding: 'utf8' }).stdout.trim()).toBe(
+      '',
+    );
   });
 
-  it('renews when a certificate exists and installs the current one again', async () => {
-    mkdirSync(join(dir, 'certs', 'lego', 'certificates'), { recursive: true });
-    writeFileSync(join(dir, 'certs', 'lego', 'certificates', 'preview.example.org.crt'), 'OLD\n');
-    writeFileSync(
-      join(dir, 'certs', 'lego', 'certificates', 'preview.example.org.key'),
-      'OLDKEY\n',
-    );
+  it('renews when a certificate of the same ACME server exists and installs the current one again', async () => {
+    mkdirSync(join(legoPath(), 'certificates'), { recursive: true });
+    writeFileSync(join(legoPath(), 'certificates', 'preview.example.org.crt'), 'OLD\n');
+    writeFileSync(join(legoPath(), 'certificates', 'preview.example.org.key'), 'OLDKEY\n');
 
-    const sidecar = spawn('sh', [SCRIPT], { env, stdio: ['ignore', 'pipe', 'pipe'] });
-    await waitFor(() => existsSync(join(dir, 'state', 'acme.installed')));
-    expect(readFileSync(join(dir, 'certs', 'tls.crt'), 'utf8')).toBe('OLD\n');
-    const log = readFileSync(join(dir, 'lego.log'), 'utf8');
-    expect(log).toMatch(/ renew --days 30 --renew-hook /);
-    expect(log).not.toMatch(/ run /);
-    const exit = new Promise((resolve) => sidecar.on('exit', resolve));
-    sidecar.kill('SIGTERM');
-    expect(await exit).toBe(0);
+    await withSidecar(
+      () => existsSync(join(dir, 'state', 'acme.installed')),
+      async () => {
+        expect(readFileSync(join(dir, 'certs', 'tls.crt'), 'utf8')).toBe('OLD\n');
+        const log = readFileSync(join(dir, 'lego.log'), 'utf8');
+        expect(log).toMatch(/ renew --days 30 --renew-hook /);
+        expect(log).not.toMatch(/ run /);
+      },
+    );
+  });
+
+  it('starts afresh for another ACME server: a staging rehearsal leaves production nothing to renew', async () => {
+    // A certificate of the staging CA from a rehearsal.
+    mkdirSync(join(legoPath(), 'certificates'), { recursive: true });
+    writeFileSync(join(legoPath(), 'certificates', 'preview.example.org.crt'), 'STAGING\n');
+    writeFileSync(join(legoPath(), 'certificates', 'preview.example.org.key'), 'STAGINGKEY\n');
+    env = { ...env, ACME_SERVER: '' };
+
+    await withSidecar(
+      () => existsSync(join(dir, 'state', 'acme.installed')),
+      async () => {
+        const log = readFileSync(join(dir, 'lego.log'), 'utf8');
+        expect(log).toContain('--server https://acme-v02.api.letsencrypt.org/directory');
+        expect(log).toContain(
+          `--path ${join(dir, 'state', 'lego', 'acme-v02.api.letsencrypt.org_directory')}`,
+        );
+        expect(log).toMatch(/ run --run-hook /);
+        expect(log).not.toMatch(/ renew /);
+        expect(readFileSync(join(dir, 'certs', 'tls.crt'), 'utf8')).toBe('LEAF\nINTERMEDIATE\n');
+      },
+    );
   });
 
   it('refuses to start without the token, the domain, or the e-mail', () => {
