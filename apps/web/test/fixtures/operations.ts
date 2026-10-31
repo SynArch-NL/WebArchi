@@ -15,17 +15,17 @@ export const renameResult: OperationResult = {
   valid: true,
   violations: [],
   versions: [
-    { target: { kind: 'concept', id: '1337' }, version: '726a6cb9ab90ccdcd046cc03a3cf25eb' },
+    { target: { kind: 'concept', id: '1337' }, version: 'f39d03fcb9307ad20ed0ce1b18254c60' },
   ],
   inverse: {
     type: 'rename',
     target: { kind: 'concept', id: '1337' },
     name: 'Client',
-    expected: '726a6cb9ab90ccdcd046cc03a3cf25eb',
+    expected: 'f39d03fcb9307ad20ed0ce1b18254c60',
   },
   lastChange: {
-    by: 'https://synarch.nl/id/actor/local',
-    at: '2026-10-16T10:41:20.418Z',
+    by: 'https://synarch.nl/id/user/5b8b7893-cfe0-4c6d-ac9f-45d5dbe5dd2c',
+    at: '2026-10-31T08:59:04.513Z',
     operation: 'rename',
   },
 };
@@ -36,17 +36,17 @@ export const renameUndoResult: OperationResult = {
   valid: true,
   violations: [],
   versions: [
-    { target: { kind: 'concept', id: '1337' }, version: '3335f9279ac63fb4df78cbd2ca936bc2' },
+    { target: { kind: 'concept', id: '1337' }, version: '35484475e18e5012859b61499f918bc1' },
   ],
   inverse: {
     type: 'rename',
     target: { kind: 'concept', id: '1337' },
     name: 'Client (renamed)',
-    expected: '3335f9279ac63fb4df78cbd2ca936bc2',
+    expected: '35484475e18e5012859b61499f918bc1',
   },
   lastChange: {
-    by: 'https://synarch.nl/id/actor/local',
-    at: '2026-10-16T10:41:21.663Z',
+    by: 'https://synarch.nl/id/user/5b8b7893-cfe0-4c6d-ac9f-45d5dbe5dd2c',
+    at: '2026-10-31T08:59:04.790Z',
     operation: 'rename',
   },
 };
@@ -56,14 +56,14 @@ export const conflictError: OperationErrorResponse = {
   statusCode: 409,
   message: 'concept 1337 has changed since it was read',
   method: 'POST',
-  path: '/api/models/dcce828d-5ddb-44a6-8b45-490102e94597/operations',
-  timestamp: '2026-10-16T10:41:21.892Z',
+  path: '/api/models/29874aa4-08f9-467f-8572-9c5e8a817c8f/operations',
+  timestamp: '2026-10-31T08:59:04.981Z',
   code: 'ConflictingChange',
   conflicts: [
     {
       target: { kind: 'concept', id: '1337' },
       expected: 'an outdated version',
-      version: '3335f9279ac63fb4df78cbd2ca936bc2',
+      version: '35484475e18e5012859b61499f918bc1',
     },
   ],
 };
@@ -73,8 +73,8 @@ export const fixedFolderError: OperationErrorResponse = {
   statusCode: 400,
   message: 'The top-level folder folder 8c90fdfa keeps its name',
   method: 'POST',
-  path: '/api/models/dcce828d-5ddb-44a6-8b45-490102e94597/operations',
-  timestamp: '2026-10-16T10:41:22.036Z',
+  path: '/api/models/29874aa4-08f9-467f-8572-9c5e8a817c8f/operations',
+  timestamp: '2026-10-31T08:59:05.221Z',
   code: 'FixedFolder',
 };
 
@@ -185,7 +185,7 @@ export const createResult: OperationResult = {
   versions: [
     {
       target: { kind: 'concept', id: 'id-recorded-actor' },
-      version: '28b2bb5c87611033bc5b9384612e7a08',
+      version: '3dddfb4ff84e9a95399cb8bd04a9d7d2',
     },
   ],
   inverse: {
@@ -193,13 +193,13 @@ export const createResult: OperationResult = {
     targets: [
       {
         target: { kind: 'concept', id: 'id-recorded-actor' },
-        expected: '28b2bb5c87611033bc5b9384612e7a08',
+        expected: '3dddfb4ff84e9a95399cb8bd04a9d7d2',
       },
     ],
   },
   lastChange: {
-    by: 'https://synarch.nl/id/actor/local',
-    at: '2026-10-16T10:41:22.242Z',
+    by: 'https://synarch.nl/id/user/5b8b7893-cfe0-4c6d-ac9f-45d5dbe5dd2c',
+    at: '2026-10-31T08:59:05.376Z',
     operation: 'createElement',
   },
 };
@@ -238,8 +238,8 @@ export const createUndoResult: OperationResult = {
     components: [],
   },
   lastChange: {
-    by: 'https://synarch.nl/id/actor/local',
-    at: '2026-10-16T10:41:22.541Z',
+    by: 'https://synarch.nl/id/user/5b8b7893-cfe0-4c6d-ac9f-45d5dbe5dd2c',
+    at: '2026-10-31T08:59:05.593Z',
     operation: 'delete',
   },
 };
@@ -249,12 +249,12 @@ export const versions: VersionsResponse = {
   items: [
     {
       target: { kind: 'concept', id: '1337' },
-      version: '3335f9279ac63fb4df78cbd2ca936bc2',
+      version: '35484475e18e5012859b61499f918bc1',
       name: 'Client',
     },
     {
       target: { kind: 'folder', id: '8c90fdfa' },
-      version: 'bdd0d3c98818b59438547ee9ccfd811f',
+      version: '58e3d3ef765368703d5229264c822cfd',
       name: 'Business',
     },
   ],

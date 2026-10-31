@@ -19,6 +19,20 @@ export const SMOKE_SESSION_KEY =
 export const SMOKE_ADMIN_USERNAME = 'admin';
 export const SMOKE_ADMIN_PASSWORD = 'webarchi-smoke-admin-not-secret';
 
+/**
+ * The role users of the smoke suite (ADR-0016, the plan's section 2.8), created idempotently by the
+ * suite with one fixed password: a user without a grant, a reader, an editor, and an owner of the
+ * suite's matrix model, and a model admin.
+ */
+export const SMOKE_ROLE_USERS = [
+  'smoke-nobody',
+  'smoke-reader',
+  'smoke-editor',
+  'smoke-owner',
+  'smoke-modeladmin',
+];
+export const SMOKE_ROLE_PASSWORD = 'webarchi-smoke-role-not-secret';
+
 /** The preview's generated files, kept with its volumes and never committed. */
 export function sessionKeyFile(cacheDir) {
   return join(cacheDir, 'preview-session-key');

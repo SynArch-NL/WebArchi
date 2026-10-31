@@ -6,7 +6,8 @@
 // caller sends its own `authorization` or `cookie` header or marks the call `anonymous`; the modules
 // the suite shares (read-smoke.mjs, operations-smoke.mjs) need no session of their own. The token is
 // taken at the first call that needs it, while the app-api's start may still be creating the first
-// admin (503 NoUsers), and again with `renew()` after "sign out everywhere" ended it.
+// admin (503 NoUsers), and again with `renew()` after "sign out everywhere" ended it; `useToken()`
+// lets a part of a suite run as another role.
 
 import { SMOKE_ADMIN_PASSWORD, SMOKE_ADMIN_USERNAME } from './app-api-secrets.mjs';
 
@@ -87,6 +88,8 @@ export function installSession({
   const original = fetchOption ?? previous;
   const prefixes = [`${appApiUrl}/api/`, ...(webUrl === undefined ? [] : [`${webUrl}/api/`])];
   let pending;
+  /** A token that takes the admin's place while a part of a suite runs as another role. */
+  let override;
   const current = () =>
     (pending ??= signIn({
       appApiUrl,
@@ -117,7 +120,7 @@ export function installSession({
     ) {
       return original(input, init);
     }
-    const { token } = await current();
+    const token = override ?? (await current()).token;
     headers.set('authorization', `Bearer ${token}`);
     return original(input, { ...init, headers });
   };
@@ -129,6 +132,17 @@ export function installSession({
     async renew() {
       pending = undefined;
       return current();
+    },
+    /**
+     * Sends the given token instead of the admin's until the returned function is called: a part
+     * of a suite that runs as another role (the read smoke as a reader).
+     */
+    useToken(token) {
+      const previous = override;
+      override = token;
+      return () => {
+        override = previous;
+      };
     },
     /** Restores the original `fetch`. */
     uninstall() {

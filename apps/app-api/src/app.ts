@@ -116,8 +116,11 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
     });
   });
   if (deps.access !== undefined) {
+    // Before the validation of the body and the parameters: a caller without the right to a route
+    // is refused before anything of its request is looked at, and the 401/403 matrix of the smoke
+    // suite can call every route without a body (ADR-0016).
     const { authentication, authorization } = deps.access;
-    app.addHook('preHandler', async (request, reply) => {
+    app.addHook('preValidation', async (request, reply) => {
       await authentication.authenticate(request, reply);
       if (!reply.sent) {
         await authorization.authorize(request, reply);

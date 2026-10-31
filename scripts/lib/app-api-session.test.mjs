@@ -113,6 +113,22 @@ describe('installSession', () => {
     expect(fake.calls[3].headers.accept).toBe('application/json');
   });
 
+  it("sends another token while a role is in use, and the admin's again afterwards", async () => {
+    const fake = fakeFetch();
+    const handle = installSession({ appApiUrl: APP_API, fetch: fake.fetch });
+    await fetch(`${APP_API}/api/models`);
+    const restore = handle.useToken('v1.reader');
+    await fetch(`${APP_API}/api/models`);
+    restore();
+    await fetch(`${APP_API}/api/models`);
+    expect(
+      fake.calls
+        .filter((call) => call.url.endsWith('/api/models'))
+        .map((call) => call.headers.authorization),
+    ).toEqual(['Bearer v1.token1', 'Bearer v1.reader', 'Bearer v1.token1']);
+    expect(fake.logins()).toBe(1);
+  });
+
   it('renews the session on request and restores fetch on uninstall', async () => {
     const fake = fakeFetch();
     const handle = installSession({ appApiUrl: APP_API, fetch: fake.fetch });

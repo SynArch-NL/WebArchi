@@ -70,7 +70,11 @@ test('validates a model from the model tree, and reveals the objects of its issu
   request,
 }) => {
   const imported = await request.post('/api/models/import?fileName=Validator.archimate', {
-    headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
+    headers: {
+      ...MUTATION_HEADERS,
+      'content-type': 'application/octet-stream',
+      accept: 'application/json',
+    },
     data: Buffer.from(MODEL),
     timeout: 60_000,
   });
@@ -175,7 +179,11 @@ test('checks only the rules that are on in Preferences..., kept for this browser
   request,
 }) => {
   const imported = await request.post('/api/models/import?fileName=Validator.archimate', {
-    headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
+    headers: {
+      ...MUTATION_HEADERS,
+      'content-type': 'application/octet-stream',
+      accept: 'application/json',
+    },
     data: Buffer.from(MODEL),
     timeout: 60_000,
   });

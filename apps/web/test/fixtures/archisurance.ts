@@ -22,8 +22,8 @@ export const models: ModelList = {
       id: 'demo-archisurance',
       iri: 'https://synarch.nl/id/model/demo-archisurance',
       name: 'Archisurance',
-      source: 'Archisurance.archimate',
       access: { role: 'owner', manage: true },
+      source: 'Archisurance.archimate',
     },
   ],
 };

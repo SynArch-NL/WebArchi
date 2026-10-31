@@ -67,8 +67,14 @@ import {
   tryAsRole,
 } from '../../scripts/lib/healthydata-database.mjs';
 import { operationsSmoke } from './operations-smoke.mjs';
+import { accessMatrix } from './access-matrix.mjs';
 import { readSmoke } from './read-smoke.mjs';
-import { SMOKE_ADMIN_PASSWORD, SMOKE_ADMIN_USERNAME } from '../../scripts/lib/app-api-secrets.mjs';
+import {
+  SMOKE_ADMIN_PASSWORD,
+  SMOKE_ADMIN_USERNAME,
+  SMOKE_ROLE_PASSWORD,
+  SMOKE_ROLE_USERS,
+} from '../../scripts/lib/app-api-secrets.mjs';
 import { anonymous, installSession } from '../../scripts/lib/app-api-session.mjs';
 import { REPO_ROOT, checkStack } from '../../scripts/lib/healthydata.mjs';
 import {
@@ -176,6 +182,20 @@ function assert(condition, message) {
   if (!condition) {
     throw new Error(message);
   }
+}
+
+/** The headers of a JSON request to the app-api. */
+const JSON_HEADERS = { 'content-type': 'application/json', accept: 'application/json' };
+
+/** A login or another POST of JSON to the app-api, with the answer parsed. */
+async function postSession(url, body, headers = {}) {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { ...JSON_HEADERS, ...headers },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(READ_BUDGET_MS),
+  });
+  return { response, json: response.status === 204 ? undefined : await response.json() };
 }
 
 await step('HealthyData runs origin/main', () => {
@@ -866,8 +886,81 @@ await step('app-api answers an unknown model with 404', async () => {
   assert(json.code === 'ModelNotFound', `answered ${json.code}`);
 });
 
+// The roles of the suite (ADR-0016, iteration 20 workset 6b): five users with one fixed, documented
+// password, created once (a later run finds them) and signed in with the bearer form. The read
+// smoke runs as the reader and the operations smoke as the editor; the access matrix calls every
+// route as every role. The tokens take the admin's place in the suite's own session where a step
+// runs as a role.
+const ROLES = { anonymous: undefined };
+const ROLE_IDS = {};
+const ROLE_IRIS = {};
+await step('app-api has the role users of the suite, created once and signed in', async () => {
+  for (const username of SMOKE_ROLE_USERS) {
+    const role = username.replace(/^smoke-/, '');
+    const created = await fetch(`${APP_API_URL}/api/users`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({
+        username,
+        displayName: `Smoke ${role}`,
+        level: role === 'modeladmin' ? 'model-admin' : 'user',
+        password: SMOKE_ROLE_PASSWORD,
+        mustChangePassword: false,
+      }),
+      signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+    });
+    const json = await created.json();
+    assert(
+      created.status === 201 || (created.status === 409 && json.code === 'UsernameTaken'),
+      `the create of ${username} answered HTTP ${created.status}: ${json.code ?? ''}`,
+    );
+    const login = await postSession(`${APP_API_URL}/api/session`, {
+      username,
+      password: SMOKE_ROLE_PASSWORD,
+      bearer: true,
+    });
+    assert(
+      login.response.status === 200,
+      `the login of ${username} answered HTTP ${login.response.status}: ${login.json.code ?? ''}`,
+    );
+    ROLES[role] = login.json.token;
+    ROLE_IDS[role] = login.json.user.id;
+    ROLE_IRIS[role] = login.json.user.iri;
+  }
+  const { json: me } = await getJson(`${APP_API_URL}/api/session`);
+  ROLES.admin = (await APP_API_SESSION.current()).token;
+  ROLE_IDS.admin = me.user.id;
+  ROLE_IRIS.admin = me.user.iri;
+  return `${SMOKE_ROLE_USERS.join(', ')}, and the admin`;
+});
+
+await step(
+  'the admin gives the reader of the suite read access to the demo model and the imported kitchen sink',
+  async () => {
+    if (ROLES.reader === undefined) {
+      return skip('no reader');
+    }
+    const models = [
+      DEMO_MODEL_ID,
+      ...(imported.has('kitchenSink') ? [imported.get('kitchenSink').id] : []),
+    ];
+    for (const id of models) {
+      const response = await fetch(`${APP_API_URL}/api/models/${id}/access/${ROLE_IDS.reader}`, {
+        method: 'PUT',
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ role: 'reader' }),
+        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+      });
+      assert(response.status === 200, `the grant on ${id} answered HTTP ${response.status}`);
+    }
+    return `${models.length} models`;
+  },
+);
+
 // The read smoke: every read route on the demo model and on the imported kitchen sink, against
-// their files, with a dataset fingerprint around it (read-smoke.mjs).
+// their files, with a dataset fingerprint around it (read-smoke.mjs), as the reader.
+const asReader =
+  ROLES.reader === undefined ? () => undefined : APP_API_SESSION.useToken(ROLES.reader);
 await readSmoke({
   step,
   assert,
@@ -891,11 +984,33 @@ await readSmoke({
         ]
       : []),
   ],
-});
+}).finally(asReader);
 
 // The operations smoke: edits of the imported Archisurance, never of the demo model, outside the
-// fingerprint window of the read smoke (operations-smoke.mjs).
+// fingerprint window of the read smoke (operations-smoke.mjs), as the editor, whom the admin makes
+// an editor of the imported Archisurance first; the models the editor imports are the editor's,
+// which the cleanup takes into account.
 if (imported.has('archisurance')) {
+  await step(
+    'the admin makes the editor of the suite an editor of the imported Archisurance',
+    async () => {
+      if (ROLES.editor === undefined) {
+        return skip('no editor');
+      }
+      const response = await fetch(
+        `${APP_API_URL}/api/models/${imported.get('archisurance').id}/access/${ROLE_IDS.editor}`,
+        {
+          method: 'PUT',
+          headers: JSON_HEADERS,
+          body: JSON.stringify({ role: 'editor' }),
+          signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+        },
+      );
+      assert(response.status === 200, `the grant answered HTTP ${response.status}`);
+    },
+  );
+  const asEditor =
+    ROLES.editor === undefined ? () => undefined : APP_API_SESSION.useToken(ROLES.editor);
   await operationsSmoke({
     step,
     assert,
@@ -907,7 +1022,7 @@ if (imported.has('archisurance')) {
     loadFile: (bytes) => loadArchimateFile(bytes),
     importModel,
     save: (model) => writeArchimateFile(model),
-  });
+  }).finally(asEditor);
 }
 
 await step('the dataset still conforms to the shapes after the imports and edits', auditDataset);
@@ -1080,18 +1195,6 @@ await step('app-api creates a model as Archi does, and deletes it again', async 
 // the bearer form, the actor of a change in the model and in HealthyData's audit line, the
 // refusals, and signing out everywhere. A caller without a session still passes until workset 4b.
 const SESSION = { token: undefined, user: undefined };
-const JSON_HEADERS = { 'content-type': 'application/json', accept: 'application/json' };
-
-async function postSession(url, body, headers = {}) {
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { ...JSON_HEADERS, ...headers },
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(READ_BUDGET_MS),
-  });
-  return { response, json: response.status === 204 ? undefined : await response.json() };
-}
-
 await step("app-api signs in the smoke stack's first admin by the bearer form", async () => {
   // The first admin is created after the app-api listens, retried every 30 s while HealthyData
   // is not ready yet; the suite waits for it a little.
@@ -1168,12 +1271,27 @@ await step(
       `the create answered HTTP ${response.status}: ${created.code ?? ''}`,
     );
     try {
+      // A new model carries its creator as provenance; the last change comes with the first edit.
       const { json: model } = await getJson(`${APP_API_URL}/api/models/${created.id}`, {
         authorization,
       });
+      const renamed = await fetch(`${APP_API_URL}/api/models/${created.id}/operations`, {
+        method: 'POST',
+        headers: { ...JSON_HEADERS, authorization },
+        body: JSON.stringify({
+          operation: {
+            type: 'rename',
+            target: { kind: 'model' },
+            name: 'Smoke model of the admin, renamed',
+            expected: model.version,
+          },
+        }),
+        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+      });
+      const renamedJson = await renamed.json();
       assert(
-        model.lastChange?.by === SESSION.user.iri,
-        `the model was last changed by ${model.lastChange?.by}, not by the admin`,
+        renamed.status === 200 && renamedJson.lastChange?.by === SESSION.user.iri,
+        `the rename answered HTTP ${renamed.status}; the model was last changed by ${renamedJson.lastChange?.by}, not by the admin`,
       );
       const applies = clientCertificatesApply();
       if (applies !== true) {
@@ -1406,8 +1524,26 @@ await step(
         authorization,
       });
       assert(
-        stored.lastChange?.by === login.json.user.iri,
-        `the user's model was last changed by ${stored.lastChange?.by}`,
+        stored.access.role === 'owner' && stored.access.manage === true,
+        `the user's model is theirs as ${JSON.stringify(stored.access)}`,
+      );
+      const renamed = await fetch(`${APP_API_URL}/api/models/${modelJson.id}/operations`, {
+        method: 'POST',
+        headers: { ...JSON_HEADERS, authorization },
+        body: JSON.stringify({
+          operation: {
+            type: 'rename',
+            target: { kind: 'model' },
+            name: 'Smoke model of the user, renamed',
+            expected: stored.version,
+          },
+        }),
+        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+      });
+      const renamedJson = await renamed.json();
+      assert(
+        renamed.status === 200 && renamedJson.lastChange?.by === login.json.user.iri,
+        `the rename answered HTTP ${renamed.status}; the user's model was last changed by ${renamedJson.lastChange?.by}`,
       );
     } finally {
       const deleted = await fetch(`${APP_API_URL}/api/models/${modelJson.id}`, {
@@ -1677,6 +1813,378 @@ await step(
   },
 );
 
+// The access matrix and the other checks of workset 6b: the owner's matrix model, shared with the
+// reader and the editor, and a template of it; every operation as every role; the list per role;
+// the editor's provenance; the owner's grant of an import; two concurrent creates of one username;
+// the limit on failed logins, also behind a forged X-Forwarded-For; and the admin's takeover.
+const MATRIX = { modelId: undefined, templateId: undefined };
+const roleFetch = (role, url, init = {}) =>
+  fetch(url, {
+    ...init,
+    headers: {
+      accept: 'application/json',
+      ...init.headers,
+      authorization: `Bearer ${ROLES[role]}`,
+    },
+    signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+  });
+const roleJson = async (role, url, init) => {
+  const response = await roleFetch(role, url, init);
+  return { response, json: response.status === 204 ? undefined : await response.json() };
+};
+
+await step(
+  'the owner of the suite creates the matrix model, shares it with the reader and the editor, and saves a template of it',
+  async () => {
+    if (ROLES.owner === undefined) {
+      return skip('no owner');
+    }
+    // The admin's token of the roles step died with "sign out everywhere" above; the suite's own
+    // session signed in again, and the matrix uses that token.
+    ROLES.admin = (await APP_API_SESSION.current()).token;
+    const model = await roleJson('owner', `${APP_API_URL}/api/models`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ name: 'Smoke matrix model' }),
+    });
+    assert(model.response.status === 201, `the create answered HTTP ${model.response.status}`);
+    MATRIX.modelId = model.json.id;
+    for (const role of ['reader', 'editor']) {
+      const given = await roleJson(
+        'owner',
+        `${APP_API_URL}/api/models/${MATRIX.modelId}/access/${ROLE_IDS[role]}`,
+        { method: 'PUT', headers: JSON_HEADERS, body: JSON.stringify({ role }) },
+      );
+      assert(
+        given.response.status === 200,
+        `the grant of ${role} answered HTTP ${given.response.status}`,
+      );
+    }
+    const template = await roleJson('owner', `${APP_API_URL}/api/templates`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ modelId: MATRIX.modelId, name: 'Smoke matrix template' }),
+    });
+    assert(
+      template.response.status === 201 && template.json.access.owner === true,
+      `the template answered HTTP ${template.response.status}: ${template.json?.code ?? ''}`,
+    );
+    MATRIX.templateId = template.json.id;
+    return `model ${MATRIX.modelId}, template ${MATRIX.templateId}`;
+  },
+);
+
+if (MATRIX.modelId !== undefined && MATRIX.templateId !== undefined) {
+  await accessMatrix({
+    step,
+    assert,
+    anonymous,
+    appApiUrl: APP_API_URL,
+    readBudgetMs: READ_BUDGET_MS,
+    roles: ROLES,
+    ids: { modelId: MATRIX.modelId, templateId: MATRIX.templateId, userId: ROLE_IDS.nobody },
+  });
+}
+
+await step('app-api lists the matrix model to each role as the role sees it', async () => {
+  if (MATRIX.modelId === undefined) {
+    return skip('no matrix model');
+  }
+  const seen = {};
+  for (const role of ['nobody', 'reader', 'editor', 'owner', 'modeladmin', 'admin']) {
+    const { response, json } = await roleJson(role, `${APP_API_URL}/api/models`);
+    assert(response.status === 200, `the list as ${role} answered HTTP ${response.status}`);
+    seen[role] = json.items.find((item) => item.id === MATRIX.modelId)?.access;
+  }
+  assert(seen.nobody === undefined, 'a user without a grant sees the matrix model');
+  assert(
+    seen.reader?.role === 'reader' && seen.reader.manage === false,
+    `the reader sees ${JSON.stringify(seen.reader)}`,
+  );
+  assert(seen.editor?.role === 'editor', `the editor sees ${JSON.stringify(seen.editor)}`);
+  assert(
+    seen.owner?.role === 'owner' && seen.owner.manage === true,
+    `the owner sees ${JSON.stringify(seen.owner)}`,
+  );
+  for (const role of ['modeladmin', 'admin']) {
+    assert(
+      seen[role]?.role === null && seen[role].manage === true,
+      `${role} sees ${JSON.stringify(seen[role])}`,
+    );
+  }
+  const templates = await roleJson('nobody', `${APP_API_URL}/api/templates`);
+  const listed = templates.json.items.find((item) => item.id === MATRIX.templateId);
+  assert(
+    listed?.access.owner === false && listed.access.manage === false,
+    `a user sees the template as ${JSON.stringify(listed?.access)}`,
+  );
+  return 'nobody: hidden; reader, editor, owner: their role; model admin and admin: no role, manage';
+});
+
+await step(
+  "the editor's edit names the editor as the model's last change and as x-on-behalf-of in HealthyData's audit line",
+  async () => {
+    if (MATRIX.modelId === undefined || ROLES.editor === undefined) {
+      return skip('no matrix model');
+    }
+    const stepStarted = Date.now();
+    const { json: before } = await roleJson(
+      'editor',
+      `${APP_API_URL}/api/models/${MATRIX.modelId}`,
+    );
+    const edited = await roleJson(
+      'editor',
+      `${APP_API_URL}/api/models/${MATRIX.modelId}/operations`,
+      {
+        method: 'POST',
+        headers: JSON_HEADERS,
+        body: JSON.stringify({
+          operation: {
+            type: 'rename',
+            target: { kind: 'model' },
+            name: 'Smoke matrix model, renamed by the editor',
+            expected: before.version,
+          },
+        }),
+      },
+    );
+    assert(
+      edited.response.status === 200 && edited.json.lastChange?.by === ROLE_IRIS.editor,
+      `the edit answered HTTP ${edited.response.status}, last changed by ${edited.json?.lastChange?.by}`,
+    );
+    const applies = clientCertificatesApply();
+    if (applies !== true) {
+      return `the model names the editor; the audit log is not checked: ${applies}`;
+    }
+    const entries = parseAuditLines(readHealthyDataLog('test')).filter(
+      (entry) =>
+        entry.event === 'request' &&
+        entry.client === 'webarchi-app-api' &&
+        (entry.time === undefined || entry.time >= stepStarted - 1_000),
+    );
+    assert(
+      entries.some((entry) => entry.onBehalfOf === ROLE_IRIS.editor),
+      `no audit line since this step names ${ROLE_IRIS.editor} as onBehalfOf`,
+    );
+    return 'the model and the audit log name the editor';
+  },
+);
+
+await step(
+  "a model the owner imports is the owner's, with the grant in the import's batch",
+  async () => {
+    if (ROLES.owner === undefined) {
+      return skip('no owner');
+    }
+    const bytes = readFileSync(MODEL_FILES.archisurance.path);
+    const imported = await roleJson(
+      'owner',
+      `${APP_API_URL}/api/models/import?fileName=${encodeURIComponent('Archisurance.archimate')}`,
+      { method: 'POST', headers: { 'content-type': 'application/octet-stream' }, body: bytes },
+    );
+    assert(
+      imported.response.status === 201,
+      `the import answered HTTP ${imported.response.status}`,
+    );
+    try {
+      const { json: grants } = await roleJson(
+        'owner',
+        `${APP_API_URL}/api/models/${imported.json.id}/access`,
+      );
+      assert(
+        grants.items.length === 1 &&
+          grants.items[0].role === 'owner' &&
+          grants.items[0].user.id === ROLE_IDS.owner,
+        `the imported model's grants are ${JSON.stringify(grants.items)}`,
+      );
+    } finally {
+      const deleted = await roleFetch('owner', `${APP_API_URL}/api/models/${imported.json.id}`, {
+        method: 'DELETE',
+      });
+      assert(deleted.status === 204, `the owner's delete answered HTTP ${deleted.status}`);
+    }
+    return 'one owner grant, by and to the importer';
+  },
+);
+
+await step(
+  'two concurrent creates of one username give one user and one UsernameTaken',
+  async () => {
+    const username = `smoke-twice-${Date.now().toString(36)}`;
+    const create = () =>
+      fetch(`${APP_API_URL}/api/users`, {
+        method: 'POST',
+        headers: JSON_HEADERS,
+        body: JSON.stringify({
+          username,
+          displayName: 'Twice',
+          level: 'user',
+          password: 'a twice password 1234',
+        }),
+        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+      });
+    const answers = await Promise.all([create(), create()]);
+    const bodies = await Promise.all(answers.map((answer) => answer.json()));
+    const statuses = answers.map((answer) => answer.status).sort();
+    assert(
+      statuses.join(',') === '201,409' && bodies.some((body) => body.code === 'UsernameTaken'),
+      `the two creates answered HTTP ${statuses.join(' and ')}: ${bodies.map((body) => body.code ?? 'ok').join(', ')}`,
+    );
+    const created = bodies.find((body) => body.user !== undefined);
+    const deleted = await fetch(`${APP_API_URL}/api/users/${created.user.id}`, {
+      method: 'DELETE',
+      headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+    });
+    assert(deleted.status === 204, `the delete of the user answered HTTP ${deleted.status}`);
+    return `201 and 409 ${bodies.find((body) => body.code)?.code}`;
+  },
+);
+
+await step(
+  'five wrong passwords refuse a throw-away username for a minute, also behind a forged X-Forwarded-For',
+  async () => {
+    const username = `smoke-throwaway-${Date.now().toString(36)}`;
+    const attempt = (headers = {}) =>
+      fetch(`${APP_API_URL}/api/session`, {
+        method: 'POST',
+        headers: { ...JSON_HEADERS, ...headers },
+        body: JSON.stringify({ username, password: 'not the password', bearer: true }),
+        signal: AbortSignal.timeout(READ_BUDGET_MS),
+      });
+    for (let count = 1; count <= 5; count++) {
+      const response = await attempt();
+      const json = await response.json();
+      assert(
+        response.status === 401 && json.code === 'InvalidCredentials',
+        `attempt ${count} answered HTTP ${response.status} ${json.code ?? ''}`,
+      );
+    }
+    const sixth = await attempt();
+    const sixthJson = await sixth.json();
+    // Retry-After counts the seconds left of the minute, so it may already be below 60.
+    const retryAfter = Number(sixth.headers.get('retry-after'));
+    assert(
+      sixth.status === 429 &&
+        sixthJson.code === 'TooManyAttempts' &&
+        retryAfter >= 1 &&
+        retryAfter <= 60,
+      `the sixth attempt answered HTTP ${sixth.status} ${sixthJson.code ?? ''} (Retry-After ${sixth.headers.get('retry-after')})`,
+    );
+    const forged = await attempt({ 'x-forwarded-for': '203.0.113.7' });
+    assert(
+      forged.status === 429,
+      `the attempt behind a forged X-Forwarded-For answered HTTP ${forged.status}`,
+    );
+    return `5 x 401 InvalidCredentials, then 429 TooManyAttempts with Retry-After ${String(retryAfter)}, also when forged`;
+  },
+);
+
+await step('the admin takes over the models a deleted user owned alone', async () => {
+  const username = `smoke-leaver-${Date.now().toString(36)}`;
+  const password = 'a leaver password 1234';
+  const created = await fetch(`${APP_API_URL}/api/users`, {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify({
+      username,
+      displayName: 'Leaver',
+      level: 'user',
+      password,
+      mustChangePassword: false,
+    }),
+    signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+  });
+  const createdJson = await created.json();
+  assert(created.status === 201, `the create of the user answered HTTP ${created.status}`);
+  const login = await postSession(`${APP_API_URL}/api/session`, {
+    username,
+    password,
+    bearer: true,
+  });
+  assert(login.response.status === 200, `the login answered HTTP ${login.response.status}`);
+  const model = await fetch(`${APP_API_URL}/api/models`, {
+    method: 'POST',
+    headers: { ...JSON_HEADERS, authorization: `Bearer ${login.json.token}` },
+    body: JSON.stringify({ name: 'Smoke model of a leaver' }),
+    signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+  });
+  const modelJson = await model.json();
+  assert(model.status === 201, `the create of the model answered HTTP ${model.status}`);
+  try {
+    const { json: owned } = await getJson(`${APP_API_URL}/api/users/${createdJson.user.id}`);
+    assert(
+      owned.ownedModels?.some((item) => item.id === modelJson.id),
+      `the user's owned models are ${JSON.stringify(owned.ownedModels)}`,
+    );
+    const deleted = await fetch(`${APP_API_URL}/api/users/${createdJson.user.id}`, {
+      method: 'DELETE',
+      headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+    });
+    assert(deleted.status === 204, `the delete of the user answered HTTP ${deleted.status}`);
+    const { json: grants } = await getJson(`${APP_API_URL}/api/models/${modelJson.id}/access`);
+    assert(
+      grants.items.length === 1 &&
+        grants.items[0].user.id === ROLE_IDS.admin &&
+        grants.items[0].role === 'owner' &&
+        grants.items[0].grantedBy === ROLE_IRIS.admin,
+      `the grants after the deletion are ${JSON.stringify(grants.items)}`,
+    );
+    const { json: read } = await getJson(`${APP_API_URL}/api/models/${modelJson.id}`);
+    assert(
+      read.access.role === 'owner',
+      `the admin reads the model as ${JSON.stringify(read.access)}`,
+    );
+  } finally {
+    const removed = await fetch(`${APP_API_URL}/api/models/${modelJson.id}`, {
+      method: 'DELETE',
+      headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+    });
+    if (removed.status !== 204) {
+      console.warn(`warning: the delete of ${modelJson.id} answered HTTP ${removed.status}`);
+    }
+  }
+  return 'the admin owns the model, by their own grant';
+});
+
+await step(
+  'the owner deletes the template and the matrix model, and their grants go with them',
+  async () => {
+    if (MATRIX.modelId === undefined) {
+      return skip('no matrix model');
+    }
+    if (MATRIX.templateId !== undefined) {
+      const template = await roleFetch(
+        'owner',
+        `${APP_API_URL}/api/templates/${MATRIX.templateId}`,
+        {
+          method: 'DELETE',
+        },
+      );
+      assert(
+        template.status === 204,
+        `the delete of the template answered HTTP ${template.status}`,
+      );
+    }
+    const model = await roleFetch('owner', `${APP_API_URL}/api/models/${MATRIX.modelId}`, {
+      method: 'DELETE',
+    });
+    assert(model.status === 204, `the delete of the model answered HTTP ${model.status}`);
+    const { json: grants } = await getJson(`${APP_API_URL}/api/models/${MATRIX.modelId}/access`);
+    assert(grants.items.length === 0, `${grants.items.length} grants are left`);
+    const cleanup = await fetch(`${APP_API_URL}/api/access/cleanup`, {
+      method: 'POST',
+      headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+    });
+    const cleanupJson = await cleanup.json();
+    assert(cleanup.status === 200, `the cleanup answered HTTP ${cleanup.status}`);
+    return `no grants left; the cleanup removed ${cleanupJson.removed}`;
+  },
+);
+
 // Templates (iteration 17): Save As Template of the demo model, the list, a thumbnail, the
 // download and upload of the .architemplate file, a new model from the template and from the
 // file, a rename, and the deletes, which leave no template behind.
@@ -1800,10 +2308,24 @@ await step('app-api deletes the models that the suite imported', async () => {
   const durations = [];
   for (const id of storedModels) {
     const started = performance.now();
-    const response = await fetch(`${APP_API_URL}/api/models/${id}`, {
-      method: 'DELETE',
-      signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
-    });
+    const remove = () =>
+      fetch(`${APP_API_URL}/api/models/${id}`, {
+        method: 'DELETE',
+        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+      });
+    let response = await remove();
+    if (response.status === 403) {
+      // A model another role of the suite imported: the admin gives themselves owner, visibly,
+      // as a grant administrator does (decision 5.11), and deletes it then.
+      const self = await fetch(`${APP_API_URL}/api/models/${id}/access/${ROLE_IDS.admin}`, {
+        method: 'PUT',
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ role: 'owner' }),
+        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+      });
+      assert(self.status === 200, `the admin's own grant on ${id} answered HTTP ${self.status}`);
+      response = await remove();
+    }
     assert(response.status === 204, `the delete of ${id} answered HTTP ${response.status}`);
     durations.push(performance.now() - started);
   }
