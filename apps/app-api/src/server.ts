@@ -115,6 +115,7 @@ const app = await buildApp({
       keys: sessionKeys,
       limiter: createLoginLimiter(),
     },
+    users: { store: accessStore, authentication },
   },
 });
 

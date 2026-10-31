@@ -15,6 +15,13 @@ const MAX_MEMORY = 128 * SCRYPT_PARAMETERS.N * SCRYPT_PARAMETERS.r + 1024 * 1024
 export const PASSWORD_MIN_LENGTH = 12;
 export const PASSWORD_MAX_LENGTH = 128;
 
+/** The message of a refusal, as the routes answer it with 400 WeakPassword. */
+export const PASSWORD_PROBLEM_MESSAGES: Readonly<Record<PasswordProblem, string>> = {
+  TooShort: `The password must have at least ${String(PASSWORD_MIN_LENGTH)} characters`,
+  TooLong: `The password may have at most ${String(PASSWORD_MAX_LENGTH)} characters`,
+  EqualsUsername: 'The password may not be the username',
+};
+
 export type PasswordProblem = 'TooShort' | 'TooLong' | 'EqualsUsername';
 
 /**

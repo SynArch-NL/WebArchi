@@ -2,22 +2,27 @@
 // username and a password, which reads only; the session of the caller; the logout; the change of
 // one's own password; and signing out everywhere, which raises the credential version.
 
-import type { FastifyReply, FastifyRequest } from 'fastify';
 import { Type, type Static } from 'typebox';
 
-import { SESSION_HEADER, type Authentication, type Session } from '../access/authentication.ts';
+import { SESSION_HEADER, type Authentication } from '../access/authentication.ts';
 import {
   DUMMY_HASH,
+  PASSWORD_PROBLEM_MESSAGES,
   checkPassword,
   hashPassword,
   verifyPassword,
-  type PasswordProblem,
 } from '../access/password.ts';
 import type { LoginLimiter } from '../access/rate-limit.ts';
+import {
+  AccessErrorResponse,
+  accessFailure,
+  requireSession,
+  sessionOf,
+} from '../access/route-guards.ts';
 import { issueToken, type SessionKeys } from '../access/session-token.ts';
-import { AccessError, type AccessStore, type User } from '../access/store.ts';
+import type { AccessStore, User } from '../access/store.ts';
 import type { AppInstance } from '../app-instance.ts';
-import { ErrorResponse, errorBody } from '../errors.ts';
+import { errorBody } from '../errors.ts';
 
 export const LoginRequest = Type.Object({
   username: Type.String({ minLength: 1, maxLength: 256 }),
@@ -59,7 +64,7 @@ export const PasswordChangeRequest = Type.Object({
   newPassword: Type.String({ minLength: 1, maxLength: 1024 }),
 });
 
-export const SessionErrorResponse = ErrorResponse;
+export const SessionErrorResponse = AccessErrorResponse;
 
 export interface SessionRouteDependencies {
   readonly store: Pick<
@@ -73,12 +78,6 @@ export interface SessionRouteDependencies {
   readonly now?: () => number;
 }
 
-const PASSWORD_PROBLEMS: Readonly<Record<PasswordProblem, string>> = {
-  TooShort: 'The password must have at least 12 characters',
-  TooLong: 'The password may have at most 128 characters',
-  EqualsUsername: 'The password may not be the username',
-};
-
 function toSessionUser(user: User, mustChangePassword: boolean): Static<typeof SessionUser> {
   return {
     id: user.id,
@@ -90,48 +89,8 @@ function toSessionUser(user: User, mustChangePassword: boolean): Static<typeof S
   };
 }
 
-const ACCESS_ERROR_STATUS: Readonly<Record<AccessError['code'], 400 | 404 | 409 | 500 | 503>> = {
-  UsernameTaken: 409,
-  UserNotFound: 404,
-  StoredUserInvalid: 500,
-  ValidationFailed: 400,
-  ConflictingChange: 409,
-  WritesDisabled: 503,
-  StorageUnavailable: 503,
-};
-
 export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDependencies): void {
   const now = deps.now ?? (() => Math.floor(Date.now() / 1000));
-
-  /** A route of a signed-in user answers 401 to an anonymous request before its handler runs. */
-  async function requireSession(request: FastifyRequest, reply: FastifyReply): Promise<void> {
-    if (request.session === undefined) {
-      await reply
-        .code(401)
-        .header('www-authenticate', 'Bearer')
-        .send(errorBody(request, 401, 'Sign in first', 'Unauthenticated'));
-    }
-  }
-
-  /** The session that `requireSession` guaranteed. */
-  function sessionOf(request: FastifyRequest): Session {
-    if (request.session === undefined) {
-      throw new Error('the route runs without a session');
-    }
-    return request.session;
-  }
-
-  function accessFailure(
-    request: FastifyRequest,
-    reply: FastifyReply,
-    error: unknown,
-  ): FastifyReply {
-    if (!(error instanceof AccessError)) {
-      throw error;
-    }
-    const status = ACCESS_ERROR_STATUS[error.code];
-    return reply.code(status).send(errorBody(request, status, error.message, error.code));
-  }
 
   app.post(
     '/api/session',
@@ -285,7 +244,7 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
       if (problem !== undefined) {
         return reply
           .code(400)
-          .send(errorBody(request, 400, PASSWORD_PROBLEMS[problem], 'WeakPassword'));
+          .send(errorBody(request, 400, PASSWORD_PROBLEM_MESSAGES[problem], 'WeakPassword'));
       }
       try {
         const credential = await deps.store.credentialOf(session.user);

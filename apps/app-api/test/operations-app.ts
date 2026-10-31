@@ -164,6 +164,7 @@ export async function operationsApp(
               limiter: createLoginLimiter(),
               ...(access.nowSeconds === undefined ? {} : { now: access.nowSeconds }),
             },
+            users: { store: access.store, authentication: access.authentication },
           },
         }),
     metamodel: createMetamodelService(() => Promise.reject(new Error('unused'))),

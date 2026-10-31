@@ -75,6 +75,8 @@ export type AccessErrorCode =
   /** Another user that is not deleted has the username. */
   | 'UsernameTaken'
   | 'UserNotFound'
+  /** The change would demote, disable, or delete the last enabled admin. */
+  | 'LastAdmin'
   /** The stored triples of a user do not form one (a defect, or a write by another client). */
   | 'StoredUserInvalid'
   /** The shapes refused the change. */
@@ -92,6 +94,15 @@ export class AccessError extends Error {
     super(message, options);
     this.code = code;
   }
+}
+
+/** The changes an admin makes to a user (`PATCH /api/users/:userId`). */
+export interface UserChanges {
+  readonly displayName?: string;
+  /** `null` removes the e-mail. */
+  readonly email?: string | null;
+  readonly level?: Level;
+  readonly enabled?: boolean;
 }
 
 export interface AccessStoreOptions {
@@ -130,6 +141,20 @@ export interface AccessStore {
   ): Promise<User>;
   /** Raises the credential version, which ends every session of the user. */
   endSessions(userId: string, actor: string): Promise<User>;
+  /**
+   * Changes the display name, the e-mail, the level, or the state of a user that is not deleted.
+   * Disabling raises the credential version, so every session ends. Demoting or disabling the
+   * last enabled admin is refused (`LastAdmin`), checked under the registry's lock.
+   */
+  updateUser(userId: string, changes: UserChanges, actor: string): Promise<User>;
+  /**
+   * Deletes a user as a tombstone (decision 5.12): the credential goes; the user stays marked
+   * deleted with its names, disabled, with its credential version raised, and its username is free
+   * again. A tombstone deleted again is answered unchanged. Deleting the last enabled admin is
+   * refused (`LastAdmin`). The grants and the takeover of the models the user owned alone come with
+   * the grants (workset 6a).
+   */
+  deleteUser(userId: string, actor: string): Promise<User>;
   /** Enables or disables a user; disabling ends every session. */
   setEnabled(userId: string, enabled: boolean, actor: string): Promise<User>;
 }
@@ -357,12 +382,42 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
     return candidates[0];
   }
 
-  /** Replaces the user's own triples, bumping nothing but what `next` changed, under the registry. */
+  /** Refuses to take the last enabled admin away; read under the registry's lock. */
+  async function guardLastAdmin(user: User): Promise<void> {
+    if (user.level !== 'admin' || !user.enabled || user.deletedAt !== undefined) {
+      return;
+    }
+    const graphs = await client.subjectGraphsOfType(ACC_TERMS.userClass);
+    const others = graphs
+      .map((graph) => userFrom(graph.subject, graph.triples))
+      .filter(
+        (other) =>
+          other.id !== user.id &&
+          other.level === 'admin' &&
+          other.enabled &&
+          other.deletedAt === undefined,
+      );
+    if (others.length === 0) {
+      throw new AccessError(
+        'LastAdmin',
+        `${user.username ?? user.id} is the last enabled admin and stays one`,
+      );
+    }
+  }
+
+  /**
+   * Replaces the user's own triples, bumping nothing but what `next` changed, under the registry;
+   * `guard` runs first, under the same lock. `next` answers `undefined` for a change that is
+   * already the case, which writes nothing.
+   */
   function changeUser(
     userId: string,
     what: string,
-    next: (user: User) => { user: User; credential?: Credential },
+    next: (
+      user: User,
+    ) => { user: User; credential?: Credential; deleteCredential?: boolean } | undefined,
     actor: string,
+    guard?: (user: User) => Promise<void>,
   ): Promise<User> {
     const subject = userIri(baseIri, userId);
     let result: User | undefined;
@@ -372,14 +427,24 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
         if (stored === undefined) {
           throw new AccessError('UserNotFound', `No user ${userId} is stored`);
         }
+        if (guard !== undefined) {
+          await guard(stored.user);
+        }
+        const change = next(stored.user);
+        if (change === undefined) {
+          result = stored.user;
+          return undefined;
+        }
         const lock = await registryLock(actor);
-        const { user, credential } = next(stored.user);
+        const { user, credential, deleteCredential } = change;
         result = user;
         const deleteIds = stored.triples.map((triple) => triple.id);
         const inserts = userTriples(user);
-        if (credential !== undefined) {
+        if (credential !== undefined || deleteCredential === true) {
           const storedCredential = await client.triplesOfSubject(credentialIri(subject));
           deleteIds.push(...storedCredential.map((triple) => triple.id));
+        }
+        if (credential !== undefined) {
           inserts.push(...credentialTriples(user, credential));
         }
         return merge(lock, { deleteTripleIds: deleteIds, insert: inserts.map(toTripleInput) });
@@ -555,6 +620,60 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
           },
         }),
         actor,
+      );
+    },
+
+    updateUser(userId, changes, actor) {
+      const takesAdminAway =
+        (changes.level !== undefined && changes.level !== 'admin') || changes.enabled === false;
+      return changeUser(
+        userId,
+        `user ${userId}`,
+        (user) => {
+          if (user.deletedAt !== undefined) {
+            throw new AccessError('UserNotFound', `User ${userId} is deleted`);
+          }
+          const email = changes.email === null ? undefined : (changes.email ?? user.email);
+          const enabled = changes.enabled ?? user.enabled;
+          const disabled = user.enabled && !enabled;
+          return {
+            user: {
+              id: user.id,
+              iri: user.iri,
+              ...(user.username === undefined ? {} : { username: user.username }),
+              displayName: changes.displayName ?? user.displayName,
+              ...(email === undefined ? {} : { email }),
+              level: changes.level ?? user.level,
+              enabled,
+              credentialVersion: disabled ? user.credentialVersion + 1 : user.credentialVersion,
+              createdAt: user.createdAt,
+              createdBy: user.createdBy,
+            },
+          };
+        },
+        actor,
+        takesAdminAway ? guardLastAdmin : undefined,
+      );
+    },
+
+    deleteUser(userId, actor) {
+      return changeUser(
+        userId,
+        `the deletion of ${userId}`,
+        (user) =>
+          user.deletedAt === undefined
+            ? {
+                user: {
+                  ...user,
+                  enabled: false,
+                  credentialVersion: user.credentialVersion + 1,
+                  deletedAt: now().toISOString(),
+                },
+                deleteCredential: true,
+              }
+            : undefined,
+        actor,
+        guardLastAdmin,
       );
     },
   };

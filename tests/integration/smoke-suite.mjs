@@ -1328,6 +1328,201 @@ await step(
   },
 );
 
+// The users (ADR-0016, iteration 20 workset 5): the admin creates a user, who signs in, sees the
+// directory without levels, is refused the admin routes, and creates a model of their own; the
+// admin disables the user, sets a generated password, deletes the user as a tombstone, and is
+// refused to delete their own account. The suite's own calls carry the admin's session.
+const SMOKE_USER = { id: undefined, username: undefined, password: undefined };
+
+await step(
+  'app-api lets the admin create a user, who signs in, sees the directory without levels, and creates a model',
+  async () => {
+    const username = `smoke-user-${Date.now().toString(36)}`;
+    const password = 'a smoke password for the user';
+    const created = await fetch(`${APP_API_URL}/api/users`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({
+        username,
+        displayName: 'Smoke user',
+        level: 'user',
+        password,
+        mustChangePassword: false,
+      }),
+      signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+    });
+    const createdJson = await created.json();
+    assert(
+      created.status === 201 && createdJson.password === undefined,
+      `the create of the user answered HTTP ${created.status}: ${createdJson.code ?? ''}`,
+    );
+    SMOKE_USER.id = createdJson.user.id;
+    SMOKE_USER.username = username;
+    SMOKE_USER.password = password;
+    const login = await postSession(`${APP_API_URL}/api/session`, {
+      username,
+      password,
+      bearer: true,
+    });
+    assert(
+      login.response.status === 200 &&
+        login.json.user.level === 'user' &&
+        login.json.user.mustChangePassword === false,
+      `the login of the user answered HTTP ${login.response.status}: ${login.json.code ?? ''}`,
+    );
+    const authorization = `Bearer ${login.json.token}`;
+    const { json: directory } = await getJson(`${APP_API_URL}/api/users`, { authorization });
+    const admin = directory.items.find((item) => item.username === SMOKE_ADMIN_USERNAME);
+    assert(admin !== undefined, 'the directory does not name the admin');
+    assert(
+      admin.level === undefined && admin.enabled === undefined && admin.email === undefined,
+      'the directory shows a user more than the IDs and the names',
+    );
+    const forbidden = await fetch(`${APP_API_URL}/api/users`, {
+      method: 'POST',
+      headers: { ...JSON_HEADERS, authorization },
+      body: JSON.stringify({ username: 'smoke-intruder', displayName: 'x', level: 'admin' }),
+      signal: AbortSignal.timeout(READ_BUDGET_MS),
+    });
+    const forbiddenJson = await forbidden.json();
+    assert(
+      forbidden.status === 403 && forbiddenJson.code === 'Forbidden',
+      `a create of a user by a user answered HTTP ${forbidden.status} ${forbiddenJson.code ?? ''}`,
+    );
+    // Every signed-in user may create a model (decision 5.3); the change names the user.
+    const model = await fetch(`${APP_API_URL}/api/models`, {
+      method: 'POST',
+      headers: { ...JSON_HEADERS, authorization },
+      body: JSON.stringify({ name: 'Smoke model of the user' }),
+      signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+    });
+    const modelJson = await model.json();
+    assert(
+      model.status === 201,
+      `the create of a model by the user answered HTTP ${model.status}: ${modelJson.code ?? ''}`,
+    );
+    try {
+      const { json: stored } = await getJson(`${APP_API_URL}/api/models/${modelJson.id}`, {
+        authorization,
+      });
+      assert(
+        stored.lastChange?.by === login.json.user.iri,
+        `the user's model was last changed by ${stored.lastChange?.by}`,
+      );
+    } finally {
+      const deleted = await fetch(`${APP_API_URL}/api/models/${modelJson.id}`, {
+        method: 'DELETE',
+        headers: { authorization },
+        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+      });
+      assert(
+        deleted.status === 204,
+        `the delete of the user's model answered HTTP ${deleted.status}`,
+      );
+    }
+    return `${username} created, signed in, refused as an admin, and owner of a change`;
+  },
+);
+
+await step(
+  'app-api disables the user, sets a generated password, deletes the user as a tombstone, and keeps the admin',
+  async () => {
+    if (SMOKE_USER.id === undefined) {
+      return skip('no user');
+    }
+    const base = `${APP_API_URL}/api/users/${SMOKE_USER.id}`;
+    const login = (password) =>
+      postSession(`${APP_API_URL}/api/session`, {
+        username: SMOKE_USER.username,
+        password,
+        bearer: true,
+      });
+    const patch = async (body) => {
+      const response = await fetch(base, {
+        method: 'PATCH',
+        headers: JSON_HEADERS,
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+      });
+      const json = await response.json();
+      assert(
+        response.status === 200,
+        `the change ${JSON.stringify(body)} answered HTTP ${response.status}: ${json.code ?? ''}`,
+      );
+      return json;
+    };
+    assert((await patch({ enabled: false })).enabled === false, 'the user is not disabled');
+    const refused = await login(SMOKE_USER.password);
+    assert(
+      refused.response.status === 401 && refused.json.code === 'InvalidCredentials',
+      `the login of the disabled user answered HTTP ${refused.response.status}`,
+    );
+    assert((await patch({ enabled: true })).enabled === true, 'the user is not enabled again');
+    const reset = await fetch(`${base}/password`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({}),
+      signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+    });
+    const resetJson = await reset.json();
+    assert(
+      reset.status === 200 && typeof resetJson.password === 'string',
+      `the new password answered HTTP ${reset.status}: ${resetJson.code ?? ''}`,
+    );
+    const forced = await login(resetJson.password);
+    assert(
+      forced.response.status === 200 && forced.json.user.mustChangePassword === true,
+      `the login with the generated password answered HTTP ${forced.response.status}`,
+    );
+    const blocked = await fetch(`${APP_API_URL}/api/models`, {
+      headers: { accept: 'application/json', authorization: `Bearer ${forced.json.token}` },
+      signal: AbortSignal.timeout(READ_BUDGET_MS),
+    });
+    assert(
+      blocked.status === 403 && (await blocked.json()).code === 'PasswordChangeRequired',
+      `a read before the forced change answered HTTP ${blocked.status}`,
+    );
+    const deleted = await fetch(base, {
+      method: 'DELETE',
+      headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(IMPORT_BUDGET_MS),
+    });
+    assert(deleted.status === 204, `the delete of the user answered HTTP ${deleted.status}`);
+    const afterDelete = await login(resetJson.password);
+    assert(
+      afterDelete.response.status === 401,
+      `the login of the deleted user answered HTTP ${afterDelete.response.status}`,
+    );
+    const { json: tombstone } = await getJson(base);
+    assert(
+      typeof tombstone.deletedAt === 'string' && tombstone.enabled === false,
+      'the tombstone is not marked deleted',
+    );
+    const { json: hidden } = await getJson(`${APP_API_URL}/api/users`);
+    assert(
+      !hidden.items.some((item) => item.id === SMOKE_USER.id),
+      'the directory still lists the deleted user',
+    );
+    const { json: shown } = await getJson(`${APP_API_URL}/api/users?includeDeleted=true`);
+    assert(
+      shown.items.some((item) => item.id === SMOKE_USER.id && item.deletedAt !== undefined),
+      'the directory does not show the tombstone on request',
+    );
+    const { json: me } = await getJson(`${APP_API_URL}/api/session`);
+    const own = await fetch(`${APP_API_URL}/api/users/${me.user.id}`, {
+      method: 'DELETE',
+      headers: { accept: 'application/json' },
+      signal: AbortSignal.timeout(READ_BUDGET_MS),
+    });
+    const ownJson = await own.json();
+    assert(
+      own.status === 400 && ownJson.code === 'OwnAccount',
+      `the delete of the admin's own account answered HTTP ${own.status} ${ownJson.code ?? ''}`,
+    );
+    return 'disabled (401), enabled, a generated password with the forced change (403), deleted (401, the tombstone), OwnAccount';
+  },
+);
+
 // Templates (iteration 17): Save As Template of the demo model, the list, a thumbnail, the
 // download and upload of the .architemplate file, a new model from the template and from the
 // file, a rename, and the deletes, which leave no template behind.

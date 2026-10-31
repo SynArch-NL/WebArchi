@@ -189,6 +189,71 @@ describe('the access store', () => {
     expect(await store.userById(created.id)).toMatchObject({ credentialVersion: 3, enabled: true });
   });
 
+  it('changes a user, deletes one as a tombstone that frees the username, and keeps the last enabled admin', async () => {
+    const { store } = storeOver();
+    await store.ensureRegistry(SYSTEM);
+    const root = await store.createUser({ ...NEW_USER, username: 'root', level: 'admin' }, SYSTEM);
+    const jip = await store.createUser({ ...NEW_USER, email: 'jip@example.org' }, SYSTEM);
+
+    const changed = await store.updateUser(
+      jip.id,
+      { displayName: 'Jip F.', email: null, level: 'model-admin' },
+      root.iri,
+    );
+    expect(changed).toMatchObject({
+      displayName: 'Jip F.',
+      level: 'model-admin',
+      credentialVersion: 0,
+    });
+    expect(changed.email).toBeUndefined();
+    expect(await store.updateUser(jip.id, { enabled: false }, root.iri)).toMatchObject({
+      enabled: false,
+      credentialVersion: 1,
+    });
+    expect(await store.updateUser(jip.id, { enabled: true }, root.iri)).toMatchObject({
+      enabled: true,
+      credentialVersion: 1,
+    });
+
+    // The last enabled admin stays one, whatever takes the level or the state away.
+    for (const attempt of [
+      () => store.updateUser(root.id, { level: 'user' }, SYSTEM),
+      () => store.updateUser(root.id, { enabled: false }, SYSTEM),
+      () => store.deleteUser(root.id, SYSTEM),
+    ]) {
+      await expect(attempt()).rejects.toMatchObject({ code: 'LastAdmin' });
+    }
+    await store.updateUser(jip.id, { level: 'admin' }, root.iri);
+    expect((await store.updateUser(root.id, { level: 'user' }, jip.iri)).level).toBe('user');
+
+    // The tombstone: the credential gone, the names kept, the username free again.
+    const gone = await store.deleteUser(root.id, jip.iri);
+    expect(gone).toMatchObject({
+      username: 'root',
+      displayName: 'Jip',
+      enabled: false,
+      credentialVersion: 1,
+      deletedAt: NOW.toISOString(),
+    });
+    expect(await store.credentialOf(gone)).toBeUndefined();
+    expect(await store.userByUsername('root')).toBeUndefined();
+    expect(await store.userById(root.id)).toEqual(gone);
+    expect((await store.listUsers()).map((user) => user.username)).toEqual(['jip']);
+    expect((await store.listUsers({ includeDeleted: true })).map((user) => user.username)).toEqual([
+      'jip',
+      'root',
+    ]);
+    expect(await store.deleteUser(root.id, jip.iri)).toEqual(gone);
+    await expect(store.updateUser(root.id, { displayName: 'Back' }, jip.iri)).rejects.toMatchObject(
+      { code: 'UserNotFound' },
+    );
+    const again = await store.createUser({ ...NEW_USER, username: 'root' }, jip.iri);
+    expect(again.id).not.toBe(root.id);
+    await expect(
+      store.updateUser('7c9e6679-7425-40de-944b-e07fc1f90ae7', { displayName: 'x' }, SYSTEM),
+    ).rejects.toMatchObject({ code: 'UserNotFound' });
+  });
+
   it('names the stored triples of a user that do not form one', async () => {
     const { store, healthyData } = storeOver();
     await store.ensureRegistry(SYSTEM);

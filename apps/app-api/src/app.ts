@@ -27,6 +27,7 @@ import {
   type SessionRouteDependencies,
 } from './routes/session.ts';
 import { registerTemplateRoutes } from './routes/templates.ts';
+import { registerUserRoutes, type UserRouteDependencies } from './routes/users.ts';
 
 export interface AppDependencies {
   readonly config: Pick<AppConfig, 'logLevel' | 'revision' | 'importMaxBytes'> &
@@ -45,6 +46,7 @@ export interface AppDependencies {
   readonly access?: {
     readonly authentication: Authentication;
     readonly session: SessionRouteDependencies;
+    readonly users: UserRouteDependencies;
   };
 }
 
@@ -133,6 +135,7 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
   });
   if (deps.access !== undefined) {
     registerSessionRoutes(app, deps.access.session);
+    registerUserRoutes(app, deps.access.users);
   }
   registerMetamodelRoute(app, { metamodel: deps.metamodel });
   registerModelRoutes(app, {
