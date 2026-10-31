@@ -26,6 +26,7 @@ import {
 } from '@webarchi/healthydata-client';
 
 import { startCall } from './call-log.ts';
+import { RDF_TERMS } from '@webarchi/core';
 
 export {
   FORBIDDEN,
@@ -168,7 +169,6 @@ export interface HealthyDataClient {
   commit(change: TripleChange, stateHash: string): Promise<Commit>;
 }
 
-const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
 /** The status that HealthyData answers for a request body above its limit. */
 const PAYLOAD_TOO_LARGE = 413;
 
@@ -376,7 +376,7 @@ export function createHealthyDataClient(options: HealthyDataClientOptions): Heal
     },
 
     subjectGraphsOfType(type) {
-      return subjectGraphsWith(RDF_TYPE, type);
+      return subjectGraphsWith(RDF_TERMS.type, type);
     },
 
     subjectGraphsWith,

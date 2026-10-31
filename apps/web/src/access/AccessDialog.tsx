@@ -4,10 +4,11 @@
 // which the dialog shows. Archi has no counterpart; the texts are the web's own.
 
 import { AppApiError, type GrantRole } from '@webarchi/app-api-client';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import dialogStyles from '../dialog/ConfirmDialog.module.css';
+import { useModalDialog } from '../dialog/useModalDialog.ts';
 import styles from './Access.module.css';
 import { useDirectory, useGiveAccess, useGrants, useTakeAccess } from './accessApi.ts';
 
@@ -40,25 +41,7 @@ export function AccessDialog({ modelId, name, onClose }: AccessDialogProps) {
   const directory = useDirectory(query, query.length > 0);
   const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 
-  useEffect(() => {
-    const element = dialog.current;
-    if (element === null) {
-      return;
-    }
-    const opener = document.activeElement;
-    if (!element.open) {
-      if (typeof element.showModal === 'function') {
-        element.showModal();
-      } else {
-        element.setAttribute('open', '');
-      }
-    }
-    return () => {
-      if (opener instanceof HTMLElement) {
-        opener.focus();
-      }
-    };
-  }, []);
+  useModalDialog(dialog);
 
   const granted = new Set(grants.data?.items.map((item) => item.user.id) ?? []);
   const matches = (directory.data?.items ?? []).filter((user) => !granted.has(user.id));

@@ -354,6 +354,14 @@ const READ_ACTIONS: ReadonlySet<string> = new Set([
   'properties',
 ]);
 
+/**
+ * Whether an action of a view reads only, so that a reader may take it (ADR-0016): the menu keeps
+ * these entries, and the editor asks the same of an action a key or a menu reaches (ViewEditor).
+ */
+export function isReadAction(id: string): boolean {
+  return READ_ACTIONS.has(id);
+}
+
 function readOnlyEntries(entries: readonly MenuEntry[]): MenuEntry[] {
   const kept = entries.flatMap((entry): MenuEntry[] => {
     if (entry.kind === 'separator') {

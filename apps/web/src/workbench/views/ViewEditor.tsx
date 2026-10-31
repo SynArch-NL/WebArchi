@@ -220,7 +220,7 @@ import { lastPasteSpecial, rememberPasteSpecial } from './pasteSpecial.ts';
 import { QuickAdd } from './QuickAdd.tsx';
 import styles from './ViewEditor.module.css';
 import { findSourceOf, useViewFind } from './viewFind.ts';
-import { viewMenu, type ViewActionId, type ViewMenuState } from './viewMenu.ts';
+import { isReadAction, viewMenu, type ViewActionId, type ViewMenuState } from './viewMenu.ts';
 
 /** The engine's mode for a tool of the palette: a connection tool connects, another creates. */
 const modeOf = (tool: PaletteTool): DiagramMode =>
@@ -2798,6 +2798,12 @@ function ViewEditor({
     openMenu({ x: box.left + point.x, y: box.top + point.y });
   };
   const act = (id: ViewActionId) => {
+    // A reader takes the reads only (ADR-0016): the rule that filters the menu, asked again here
+    // for an action a key reaches.
+    if (!workbench.canEdit && !isReadAction(id)) {
+      editing.notice(t('workbench.readOnly'));
+      return;
+    }
     const current = diagram.current;
     switch (id) {
       case 'undo':

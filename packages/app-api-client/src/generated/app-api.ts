@@ -16524,10 +16524,11 @@ export interface paths {
                 iri: string;
                 /** @description The level (ADR-0016, section 2.2): admins and model admins administer grants. */
                 level: 'admin' | 'model-admin' | 'user';
-                /** @description The models the user owns, on GET /api/users/:userId: what a deleting admin takes over where the user is the only owner (decision 5.12b). */
+                /** @description The models and the templates the user owns, on GET /api/users/:userId: what a deleting admin takes over where the user is the only owner (decision 5.12b). */
                 ownedModels?: {
                   id: string;
                   iri: string;
+                  kind: 'model' | 'template';
                   name: string;
                 }[];
                 username?: string;
@@ -16704,10 +16705,11 @@ export interface paths {
               iri: string;
               /** @description The level (ADR-0016, section 2.2): admins and model admins administer grants. */
               level: 'admin' | 'model-admin' | 'user';
-              /** @description The models the user owns, on GET /api/users/:userId: what a deleting admin takes over where the user is the only owner (decision 5.12b). */
+              /** @description The models and the templates the user owns, on GET /api/users/:userId: what a deleting admin takes over where the user is the only owner (decision 5.12b). */
               ownedModels?: {
                 id: string;
                 iri: string;
+                kind: 'model' | 'template';
                 name: string;
               }[];
               username?: string;
@@ -17024,10 +17026,11 @@ export interface paths {
               iri: string;
               /** @description The level (ADR-0016, section 2.2): admins and model admins administer grants. */
               level: 'admin' | 'model-admin' | 'user';
-              /** @description The models the user owns, on GET /api/users/:userId: what a deleting admin takes over where the user is the only owner (decision 5.12b). */
+              /** @description The models and the templates the user owns, on GET /api/users/:userId: what a deleting admin takes over where the user is the only owner (decision 5.12b). */
               ownedModels?: {
                 id: string;
                 iri: string;
+                kind: 'model' | 'template';
                 name: string;
               }[];
               username?: string;
@@ -17237,10 +17240,11 @@ export interface paths {
                 iri: string;
                 /** @description The level (ADR-0016, section 2.2): admins and model admins administer grants. */
                 level: 'admin' | 'model-admin' | 'user';
-                /** @description The models the user owns, on GET /api/users/:userId: what a deleting admin takes over where the user is the only owner (decision 5.12b). */
+                /** @description The models and the templates the user owns, on GET /api/users/:userId: what a deleting admin takes over where the user is the only owner (decision 5.12b). */
                 ownedModels?: {
                   id: string;
                   iri: string;
+                  kind: 'model' | 'template';
                   name: string;
                 }[];
                 username?: string;

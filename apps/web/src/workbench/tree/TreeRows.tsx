@@ -65,6 +65,7 @@ import {
 import styles from './ModelTree.module.css';
 import {
   menuProfiles,
+  refusedTreeAction,
   treeMenu,
   type MenuItemState,
   type MenuProfile,
@@ -73,21 +74,6 @@ import {
   type TreeActionId,
 } from './treeMenu.ts';
 import { useEditing } from '../../editing/EditingContext.tsx';
-
-/** The actions of the tree's menu that change the model; a reader gets none of them (ADR-0016). */
-const EDIT_ACTIONS: ReadonlySet<string> = new Set([
-  'cut',
-  'paste',
-  'delete',
-  'duplicate',
-  'rename',
-  'generateView',
-  'propertiesManager',
-  'specializationsManager',
-  'import:model',
-  'import:csv',
-  'saveAsTemplate',
-]);
 
 export const ROW_HEIGHT = 22;
 const INDENT = 16;
@@ -562,11 +548,9 @@ export function TreeRows({
 
   const act = (action: TreeActionId) => {
     const selection = selectedItems();
-    // A reader changes nothing, an owner alone saves a template (ADR-0016).
-    if (
-      (!canEdit && (action.startsWith('new:') || EDIT_ACTIONS.has(action))) ||
-      (!isOwner && action === 'saveAsTemplate')
-    ) {
+    // A reader changes nothing, an owner alone saves a template (ADR-0016): the same rule that
+    // hides the entries from the menu, for the keys that reach the actions directly.
+    if (refusedTreeAction(action, { canEdit, isOwner })) {
       notice(t('workbench.readOnly'));
       return;
     }

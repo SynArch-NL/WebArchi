@@ -18,8 +18,6 @@ import { AccessError, accessFailureOf } from './access-error.ts';
 import { grantFrom, grantTriples, newGrant, type Grant } from './grant-triples.ts';
 import { createRegistry, mergeChanges } from './registry.ts';
 
-const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
-
 export interface GrantStoreOptions {
   readonly client: HealthyDataClient;
   /** The model store, for its transactions (a dry run, the commit, the retry on a 409). */
@@ -94,7 +92,7 @@ export function createGrantStore(options: GrantStoreOptions): GrantStore {
   async function readGrantsOfModel(modelIri: string): Promise<StoredGrant[]> {
     return storedGrantsOf(
       await client.subjectGraphsMatching([
-        iriPattern(RDF_TYPE, ACC_TERMS.grantClass),
+        iriPattern(RDF_TERMS.type, ACC_TERMS.grantClass),
         iriPattern(ACC_TERMS.model, modelIri),
       ]),
     );
@@ -103,7 +101,7 @@ export function createGrantStore(options: GrantStoreOptions): GrantStore {
   async function readGrantsOfUser(userIri: string): Promise<StoredGrant[]> {
     return storedGrantsOf(
       await client.subjectGraphsMatching([
-        iriPattern(RDF_TYPE, ACC_TERMS.grantClass),
+        iriPattern(RDF_TERMS.type, ACC_TERMS.grantClass),
         iriPattern(ACC_TERMS.user, userIri),
       ]),
     );
@@ -115,7 +113,7 @@ export function createGrantStore(options: GrantStoreOptions): GrantStore {
 
   function isModel(triples: readonly StoredTriple[]): boolean {
     return triples.some(
-      (triple) => triple.predicate === RDF_TYPE && triple.object === RDF_TERMS.modelClass,
+      (triple) => triple.predicate === RDF_TERMS.type && triple.object === RDF_TERMS.modelClass,
     );
   }
 
@@ -161,7 +159,7 @@ export function createGrantStore(options: GrantStoreOptions): GrantStore {
     async roleOf(userIri, modelIri) {
       try {
         const graphs = await client.subjectGraphsMatching([
-          iriPattern(RDF_TYPE, ACC_TERMS.grantClass),
+          iriPattern(RDF_TERMS.type, ACC_TERMS.grantClass),
           iriPattern(ACC_TERMS.model, modelIri),
           iriPattern(ACC_TERMS.user, userIri),
         ]);
@@ -191,6 +189,9 @@ export function createGrantStore(options: GrantStoreOptions): GrantStore {
       let result: Grant | undefined;
       try {
         await store.change(async () => {
+          // The registry before the grants it protects: a competitor who commits after this read
+          // is met by the dry run's 409, and the grants are read again.
+          const lock = await registry.lock(actor);
           const grants = await readGrantsOfModel(input.model);
           const existing = grants.find(({ grant }) => grant.user === input.user);
           if (
@@ -203,7 +204,6 @@ export function createGrantStore(options: GrantStoreOptions): GrantStore {
               'The model keeps its last owner; give another user owner first',
             );
           }
-          const lock = await registry.lock(actor);
           const grant = newGrant({
             baseIri,
             id: existing?.grant.id ?? newId(),
@@ -232,6 +232,7 @@ export function createGrantStore(options: GrantStoreOptions): GrantStore {
       let removed = false;
       try {
         await store.change(async () => {
+          const lock = await registry.lock(actor);
           const grants = await readGrantsOfModel(modelIri);
           const existing = grants.find(({ grant }) => grant.user === userIri);
           if (existing === undefined) {
@@ -244,7 +245,7 @@ export function createGrantStore(options: GrantStoreOptions): GrantStore {
             );
           }
           removed = true;
-          return mergeChanges(await registry.lock(actor), {
+          return mergeChanges(lock, {
             deleteTripleIds: [...existing.tripleIds],
             insert: [],
           });
@@ -281,6 +282,7 @@ export function createGrantStore(options: GrantStoreOptions): GrantStore {
       let removed = 0;
       try {
         await store.change(async () => {
+          const lock = await registry.lock(actor);
           const [grants, models, users] = await Promise.all([
             readAllGrants(),
             modelIris(),
@@ -293,7 +295,7 @@ export function createGrantStore(options: GrantStoreOptions): GrantStore {
           if (orphans.length === 0) {
             return undefined;
           }
-          return mergeChanges(await registry.lock(actor), {
+          return mergeChanges(lock, {
             deleteTripleIds: orphans.flatMap(({ tripleIds }) => [...tripleIds]),
             insert: [],
           });
@@ -308,6 +310,7 @@ export function createGrantStore(options: GrantStoreOptions): GrantStore {
       let adopted = 0;
       try {
         await store.change(async () => {
+          const lock = await registry.lock(actor);
           const [grants, models] = await Promise.all([readAllGrants(), modelIris()]);
           const owned = new Set(
             grants.filter(({ grant }) => grant.role === 'owner').map(({ grant }) => grant.model),
@@ -318,13 +321,19 @@ export function createGrantStore(options: GrantStoreOptions): GrantStore {
             return undefined;
           }
           const at = now().toISOString();
-          return mergeChanges(await registry.lock(actor), {
-            deleteTripleIds: [],
-            insert: ownerless.flatMap((model) =>
+          // One grant per user and model: a reader or editor grant the owner holds on the model
+          // already becomes the owner grant, under its own ID.
+          const own = ownerless.map((model) => ({
+            model,
+            existing: grants.find(({ grant }) => grant.model === model && grant.user === ownerIri),
+          }));
+          return mergeChanges(lock, {
+            deleteTripleIds: own.flatMap(({ existing }) => [...(existing?.tripleIds ?? [])]),
+            insert: own.flatMap(({ model, existing }) =>
               grantTriples(
                 newGrant({
                   baseIri,
-                  id: newId(),
+                  id: existing?.grant.id ?? newId(),
                   model,
                   user: ownerIri,
                   role: 'owner',

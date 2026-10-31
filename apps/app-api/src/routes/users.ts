@@ -5,6 +5,7 @@
 // deleted user with the admin's takeover of the models the user owned alone, the models a user
 // owns, and the orphan cleanup come with the grants (workset 6a).
 
+import { ACCESS_ID_PATTERN } from '@webarchi/core';
 import { Type, type Static } from 'typebox';
 
 import type { Authentication } from '../access/authentication.ts';
@@ -20,8 +21,9 @@ import { AccessError, type AccessStore, type User } from '../access/store.ts';
 import type { AppInstance } from '../app-instance.ts';
 import { errorBody } from '../errors.ts';
 import type { ModelCatalog } from '../models/catalog.ts';
+import type { TemplateService } from '../models/templates.ts';
 
-const UUID = '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+const UUID = ACCESS_ID_PATTERN;
 const EMAIL = '^[^@\\s]+@[^@\\s]+$';
 
 export const Level = Type.Union(
@@ -49,11 +51,19 @@ export const UserRecord = Type.Object(
       }),
     ),
     ownedModels: Type.Optional(
-      Type.Array(Type.Object({ id: Type.String(), iri: Type.String(), name: Type.String() }), {
-        description:
-          'The models the user owns, on GET /api/users/:userId: what a deleting admin takes ' +
-          'over where the user is the only owner (decision 5.12b).',
-      }),
+      Type.Array(
+        Type.Object({
+          id: Type.String(),
+          iri: Type.String(),
+          name: Type.String(),
+          kind: Type.Union([Type.Literal('model'), Type.Literal('template')]),
+        }),
+        {
+          description:
+            'The models and the templates the user owns, on GET /api/users/:userId: what a ' +
+            'deleting admin takes over where the user is the only owner (decision 5.12b).',
+        },
+      ),
     ),
   },
   { description: 'A user as an admin sees it.' },
@@ -144,6 +154,8 @@ export const PasswordSetRequest = Type.Object({
 const UserParams = Type.Object({ userId: Type.String({ pattern: UUID }) });
 
 export interface UserRouteDependencies {
+  /** The templates, for the ones a user owns. */
+  readonly templates: Pick<TemplateService, 'list'>;
   readonly store: Pick<
     AccessStore,
     | 'userById'
@@ -330,18 +342,36 @@ export function registerUserRoutes(app: AppInstance, deps: UserRouteDependencies
     async (request, reply) => {
       try {
         const user = await storedUser(request.params.userId);
-        const [grants, models] = await Promise.all([
+        const [grants, models, templates] = await Promise.all([
           deps.grants.grantsOfUser(user.iri),
           deps.catalog.list(),
+          deps.templates.list(),
         ]);
         const owned = new Set(
           grants.filter((grant) => grant.role === 'owner').map((grant) => grant.model),
         );
+        // The templates too: the catalog lists the models without them, and the takeover of a
+        // deleted user's grants covers both.
         return await reply.code(200).send({
           ...toUserRecord(user),
-          ownedModels: models
-            .filter((model) => owned.has(model.iri))
-            .map((model) => ({ id: model.id, iri: model.iri, name: model.name })),
+          ownedModels: [
+            ...models
+              .filter((model) => owned.has(model.iri))
+              .map((model) => ({
+                id: model.id,
+                iri: model.iri,
+                name: model.name,
+                kind: 'model' as const,
+              })),
+            ...templates
+              .filter((template) => owned.has(template.iri))
+              .map((template) => ({
+                id: template.id,
+                iri: template.iri,
+                name: template.name,
+                kind: 'template' as const,
+              })),
+          ],
         });
       } catch (error: unknown) {
         return await accessFailure(request, reply, error);

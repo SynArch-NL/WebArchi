@@ -6,7 +6,7 @@ import { DEFAULT_GRID } from '@webarchi/diagram';
 import { describe, expect, it } from 'vitest';
 
 import { startI18n } from '../src/i18n/index.ts';
-import { viewMenu, type ViewMenuState } from '../src/workbench/views/viewMenu.ts';
+import { isReadAction, viewMenu, type ViewMenuState } from '../src/workbench/views/viewMenu.ts';
 
 const t = startI18n().t;
 
@@ -206,5 +206,27 @@ describe('the select actions in the view menu', () => {
     expect(labels(state(object))).toContain('Select Objects of Same Type');
     expect(labels(state([]))).not.toContain('Select Objects of Same Type');
     expect(enabled(state(object))).toMatchObject({ selectSameType: true });
+  });
+});
+
+describe("a reader's view menu (ADR-0016)", () => {
+  it('keeps exactly the actions that read, as isReadAction says', () => {
+    const selection = state([
+      { id: 'o', kind: 'object', concept: true, container: true },
+      { id: 'c', kind: 'connection', concept: true, container: false, bendpoints: true },
+    ]);
+    const ids = (entries: ReturnType<typeof viewMenu>): string[] =>
+      entries.flatMap((entry) =>
+        entry.kind === 'separator'
+          ? []
+          : entry.kind === 'submenu'
+            ? entry.entries.flatMap((sub) => (sub.kind === 'separator' ? [] : [sub.id]))
+            : [entry.id],
+      );
+    const everyone = ids(viewMenu(selection, t));
+    const reader = ids(viewMenu(selection, t, { canEdit: false }));
+    expect(reader).toEqual(everyone.filter((id) => isReadAction(id)));
+    expect(reader.length).toBeGreaterThan(0);
+    expect(reader).not.toContain('delete');
   });
 });

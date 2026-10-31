@@ -140,10 +140,17 @@ describe('the grant store', () => {
     await grants.setGrant({ model: M1, user: shared.iri, role: 'reader' }, SYSTEM);
     await grants.setGrant({ model: GONE, user: solo.iri, role: 'owner' }, SYSTEM);
     await grants.setGrant({ model: GONE, user: other.iri, role: 'owner' }, SYSTEM);
+    // The admin reads m1 already: the takeover turns that grant into the owner grant (one grant
+    // per user and model), under its own ID.
+    const reading = await grants.setGrant({ model: M1, user: admin.iri, role: 'reader' }, SYSTEM);
     await access.deleteUser(solo.id, admin.iri);
     expect(await grants.grantsOfUser(solo.iri)).toEqual([]);
     // m1: solo was the only owner, so the admin took it over; shared keeps the reader grant.
     const onM1 = await grants.grantsOfModel(M1);
+    expect(onM1.find((grant) => grant.user === admin.iri)).toMatchObject({
+      id: reading.id,
+      role: 'owner',
+    });
     expect(onM1.map((grant) => [grant.user, grant.role, grant.grantedBy])).toEqual(
       expect.arrayContaining([
         [shared.iri, 'reader', SYSTEM],
@@ -160,10 +167,12 @@ describe('the grant store', () => {
     await access.ensureRegistry(SYSTEM);
     const admin = await access.createUser({ ...user('root'), level: 'admin' }, SYSTEM);
     const jip = await access.createUser(user('jip'), SYSTEM);
+    // The admin edits m1 already: the adoption turns that grant into the owner grant.
+    const editing = await grants.setGrant({ model: M1, user: admin.iri, role: 'editor' }, SYSTEM);
     expect(await grants.adoptOwnerless(admin.iri, SYSTEM)).toBe(1);
     expect(await grants.adoptOwnerless(admin.iri, SYSTEM)).toBe(0);
     expect(await grants.grantsOfModel(M1)).toMatchObject([
-      { user: admin.iri, role: 'owner', grantedBy: SYSTEM },
+      { id: editing.id, user: admin.iri, role: 'owner', grantedBy: SYSTEM },
     ]);
     // An orphan by its model, and one by its user.
     await grants.setGrant({ model: GONE, user: jip.iri, role: 'reader' }, SYSTEM);

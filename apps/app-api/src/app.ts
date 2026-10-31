@@ -52,7 +52,7 @@ export interface AppDependencies {
     readonly authorization: Authorization;
     readonly grants: GrantStore;
     readonly session: SessionRouteDependencies;
-    readonly users: Omit<UserRouteDependencies, 'grants' | 'catalog'>;
+    readonly users: Omit<UserRouteDependencies, 'grants' | 'catalog' | 'templates'>;
     /** The base of instance IRIs, for the access routes. */
     readonly baseIri: string;
   };
@@ -84,7 +84,7 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
   if (corsOrigins.length > 0) {
     await app.register(cors, {
       origin: [...corsOrigins],
-      methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
       allowedHeaders: ['content-type', 'if-none-match', 'authorization'],
       exposedHeaders: ['content-disposition', 'etag', 'location', 'server-timing', SESSION_HEADER],
       credentials: false,
@@ -127,9 +127,17 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
       }
     });
     // A token in use for a day is reissued by the routes that write and by GET /api/session, never
-    // by another read, so that a cached GET sets no cookie (ADR-0016).
+    // by another read, so that a cached GET sets no cookie (ADR-0016). The session routes handle
+    // their own token (the login, the sign-out, the password change, and GET /api/session): a
+    // reissue there would set a second cookie after the cleared one, or one of the old credential
+    // version after the new one.
     app.addHook('onSend', (request, reply, payload, done) => {
-      if (request.method !== 'GET' && request.method !== 'HEAD' && reply.statusCode < 400) {
+      if (
+        request.method !== 'GET' &&
+        request.method !== 'HEAD' &&
+        reply.statusCode < 400 &&
+        !isSessionRoute(request.routeOptions.url)
+      ) {
         authentication.reissue(request, reply);
       }
       done(null, payload);
@@ -167,6 +175,7 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
       ...deps.access.users,
       grants: deps.access.grants,
       catalog: deps.catalog,
+      templates: deps.templates,
     });
     registerAccessRoutes(app, {
       grants: deps.access.grants,
@@ -221,4 +230,9 @@ export async function buildApp(deps: AppDependencies): Promise<AppInstance> {
   );
 
   return app;
+}
+
+/** Whether a route is one of the session routes, which issue, reissue, and clear their own token. */
+function isSessionRoute(url: string | undefined): boolean {
+  return url === '/api/session' || (url?.startsWith('/api/session/') ?? false);
 }

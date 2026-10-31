@@ -5,14 +5,12 @@
 // read, which then sees the competitor's result. That is what keeps a username and a grant per
 // user and model unique, which no shape can. Created at start, so no write ever meets it empty.
 
-import { ACC_TERMS, registryIri } from '@webarchi/core';
+import { ACC_TERMS, RDF_TERMS, registryIri } from '@webarchi/core';
 import { XSD_DATE_TIME, iri, literal, type RdfTriple } from '@webarchi/model-rdf';
 
 import type { HealthyDataClient, TripleChange } from '../healthydata/client.ts';
 import { toTripleInput, type ModelStore } from '../models/model-store.ts';
 import { AccessError } from './access-error.ts';
-
-const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
 
 export interface Registry {
   readonly iri: string;
@@ -24,7 +22,7 @@ export interface Registry {
 
 export function registryTriples(registry: string, actor: string, at: string): RdfTriple[] {
   return [
-    { subject: registry, predicate: RDF_TYPE, object: iri(ACC_TERMS.registryClass) },
+    { subject: registry, predicate: RDF_TERMS.type, object: iri(ACC_TERMS.registryClass) },
     { subject: registry, predicate: ACC_TERMS.lastChangedAt, object: literal(at, XSD_DATE_TIME) },
     { subject: registry, predicate: ACC_TERMS.lastChangedBy, object: iri(actor) },
   ];

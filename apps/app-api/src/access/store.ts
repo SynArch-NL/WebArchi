@@ -10,12 +10,13 @@ import { randomUUID } from 'node:crypto';
 
 import {
   ACC_TERMS,
-  LEVEL_IRIS,
   credentialIri,
+  type Level,
+  LEVEL_IRIS,
   levelOf,
+  RDF_TERMS,
   userIdOf,
   userIri,
-  type Level,
 } from '@webarchi/core';
 import {
   XSD_BOOLEAN,
@@ -34,7 +35,6 @@ import { createRegistry, mergeChanges } from './registry.ts';
 
 export { AccessError, type AccessErrorCode } from './access-error.ts';
 
-const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
 /** OneDB stores `xsd:integer`; model-rdf names only the datatypes of the mapping. */
 export const XSD_INTEGER = 'http://www.w3.org/2001/XMLSchema#integer';
 
@@ -164,7 +164,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
       !Number.isInteger(version) ||
       createdAt === undefined ||
       createdBy === undefined ||
-      !values(triples, RDF_TYPE).includes(ACC_TERMS.userClass)
+      !values(triples, RDF_TERMS.type).includes(ACC_TERMS.userClass)
     ) {
       throw new AccessError(
         'StoredUserInvalid',
@@ -192,7 +192,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
   /** The triples of a user as the store writes them. */
   function userTriples(user: User): RdfTriple[] {
     const triples: RdfTriple[] = [
-      { subject: user.iri, predicate: RDF_TYPE, object: iri(ACC_TERMS.userClass) },
+      { subject: user.iri, predicate: RDF_TERMS.type, object: iri(ACC_TERMS.userClass) },
       {
         subject: user.iri,
         predicate: ACC_TERMS.displayName,
@@ -243,7 +243,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
   function credentialTriples(user: User, credential: Credential): RdfTriple[] {
     const subject = credentialIri(user.iri);
     return [
-      { subject, predicate: RDF_TYPE, object: iri(ACC_TERMS.localCredentialClass) },
+      { subject, predicate: RDF_TERMS.type, object: iri(ACC_TERMS.localCredentialClass) },
       { subject, predicate: ACC_TERMS.user, object: iri(user.iri) },
       {
         subject,
@@ -295,7 +295,7 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
    */
   async function grantsTakeover(user: User, actor: string): Promise<TripleChange> {
     const graphs = await client.subjectGraphsMatching([
-      { predicate: RDF_TYPE, objects: [{ termType: 'iri', value: ACC_TERMS.grantClass }] },
+      { predicate: RDF_TERMS.type, objects: [{ termType: 'iri', value: ACC_TERMS.grantClass }] },
       { predicate: ACC_TERMS.user, objects: [{ termType: 'iri', value: user.iri }] },
     ]);
     const deleteTripleIds: string[] = [];
@@ -311,19 +311,28 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
         continue;
       }
       const others = await client.subjectGraphsMatching([
-        { predicate: RDF_TYPE, objects: [{ termType: 'iri', value: ACC_TERMS.grantClass }] },
+        { predicate: RDF_TERMS.type, objects: [{ termType: 'iri', value: ACC_TERMS.grantClass }] },
         { predicate: ACC_TERMS.model, objects: [{ termType: 'iri', value: grant.model }] },
       ]);
-      const anotherOwner = others.some((other) => {
+      const otherGrants = others.flatMap((other) => {
         const otherGrant = grantFrom(baseIri, other.subject, other.triples);
-        return otherGrant?.role === 'owner' && otherGrant.user !== user.iri;
+        return otherGrant === undefined ? [] : [{ grant: otherGrant, triples: other.triples }];
       });
+      const anotherOwner = otherGrants.some(
+        ({ grant: otherGrant }) => otherGrant.role === 'owner' && otherGrant.user !== user.iri,
+      );
       if (!anotherOwner) {
+        // One grant per user and model: a reader or editor grant the actor holds already becomes
+        // the owner grant, under its own ID.
+        const own = otherGrants.find(({ grant: otherGrant }) => otherGrant.user === actor);
+        if (own !== undefined) {
+          deleteTripleIds.push(...own.triples.map((triple) => triple.id));
+        }
         insert.push(
           ...grantTriples(
             newGrant({
               baseIri,
-              id: newId(),
+              id: own?.grant.id ?? newId(),
               model: grant.model,
               user: actor,
               role: 'owner',
@@ -379,6 +388,9 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
     let result: User | undefined;
     return store
       .change(async () => {
+        // The registry before the user and the guard's reads (the last admin), so that a
+        // competitor who commits meanwhile is met by the dry run's 409 and the reads are repeated.
+        const lock = await registry.lock(actor);
         const stored = await readUser(subject);
         if (stored === undefined) {
           throw new AccessError('UserNotFound', `No user ${userId} is stored`);
@@ -391,7 +403,6 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
           result = stored.user;
           return undefined;
         }
-        const lock = await registry.lock(actor);
         const { user, credential, deleteCredential } = change;
         result = user;
         const deleteIds = stored.triples.map((triple) => triple.id);
@@ -475,7 +486,12 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
     async hasUsers() {
       try {
         const graphs = await client.subjectGraphsMatching(
-          [{ predicate: RDF_TYPE, objects: [{ termType: 'iri', value: ACC_TERMS.userClass }] }],
+          [
+            {
+              predicate: RDF_TERMS.type,
+              objects: [{ termType: 'iri', value: ACC_TERMS.userClass }],
+            },
+          ],
           { firstPage: 1 },
         );
         return graphs.length > 0;
@@ -499,11 +515,14 @@ export function createAccessStore(options: AccessStoreOptions): AccessStore {
       let created: User | undefined;
       try {
         await store.change(async () => {
+          // The registry first: a competitor that commits after this read replaces the registry,
+          // so the dry run meets a 409 and the change is built again, and the uniqueness read
+          // then sees what the competitor stored. Read after the lock, nothing is missed.
+          const lock = await registry.lock(actor);
           const existing = await readUserByUsername(username);
           if (existing !== undefined) {
             throw new AccessError('UsernameTaken', `A user with the username ${username} exists`);
           }
-          const lock = await registry.lock(actor);
           const at = now().toISOString();
           const user: User = {
             id,

@@ -5,11 +5,12 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AppApiError } from '@webarchi/app-api-client';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 
 import dialogStyles from '../dialog/ConfirmDialog.module.css';
+import { useModalDialog } from '../dialog/useModalDialog.ts';
 import { changePassword, type PasswordChange } from './session.ts';
 import styles from './Session.module.css';
 
@@ -48,26 +49,7 @@ export function ChangePasswordDialog({ forced, onClose }: ChangePasswordDialogPr
     onSuccess: onClose,
   });
 
-  useEffect(() => {
-    const element = dialog.current;
-    if (element === null) {
-      return;
-    }
-    const opener = document.activeElement;
-    if (!element.open) {
-      if (typeof element.showModal === 'function') {
-        element.showModal();
-      } else {
-        element.setAttribute('open', '');
-      }
-    }
-    first.current?.focus();
-    return () => {
-      if (opener instanceof HTMLElement) {
-        opener.focus();
-      }
-    };
-  }, []);
+  useModalDialog(dialog, first);
 
   const close = () => {
     if (!forced) {

@@ -4,10 +4,8 @@
 // functions, shared by the grant store, the access store (a deleted user's grants and the admin's
 // takeover), and the batches that create a model or a template with its owner's grant.
 
-import { ACC_TERMS, ROLE_IRIS, grantIri, roleOf, type Role } from '@webarchi/core';
+import { ACC_TERMS, grantIri, RDF_TERMS, type Role, ROLE_IRIS, roleOf } from '@webarchi/core';
 import { XSD_DATE_TIME, iri, literal, type RdfTriple } from '@webarchi/model-rdf';
-
-const RDF_TYPE = 'http://www.w3.org/1999/02/22-rdf-syntax-ns#type';
 
 export interface Grant {
   readonly id: string;
@@ -61,7 +59,7 @@ export function grantFrom(
     grantedBy === undefined ||
     grantedAt === undefined ||
     !triples.some(
-      (triple) => triple.predicate === RDF_TYPE && triple.object === ACC_TERMS.grantClass,
+      (triple) => triple.predicate === RDF_TERMS.type && triple.object === ACC_TERMS.grantClass,
     )
   ) {
     return undefined;
@@ -80,7 +78,7 @@ export function grantFrom(
 /** The triples of a grant as the stores write them. */
 export function grantTriples(grant: Grant): RdfTriple[] {
   return [
-    { subject: grant.iri, predicate: RDF_TYPE, object: iri(ACC_TERMS.grantClass) },
+    { subject: grant.iri, predicate: RDF_TERMS.type, object: iri(ACC_TERMS.grantClass) },
     { subject: grant.iri, predicate: ACC_TERMS.model, object: iri(grant.model) },
     { subject: grant.iri, predicate: ACC_TERMS.user, object: iri(grant.user) },
     { subject: grant.iri, predicate: ACC_TERMS.role, object: iri(ROLE_IRIS[grant.role]) },

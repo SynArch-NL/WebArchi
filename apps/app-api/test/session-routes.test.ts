@@ -473,3 +473,136 @@ describe('the stored triples of a login', () => {
     expect(stored.some((item) => item.triple.predicate === RDF_TERMS.lastChangedBy)).toBe(true);
   });
 });
+
+describe('the session routes and the reissue (the review of pull request B)', () => {
+  /** A user of these tests alone, with the admin's password, so that the admin's stays. */
+  async function reissuedUser(username: string): Promise<void> {
+    const { access } = appOf();
+    const admin = defined(await access.store.userByUsername('admin'));
+    await access.store.createUser(
+      {
+        username,
+        displayName: username,
+        level: 'user',
+        passwordHash: defined(await access.store.credentialOf(admin)).passwordHash,
+        mustChangePassword: false,
+      },
+      admin.iri,
+    );
+  }
+  const cookieOf = (response: { headers: Record<string, unknown> }) =>
+    String(response.headers['set-cookie']).split(';')[0] ?? '';
+  const setCookies = (response: { headers: Record<string, unknown> }): string[] => {
+    const header = response.headers['set-cookie'] as string | readonly string[] | undefined;
+    return header === undefined ? [] : typeof header === 'string' ? [header] : [...header];
+  };
+  const sameSite = { host: 'web.example', 'sec-fetch-site': 'same-origin' };
+
+  it('clears the cookie on a sign-out after a day of use, without a second one', async () => {
+    await reissuedUser('leaving');
+    const cookie = cookieOf(await login({ username: 'leaving', password: ADMIN_PASSWORD }));
+    clock += 24 * 3600 + 1;
+    const out = await appOf().app.inject({
+      method: 'DELETE',
+      url: '/api/session',
+      headers: { cookie, ...sameSite },
+    });
+    expect(out.statusCode).toBe(204);
+    const cookies = setCookies(out);
+    expect(cookies).toHaveLength(1);
+    expect(cookies[0]).toMatch(/Max-Age=0/);
+    expect(cookies[0]).not.toMatch(/=v1\./);
+  }, 30_000);
+
+  it('sets one cookie of the new credential version on a password change after a day of use', async () => {
+    await reissuedUser('changing');
+    const cookie = cookieOf(await login({ username: 'changing', password: ADMIN_PASSWORD }));
+    clock += 24 * 3600 + 1;
+    const changed = await appOf().app.inject({
+      method: 'POST',
+      url: '/api/session/password',
+      headers: { cookie, ...sameSite },
+      payload: { currentPassword: ADMIN_PASSWORD, newPassword: 'a changed strong password' },
+    });
+    expect(changed.statusCode).toBe(200);
+    const cookies = setCookies(changed);
+    expect(cookies).toHaveLength(1);
+    const next = cookies[0]?.split(';')[0] ?? '';
+    expect(next).toMatch(/=v1\./);
+    const read = await appOf().app.inject({
+      method: 'GET',
+      url: '/api/session',
+      headers: { cookie: next },
+    });
+    expect(read.statusCode).toBe(200);
+    expect(read.json()).toMatchObject({ user: { username: 'changing' } });
+  }, 30_000);
+
+  it('gives a bearer client the new token in the body only, never a stale one in the header', async () => {
+    await reissuedUser('bearing');
+    const token = await bearerToken('bearing', ADMIN_PASSWORD);
+    clock += 24 * 3600 + 1;
+    const changed = await appOf().app.inject({
+      method: 'POST',
+      url: '/api/session/password',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { currentPassword: ADMIN_PASSWORD, newPassword: 'another strong password' },
+    });
+    expect(changed.statusCode).toBe(200);
+    expect(changed.headers[SESSION_HEADER]).toBeUndefined();
+    const ended = await appOf().app.inject({
+      method: 'POST',
+      url: '/api/session/end-all',
+      headers: { authorization: `Bearer ${changed.json<{ token: string }>().token}` },
+    });
+    expect(ended.statusCode).toBe(204);
+    expect(ended.headers[SESSION_HEADER]).toBeUndefined();
+    // The route clears the cookie for every carrier; nothing sets one after it.
+    expect(setCookies(ended).map((cookie) => cookie.includes('Max-Age=0'))).toEqual([true]);
+  }, 30_000);
+});
+
+describe('a public route with a token it cannot use (the review of pull request B)', () => {
+  it('signs in despite a stale token, and answers the health route', async () => {
+    const { app } = appOf();
+    const stale = await login(
+      { username: 'admin', password: ADMIN_PASSWORD, bearer: true },
+      { authorization: 'Bearer v1.x.y' },
+    );
+    expect(stale.statusCode).toBe(200);
+    const health = await app.inject({
+      method: 'GET',
+      url: '/api/health',
+      headers: { cookie: 'webarchi_session_test=v1.not.valid' },
+    });
+    expect(health.statusCode).toBe(200);
+    // A route that needs the session still refuses it, with the cookie cleared.
+    const refused = await app.inject({
+      method: 'GET',
+      url: '/api/models',
+      headers: { cookie: 'webarchi_session_test=v1.not.valid' },
+    });
+    expect(refused.statusCode).toBe(401);
+    expect(refused.headers['set-cookie']).toMatch(/Max-Age=0/);
+  }, 30_000);
+});
+
+describe('parallel login attempts (the review of pull request B)', () => {
+  it('count towards the limit while they are under way', async () => {
+    const { app } = appOf();
+    const attempts = await Promise.all(
+      Array.from({ length: 7 }, () =>
+        app.inject({
+          method: 'POST',
+          url: '/api/session',
+          payload: { username: 'parallel', password: 'not the password' },
+        }),
+      ),
+    );
+    const statuses = attempts.map((response) => response.statusCode).sort();
+    expect(statuses.filter((status) => status === 401)).toHaveLength(5);
+    expect(statuses.filter((status) => status === 429)).toHaveLength(2);
+    const refused = attempts.find((response) => response.statusCode === 429);
+    expect(Number(refused?.headers['retry-after'])).toBeGreaterThanOrEqual(1);
+  }, 60_000);
+});

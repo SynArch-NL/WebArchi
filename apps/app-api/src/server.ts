@@ -7,7 +7,7 @@ import { currentActor } from './access/actor-context.ts';
 import { createAuthentication } from './access/authentication.ts';
 import { createAuthorization } from './access/authorization.ts';
 import { createGrantStore } from './access/grants.ts';
-import { bootstrapAccess } from './access/bootstrap.ts';
+import { bootstrapAccess, shouldRetryBootstrap } from './access/bootstrap.ts';
 import { createLoginLimiter } from './access/rate-limit.ts';
 import {
   hasNotSecretKey,
@@ -199,6 +199,12 @@ async function bootstrapUntilDone(): Promise<void> {
     });
     app.log.info('access data ready');
   } catch (error) {
+    if (!shouldRetryBootstrap(error)) {
+      // A configuration that can never succeed: say so and stop, rather than retry forever.
+      app.log.fatal({ err: error }, 'the bootstrap of the access data is misconfigured; stopping');
+      void app.close().then(() => process.exit(1));
+      return;
+    }
     app.log.warn({ err: error }, 'access data not ready; retrying');
     setTimeout(() => {
       void bootstrapUntilDone();

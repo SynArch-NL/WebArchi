@@ -6,10 +6,10 @@ import { useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import dialogStyles from '../dialog/ConfirmDialog.module.css';
+import { useModalDialog } from '../dialog/useModalDialog.ts';
 import sessionStyles from '../session/Session.module.css';
 import { PasswordChoice } from './UserDialog.tsx';
 import { useSetPassword } from './usersApi.ts';
-import { useModalDialog } from './useModalDialog.ts';
 
 export interface SetPasswordDialogProps {
   readonly user: DirectoryEntry;

@@ -81,8 +81,12 @@ export const ACC_TERMS = {
   lastChangedBy: accIri('lastChangedBy'),
 } as const;
 
-/** A user or grant ID: the UUID the app-api gives it, which is safe in an IRI and a route. */
-const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/**
+ * A user or grant ID: the UUID the app-api gives it, which is safe in an IRI and a route; the
+ * pattern for a schema that takes one.
+ */
+export const ACCESS_ID_PATTERN = '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+const ID = new RegExp(ACCESS_ID_PATTERN);
 
 export function isAccessId(value: string): boolean {
   return ID.test(value);

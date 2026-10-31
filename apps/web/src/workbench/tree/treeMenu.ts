@@ -46,6 +46,36 @@ export type TreeActionId =
   | 'properties'
   | NewId;
 
+/** The actions of the tree that change the model; a reader gets none of them (ADR-0016). */
+const EDIT_ACTIONS: ReadonlySet<string> = new Set([
+  'cut',
+  'paste',
+  'delete',
+  'duplicate',
+  'rename',
+  'generateView',
+  'propertiesManager',
+  'specializationsManager',
+  'import:model',
+  'import:csv',
+  'saveAsTemplate',
+]);
+
+/**
+ * Whether an action of the tree is refused for the user's standing on the model: every edit and
+ * New ▸ for a reader, Save As Template... for anyone but an owner. The menu hides what this
+ * refuses, and the keys that reach the actions directly ask it too (TreeRows), so the two agree.
+ */
+export function refusedTreeAction(
+  action: TreeActionId,
+  options: { readonly canEdit: boolean; readonly isOwner: boolean },
+): boolean {
+  return (
+    (!options.canEdit && (action.startsWith('new:') || EDIT_ACTIONS.has(action))) ||
+    (!options.isOwner && action === 'saveAsTemplate')
+  );
+}
+
 /** What New ▸ creates: a folder, an element of a class or of a specialization, or a view. */
 export type NewId =
   | 'new:folder'

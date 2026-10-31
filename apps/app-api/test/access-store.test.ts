@@ -265,3 +265,53 @@ describe('the access store', () => {
     await expect(store.userById(created.id)).rejects.toMatchObject({ code: 'StoredUserInvalid' });
   });
 });
+
+describe('the registry lock before the reads it protects (the review of pull request B)', () => {
+  it('refuses the username when a competing create lands between the registry read and the uniqueness read', async () => {
+    // The competitor commits while this instance reads the registry, before its uniqueness read:
+    // the registry this instance read is replaced, so its dry run meets a 409, the change is built
+    // again, and the uniqueness read then finds the competitor's user. Read in the other order, the
+    // uniqueness read would have passed and the registry read would have taken the new registry.
+    const race: { competitor: AccessStore | undefined; done: boolean } = {
+      competitor: undefined,
+      done: false,
+    };
+    const { store, healthyData } = storeOver({
+      beforeCall: async (request) => {
+        if (
+          !race.done &&
+          race.competitor !== undefined &&
+          request.method === 'GET' &&
+          decodeURIComponent(request.url).includes(registryIri(BASE_IRI))
+        ) {
+          race.done = true;
+          await race.competitor.createUser({ ...NEW_USER, displayName: 'The other Jip' }, SYSTEM);
+        }
+      },
+    });
+    await store.ensureRegistry(SYSTEM);
+    const client = createHealthyDataClient({
+      baseUrl: new URL('http://healthydata.test'),
+      timeoutMs: 1000,
+      fetch: healthyData.fetch,
+      clientCertificate: memoryCertificate(APP_API_CLIENT.id),
+      onBehalfOf: SYSTEM,
+    });
+    race.competitor = createAccessStore({
+      client,
+      store: createModelStore(client, {
+        writeTimeoutMs: 1000,
+        maxBodyBytes: 64 * 1024 * 1024,
+        tripleBudget: 200_000,
+      }),
+      baseIri: BASE_IRI,
+      now: () => NOW,
+      newId: () => '7c9e6679-7425-40de-944b-e07fc1f90ae8',
+    });
+    await expect(store.createUser(NEW_USER, SYSTEM)).rejects.toMatchObject({
+      code: 'UsernameTaken',
+    });
+    expect(race.done).toBe(true);
+    expect((await store.listUsers()).map((user) => user.displayName)).toEqual(['The other Jip']);
+  });
+});

@@ -33,8 +33,8 @@ interface Row {
   readonly name: string;
   readonly description: string;
   readonly source: string;
-  /** Whether the user may change or remove it: its owner, or a grant administrator (ADR-0016). */
-  readonly manage: boolean;
+  /** Whether the user may change or remove it: its owner (decision 5.16, ADR-0016). */
+  readonly owner: boolean;
 }
 
 export function TemplateManagerDialog({ onClose }: { readonly onClose: () => void }) {
@@ -82,7 +82,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
       name: item.name,
       description: item.description,
       source: item.source ?? '',
-      manage: item.access.manage,
+      owner: item.access.owner,
     }));
   const storedOf = (id: string) =>
     stored.current.get(id) ?? templates.data?.items.find((item) => item.id === id);
@@ -168,7 +168,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
           name: template.name,
           description: template.description,
           source: template.source ?? file.name,
-          manage: template.access.manage,
+          owner: template.access.owner,
         },
       ]);
       setChosen(template.id);
@@ -243,7 +243,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
             <button
               type="button"
               className={styles.button}
-              disabled={selected === undefined || !selected.manage || saving}
+              disabled={selected === undefined || !selected.owner || saving}
               onClick={() => {
                 if (selected !== undefined) {
                   setRows(list.filter((row) => row.key !== selected.key));
@@ -276,7 +276,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
             <input
               type="text"
               disabled={selected === undefined}
-              readOnly={selected !== undefined && !selected.manage}
+              readOnly={selected !== undefined && !selected.owner}
               value={selected?.name ?? ''}
               onChange={(event) => {
                 // An emptied name is not taken (TemplateManagerDialog's modify listener).
@@ -291,7 +291,7 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
             <textarea
               rows={5}
               disabled={selected === undefined}
-              readOnly={selected !== undefined && !selected.manage}
+              readOnly={selected !== undefined && !selected.owner}
               value={selected?.description ?? ''}
               onChange={(event) => {
                 if (event.currentTarget.value.trim() !== '') {
@@ -309,12 +309,12 @@ export function TemplateManagerDialog({ onClose }: { readonly onClose: () => voi
               value={selected?.source ?? ''}
             />
           </label>
-          {selected !== undefined && !selected.manage ? (
+          {selected !== undefined && !selected.owner ? (
             <p className={own.problem} role="note">
               {t('templates.manager.notYours')}
             </p>
           ) : null}
-          {selected?.manage === true ? (
+          {selected?.owner === true ? (
             <button
               type="button"
               className={styles.button}

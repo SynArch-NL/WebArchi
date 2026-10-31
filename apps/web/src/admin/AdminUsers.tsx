@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 
 import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
 import dialogStyles from '../dialog/ConfirmDialog.module.css';
+import { useModalDialog } from '../dialog/useModalDialog.ts';
 import styles from '../library/ModelLibrary.module.css';
 import { hrefOf } from '../routing.ts';
 import { useSessionUser } from '../session/SessionGate.tsx';
@@ -21,7 +22,6 @@ import adminStyles from './Admin.module.css';
 import { SetPasswordDialog } from './SetPasswordDialog.tsx';
 import { UserDialog } from './UserDialog.tsx';
 import { useCleanupGrants, useDeleteUser, useEndSessions, useUser, useUsers } from './usersApi.ts';
-import { useModalDialog } from './useModalDialog.ts';
 
 type Dialog =
   | { readonly kind: 'new' }
@@ -91,7 +91,11 @@ function DeleteUserDialog({
             <p>{t('admin.users.deleteOwned')}</p>
             <ul className={adminStyles.owned}>
               {models.map((model) => (
-                <li key={model.id}>{model.name}</li>
+                <li key={model.id}>
+                  {model.kind === 'template'
+                    ? t('admin.users.ownedTemplate', { name: model.name })
+                    : model.name}
+                </li>
               ))}
             </ul>
           </>

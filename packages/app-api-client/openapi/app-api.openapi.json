@@ -30784,14 +30784,20 @@
                           "description": "The level (ADR-0016, section 2.2): admins and model admins administer grants."
                         },
                         "ownedModels": {
-                          "description": "The models the user owns, on GET /api/users/:userId: what a deleting admin takes over where the user is the only owner (decision 5.12b).",
+                          "description": "The models and the templates the user owns, on GET /api/users/:userId: what a deleting admin takes over where the user is the only owner (decision 5.12b).",
                           "items": {
                             "properties": {
                               "id": { "type": "string" },
                               "iri": { "type": "string" },
+                              "kind": {
+                                "anyOf": [
+                                  { "enum": ["model"], "type": "string" },
+                                  { "enum": ["template"], "type": "string" }
+                                ]
+                              },
                               "name": { "type": "string" }
                             },
-                            "required": ["id", "iri", "name"],
+                            "required": ["id", "iri", "name", "kind"],
                             "type": "object"
                           },
                           "type": "array"
@@ -31188,14 +31194,20 @@
                       "description": "The level (ADR-0016, section 2.2): admins and model admins administer grants."
                     },
                     "ownedModels": {
-                      "description": "The models the user owns, on GET /api/users/:userId: what a deleting admin takes over where the user is the only owner (decision 5.12b).",
+                      "description": "The models and the templates the user owns, on GET /api/users/:userId: what a deleting admin takes over where the user is the only owner (decision 5.12b).",
                       "items": {
                         "properties": {
                           "id": { "type": "string" },
                           "iri": { "type": "string" },
+                          "kind": {
+                            "anyOf": [
+                              { "enum": ["model"], "type": "string" },
+                              { "enum": ["template"], "type": "string" }
+                            ]
+                          },
                           "name": { "type": "string" }
                         },
-                        "required": ["id", "iri", "name"],
+                        "required": ["id", "iri", "name", "kind"],
                         "type": "object"
                       },
                       "type": "array"
@@ -31406,14 +31418,20 @@
                       "description": "The level (ADR-0016, section 2.2): admins and model admins administer grants."
                     },
                     "ownedModels": {
-                      "description": "The models the user owns, on GET /api/users/:userId: what a deleting admin takes over where the user is the only owner (decision 5.12b).",
+                      "description": "The models and the templates the user owns, on GET /api/users/:userId: what a deleting admin takes over where the user is the only owner (decision 5.12b).",
                       "items": {
                         "properties": {
                           "id": { "type": "string" },
                           "iri": { "type": "string" },
+                          "kind": {
+                            "anyOf": [
+                              { "enum": ["model"], "type": "string" },
+                              { "enum": ["template"], "type": "string" }
+                            ]
+                          },
                           "name": { "type": "string" }
                         },
-                        "required": ["id", "iri", "name"],
+                        "required": ["id", "iri", "name", "kind"],
                         "type": "object"
                       },
                       "type": "array"
@@ -31679,14 +31697,20 @@
                           "description": "The level (ADR-0016, section 2.2): admins and model admins administer grants."
                         },
                         "ownedModels": {
-                          "description": "The models the user owns, on GET /api/users/:userId: what a deleting admin takes over where the user is the only owner (decision 5.12b).",
+                          "description": "The models and the templates the user owns, on GET /api/users/:userId: what a deleting admin takes over where the user is the only owner (decision 5.12b).",
                           "items": {
                             "properties": {
                               "id": { "type": "string" },
                               "iri": { "type": "string" },
+                              "kind": {
+                                "anyOf": [
+                                  { "enum": ["model"], "type": "string" },
+                                  { "enum": ["template"], "type": "string" }
+                                ]
+                              },
                               "name": { "type": "string" }
                             },
-                            "required": ["id", "iri", "name"],
+                            "required": ["id", "iri", "name", "kind"],
                             "type": "object"
                           },
                           "type": "array"

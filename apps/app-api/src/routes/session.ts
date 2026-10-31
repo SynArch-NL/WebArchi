@@ -112,7 +112,9 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
       const { username, password, bearer = false } = request.body;
       const address = request.ip;
       const at = now();
-      const retryAfter = deps.limiter.retryAfter(username, address, at);
+      // The attempt counts from here until it ends, so that parallel attempts never exceed the
+      // limit together; a 429 before it begins counts nothing.
+      const retryAfter = deps.limiter.begin(username, address, at);
       if (retryAfter > 0) {
         return reply
           .code(429)
@@ -138,12 +140,14 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
           user = undefined;
         }
       } catch (error: unknown) {
+        deps.limiter.release(username, address);
         return await accessFailure(request, reply, error);
       }
       // The same work for an unknown or disabled user as for a wrong password (the dummy hash).
       const verified = await verifyPassword(password, hash);
       if (user === undefined || !verified) {
         if (user === undefined && !(await deps.store.hasUsers())) {
+          deps.limiter.release(username, address);
           return reply
             .code(503)
             .send(
@@ -157,7 +161,7 @@ export function registerSessionRoutes(app: AppInstance, deps: SessionRouteDepend
             errorBody(request, 401, 'The username or the password is wrong', 'InvalidCredentials'),
           );
       }
-      deps.limiter.succeeded(username);
+      deps.limiter.succeeded(username, address);
       const { token, claims } = issueToken(
         deps.keys,
         { userId: user.id, credentialVersion: user.credentialVersion },

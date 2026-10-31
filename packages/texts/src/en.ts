@@ -853,7 +853,7 @@ export const en = {
       openFailed: 'Error opening file: {{message}}',
       ok: 'OK',
       cancel: 'Cancel',
-      notYours: 'Only the owner of a template or an administrator may change or remove it.',
+      notYours: 'Only the owner of a template may change or remove it.',
     },
     save: {
       title: 'Save Model As Template',
@@ -1174,8 +1174,10 @@ export const en = {
       deleteQuestion:
         'Delete the user "{{name}}"? The user can no longer sign in and loses every grant; the name stays with the changes it made, and the username is free again.',
       deleteReading: 'Reading the models the user owns…',
-      deleteOwned: 'The user owns these models. Where nobody else owns one, you become its owner:',
-      deleteOwnedNone: 'The user owns no model.',
+      deleteOwned:
+        'The user owns these models and templates. Where nobody else owns one, you become its owner:',
+      deleteOwnedNone: 'The user owns no model or template.',
+      ownedTemplate: '{{name}} (template)',
       deleted: 'The user {{name}} is deleted.',
       deleteFailed: 'The user {{name}} could not be deleted: {{message}}',
       cleanup: 'Clean Up Grants',

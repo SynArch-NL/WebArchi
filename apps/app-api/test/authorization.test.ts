@@ -429,8 +429,21 @@ describe('a deleted user and the cleanup', () => {
     const mine = await call('solo', 'POST', '/api/models', { name: 'Solo model' });
     expect(mine.statusCode).toBe(201);
     const soloModel = mine.json<{ id: string }>().id;
+    // A template the user owns alone is taken over too, so the admin is told of it as well.
+    const saved = await call('solo', 'POST', '/api/templates', {
+      modelId: soloModel,
+      name: 'Solo template',
+    });
+    expect(saved.statusCode).toBe(201);
+    const soloTemplate = saved.json<{ id: string }>().id;
     const shown = await call('admin', 'GET', `/api/users/${ids.get('solo') ?? ''}`);
-    expect(shown.json()).toMatchObject({ ownedModels: [{ id: soloModel, name: 'Solo model' }] });
+    expect(shown.json<{ ownedModels: unknown[] }>().ownedModels).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: soloModel, name: 'Solo model', kind: 'model' }),
+        expect.objectContaining({ id: soloTemplate, name: 'Solo template', kind: 'template' }),
+      ]),
+    );
+    expect(shown.json<{ ownedModels: unknown[] }>().ownedModels).toHaveLength(2);
     expect((await call('admin', 'DELETE', `/api/users/${ids.get('solo') ?? ''}`)).statusCode).toBe(
       204,
     );
@@ -448,6 +461,8 @@ describe('a deleted user and the cleanup', () => {
       access: { role: 'owner', manage: true },
     });
     expect((await call('admin', 'DELETE', `/api/models/${soloModel}`)).statusCode).toBe(204);
+    // The template too: the admin owns it after the takeover.
+    expect((await call('admin', 'DELETE', `/api/templates/${soloTemplate}`)).statusCode).toBe(204);
   }, 60_000);
 
   it('removes the orphans for an admin only', async () => {

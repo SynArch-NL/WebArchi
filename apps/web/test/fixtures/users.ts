@@ -71,6 +71,7 @@ export const milaRecord: UserRecord = {
       id: 'demo-archisurance',
       iri: 'https://synarch.nl/id/model/demo-archisurance',
       name: 'Archisurance',
+      kind: 'model',
     },
   ],
 };

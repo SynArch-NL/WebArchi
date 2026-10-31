@@ -1,5 +1,5 @@
-// A dialog shown as a modal when it mounts, with the focus given back to its opener after, as the
-// dialogs of the web do (ConfirmDialog, AccessDialog, ChangePasswordDialog).
+// A dialog shown as a modal when it mounts, with the focus given back to its opener after; the
+// dialogs of the access and the administration share it (ConfirmDialog keeps its own, older copy).
 
 import { useEffect, type RefObject } from 'react';
 

@@ -3,6 +3,8 @@
 // `reader`, `editor`, and `owner` (decision 5.17), never the last owner (`400 LastOwner`); and the
 // admin's cleanup of the grants whose model or user is gone.
 
+import { ACCESS_ID_PATTERN, userIri } from '@webarchi/core';
+import { modelIri } from '@webarchi/model-rdf';
 import { Type, type Static } from 'typebox';
 
 import { AccessError } from '../access/access-error.ts';
@@ -13,7 +15,7 @@ import type { AccessStore, User } from '../access/store.ts';
 import type { AppInstance } from '../app-instance.ts';
 import { ModelParams } from '../models/read-contract.ts';
 
-const UUID = '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
+const UUID = ACCESS_ID_PATTERN;
 
 export const GrantRole = Type.Union(
   [Type.Literal('reader'), Type.Literal('editor'), Type.Literal('owner')],
@@ -77,7 +79,7 @@ function toRecord(grant: Grant, user: User): GrantRecord {
 }
 
 export function registerAccessRoutes(app: AppInstance, deps: AccessRouteDependencies): void {
-  const modelIriOf = (modelId: string) => `${deps.baseIri}model/${modelId}`;
+  const modelIriOf = (modelId: string) => modelIri(deps.baseIri, modelId);
 
   /** The user of a grant, or a 404 for one that is missing or deleted. */
   async function liveUser(userId: string): Promise<User> {
@@ -208,7 +210,7 @@ export function registerAccessRoutes(app: AppInstance, deps: AccessRouteDependen
       try {
         const removed = await deps.grants.removeGrant(
           modelIriOf(request.params.modelId),
-          `${deps.baseIri}user/${request.params.userId}`,
+          userIri(deps.baseIri, request.params.userId),
           session.user.iri,
         );
         if (removed) {

@@ -130,8 +130,16 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
         }
         return;
       }
+      // A public route (the login, the health route, the OpenAPI document) takes a token it cannot
+      // use for no token: a stale cookie must not keep a user from signing in again, and a route
+      // that needs no session refuses nobody for one that ended; the next route that needs the
+      // session clears the cookie.
+      const stale = isPublic(request);
       const verified = verifyToken(options.keys, found.token, now());
       if ('problem' in verified) {
+        if (stale) {
+          return;
+        }
         await unauthenticated(
           request,
           reply,
@@ -148,7 +156,9 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
         !user.enabled ||
         user.credentialVersion !== verified.claims.credentialVersion
       ) {
-        await unauthenticated(request, reply, 'The session has ended');
+        if (!stale) {
+          await unauthenticated(request, reply, 'The session has ended');
+        }
         return;
       }
       // A cookie rides along with every same-site request, another port of this host included,

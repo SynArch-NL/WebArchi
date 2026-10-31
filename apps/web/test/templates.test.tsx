@@ -195,7 +195,8 @@ describe('Manage Templates', () => {
       http.get('*/api/templates', () =>
         HttpResponse.json({
           items: TEMPLATES.items.map((item, index) =>
-            index === 1 ? { ...item, access: { owner: false, manage: false } } : item,
+            // A grant administrator who is not the owner: the API refuses the change too.
+            index === 1 ? { ...item, access: { owner: false, manage: true } } : item,
           ),
         }),
       ),
@@ -206,7 +207,7 @@ describe('Manage Templates', () => {
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Remove' }).disabled).toBe(true);
     expect(screen.getByLabelText<HTMLInputElement>('Name:').readOnly).toBe(true);
     expect(screen.getByRole('note').textContent).toBe(
-      'Only the owner of a template or an administrator may change or remove it.',
+      'Only the owner of a template may change or remove it.',
     );
     expect(screen.queryByRole('button', { name: 'Download' })).toBeNull();
     fireEvent.click(within(list).getByRole('option', { name: 'Alpha' }));
