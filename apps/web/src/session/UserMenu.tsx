@@ -1,11 +1,13 @@
 // The signed-in user in the header of the library and the workbench (the slice `session`): the
-// display name opens a menu with "Change Password...", "Sign Out Everywhere", and "Sign Out".
+// display name opens a menu with "Change Password...", "Sign Out Everywhere", and "Sign Out", and
+// for an admin "Users...", the administration (the slice `admin-users`).
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ContextMenu } from '../menu/ContextMenu.tsx';
+import { navigate } from '../routing.ts';
 import { ChangePasswordDialog } from './ChangePasswordDialog.tsx';
 import { signOut, signOutEverywhere } from './session.ts';
 import { useSessionUser } from './SessionGate.tsx';
@@ -46,6 +48,13 @@ export function UserMenu() {
           label={label}
           at={menuAt}
           entries={[
+            // The administration is the admin's; the app-api refuses everyone else (ADR-0016).
+            ...(user.level === 'admin'
+              ? ([
+                  { kind: 'action', id: 'users', label: t('session.user.users') },
+                  { kind: 'separator' },
+                ] as const)
+              : []),
             { kind: 'action', id: 'password', label: t('session.user.changePassword') },
             { kind: 'separator' },
             { kind: 'action', id: 'everywhere', label: t('session.user.signOutEverywhere') },
@@ -53,7 +62,9 @@ export function UserMenu() {
           ]}
           onChoose={(id) => {
             setMenuAt(undefined);
-            if (id === 'password') {
+            if (id === 'users') {
+              navigate({ screen: 'admin' });
+            } else if (id === 'password') {
               setChanging(true);
             } else if (id === 'everywhere') {
               everywhere.mutate();

@@ -147,7 +147,8 @@ describe('the session', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
-    ).toEqual(['Change Password...', 'Sign Out Everywhere', 'Sign Out']);
+      // The admin's menu starts with the administration (the slice `admin-users`).
+    ).toEqual(['Users...', 'Change Password...', 'Sign Out Everywhere', 'Sign Out']);
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Sign Out' }));
     await screen.findByRole('heading', { name: 'Sign in' });
     expect(screen.queryByText('Your session has ended. Sign in again to continue.')).toBeNull();

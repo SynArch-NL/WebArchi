@@ -8,6 +8,7 @@ import * as fixtures from '../fixtures/archisurance.ts';
 import { metamodel } from '../fixtures/metamodel.ts';
 import { ADMIN_PASSWORD, session } from '../fixtures/session.ts';
 import { validation } from '../fixtures/validation.ts';
+import { adminHandlers } from './adminHandlers.ts';
 
 const notFound = (code: string, message: string) =>
   HttpResponse.json({ statusCode: 404, error: 'Not Found', message, code }, { status: 404 });
@@ -39,6 +40,8 @@ interface ModelParams {
 }
 
 export const handlers = [
+  // The administration of users (ADR-0016), with the directory every signed-in user reads.
+  ...adminHandlers,
   // The session (ADR-0016): the admin of the fixtures is signed in; the login takes one password.
   http.get('*/api/session', () => HttpResponse.json(session)),
   http.post('*/api/session', async ({ request }) => {
@@ -96,17 +99,6 @@ export const handlers = [
         ? refused(400, 'LastOwner', 'The model keeps its last owner; give another user owner first')
         : new HttpResponse(null, { status: 204 }),
   ),
-  http.get('*/api/users', ({ request }) => {
-    const query = (new URL(request.url).searchParams.get('query') ?? '').toLowerCase();
-    return HttpResponse.json({
-      items: directory.items.filter(
-        (item) =>
-          query === '' ||
-          (item.username ?? '').includes(query) ||
-          item.displayName.toLowerCase().includes(query),
-      ),
-    });
-  }),
   http.get('*/api/health', () =>
     HttpResponse.json({
       status: 'ok',

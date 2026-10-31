@@ -8,11 +8,22 @@ import { useRoute } from './routing.ts';
 const Workbench = lazy(() =>
   import('./workbench/Workbench.tsx').then((module) => ({ default: module.Workbench })),
 );
+// The administration of users loads only when an admin opens it (ADR-0016).
+const AdminUsers = lazy(() =>
+  import('./admin/AdminUsers.tsx').then((module) => ({ default: module.AdminUsers })),
+);
 
-/** The two screens: the model library, and the workbench of the model chosen there. */
+/** The screens: the model library, the workbench of the model chosen there, and the administration. */
 export function App() {
   const { t } = useTranslation();
   const route = useRoute();
+  if (route.screen === 'admin') {
+    return (
+      <Suspense fallback={<p role="status">{t('admin.users.loading')}</p>}>
+        <AdminUsers />
+      </Suspense>
+    );
+  }
   return route.screen === 'workbench' ? (
     <Suspense fallback={<p role="status">{t('workbench.loading')}</p>}>
       <Workbench
