@@ -2,11 +2,11 @@
 
 ## Scope
 
-Workset 10 of iteration 20 (end-user authentication, authorization, and HTTPS; ADR-0016; the plan's section 3, "Acceptance and close"), on branch `iteration20` after the merge of pull requests A (#43) and B (#44): the acceptance of the iteration established and recorded, the result in the development plan, ADR-0015's sentences on iteration 20 brought to what was built, and `docs/todo.md`; **pull request C** opens with it. The second preview rollout, the other half of this workset, cannot run yet: it waits, like the first, for the user's deSEC token and STRATO records (`docs/todo.md`, "Waiting for the user"), and is recorded here as open rather than done.
+Workset 10 of iteration 20 (end-user authentication, authorization, and HTTPS; ADR-0016; the plan's section 3, "Acceptance and close"), on branch `iteration20` after the merge of pull requests A (#43) and B (#44): the acceptance of the iteration established and recorded, the result in the development plan, ADR-0015's sentences on iteration 20 brought to what was built, and `docs/todo.md`; **pull request C** opens with it. The preview rollout, the other half of this workset (one rollout, bringing HTTPS on the public name and the login together, since pull requests A and B are merged before it), cannot run yet: it waits for the user's deSEC token and STRATO records (`docs/todo.md`, "Waiting for the user"), and is recorded here as open rather than done.
 
 ## The acceptance, as the development plan states it
 
-Every criterion holds on the smoke stack with HealthyData `main` `7a96e79` (`pnpm healthydata:check test`) and in CI (the run of pull request B, 2026-10-31, `cd88ade`), as the stack runs recorded in the summaries of worksets 6b, 8b, 9, and the review fixes show:
+Every criterion but the preview's holds on the smoke stack with HealthyData `main` `7a96e79` (`pnpm healthydata:check test`) and in CI (the run of pull request B on its head `5608915`, 2026-10-31, whose tree equals the merge commit `cd88ade`; CI runs on pull requests, not on merge commits), as the stack runs recorded in the summaries of worksets 6b, 8b, 9, and the review fixes show:
 
 | Criterion | Where it is shown |
 |-----------|-------------------|
@@ -20,7 +20,7 @@ Every criterion holds on the smoke stack with HealthyData `main` `7a96e79` (`pnp
 ## Changes
 
 - `docs/development-plan.md`: the result of iteration 20 under its section, with what is still open.
-- `docs/adr/0015-access-to-healthydata.md`: a note under its status, and the four sentences on iteration 20 (the signed-in user's IRI as `x-on-behalf-of`, `actor/system` outside a request, local accounts before OIDC, finding D1 closed by the second rollout), as the plan's section 7 asks.
+- `docs/adr/0015-access-to-healthydata.md`: a note under its status, and the sentences on iteration 20 (the signed-in user's IRI as `x-on-behalf-of`, `actor/system` for the calls before the user is known and outside a request, local accounts before OIDC, finding D1 closed by the rollout), as workset 10 of the plan's section 3 asks. A deviation from the plan's section 7, which foresaw the status note alone with the ADR unchanged: the sentences are updated under the note, so that the ADR no longer states what the code does not do.
 - `docs/todo.md`: the merge of pull request B, workset 10, the next step.
 
 ## Archi sources
@@ -30,10 +30,10 @@ None.
 ## Validation
 
 - `pnpm format:check` on the documents. No code changes: no tests to run; the suites of the merged head are those of pull request B's CI run.
-- Not performed: the second preview rollout (blocked, above) and with it the fingerprint and the listed `acc:User` and `acc:Grant` subjects before and after, which the plan asks the rollout's summary to record; they follow in the summary of the rollout once the user has provided the credentials.
+- Not performed: the preview rollout (blocked, above) and with it the fingerprint and the listed `acc:User` and `acc:Grant` subjects before and after, which the plan asks the rollout's summary to record; they follow in the summary of the rollout once the user has provided the credentials.
 
 ## Known limitations and follow-up
 
-- The two preview rollouts: once `.cache/preview-dns-credentials` and the STRATO records exist, `pnpm stack:preview:update` (a rehearsal with `ACME_SERVER=staging` first) brings HTTPS, the login, the first admin (`.cache/preview-admin-password`, the first password only), and the owner grants; the user then changes the password, creates a second admin, and shares or hands over the models in "Access...". The rollout's summary records the fingerprint and the access subjects.
+- The preview rollout: once `.cache/preview-dns-credentials` and the STRATO records exist, `pnpm stack:preview:update` (a rehearsal with `ACME_SERVER=staging` first) brings HTTPS on the public name, the login, the first admin (`.cache/preview-admin-password`, the first password only), and the owner grants; the user then changes the password, creates a second admin, and shares or hands over the models in "Access...". The rollout's summary records the fingerprint and the access subjects.
 - `AGENTS.md`'s wording on the end-user boundary is the user's to change (the plan's section 7); the agent updated it in pull request A at the user's request and proposes no further change.
 - Iteration 20b (single sign-on) is designed in the plan's section 2.9 and waits for the user's choice of provider.
