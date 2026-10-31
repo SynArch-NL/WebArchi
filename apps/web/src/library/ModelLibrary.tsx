@@ -27,6 +27,7 @@ import { ExchangeDialogs } from '../exchange/ExchangeDialogs.tsx';
 import { openCsvExport, openExchangeExport } from '../exchange/exchangeDialogs.ts';
 import { ContextMenu } from '../menu/ContextMenu.tsx';
 import { hrefOf, navigate } from '../routing.ts';
+import { UserMenu } from '../session/UserMenu.tsx';
 import { StatusPanel } from '../StatusPanel.tsx';
 import { NewModelFromTemplateDialog } from '../templates/NewModelFromTemplateDialog.tsx';
 import { TemplateManagerDialog } from '../templates/TemplateManagerDialog.tsx';
@@ -106,13 +107,16 @@ export function ModelLibrary() {
   return (
     <div className={styles.library}>
       <header className={styles.header}>
-        <div className={styles.layers} aria-hidden="true">
-          <span className={styles.business} />
-          <span className={styles.application} />
-          <span className={styles.technology} />
+        <div>
+          <div className={styles.layers} aria-hidden="true">
+            <span className={styles.business} />
+            <span className={styles.application} />
+            <span className={styles.technology} />
+          </div>
+          <h1>{t('app.title')}</h1>
+          <p className={styles.tagline}>{t('app.tagline')}</p>
         </div>
-        <h1>{t('app.title')}</h1>
-        <p className={styles.tagline}>{t('app.tagline')}</p>
+        <UserMenu />
       </header>
 
       <main className={styles.main}>

@@ -13,6 +13,7 @@ import { useModel } from '../api/queries.ts';
 import { useEditing, useUndoKeys } from '../editing/EditingContext.tsx';
 import { Notices, UndoRedo } from '../editing/EditingControls.tsx';
 import { hrefOf } from '../routing.ts';
+import { UserMenu } from '../session/UserMenu.tsx';
 import {
   defaultLayout,
   forgetLayout,
@@ -192,6 +193,7 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
           <button type="button" className={styles.button} onClick={resetLayout}>
             {t('workbench.resetLayout')}
           </button>
+          <UserMenu />
         </header>
         <Notices />
         {model.isError ? (

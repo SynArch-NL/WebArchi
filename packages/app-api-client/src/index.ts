@@ -89,6 +89,9 @@ export type CopySnapshot = Json<
 export type Relation = RelationsResponse['items'][number];
 export type ViewRef = ConceptViewsResponse['items'][number];
 export type HealthResponse = GetResponse<'/api/health'>;
+/** The session of the signed-in user, as `GET /api/session` and the login answer it (ADR-0016). */
+export type SessionResponse = GetResponse<'/api/session'>;
+export type SessionUser = SessionResponse['user'];
 
 /** The error shape of the app-api (development agreements §7). */
 export interface ErrorBody {

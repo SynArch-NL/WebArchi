@@ -1,0 +1,147 @@
+// The session of the web app (ADR-0016; docs/end-user-authentication-plan.md, section 2.6): one
+// query holds the signed-in user, or that there is none. Signing in, out, and out everywhere, and
+// the change of one's own password go through the app-api's session routes with the cookie the
+// browser keeps for /api; the web never sees the token. A `401 Unauthenticated` from any later call
+// means the session has ended: the guard puts the query back to anonymous and drops every other
+// query, so that the login shows with the hash route kept and the screens read again after the next
+// login. The web decides nothing about access itself (AGENTS.md); it shows what the app-api answers.
+
+import { queryOptions, type QueryClient } from '@tanstack/react-query';
+import { AppApiError, expectData, type SessionUser } from '@webarchi/app-api-client';
+
+import { api } from '../api/queries.ts';
+
+export const SESSION_KEY = ['session'] as const;
+
+export type SessionState =
+  | { readonly kind: 'signedIn'; readonly user: SessionUser }
+  /** No session; `ended` when one ended under the user: an expiry, or a sign-out elsewhere. */
+  | { readonly kind: 'anonymous'; readonly ended?: boolean };
+
+export interface Credentials {
+  readonly username: string;
+  readonly password: string;
+}
+
+export interface PasswordChange {
+  readonly currentPassword: string;
+  readonly newPassword: string;
+}
+
+/** The app-api's refusal of a call without a body to expect, from its error body. */
+function refusal(response: Response, error: unknown): AppApiError {
+  const body =
+    typeof error === 'object' && error !== null
+      ? (error as { message?: unknown; code?: unknown })
+      : {};
+  return new AppApiError(
+    response.status,
+    typeof body.message === 'string'
+      ? body.message
+      : `The app-api answered ${String(response.status)}`,
+    typeof body.code === 'string' ? body.code : undefined,
+  );
+}
+
+/** The session as the app-api has it: a 401 is no error here, it is the absence of a session. */
+export async function readSession(signal?: AbortSignal): Promise<SessionState> {
+  const { data, error, response } = await api.GET('/api/session', {
+    ...(signal === undefined ? {} : { signal }),
+  });
+  if (response.status === 401) {
+    return { kind: 'anonymous' };
+  }
+  if (data === undefined || !response.ok) {
+    throw refusal(response, error);
+  }
+  return { kind: 'signedIn', user: data.user };
+}
+
+export function sessionOptions() {
+  return queryOptions({
+    queryKey: SESSION_KEY,
+    queryFn: ({ signal }) => readSession(signal),
+  });
+}
+
+/** Whether a failed call says the session has ended: a 401 that is not a refused login. */
+export function endsSession(error: unknown): boolean {
+  return (
+    error instanceof AppApiError && error.status === 401 && error.code !== 'InvalidCredentials'
+  );
+}
+
+/** Puts the session to anonymous and drops every other query: what the screens read was the user's. */
+export function endSession(client: QueryClient, ended: boolean): void {
+  const state: SessionState = { kind: 'anonymous', ...(ended ? { ended: true } : {}) };
+  client.setQueryData(SESSION_KEY, state);
+  client.removeQueries({ predicate: (query) => query.queryKey[0] !== SESSION_KEY[0] });
+}
+
+export async function signIn(client: QueryClient, credentials: Credentials): Promise<SessionUser> {
+  const data = await expectData(api.POST('/api/session', { body: credentials }));
+  const user: SessionUser = data.user;
+  client.removeQueries({ predicate: (query) => query.queryKey[0] !== SESSION_KEY[0] });
+  const state: SessionState = { kind: 'signedIn', user };
+  client.setQueryData(SESSION_KEY, state);
+  return user;
+}
+
+export async function signOut(client: QueryClient): Promise<void> {
+  try {
+    const { error, response } = await api.DELETE('/api/session');
+    if (!response.ok && response.status !== 401) {
+      throw refusal(response, error);
+    }
+  } finally {
+    endSession(client, false);
+  }
+}
+
+export async function signOutEverywhere(client: QueryClient): Promise<void> {
+  try {
+    const { error, response } = await api.POST('/api/session/end-all');
+    if (!response.ok && response.status !== 401) {
+      throw refusal(response, error);
+    }
+  } finally {
+    endSession(client, false);
+  }
+}
+
+export async function changePassword(
+  client: QueryClient,
+  change: PasswordChange,
+): Promise<SessionUser> {
+  const data = await expectData(api.POST('/api/session/password', { body: change }));
+  const user: SessionUser = data.user;
+  const state: SessionState = { kind: 'signedIn', user };
+  client.setQueryData(SESSION_KEY, state);
+  return user;
+}
+
+/**
+ * Watches every query and mutation for a 401 that ends the session (an expired token, a password
+ * changed elsewhere, "sign out everywhere" on another device); answers the way to stop watching.
+ */
+export function attachSessionGuard(client: QueryClient): () => void {
+  const onError = (error: unknown) => {
+    if (endsSession(error)) {
+      endSession(client, true);
+    }
+  };
+  const queries = client.getQueryCache().subscribe((event) => {
+    if (event.type === 'updated' && event.action.type === 'error') {
+      onError(event.action.error);
+    }
+  });
+  const mutations = client.getMutationCache().subscribe((event) => {
+    if (event.type === 'updated' && event.action.type === 'error') {
+      onError(event.action.error);
+    }
+  });
+  return () => {
+    queries();
+    mutations();
+  };
+}
