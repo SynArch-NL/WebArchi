@@ -11862,6 +11862,415 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/session': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The session of the caller
+     * @description Answers the signed-in user; reissues a token that has been in use for a day.
+     */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /**
+               * Format: date-time
+               * @description When the token expires without use.
+               */
+              expiresAt: string;
+              /** @description The token, for a bearer client only. */
+              token?: string;
+              user: {
+                displayName: string;
+                id: string;
+                /** @description The actor of the provenance and of x-on-behalf-of. */
+                iri: string;
+                level: 'admin' | 'model-admin' | 'user';
+                /** @description Every route but the session routes answers 403 PasswordChangeRequired until then. */
+                mustChangePassword: boolean;
+                username?: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+      };
+    };
+    put?: never;
+    /**
+     * Sign in with a username and a password
+     * @description Verifies the password and answers the session: a Secure, HttpOnly, SameSite=Strict cookie for the web, or the token in the body for a bearer client. Writes nothing. Every refusal answers 401 InvalidCredentials and takes as long; five failures in fifteen minutes refuse the username for a minute (429).
+     */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            /** @description For a shell on another origin: answer the token in the body and set no cookie. The shell sends it as Authorization: Bearer and takes a reissued one from x-webarchi-session. */
+            bearer?: boolean;
+            password: string;
+            username: string;
+          };
+        };
+      };
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /**
+               * Format: date-time
+               * @description When the token expires without use.
+               */
+              expiresAt: string;
+              /** @description The token, for a bearer client only. */
+              token?: string;
+              user: {
+                displayName: string;
+                id: string;
+                /** @description The actor of the provenance and of x-on-behalf-of. */
+                iri: string;
+                level: 'admin' | 'model-admin' | 'user';
+                /** @description Every route but the session routes answers 403 PasswordChangeRequired until then. */
+                mustChangePassword: boolean;
+                username?: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        429: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+      };
+    };
+    /**
+     * Sign out
+     * @description Clears the cookie; a bearer client drops its token.
+     */
+    delete: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        204: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+      };
+    };
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/session/end-all': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Sign out everywhere
+     * @description Raises the user's credential version: every token of the user ends, this one included.
+     */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Default Response */
+        204: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content?: never;
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/session/password': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Change one's own password
+     * @description Needs the current password. Raises the credential version, so every other session of the user ends; this one gets a new token.
+     */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          'application/json': {
+            currentPassword: string;
+            newPassword: string;
+          };
+        };
+      };
+      responses: {
+        /** @description Default Response */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /**
+               * Format: date-time
+               * @description When the token expires without use.
+               */
+              expiresAt: string;
+              /** @description The token, for a bearer client only. */
+              token?: string;
+              user: {
+                displayName: string;
+                id: string;
+                /** @description The actor of the provenance and of x-on-behalf-of. */
+                iri: string;
+                level: 'admin' | 'model-admin' | 'user';
+                /** @description Every route but the session routes answers 403 PasswordChangeRequired until then. */
+                mustChangePassword: boolean;
+                username?: string;
+              };
+            };
+          };
+        };
+        /** @description Default Response */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        401: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+        /** @description Default Response */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            'application/json': {
+              /** @description Machine-readable reason, for example MetamodelNotInstalled. */
+              code?: string;
+              message: string;
+              method: string;
+              path: string;
+              statusCode: number;
+              /** Format: date-time */
+              timestamp: string;
+            };
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/templates': {
     parameters: {
       query?: never;

@@ -5,6 +5,10 @@ import { readFileSync } from 'node:fs';
 
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
+import { MUTATION_HEADERS } from './auth.ts';
+
+export { MUTATION_HEADERS } from './auth.ts';
+
 export const DEMO_MODEL = 'demo-archisurance';
 
 /** A row of the model tree, by its text and, where names repeat, its level. */
@@ -73,7 +77,11 @@ const ARCHISURANCE = new URL(
 /** Imports a copy of Archisurance for a test that edits; the test deletes it afterwards. */
 export async function importArchisurance(request: APIRequestContext): Promise<string> {
   const response = await request.post('/api/models/import?fileName=Archisurance.archimate', {
-    headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
+    headers: {
+      'content-type': 'application/octet-stream',
+      accept: 'application/json',
+      ...MUTATION_HEADERS,
+    },
     data: readFileSync(ARCHISURANCE),
     timeout: 60_000,
   });
@@ -92,7 +100,11 @@ export async function exportPassesTheChecker(
   const exported = await request.get(`/api/models/${modelId}/export`);
   expect(exported.status()).toBe(200);
   const imported = await request.post('/api/models/import?fileName=Edited.archimate', {
-    headers: { 'content-type': 'application/octet-stream', accept: 'application/json' },
+    headers: {
+      'content-type': 'application/octet-stream',
+      accept: 'application/json',
+      ...MUTATION_HEADERS,
+    },
     data: await exported.body(),
     timeout: 60_000,
   });
@@ -103,6 +115,7 @@ export async function exportPassesTheChecker(
 /** Deletes a model that a test stored. */
 export async function deleteModel(request: APIRequestContext, modelId: string): Promise<void> {
   const response = await request.delete(`/api/models/${encodeURIComponent(modelId)}`, {
+    headers: MUTATION_HEADERS,
     timeout: 60_000,
   });
   expect([204, 404]).toContain(response.status());

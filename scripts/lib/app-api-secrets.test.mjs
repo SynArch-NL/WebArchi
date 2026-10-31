@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   SMOKE_ADMIN_PASSWORD,
+  SMOKE_ADMIN_USERNAME,
   SMOKE_SESSION_KEY,
   adminPasswordFile,
   bootstrapAdminPassword,
@@ -42,6 +43,12 @@ describe("the app-api's secrets per stack", () => {
     expect(password.length).toBeGreaterThanOrEqual(12);
     expect(readFileSync(adminPasswordFile(cacheDir), 'utf8')).toBe(`${password}\n`);
     expect(bootstrapAdminPassword({ cacheDir, stackName: 'preview' })).toBe(password);
+  });
+
+  it("names the GUI tests' admin the same (tests/gui/auth.ts)", () => {
+    const auth = readFileSync(new URL('../../tests/gui/auth.ts', import.meta.url), 'utf8');
+    expect(auth).toContain(`username: '${SMOKE_ADMIN_USERNAME}'`);
+    expect(auth).toContain(`password: '${SMOKE_ADMIN_PASSWORD}'`);
   });
 
   it('refuses an empty file instead of passing an empty secret on', () => {

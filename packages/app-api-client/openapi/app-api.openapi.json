@@ -24431,6 +24431,441 @@
         "tags": ["views"]
       }
     },
+    "/api/session": {
+      "delete": {
+        "description": "Clears the cookie; a bearer client drops its token.",
+        "responses": {
+          "204": { "description": "Default Response" },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Sign out",
+        "tags": ["session"]
+      },
+      "get": {
+        "description": "Answers the signed-in user; reissues a token that has been in use for a day.",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "expiresAt": {
+                      "description": "When the token expires without use.",
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "token": {
+                      "description": "The token, for a bearer client only.",
+                      "type": "string"
+                    },
+                    "user": {
+                      "properties": {
+                        "displayName": { "type": "string" },
+                        "id": { "type": "string" },
+                        "iri": {
+                          "description": "The actor of the provenance and of x-on-behalf-of.",
+                          "type": "string"
+                        },
+                        "level": {
+                          "anyOf": [
+                            { "enum": ["admin"], "type": "string" },
+                            { "enum": ["model-admin"], "type": "string" },
+                            { "enum": ["user"], "type": "string" }
+                          ]
+                        },
+                        "mustChangePassword": {
+                          "description": "Every route but the session routes answers 403 PasswordChangeRequired until then.",
+                          "type": "boolean"
+                        },
+                        "username": { "type": "string" }
+                      },
+                      "required": ["id", "iri", "displayName", "level", "mustChangePassword"],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["user", "expiresAt"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "The session of the caller",
+        "tags": ["session"]
+      },
+      "post": {
+        "description": "Verifies the password and answers the session: a Secure, HttpOnly, SameSite=Strict cookie for the web, or the token in the body for a bearer client. Writes nothing. Every refusal answers 401 InvalidCredentials and takes as long; five failures in fifteen minutes refuse the username for a minute (429).",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "bearer": {
+                    "description": "For a shell on another origin: answer the token in the body and set no cookie. The shell sends it as Authorization: Bearer and takes a reissued one from x-webarchi-session.",
+                    "type": "boolean"
+                  },
+                  "password": { "maxLength": 1024, "minLength": 1, "type": "string" },
+                  "username": { "maxLength": 256, "minLength": 1, "type": "string" }
+                },
+                "required": ["username", "password"],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "expiresAt": {
+                      "description": "When the token expires without use.",
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "token": {
+                      "description": "The token, for a bearer client only.",
+                      "type": "string"
+                    },
+                    "user": {
+                      "properties": {
+                        "displayName": { "type": "string" },
+                        "id": { "type": "string" },
+                        "iri": {
+                          "description": "The actor of the provenance and of x-on-behalf-of.",
+                          "type": "string"
+                        },
+                        "level": {
+                          "anyOf": [
+                            { "enum": ["admin"], "type": "string" },
+                            { "enum": ["model-admin"], "type": "string" },
+                            { "enum": ["user"], "type": "string" }
+                          ]
+                        },
+                        "mustChangePassword": {
+                          "description": "Every route but the session routes answers 403 PasswordChangeRequired until then.",
+                          "type": "boolean"
+                        },
+                        "username": { "type": "string" }
+                      },
+                      "required": ["id", "iri", "displayName", "level", "mustChangePassword"],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["user", "expiresAt"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Sign in with a username and a password",
+        "tags": ["session"]
+      }
+    },
+    "/api/session/end-all": {
+      "post": {
+        "description": "Raises the user's credential version: every token of the user ends, this one included.",
+        "responses": {
+          "204": { "description": "Default Response" },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Sign out everywhere",
+        "tags": ["session"]
+      }
+    },
+    "/api/session/password": {
+      "post": {
+        "description": "Needs the current password. Raises the credential version, so every other session of the user ends; this one gets a new token.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "currentPassword": { "maxLength": 1024, "minLength": 1, "type": "string" },
+                  "newPassword": { "maxLength": 1024, "minLength": 1, "type": "string" }
+                },
+                "required": ["currentPassword", "newPassword"],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "expiresAt": {
+                      "description": "When the token expires without use.",
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "token": {
+                      "description": "The token, for a bearer client only.",
+                      "type": "string"
+                    },
+                    "user": {
+                      "properties": {
+                        "displayName": { "type": "string" },
+                        "id": { "type": "string" },
+                        "iri": {
+                          "description": "The actor of the provenance and of x-on-behalf-of.",
+                          "type": "string"
+                        },
+                        "level": {
+                          "anyOf": [
+                            { "enum": ["admin"], "type": "string" },
+                            { "enum": ["model-admin"], "type": "string" },
+                            { "enum": ["user"], "type": "string" }
+                          ]
+                        },
+                        "mustChangePassword": {
+                          "description": "Every route but the session routes answers 403 PasswordChangeRequired until then.",
+                          "type": "boolean"
+                        },
+                        "username": { "type": "string" }
+                      },
+                      "required": ["id", "iri", "displayName", "level", "mustChangePassword"],
+                      "type": "object"
+                    }
+                  },
+                  "required": ["user", "expiresAt"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "code": {
+                      "description": "Machine-readable reason, for example MetamodelNotInstalled.",
+                      "type": "string"
+                    },
+                    "message": { "type": "string" },
+                    "method": { "type": "string" },
+                    "path": { "type": "string" },
+                    "statusCode": { "type": "integer" },
+                    "timestamp": { "format": "date-time", "type": "string" }
+                  },
+                  "required": ["statusCode", "message", "method", "path", "timestamp"],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Default Response"
+          }
+        },
+        "summary": "Change one's own password",
+        "tags": ["session"]
+      }
+    },
     "/api/templates": {
       "get": {
         "description": "The templates for new models, as Archi's New Model From Template lists them, with the numbers of their thumbnails. Only reads.",

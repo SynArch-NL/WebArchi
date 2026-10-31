@@ -16,7 +16,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 
 import { expect, test, type Page } from '@playwright/test';
 
-import { DEMO_MODEL } from '../support.ts';
+import { MUTATION_HEADERS, DEMO_MODEL } from '../support.ts';
 
 const FIXTURES = new URL('../fixtures/archi-5.5/', import.meta.url);
 const OUTPUT = new URL('../../../test-results/archi-images/', import.meta.url);
@@ -76,11 +76,14 @@ async function storedId(page: Page, file: URL, fileName: string): Promise<string
     items: { id: string; source?: string }[];
   };
   for (const stale of list.items.filter((item) => item.source === fileName)) {
-    const deleted = await page.request.delete(`/api/models/${stale.id}`, { timeout: 120_000 });
+    const deleted = await page.request.delete(`/api/models/${stale.id}`, {
+      headers: MUTATION_HEADERS,
+      timeout: 120_000,
+    });
     expect(deleted.status(), `the delete of an earlier copy of ${fileName}`).toBe(204);
   }
   const response = await page.request.post(`/api/models/import?fileName=${fileName}`, {
-    headers: { 'content-type': 'application/octet-stream' },
+    headers: { 'content-type': 'application/octet-stream', ...MUTATION_HEADERS },
     data: readFileSync(file),
     timeout: 120_000,
   });

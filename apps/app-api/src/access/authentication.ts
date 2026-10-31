@@ -1,8 +1,8 @@
 // The authentication of every request (ADR-0016): the session token from the cookie or the bearer
 // header, verified and matched against the user as stored (the user and its credential's flag are
 // cached for 30 s per instance), the request's actor set for the provenance and `x-on-behalf-of`,
-// the Origin of a cookie-carrying mutation checked, and the forced password change enforced. In
-// workset 4a an anonymous request passes without a user; workset 4b makes every route refuse it.
+// the Origin of a cookie-carrying mutation checked, and the forced password change enforced. A
+// request without a session is refused on every route but the public ones (`isPublicRoute`).
 
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
@@ -66,6 +66,20 @@ export interface Authentication {
   forget(userId: string): void;
 }
 
+/**
+ * The routes that need no session (decision 5.9): the health route, which the Docker health check
+ * and the readiness script call, the login, the OpenAPI document, and the CORS preflight.
+ */
+export function isPublicRoute(method: string, url: string): boolean {
+  const path = url.split('?')[0];
+  const read = method === 'GET' || method === 'HEAD';
+  return (
+    method === 'OPTIONS' ||
+    (read && (path === '/api/health' || path === '/api/docs/openapi.json')) ||
+    (method === 'POST' && path === '/api/session')
+  );
+}
+
 /** The routes a user with a required password change may still call. */
 export function allowedWithPasswordChange(method: string, url: string): boolean {
   const path = url.split('?')[0];
@@ -121,6 +135,12 @@ export function createAuthentication(options: AuthenticationOptions): Authentica
       request.session = undefined;
       const found = tokenOf(request);
       if (found === undefined) {
+        if (!isPublicRoute(request.method, request.url)) {
+          await reply
+            .code(401)
+            .header('www-authenticate', 'Bearer')
+            .send(errorBody(request, 401, 'Sign in first', 'Unauthenticated'));
+        }
         return;
       }
       const verified = verifyToken(options.keys, found.token, now());

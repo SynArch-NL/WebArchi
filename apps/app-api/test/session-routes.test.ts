@@ -177,7 +177,13 @@ describe('a session', () => {
         headers: { authorization: `Bearer ${token}` },
       })
     ).json<{ user: { iri: string } }>();
-    const model = (await app.inject({ method: 'GET', url: '/api/models/m1' })).json<{
+    const model = (
+      await app.inject({
+        method: 'GET',
+        url: '/api/models/m1',
+        headers: { authorization: `Bearer ${token}` },
+      })
+    ).json<{
       version: string;
       iri: string;
     }>();
@@ -198,7 +204,7 @@ describe('a session', () => {
     expect(edited.json()).toMatchObject({ lastChange: { by: me.user.iri } });
     const writes = healthyData.audit().filter((line) => line.route === 'POST /triples/transaction');
     expect(writes.at(-1)?.onBehalfOf).toBe(me.user.iri);
-    // Outside a session the system actor edits.
+    // Without a session nothing edits (workset 4b); the system actor acts outside requests only.
     const anonymous = await app.inject({
       method: 'POST',
       url: '/api/models/m1/operations',
@@ -211,14 +217,56 @@ describe('a session', () => {
         },
       },
     });
-    expect(anonymous.statusCode).toBe(200);
-    expect(anonymous.json()).toMatchObject({ lastChange: { by: SYSTEM_ACTOR } });
+    expect(anonymous.statusCode).toBe(401);
+    expect(anonymous.json()).toMatchObject({ code: 'Unauthenticated' });
     expect(
       healthyData
         .audit()
         .filter((line) => line.route === 'POST /triples/transaction')
         .at(-1)?.onBehalfOf,
-    ).toBe(SYSTEM_ACTOR);
+    ).toBe(me.user.iri);
+  }, 30_000);
+
+  it('refuses every route without a session, but the health route, the login, and the OpenAPI document', async () => {
+    const { app } = appOf();
+    for (const [method, url] of [
+      ['GET', '/api/models'],
+      ['GET', '/api/metamodel'],
+      ['POST', '/api/models'],
+      ['GET', '/api/models/m1/tree'],
+      ['GET', '/api/templates'],
+    ] as const) {
+      const response = await app.inject({
+        method,
+        url,
+        ...(method === 'POST' ? { payload: { name: 'x' } } : {}),
+      });
+      expect(response.statusCode, `${method} ${url}`).toBe(401);
+      expect(response.headers['www-authenticate']).toBe('Bearer');
+      expect(response.json()).toMatchObject({ code: 'Unauthenticated' });
+    }
+    expect((await app.inject({ method: 'GET', url: '/api/health' })).statusCode).not.toBe(401);
+    expect((await app.inject({ method: 'GET', url: '/api/docs/openapi.json' })).statusCode).toBe(
+      200,
+    );
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/session',
+          payload: { username: 'x', password: 'y' },
+        })
+      ).statusCode,
+    ).toBe(401);
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/session',
+          payload: { username: 'x', password: 'y' },
+        })
+      ).json(),
+    ).toMatchObject({ code: 'InvalidCredentials' });
   }, 30_000);
 
   it('refuses a cookie-carrying mutation from another origin, and takes one from its own', async () => {
@@ -388,7 +436,13 @@ describe('the reissue of a token', () => {
       headers: { authorization: `Bearer ${token}` },
     });
     expect(own.headers[SESSION_HEADER]).toMatch(/^v1\./);
-    const model = (await app.inject({ method: 'GET', url: '/api/models/m1' })).json<{
+    const model = (
+      await app.inject({
+        method: 'GET',
+        url: '/api/models/m1',
+        headers: { authorization: `Bearer ${token}` },
+      })
+    ).json<{
       version: string;
     }>();
     const edited = await app.inject({

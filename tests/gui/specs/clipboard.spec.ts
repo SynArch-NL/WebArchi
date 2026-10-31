@@ -12,6 +12,7 @@ import {
   openModel,
   treeRow,
   viewCanvas,
+  MUTATION_HEADERS,
 } from '../support.ts';
 
 const LAYERED = '4056';
@@ -28,6 +29,7 @@ async function createView(request: APIRequestContext, model: string) {
     (await tree.json()) as { items: { id: string; folderType?: string }[] }
   ).items.find((item) => item.folderType === 'diagrams');
   const created = await request.post(`/api/models/${model}/operations`, {
+    headers: MUTATION_HEADERS,
     data: {
       operation: {
         type: 'createView',

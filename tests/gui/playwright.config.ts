@@ -7,9 +7,13 @@
 // WEBARCHI_SMOKE_WEB_URL points them elsewhere; WEBARCHI_CHROMIUM names a Chromium to use instead
 // of Playwright's own (`playwright install chromium`). The web serves TLS from the stack's own CA
 // (ADR-0016): Chromium does not read Node's trust store, so it ignores HTTPS errors here, while
-// the smoke suite verifies the chain against the exported root (decision 5.13 of the plan).
+// the smoke suite verifies the chain against the exported root (decision 5.13 of the plan). Every
+// route of the app-api needs a session: the global setup signs in as the smoke stack's admin and
+// keeps the cookie as the storage state that every context loads (auth.ts).
 
 import { defineConfig, devices } from '@playwright/test';
+
+import { ADMIN_STORAGE_STATE } from './auth.ts';
 
 const executablePath = process.env.WEBARCHI_CHROMIUM;
 
@@ -28,6 +32,9 @@ export default defineConfig({
     ...devices['Desktop Chrome'],
     baseURL: process.env.WEBARCHI_SMOKE_WEB_URL ?? 'https://localhost:5274',
     ignoreHTTPSErrors: true,
+    // The admin's session cookie, which the global setup obtains (auth.ts); the `request` fixture
+    // loads it too.
+    storageState: ADMIN_STORAGE_STATE,
     viewport: { width: 1440, height: 900 },
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',

@@ -27,6 +27,7 @@ import {
   openModel,
   propertiesTab,
   treeRow,
+  MUTATION_HEADERS,
 } from '../support.ts';
 
 let modelId = '';
@@ -775,6 +776,7 @@ test('two sessions change the same specialization: the later Change Specializati
   request,
 }) => {
   const created = await request.post(`/api/models/${modelId}/operations`, {
+    headers: MUTATION_HEADERS,
     data: {
       operation: {
         type: 'createProfile',

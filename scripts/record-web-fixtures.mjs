@@ -16,8 +16,11 @@ import { join } from 'node:path';
 import { format, resolveConfig } from 'prettier';
 
 import { REPO_ROOT } from './lib/healthydata.mjs';
+import { installSession } from './lib/app-api-session.mjs';
 
 const APP_API_URL = process.env.WEBARCHI_SMOKE_APP_API_URL ?? 'http://localhost:3201';
+// Every call to the app-api carries the smoke stack's admin session (ADR-0016; the helper).
+installSession({ appApiUrl: APP_API_URL });
 const MODEL_ID = 'demo-archisurance';
 const TARGET = 'apps/web/test/fixtures/archisurance.ts';
 const OPERATIONS_TARGET = 'apps/web/test/fixtures/operations.ts';

@@ -30,7 +30,7 @@ None. Archi has no users; nothing is generated or ported.
 
 - `pnpm typecheck`: clean. `eslint` on the changed packages: clean. `pnpm format:check`, `pnpm depcruise`, and `pnpm generate:check` (run with workset 4a's tree): clean.
 - `vitest run packages/core packages/semantic-install` (within the run of 2026-10-31 that also covered workset 4a: 122 files, 1,423 tests passed): the access terms and IRIs, and the shapes with a complete set, one thing broken at a time, a user without a username, a tombstone, and an orphan grant.
-- **Not performed yet:** the smoke suite's step "the semantic assets are installed" with the access assets on the smoke stack. The machine-wide smoke lock was held by another session's run for the whole of this workset; the run follows with workset 4a's as soon as the lock is free and before pull request B is ready, and is recorded in the next commit summary of this branch.
+- **Not performed yet:** the smoke suite's step "the semantic assets are installed" with the access assets on the smoke stack. The machine-wide smoke lock was held by another session's run for the whole of this workset; the run follows with the later worksets' as soon as the lock is free and before pull request B is ready, and is recorded in the commit summary of the workset during which the lock became free.
 - No HealthyData change: the assets install through the existing installer.
 
 ## Known limitations and follow-up
