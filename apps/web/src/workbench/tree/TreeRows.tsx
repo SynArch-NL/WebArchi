@@ -72,6 +72,22 @@ import {
   type NewIn,
   type TreeActionId,
 } from './treeMenu.ts';
+import { useEditing } from '../../editing/EditingContext.tsx';
+
+/** The actions of the tree's menu that change the model; a reader gets none of them (ADR-0016). */
+const EDIT_ACTIONS: ReadonlySet<string> = new Set([
+  'cut',
+  'paste',
+  'delete',
+  'duplicate',
+  'rename',
+  'generateView',
+  'propertiesManager',
+  'specializationsManager',
+  'import:model',
+  'import:csv',
+  'saveAsTemplate',
+]);
 
 export const ROW_HEIGHT = 22;
 const INDENT = 16;
@@ -436,7 +452,8 @@ export function TreeRows({
   initialRename,
 }: TreeRowsProps) {
   const { t } = useTranslation();
-  const { modelId, activeView, showPanel } = useWorkbench();
+  const { modelId, activeView, showPanel, canEdit, isOwner } = useWorkbench();
+  const { notice } = useEditing();
   const client = useQueryClient();
   const model = useModel(modelId);
   const profiles: readonly MenuProfile[] = menuProfiles(modelId, model.data?.profiles);
@@ -545,6 +562,14 @@ export function TreeRows({
 
   const act = (action: TreeActionId) => {
     const selection = selectedItems();
+    // A reader changes nothing, an owner alone saves a template (ADR-0016).
+    if (
+      (!canEdit && (action.startsWith('new:') || EDIT_ACTIONS.has(action))) ||
+      (!isOwner && action === 'saveAsTemplate')
+    ) {
+      notice(t('workbench.readOnly'));
+      return;
+    }
     if (action.startsWith('new:')) {
       const target = newPlace();
       if (target !== undefined) {
@@ -851,6 +876,8 @@ export function TreeRows({
           label={t('workbench.tree.menu')}
           entries={treeMenu(menuState, t, newPlace()?.place, {
             canPaste: pasteTarget() !== undefined,
+            canEdit,
+            isOwner,
           })}
           at={menuAt}
           icon={(type) => <MenuIcon icon={type} />}

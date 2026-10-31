@@ -3,6 +3,7 @@
 
 import { http, HttpResponse } from 'msw';
 
+import { directory, grants } from '../fixtures/access.ts';
 import * as fixtures from '../fixtures/archisurance.ts';
 import { metamodel } from '../fixtures/metamodel.ts';
 import { ADMIN_PASSWORD, session } from '../fixtures/session.ts';
@@ -57,6 +58,54 @@ export const handlers = [
       return refused(400, 'WeakPassword', 'The password must have at least 12 characters');
     }
     return HttpResponse.json({ ...session, user: { ...session.user, mustChangePassword: false } });
+  }),
+  // The access to the model of the fixtures (ADR-0016): the grants, a role given or changed, one
+  // taken away, and the directory; the admin is the last owner, whom the app-api keeps.
+  http.get<ModelParams>(
+    '*/api/models/:modelId/access',
+    ofModel(() => HttpResponse.json(grants)),
+  ),
+  http.put<ModelParams & { userId: string }>(
+    '*/api/models/:modelId/access/:userId',
+    async ({ params, request }) => {
+      const { role } = (await request.json()) as { role: 'reader' | 'editor' | 'owner' };
+      if (params.userId === grants.items[0]?.user.id && role !== 'owner') {
+        return refused(
+          400,
+          'LastOwner',
+          'The model keeps its last owner; give another user owner first',
+        );
+      }
+      const user =
+        directory.items.find((item) => item.id === params.userId) ??
+        grants.items.find((item) => item.user.id === params.userId)?.user;
+      return user === undefined
+        ? notFound('UserNotFound', `No user ${params.userId}`)
+        : HttpResponse.json({
+            user,
+            role,
+            grantedBy: grants.items[0]?.user.iri ?? '',
+            grantedAt: '2026-10-31T09:00:00.000Z',
+          });
+    },
+  ),
+  http.delete<ModelParams & { userId: string }>(
+    '*/api/models/:modelId/access/:userId',
+    ({ params }) =>
+      params.userId === grants.items[0]?.user.id
+        ? refused(400, 'LastOwner', 'The model keeps its last owner; give another user owner first')
+        : new HttpResponse(null, { status: 204 }),
+  ),
+  http.get('*/api/users', ({ request }) => {
+    const query = (new URL(request.url).searchParams.get('query') ?? '').toLowerCase();
+    return HttpResponse.json({
+      items: directory.items.filter(
+        (item) =>
+          query === '' ||
+          (item.username ?? '').includes(query) ||
+          item.displayName.toLowerCase().includes(query),
+      ),
+    });
   }),
   http.get('*/api/health', () =>
     HttpResponse.json({

@@ -65,6 +65,14 @@
   padding: 8px 12px;
 }
 
+/* The fields of a tab, disabled as one for a reader; no box of its own. */
+.fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
 .field {
   display: grid;
   grid-template-columns: 110px minmax(0, 1fr);

@@ -16,6 +16,7 @@ import {
   type FindParameters,
 } from './findReplace.ts';
 import styles from './FindReplaceDialog.module.css';
+import { useWorkbench } from './WorkbenchContext.tsx';
 
 type Options = Omit<FindParameters, 'text' | 'replace'>;
 
@@ -55,6 +56,7 @@ function remember(history: string[], text: string) {
 
 export function FindReplaceDialog() {
   const { t } = useTranslation();
+  const { canEdit } = useWorkbench();
   const { open, owner } = useFindReplaceState();
   const [text, setText] = useState(findHistory[0] ?? '');
   const [replace, setReplace] = useState(replaceHistory[0] ?? '');
@@ -88,7 +90,8 @@ export function FindReplaceDialog() {
   const provider = findProviderOf(owner);
   const tree = provider?.scope === 'tree';
   const findable = provider !== undefined && canFind(text) && !busy;
-  const replaceable = findable && canReplace(text, replace);
+  // A reader finds, and replaces nothing (ADR-0016).
+  const replaceable = findable && canReplace(text, replace) && canEdit;
 
   const run = async (action: 'find' | 'findAll' | 'replace' | 'replaceAll') => {
     if (provider === undefined) {

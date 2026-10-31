@@ -47,6 +47,20 @@ export async function openFolders(page: Page, ...path: readonly (readonly [strin
   }
 }
 
+/**
+ * Closes open folders. The tree is virtualised: a long open folder pushes the rows below it out of
+ * the rendered rows, so a test closes it before it looks for a row further down.
+ */
+export async function closeFolders(page: Page, ...path: readonly (readonly [string, number])[]) {
+  for (const [text, level] of path) {
+    const row = treeRow(page, text, level);
+    if ((await row.getAttribute('aria-expanded')) === 'true') {
+      await row.dblclick();
+    }
+    await expect(row).toHaveAttribute('aria-expanded', 'false');
+  }
+}
+
 /** Selects Client, a business actor of the demo model, in the tree. */
 export async function selectClient(page: Page): Promise<void> {
   await openFolders(page, ['Business', 2], ['Actors', 3]);

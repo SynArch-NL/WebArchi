@@ -154,6 +154,7 @@ function SheetView({
   result: single,
 }: SheetProps & { result: SheetResult }) {
   const { t } = useTranslation();
+  const { canEdit } = useWorkbench();
   if (single.status === 'pending') {
     return <p className={styles.empty}>{t('workbench.tree.loading')}</p>;
   }
@@ -212,7 +213,10 @@ function SheetView({
           aria-labelledby={`properties-tab-${shown}`}
           className={styles.page}
         >
-          {sheet.tabs[shown]}
+          {/* A reader's fields are disabled, the Analysis tab's reads aside (ADR-0016). */}
+          <fieldset className={styles.fieldset} disabled={!canEdit && shown !== 'analysis'}>
+            {sheet.tabs[shown]}
+          </fieldset>
         </div>
       </div>
     </div>

@@ -190,6 +190,32 @@ describe('New Model From Template with the keyboard', () => {
 });
 
 describe('Manage Templates', () => {
+  it('offers changes and removal to the owner of a template or an administrator only', async () => {
+    server.use(
+      http.get('*/api/templates', () =>
+        HttpResponse.json({
+          items: TEMPLATES.items.map((item, index) =>
+            index === 1 ? { ...item, access: { owner: false, manage: false } } : item,
+          ),
+        }),
+      ),
+    );
+    renderWithProviders(<TemplateManagerDialog onClose={vi.fn()} />);
+    const list = await screen.findByRole('listbox', { name: 'Templates' });
+    fireEvent.click(await within(list).findByRole('option', { name: 'Beta' }));
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Remove' }).disabled).toBe(true);
+    expect(screen.getByLabelText<HTMLInputElement>('Name:').readOnly).toBe(true);
+    expect(screen.getByRole('note').textContent).toBe(
+      'Only the owner of a template or an administrator may change or remove it.',
+    );
+    expect(screen.queryByRole('button', { name: 'Download' })).toBeNull();
+    fireEvent.click(within(list).getByRole('option', { name: 'Alpha' }));
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Remove' }).disabled).toBe(false);
+    expect(screen.getByLabelText<HTMLInputElement>('Name:').readOnly).toBe(false);
+    expect(screen.queryByRole('note')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Download' })).toBeDefined();
+  });
+
   it('applies a rename and a removal on OK, and takes no emptied name', async () => {
     withTemplates();
     const asked: string[] = [];
@@ -241,6 +267,7 @@ describe('Manage Templates', () => {
             modelName: 'M',
             thumbnails: [],
             source: 'team.architemplate',
+            access: { owner: true, manage: true },
           },
           { status: 201 },
         );

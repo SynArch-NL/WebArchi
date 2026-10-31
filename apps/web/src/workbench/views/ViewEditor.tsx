@@ -2115,7 +2115,7 @@ function ViewEditor({
    */
   const startLabelEdit = (id: string) => {
     const current = diagram.current;
-    if (current === undefined) {
+    if (current === undefined || !workbench.canEdit) {
       return;
     }
     const { concepts: known, view: stored } = latest.current;
@@ -2936,6 +2936,20 @@ function ViewEditor({
     }
     const command = (event.ctrlKey || event.metaKey) && !event.altKey;
     const key = event.key.toLowerCase();
+    // A reader changes nothing: the keys that edit do nothing for them (ADR-0016).
+    const edits =
+      (command && !event.shiftKey && (key === 'x' || key === 'd' || key === 'g')) ||
+      (command && key === 'v') ||
+      (command && key === '/') ||
+      event.key === 'F2' ||
+      event.key === 'Delete' ||
+      (event.key.startsWith('Arrow') && !event.altKey && !event.ctrlKey) ||
+      (key === 'a' && event.shiftKey && !command);
+    if (!workbench.canEdit && edits) {
+      event.preventDefault();
+      editing.notice(t('workbench.readOnly'));
+      return;
+    }
     if (command && key === 'a') {
       event.preventDefault();
       apply.current(current.selectAll());
@@ -3163,16 +3177,19 @@ function ViewEditor({
             onCancel={cancelLabelEdit}
           />
         )}
-        <Palette
-          viewpoint={viewSelection?.viewpoint}
-          profiles={profiles}
-          active={tool}
-          onChoose={(chosen, keep) => {
-            setTool(chosen);
-            setKeepTool(keep);
-            host.current?.focus({ preventScroll: true });
-          }}
-        />
+        {/* A reader gets no palette (ADR-0016). */}
+        {workbench.canEdit ? (
+          <Palette
+            viewpoint={viewSelection?.viewpoint}
+            profiles={profiles}
+            active={tool}
+            onChoose={(chosen, keep) => {
+              setTool(chosen);
+              setKeepTool(keep);
+              host.current?.focus({ preventScroll: true });
+            }}
+          />
+        ) : null}
       </div>
       {deleteDialog}
       {generate.dialog}
@@ -3333,7 +3350,7 @@ function ViewEditor({
       {menuAt === undefined || menuState === undefined ? null : (
         <ContextMenu
           label={t('views.menuLabel')}
-          entries={viewMenu(menuState, t)}
+          entries={viewMenu(menuState, t, { canEdit: workbench.canEdit })}
           at={menuAt}
           onChoose={(id) => {
             act(id as ViewActionId);

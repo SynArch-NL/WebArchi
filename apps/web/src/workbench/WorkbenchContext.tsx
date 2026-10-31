@@ -15,6 +15,8 @@ import {
   type SetStateAction,
 } from 'react';
 
+import type { ModelSummary } from '@webarchi/app-api-client';
+
 import { EditingProvider } from '../editing/EditingContext.tsx';
 import { createDiagramHub, type DiagramHub } from './diagrams.ts';
 
@@ -74,8 +76,21 @@ export interface OpenView {
 /** The panels of the workbench that an action can show. */
 export type ShownPanel = 'properties' | 'tree' | 'hints' | 'validator';
 
+/** The caller's standing on the model, as `GET /api/models/:id` answers it (ADR-0016). */
+export type ModelAccess = ModelSummary['access'];
+
 export interface Workbench {
   readonly modelId: string;
+  /** The user's standing on the model; `undefined` until it is read. */
+  readonly access: ModelAccess | undefined;
+  /**
+   * Whether the user may change the model: an editor or an owner (the plan's section 2.2). The
+   * palette, the edits of the menus and the keys, direct editing, and the Properties panel's edits
+   * follow it; the command stack takes no edit without it. Everything until the access is read.
+   */
+  readonly canEdit: boolean;
+  /** Whether the user owns the model: Save As Template... (decision 5.16). */
+  readonly isOwner: boolean;
   /**
    * What is selected, in the order of the panel that selected it. Archi's properties and hints
    * show the first; an action applies to all of them.
@@ -120,6 +135,7 @@ const NO_EDITOR_AREA = () => undefined;
 
 export function WorkbenchProvider({
   modelId,
+  access,
   activeView: initialView,
   openView = NO_EDITOR_AREA,
   showPanel = NO_EDITOR_AREA,
@@ -127,6 +143,8 @@ export function WorkbenchProvider({
   children,
 }: {
   modelId: string;
+  /** The user's standing on the model; without it (a test of a panel) everything is allowed. */
+  access?: ModelAccess;
   /** The active view to start with, for tests. */
   activeView?: ActiveView;
   /** How the workbench opens a view; without an editor area, nothing opens. */
@@ -146,6 +164,8 @@ export function WorkbenchProvider({
   const [revealed, setRevealed] = useState<Revealed | undefined>(undefined);
   const [linked, setLinkedState] = useState(savedLinked);
   const [diagrams] = useState(createDiagramHub);
+  const canEdit = access === undefined || access.role === 'editor' || access.role === 'owner';
+  const isOwner = access === undefined || access.role === 'owner';
   const reveal = useCallback(
     (
       id: string,
@@ -172,6 +192,9 @@ export function WorkbenchProvider({
   const value = useMemo(
     () => ({
       modelId,
+      access,
+      canEdit,
+      isOwner,
       selection,
       selected,
       select,
@@ -188,6 +211,9 @@ export function WorkbenchProvider({
     }),
     [
       modelId,
+      access,
+      canEdit,
+      isOwner,
       selection,
       selected,
       select,
@@ -204,7 +230,7 @@ export function WorkbenchProvider({
   );
   return (
     <WorkbenchContext.Provider value={value}>
-      <EditingProvider key={modelId} modelId={modelId}>
+      <EditingProvider key={modelId} modelId={modelId} canEdit={canEdit}>
         {children}
       </EditingProvider>
     </WorkbenchContext.Provider>

@@ -3,16 +3,18 @@
 // model's edits (EditingContext.tsx), with their keys, and the messages of edits that were not
 // made.
 
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { AppApiError } from '@webarchi/app-api-client';
 import { DockviewReact, themeDark, themeLight, type DockviewApi } from 'dockview-react';
 import 'dockview-react/dist/styles/dockview.css';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useModel } from '../api/queries.ts';
+import { modelQuery, queryKeys } from '../api/queries.ts';
 import { useEditing, useUndoKeys } from '../editing/EditingContext.tsx';
 import { Notices, UndoRedo } from '../editing/EditingControls.tsx';
-import { hrefOf } from '../routing.ts';
+import { markLostAccess } from '../library/lostAccess.ts';
+import { hrefOf, navigate } from '../routing.ts';
 import { UserMenu } from '../session/UserMenu.tsx';
 import {
   defaultLayout,
@@ -52,7 +54,8 @@ function usePrefersDark(): boolean {
 
 export function Workbench({ modelId, viewId }: { modelId: string; viewId?: string }) {
   const { t } = useTranslation();
-  const model = useModel(modelId);
+  // The model with the user's `access`, read again whenever the window regains focus (ADR-0016).
+  const model = useQuery({ ...modelQuery(modelId), refetchOnWindowFocus: 'always' });
   const dark = usePrefersDark();
   const dockview = useRef<DockviewApi | undefined>(undefined);
   const [ready, setReady] = useState(false);
@@ -157,6 +160,36 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
     };
   }, [showPanel, client, modelId]);
 
+  // Losing access while the model is open (ADR-0016): a 403 or 404 on the model's own read sends
+  // the user back to the library with a message and drops the model's queries, and with the
+  // workbench its command stack; a 403 on one of the model's other reads reads the model again
+  // first, so that `canEdit` and the way out follow a demotion or a taken grant.
+  const lostName = model.data?.name ?? modelId;
+  useEffect(() => {
+    if (model.isError && lostAccess(model.error, true)) {
+      markLostAccess(lostName);
+      client.removeQueries({ queryKey: queryKeys.model(modelId) });
+      navigate({ screen: 'library' });
+    }
+  }, [model.isError, model.error, lostName, client, modelId]);
+  useEffect(
+    () =>
+      client.getQueryCache().subscribe((event) => {
+        const key = event.query.queryKey as readonly unknown[];
+        if (
+          event.type === 'updated' &&
+          event.action.type === 'error' &&
+          key[0] === 'models' &&
+          key[1] === modelId &&
+          key.length > 2 &&
+          lostAccess(event.action.error, false)
+        ) {
+          void client.refetchQueries({ queryKey: queryKeys.model(modelId), exact: true });
+        }
+      }),
+    [client, modelId],
+  );
+
   const resetLayout = () => {
     const api = dockview.current;
     if (api !== undefined) {
@@ -172,6 +205,7 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
   return (
     <WorkbenchProvider
       modelId={modelId}
+      {...(model.data === undefined ? {} : { access: model.data.access })}
       openView={openView}
       showPanel={showPanel}
       closeViews={closeViews}
@@ -239,6 +273,11 @@ export function Workbench({ modelId, viewId }: { modelId: string; viewId?: strin
       </div>
     </WorkbenchProvider>
   );
+}
+
+/** Whether a failed read says the user may not reach the model (403), or that it is gone (404). */
+function lostAccess(error: unknown, gone: boolean): boolean {
+  return error instanceof AppApiError && (error.status === 403 || (gone && error.status === 404));
 }
 
 /** Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) anywhere in the workbench, outside text fields. */

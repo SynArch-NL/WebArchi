@@ -25,7 +25,7 @@ test('shows the login without a session, keeps the link to a model, and signs ou
   expect(new URL(page.url()).hash).toBe(`#/models/${DEMO_MODEL}`);
 
   await page.getByRole('button', { name: 'Signed in as Administrator' }).click();
-  await page.getByRole('menuitem', { name: 'Sign Out' }).click();
+  await page.getByRole('menuitem', { name: 'Sign Out', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible();
   // The cookie is gone: a reload stays at the login, with the route still kept.
   await page.reload();

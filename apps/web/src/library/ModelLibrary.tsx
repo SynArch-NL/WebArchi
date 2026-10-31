@@ -22,11 +22,14 @@ import {
   useImportModel,
   useModels,
 } from '../api/queries.ts';
+import { AccessDialog } from '../access/AccessDialog.tsx';
+import { useGiveAccess } from '../access/accessApi.ts';
 import { ConfirmDialog } from '../dialog/ConfirmDialog.tsx';
 import { ExchangeDialogs } from '../exchange/ExchangeDialogs.tsx';
 import { openCsvExport, openExchangeExport } from '../exchange/exchangeDialogs.ts';
 import { ContextMenu } from '../menu/ContextMenu.tsx';
 import { hrefOf, navigate } from '../routing.ts';
+import { useSessionUser } from '../session/SessionGate.tsx';
 import { UserMenu } from '../session/UserMenu.tsx';
 import { StatusPanel } from '../StatusPanel.tsx';
 import { NewModelFromTemplateDialog } from '../templates/NewModelFromTemplateDialog.tsx';
@@ -34,6 +37,7 @@ import { TemplateManagerDialog } from '../templates/TemplateManagerDialog.tsx';
 import { useCreateFromTemplate } from '../templates/templatesApi.ts';
 import { ImportWarningsDialog, ModelErrorDialog } from './ImportReport.tsx';
 import styles from './ModelLibrary.module.css';
+import { takeLostAccess } from './lostAccess.ts';
 import { markCreated } from './newModel.ts';
 
 function errorMessage(error: unknown): string {
@@ -60,6 +64,14 @@ export function ModelLibrary() {
   const createFromTemplate = useCreateFromTemplate();
   /** Which of Archi's template dialogs is open: the gallery, or the manager over it. */
   const [templates, setTemplates] = useState<'none' | 'gallery' | 'manager'>('none');
+  /** The model whose "Access..." dialog is open (ADR-0016). */
+  const [access, setAccess] = useState<
+    { readonly id: string; readonly name: string } | undefined
+  >();
+  const user = useSessionUser();
+  const giveMyself = useGiveAccess();
+  /** The model whose workbench sent the user here because the access to it was lost. */
+  const [lost] = useState(() => takeLostAccess());
   const [deleting, setDeleting] = useState<{ id: string; name: string } | undefined>(undefined);
   const [deleted, setDeleted] = useState<{ id: string; name: string } | undefined>(undefined);
   /** The model whose Export menu is open, and where. */
@@ -190,6 +202,19 @@ export function ModelLibrary() {
                 })}
               </p>
             ) : null}
+            {lost === undefined ? null : (
+              <p className={styles.notice}>{t('library.lostAccess', { name: lost })}</p>
+            )}
+            {giveMyself.isError ? (
+              <p className={styles.error}>
+                {t('library.giveMyselfFailed', {
+                  name:
+                    models.data?.items.find((item) => item.id === giveMyself.variables.modelId)
+                      ?.name ?? '',
+                  message: errorMessage(giveMyself.error),
+                })}
+              </p>
+            ) : null}
             {importModel.isPending ? t('library.importing', { fileName: importFileName }) : null}
             {importModel.isError ? (
               <div className={styles.error}>
@@ -231,66 +256,123 @@ export function ModelLibrary() {
                   <th scope="col">{t('library.columns.name')}</th>
                   <th scope="col">{t('library.columns.source')}</th>
                   <th scope="col">{t('library.columns.importedAt')}</th>
+                  <th scope="col">{t('library.columns.access')}</th>
                   <th scope="col">
                     <span className={styles.hidden}>{t('library.columns.actions')}</span>
                   </th>
                 </tr>
               </thead>
               <tbody>
-                {models.data.items.map((model) => (
-                  <tr key={model.id}>
-                    <th scope="row">
-                      <a href={hrefOf({ screen: 'workbench', modelId: model.id })}>{model.name}</a>
-                    </th>
-                    <td>{model.source ?? t('library.noSource')}</td>
-                    <td>
-                      {model.importedAt === undefined
-                        ? ''
-                        : dateFormat.format(new Date(model.importedAt))}
-                    </td>
-                    <td className={styles.actions}>
-                      <a
-                        href={hrefOf({ screen: 'workbench', modelId: model.id })}
-                        aria-label={t('library.openModel', { name: model.name })}
-                      >
-                        {t('library.open')}
-                      </a>
-                      <button
-                        type="button"
-                        className={styles.link}
-                        aria-label={t('library.exportModel', { name: model.name })}
-                        aria-haspopup="menu"
-                        onClick={(event) => {
-                          const box = event.currentTarget.getBoundingClientRect();
-                          setExportMenu({
-                            id: model.id,
-                            name: model.name,
-                            at: { x: box.left, y: box.bottom },
-                          });
-                        }}
-                      >
-                        {t('library.export')}
-                      </button>
-                      <button
-                        type="button"
-                        className={styles.link}
-                        aria-label={t('library.deleteModel', { name: model.name })}
-                        disabled={deleteModel.isPending}
-                        onClick={() => {
-                          setDeleting({ id: model.id, name: model.name });
-                        }}
-                      >
-                        {t('library.delete')}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
+                {models.data.items.map((model) => {
+                  // What the row offers follows `access` alone: the web decides nothing (ADR-0016).
+                  const role = model.access.role;
+                  const reads = role !== null;
+                  return (
+                    <tr key={model.id} className={reads ? undefined : styles.noAccess}>
+                      <th scope="row">
+                        {reads ? (
+                          <a href={hrefOf({ screen: 'workbench', modelId: model.id })}>
+                            {model.name}
+                          </a>
+                        ) : (
+                          model.name
+                        )}
+                      </th>
+                      <td>{model.source ?? t('library.noSource')}</td>
+                      <td>
+                        {model.importedAt === undefined
+                          ? ''
+                          : dateFormat.format(new Date(model.importedAt))}
+                      </td>
+                      <td>{t(`library.role.${role ?? 'none'}`)}</td>
+                      <td className={styles.actions}>
+                        {reads ? (
+                          <a
+                            href={hrefOf({ screen: 'workbench', modelId: model.id })}
+                            aria-label={t('library.openModel', { name: model.name })}
+                          >
+                            {t('library.open')}
+                          </a>
+                        ) : null}
+                        {reads ? (
+                          <button
+                            type="button"
+                            className={styles.link}
+                            aria-label={t('library.exportModel', { name: model.name })}
+                            aria-haspopup="menu"
+                            onClick={(event) => {
+                              const box = event.currentTarget.getBoundingClientRect();
+                              setExportMenu({
+                                id: model.id,
+                                name: model.name,
+                                at: { x: box.left, y: box.bottom },
+                              });
+                            }}
+                          >
+                            {t('library.export')}
+                          </button>
+                        ) : null}
+                        {role === 'owner' ? (
+                          <button
+                            type="button"
+                            className={styles.link}
+                            aria-label={t('library.deleteModel', { name: model.name })}
+                            disabled={deleteModel.isPending}
+                            onClick={() => {
+                              setDeleting({ id: model.id, name: model.name });
+                            }}
+                          >
+                            {t('library.delete')}
+                          </button>
+                        ) : null}
+                        {model.access.manage ? (
+                          <button
+                            type="button"
+                            className={styles.link}
+                            aria-label={t('library.accessTo', { name: model.name })}
+                            onClick={() => {
+                              setAccess({ id: model.id, name: model.name });
+                            }}
+                          >
+                            {t('library.access')}
+                          </button>
+                        ) : null}
+                        {!reads && model.access.manage && user !== undefined ? (
+                          <button
+                            type="button"
+                            className={styles.link}
+                            aria-label={t('library.giveMyselfTo', { name: model.name })}
+                            disabled={giveMyself.isPending}
+                            onClick={() => {
+                              giveMyself.mutate({
+                                modelId: model.id,
+                                userId: user.id,
+                                role: 'reader',
+                              });
+                            }}
+                          >
+                            {t('library.giveMyself')}
+                          </button>
+                        ) : null}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           ) : null}
         </section>
         <StatusPanel />
       </main>
+      {access === undefined ? null : (
+        <AccessDialog
+          modelId={access.id}
+          name={access.name}
+          onClose={() => {
+            setAccess(undefined);
+          }}
+        />
+      )}
       {exportMenu === undefined ? null : (
         <ContextMenu
           label={t('library.exportModel', { name: exportMenu.name })}

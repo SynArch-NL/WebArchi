@@ -92,6 +92,13 @@ export type HealthResponse = GetResponse<'/api/health'>;
 /** The session of the signed-in user, as `GET /api/session` and the login answer it (ADR-0016). */
 export type SessionResponse = GetResponse<'/api/session'>;
 export type SessionUser = SessionResponse['user'];
+/** The grants on a model, as `GET /api/models/{modelId}/access` answers them (ADR-0016). */
+export type AccessList = GetResponse<'/api/models/{modelId}/access'>;
+export type GrantRecord = AccessList['items'][number];
+export type GrantRole = GrantRecord['role'];
+/** The directory of users, as `GET /api/users` answers it to every signed-in user. */
+export type Directory = GetResponse<'/api/users'>;
+export type DirectoryEntry = Directory['items'][number];
 
 /** The error shape of the app-api (development agreements §7). */
 export interface ErrorBody {
